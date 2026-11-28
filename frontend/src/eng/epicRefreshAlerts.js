@@ -149,6 +149,8 @@ export function alertCallsFor(update, { isFutureSprint = false, isCatchUp = fals
     if (storyFields.has('teamId')) ['missingInfo', 'readiness'].forEach(call => calls.add(call));
     if (epicTrigger) calls.add('epicAlerts');
     if (isFutureSprint && anyChange) calls.add('epicAlerts');
+    // An epic still showing a Stories Required ghost re-checks it on every refresh: the Story that resolves it may already exist in Jira.
+    if (update.awaitingStories === true) calls.add('readiness');
     // The combined model retires the Backlog parent-hygiene alert, so it never asks for the backlog request.
     if (isFutureSprint && !isCombinedWorkModel(workModel) && (membership || epicTrigger)) calls.add('backlog');
     return ALERT_CALL_ORDER.filter(call => calls.has(call));

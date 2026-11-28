@@ -63,7 +63,8 @@ export function createEpicRefreshController({
             }
         }
         const changedCount = new Set([...update.changedKeys, ...update.addedKeys, ...update.removedKeys]).size + (update.epicChanged ? 1 : 0);
-        const dirty = changedCount > 0 || update.silentKeys.length > 0 || Boolean(update.epicDetailsPatch);
+        update.awaitingStories = okLanes > 0 && (held.readinessSnapshot?.epics || []).some(item => String(item?.key ?? '') === String(epicKey));
+        const dirty = changedCount > 0 || update.awaitingStories || update.silentKeys.length > 0 || Boolean(update.epicDetailsPatch);
         let result = changedCount > 0 ? EPIC_REFRESH_RESULT.CHANGED : EPIC_REFRESH_RESULT.UNCHANGED;
         if (dirty) {
             const applied = (await apply(update)) || {};

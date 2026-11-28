@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+import logging
 import math
 import os
 import threading
@@ -114,6 +115,9 @@ class CatalogRefreshObserver:
     def snapshot(self):
         with self._lock:
             return dict(self._values)
+
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -294,6 +298,11 @@ class CatalogRefreshRuntime:
                 )
         except Exception as error:
             failure_code = self._failure_code(error, budget=budget)
+            # Numbers and class names only: never the Jira response body, URL or token.
+            logger.warning(
+                'Catalog refresh failed kind=%s code=%s errorClass=%s httpStatus=%s',
+                claim.kind, failure_code, type(error).__name__, getattr(error, 'http_status', None),
+            )
             try:
                 budget.check('failure_cleanup')
                 finish_catalog_failure(

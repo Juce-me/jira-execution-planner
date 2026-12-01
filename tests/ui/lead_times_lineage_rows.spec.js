@@ -12,11 +12,7 @@ let bundle;
 let css;
 
 const ENTRY = `
-import React from 'react';
-import { createRoot } from 'react-dom/client';
-import { StatsPanel } from './frontend/src/stats/StatsPanel.jsx';
-import { collapseCohortLineages } from './frontend/src/stats/statsLineage.js';
-import { aggregateCohortSummary, buildCohortGridModel, buildCompletedEpicsBars, buildOpenEpicsBars, filterCohortIssues } from './frontend/src/cohort/cohortUtils.js';
+import { baseStats, cohortStats, mountStatsPanel } from './tests/ui/stats_panel_stub.js';
 
 const team = name => ({ id: name, name });
 const member = (key, created, terminal, status) => ({ key, projectKey: key.split('-')[0], createdDate: created, terminalDate: terminal, status, inFetchedSet: true });
@@ -38,42 +34,10 @@ const issues = [
 ];
 const range = { startDate: '2026-01-01', endDate: '2026-03-31' };
 const meta = { warnings: [], lineage: { computed: true, leafComputed: false, valid: 2, ambiguous: 1, incomplete: 1, overlapSkipped: 0, counterpartPages: 1 } };
-const shown = filterCohortIssues(collapseCohortLineages(issues, { mode: 'created', range, today: new Date('2026-07-24T00:00:00') }), { statusToggles: { done: true, open: true } });
-const empty = { done: 0, incomplete: 0, killed: 0 };
-const stats = {
-    statsView: 'cohort', canRenderStatsPanel: true, statsGraphMode: 'weighted', setStatsView() {}, setStatsGraphMode() {},
-    statsTotals: { straight: empty, weighted: empty }, statsTeamRows: [], statsBarColumns: 1, priorityRadar: { series: [], maxValue: 1 }, priorityRows: [],
-    burnoutData: null, burnoutAssigneeFilter: 'all', setBurnoutAssigneeFilter() {}, burnoutAssigneeOptions: [], burndownMetric: 'storyPoints',
-    setBurndownMetric() {}, burndownMetricIsStoryPoints: true, burnoutTotals: { start: 0, added: 0, closed: 0, remaining: 0, closureBuckets: empty },
-    burnoutLoading: false, burnoutError: '', burnoutChartModel: null, burnoutTaskFilter: null, formatBurndownValue: String, buildBurnoutTaskFilter() {},
-    excludedCapacitySprintOptions: [], excludedCapacityStartSprintId: '', excludedCapacityEndSprintId: '', setExcludedCapacityStartSprintId() {},
-    setExcludedCapacityEndSprintId() {}, excludedCapacityEpicDropdownRef: { current: null }, excludedCapacityEpicDropdownOpen: false,
-    setExcludedCapacityEpicDropdownOpen() {}, excludedCapacityFilterLabel: 'All configured', excludedCapacityEpicCatalog: [], excludedCapacityEffectiveFilters: [],
-    excludedCapacityChartMode: 'teams', excludedCapacityMetric: 'percent', excludedCapacityEpicOptions: [], excludedCapacityRows: [], excludedCapacityLoading: false,
-    excludedCapacityError: '', excludedCapacityWarnings: [], excludedCapacityModeOverall: { totalPoints: 0, monoPoints: 0, crossPoints: 0, crossPercent: 0 },
-    excludedCapacityModeSprintRows: [], excludedCapacityModeTeamLineSeries: { rows: [], teams: [] }, excludedCapacityLineSeries: { rows: [], teams: [] },
-    excludedCapacitySprintRange: [], effortSplitTotals: { totalPoints: 0, excludedCapacityPoints: 0, excludedCapacityPercent: 0, adHocPercent: 0, productTotalPercent: 0, techPercent: 0 },
-    effortSplitRows: [], effortSplitSprintLabel: '', effortSplitVisibleBuckets: {}, formatExcludedPoints: String, projectTrackCapacitySide: 'product',
-    projectTrackMode: 'epic', projectTrackTotals: { byTrack: {} }, projectTrackSeries: { tracks: [], sprints: [] }, projectTrackBreakdown: [], projectTrackRangeLabel: '',
-    projectTrackPhaseLoading: false, projectTrackPhaseError: '', projectTrackPhaseSummary: { avgDaysToFirstTrack: 0 }, projectTrackPhaseEpics: [],
-    cohortQuarterOptions: ['2026Q1'], cohortStartQuarter: '2026Q1', cohortEndQuarter: '2026Q1', cohortGroupBy: 'quarter', cohortProjectFilter: 'all',
-    cohortProjectOptions: [{ value: 'all', label: 'All projects' }], cohortMode: 'created', setCohortMode() {}, cohortClosedStartQuarter: '2026Q1',
-    setCohortClosedStartQuarter() {}, cohortClosedEndQuarter: '2026Q1', setCohortClosedEndQuarter() {}, cohortLastN: 30, setCohortLastN() {}, cohortScope: null,
-    cohortFetchedCount: issues.length, cohortAwaitingMode: false, cohortLastNShortfall: null, setCohortStartQuarter() {}, setCohortEndQuarter() {},
-    setCohortSelectedRow() {}, setCohortGroupBy() {}, setCohortProjectFilter() {}, setCohortExcludeAdHoc() {}, setCohortExcludeCapacity() {}, setCohortStatusToggles() {},
-    cohortExcludeAdHoc: false, cohortExcludeCapacity: true, cohortStatusControls: [{ key: 'done', label: 'Done' }, { key: 'open', label: 'In Progress' }],
-    cohortStatusToggles: { done: true, open: true }, cohortSummary: aggregateCohortSummary(shown), cohortWorkflowStatusTotal: 0,
-    cohortAverageLeadDays: null, cohortMedianLeadDays: null, cohortLoading: false, cohortError: '', cohortWarnings: [], cohortSelectedRowLabel: '',
-    cohortGridModel: buildCohortGridModel(shown, { groupBy: 'quarter', maxColumns: 12, rangeStartDate: range.startDate, rangeEndDate: range.endDate }),
-    cohortOpenBars: buildOpenEpicsBars(shown, { today: new Date('2026-07-24T00:00:00') }), cohortCompletedBars: buildCompletedEpicsBars(shown),
-    burnoutScopedTeamIds: [], cohortData: { range, issues, meta },
-};
+const stats = baseStats(cohortStats({ issues, meta, range, today: '2026-07-24' }));
 const workScope = { quarter: '2026Q1', label: '2026Q1 · DELIVERY', model: 'rnd_2027', parentTypeId: null, legacyParent: 'Epic',
     roles: { parent: 'Initiative', parents: 'Initiatives', child: 'Epic', children: 'Epics' } };
-createRoot(document.getElementById('root')).render(React.createElement(StatsPanel, {
-    stats, workScope, links: { buildStatLink() {}, buildPriorityStatLink() {} }, analytics: { trackStatsAction() {}, trackStatsAnalyticsAction() {} },
-    onSelectBurnoutTask() {}, showStats: true, jiraUrl: 'https://synthetic.example', activeGroupMissingComponents: [], priorityAxis: [], resolveStatsTeamColor: () => '#123456',
-}));
+mountStatsPanel(stats, workScope);
 `;
 
 test.beforeAll(() => {

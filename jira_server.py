@@ -6781,8 +6781,9 @@ def _cohort_lineage_groups(lineage, aliases, row_keys):
 def _read_lineage_counterparts(keys, ids, lineage, search_pages, budget, fields):
     """Raw counterparts for ``keys`` by bounded ``key in`` batches (MRT031), matched to their links by Jira id.
 
-    Never raises for a Jira or scope failure: unread keys simply stay unread, which marks their groups
-    incomplete.  A ``400`` batch (an unreadable or deleted key) is retried once per request as two halves.
+    A Jira, transport or scope failure leaves the batch's keys unread, which marks their groups incomplete;
+    only ``AuthError`` propagates (the route's 401).  A ``400`` batch (an unreadable or deleted key) is retried
+    once per request as two halves.
     """
     projects = sorted(lineage.roles.projects(_stats_lineage.LEGACY) | lineage.roles.projects(_stats_lineage.DELIVERY))
     project_clause = ', '.join(f'"{_escape_jql_literal(project)}"' for project in projects)
@@ -6807,6 +6808,10 @@ def _read_lineage_counterparts(keys, ids, lineage, search_pages, budget, fields)
                 middle = len(batch) // 2
                 queue[0:0] = [batch[:middle], batch[middle:]]
             continue
+        except AuthError:
+            raise
+        except Exception:  # timeout, connection error, open circuit: these keys stay unread
+            continue
         found.extend(rows)
     stub_by_id = {str(ids[key]): key for key in keys if ids.get(key)}
     matched = {}
@@ -6822,6 +6827,8 @@ def _cohort_lineage_shape(group, lineage, row_keys):
     if any(key not in lineage.read for key in group['member_keys']):
         return None
     rows = {key: {**lineage.read[key][1], 'inFetchedSet': key in row_keys} for key in group['member_keys']}
+    if any(is_terminal_epic_status(row.get('status')) and not row.get('terminalDate') for row in rows.values()):
+        return None  # a closed member without its terminal date (enrichment capped or failed) cannot be placed
     summary = _stats_lineage.lineage_summary(group, rows, today=date.today(), period_of=assign_to_period)
     shape = _stats_lineage.compact_lineage(group, surface='cohort')
     if summary is None or shape is None:
@@ -6835,40 +6842,50 @@ def annotate_cohort_lineage(payload, lineage, *, context, team_field_id, ad_hoc_
 
     Counterparts outside the fetched set are read with the explicit ``context`` through a cohort pager, at most
     two hops, ``LINEAGE_MAX_COUNTERPARTS`` keys and ``LINEAGE_MAX_PAGES`` pages; they are never added as rows.
-    Over a cap or after a failed read the affected groups are incomplete and nothing merges.
+    Over a cap or after a failed read the affected groups are incomplete and nothing merges.  ``team_field_id``
+    is the request's Team field; Team is one field for every configuration (``ALWAYS_SHARED_FIELD_NAMES``),
+    so it is also each counterpart's.
     """
     rows = payload['issues']
     row_keys = {row['key'] for row in rows}
+    roles = lineage.roles
     fields = ['summary', 'created', 'status', 'resolutiondate', 'assignee', 'project']
     if team_field_id and team_field_id not in fields:
         fields.append(team_field_id)
     fields.extend(LINEAGE_COHORT_FIELDS)
     search_pages = _make_cohort_pager(fields, context, [])
-    aliases, requested, budget = {}, set(), {'pages': 0, 'bisected': False}
+    aliases, requested, budget = {}, set(), {'pages': 0, 'bisected': False, 'keys': 0}
     for _hop in range(2):
         groups, _overlap = _cohort_lineage_groups(lineage, aliases, row_keys)
         wanted = sorted({key for group in groups if group['state'] != _stats_lineage.STATE_AMBIGUOUS
                          for key in group['unread_keys'] + group['unread_heads']} - requested)
-        take = wanted[:max(0, LINEAGE_MAX_COUNTERPARTS - len(requested))]
         requested.update(wanted)
-        if not take:
-            break
         ids = {}
         for raw, _row in lineage.read.values():
-            side = _lineage_issue_side(raw, lineage.roles)
+            side = _lineage_issue_side(raw, roles)
             if side in (_stats_lineage.LEGACY, _stats_lineage.DELIVERY):
-                for end in _stats_lineage.lineage_links(raw, level='parent', side=side, roles=lineage.roles):
-                    ids.setdefault(end.key, end.id)
+                for end in _stats_lineage.lineage_links(raw, level='parent', side=side, roles=roles):
+                    if end.id != end.key.upper():  # a stub without its Jira id can never be matched
+                        ids.setdefault(end.key, end.id)
+        take = [key for key in wanted if key in ids][:max(0, LINEAGE_MAX_COUNTERPARTS - budget['keys'])]
+        if not take:
+            break
+        budget['keys'] += len(take)
         matched = _read_lineage_counterparts(take, ids, lineage, search_pages, budget, fields)
         fresh = {stub: issue for stub, issue in matched.items()
                  if str(issue.get('key') or '').strip() and str(issue.get('key')).strip() not in lineage.read}
         if not fresh:
             continue
-        normalized, _truncated = _normalize_cohort_issues(
-            list(fresh.values()), None, team_field_id, ad_hoc_key_set, context, [], today=date.today(),
-            full_changelog=full_changelog,
-            enrich_limit=max(0, int(EPIC_COHORT_ENRICH_MAX_ISSUES) - lineage.enrich_reads[0]),
-            enrich_reads=lineage.enrich_reads)
+        try:
+            normalized, _truncated = _normalize_cohort_issues(
+                list(fresh.values()), None, team_field_id, ad_hoc_key_set, context, [], today=date.today(),
+                full_changelog=full_changelog,
+                enrich_limit=max(0, int(EPIC_COHORT_ENRICH_MAX_ISSUES) - lineage.enrich_reads[0]),
+                enrich_reads=lineage.enrich_reads)
+        except AuthError:
+            raise
+        except Exception:  # a changelog transport failure leaves these counterparts unread
+            continue
         lineage.collect(fresh.values(), normalized)
         for stub, issue in fresh.items():
             if str(issue.get('key')).strip() != stub:

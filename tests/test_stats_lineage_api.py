@@ -456,18 +456,30 @@ class CohortLineageTests(CohortLineageBase):
         self.assertEqual(data['meta']['lineage']['valid'], 1)
 
     def test_counterpart_pages_capped_at_six_through_request_pager(self):
-        rows = [cohort_issue(f'LEG-E{n}', LEG_EPIC, created='2026-10-05', links=[to_delivery(f'DLV-I{n}')])
+        rows = [cohort_issue(f'LEG-E{n}', LEG_EPIC, created='2026-10-05', status='To Do', links=[to_delivery(f'DLV-I{n}')])
                 for n in range(1, 301)]
-        search = legacy_created(*rows, counterpart_reply=lambda keys: [])
-        pager = jira_server._make_cohort_pager
-        with patch.object(jira_server, '_make_cohort_pager', side_effect=pager) as spy:
+        heads = {f'DLV-I{n}': cohort_issue(f'DLV-I{n}', DLV_INITIATIVE, created='2027-01-10', status='To Do',
+                                           links=[to_legacy(f'LEG-E{n}', inward=True)]) for n in range(1, 301)}
+        search = legacy_created(*rows, counterpart_reply=lambda keys: [heads[key] for key in keys])
+        pager, pager_reads = jira_server._make_cohort_pager, []
+
+        def counting_pager(*args, **kwargs):
+            pages = pager(*args, **kwargs)
+
+            def search_pages(jql, **options):
+                pager_reads.append(jql)
+                return pages(jql, **options)
+            return search_pages
+        with patch.object(jira_server, '_make_cohort_pager', side_effect=counting_pager):
             data = self.created(search)
         requested = [key for payload, _ in search.counterpart_calls() for key in counterpart_keys(payload['jql'])]
-        self.assertLessEqual(len(set(requested)), jira_server.LINEAGE_MAX_COUNTERPARTS)
         self.assertEqual(jira_server.LINEAGE_MAX_COUNTERPARTS, 200)
-        self.assertLessEqual(len(search.counterpart_calls()), 6)
-        self.assertTrue(spy.called)
-        self.assertEqual(data['meta']['lineage']['incomplete'], 300)
+        self.assertEqual(len(set(requested)), 200)
+        self.assertEqual(len(search.counterpart_calls()), 5)
+        # Every counterpart read went through the cohort pager (the Created flat search does not use one).
+        self.assertEqual(pager_reads, [payload['jql'] for payload, _ in search.counterpart_calls()])
+        self.assertEqual((data['meta']['lineage']['valid'], data['meta']['lineage']['incomplete'],
+                          data['meta']['lineage']['counterpartPages']), (200, 100, 5))
         self.assertEqual(len(data['issues']), 300)
         with patch.object(jira_server, 'LINEAGE_MAX_COUNTERPARTS', 1000):
             search = legacy_created(*rows, counterpart_reply=lambda keys: [])
@@ -490,7 +502,7 @@ class CohortLineageTests(CohortLineageBase):
         self.assertEqual(search.counterpart_calls(), [])
 
     def test_counterpart_batch_400_bisected_once_then_incomplete(self):
-        rows = [cohort_issue(f'LEG-E{n}', LEG_EPIC, created='2026-10-05', links=[to_delivery(f'DLV-I{n}')])
+        rows = [cohort_issue(f'LEG-E{n}', LEG_EPIC, created='2026-10-05', status='To Do', links=[to_delivery(f'DLV-I{n}')])
                 for n in (1, 2, 3)]
         heads = [cohort_issue(f'DLV-I{n}', DLV_INITIATIVE, created='2027-01-10', status='To Do',
                               links=[to_legacy(f'LEG-E{n}', inward=True)]) for n in (1, 2, 3)]
@@ -537,9 +549,85 @@ class CohortLineageTests(CohortLineageBase):
                 {'field': 'status', 'toString': 'Done'}, {'field': 'status', 'toString': 'Killed'}]}]}})
         with patch.object(jira_server, 'current_jira_get', side_effect=get), \
                 patch.object(jira_server, 'EPIC_COHORT_ENRICH_MAX_ISSUES', 3):
-            self.created(legacy_created(*rows, counterparts=heads))
+            data = self.created(legacy_created(*rows, counterparts=heads))
         self.assertEqual(len(changelog), 3)
         self.assertEqual(sum('DLV-I' in path for path in changelog), 1)
+        # The head whose changelog read did not fit the budget has no terminal date: incomplete, not merged.
+        enriched = next(path for path in changelog if 'DLV-I' in path).rsplit('/', 1)[-1]
+        rows = self.rows(data)
+        annotated = {key for key, row in rows.items() if 'lineage' in row}
+        self.assertEqual(annotated, {'LEG-E' + enriched.rsplit('I', 1)[-1]})
+        self.assertEqual(rows[annotated.pop()]['lineage']['endDate'], '2027-02-01')
+        self.assertEqual((data['meta']['lineage']['valid'], data['meta']['lineage']['incomplete']), (1, 1))
+
+    def test_terminal_member_without_terminal_date_is_incomplete(self):
+        # D-L3 rule 3 needs the Done source's date: a Killed head with an undated Done source never merges.
+        source = cohort_issue('LEG-E1', LEG_EPIC, created='2026-10-05', status='Done', links=[to_delivery('DLV-I1')])
+        head = cohort_issue('DLV-I1', DLV_INITIATIVE, created='2027-01-10', status='Killed', resolved='2027-03-01',
+                            links=[to_legacy('LEG-E1', inward=True)])
+        data = self.created(legacy_created(source, counterparts=[head]))
+        self.assertNotIn('lineage', self.rows(data)['LEG-E1'])
+        self.assertEqual((data['meta']['lineage']['valid'], data['meta']['lineage']['incomplete']), (0, 1))
+
+    def test_counterpart_transport_errors_mark_incomplete_not_500(self):
+        import requests
+        search = legacy_created(LEG_E1_OPEN_HEAD, counterpart_reply=Mock(side_effect=requests.ConnectionError('down')))
+        data = self.created(search)
+        self.assertEqual(list(self.rows(data)), ['LEG-E1'])
+        self.assertNotIn('lineage', self.rows(data)['LEG-E1'])
+        self.assertEqual(data['meta']['lineage']['incomplete'], 1)
+        undated = cohort_issue('DLV-I1', DLV_INITIATIVE, created='2027-01-10', status='Done',
+                               links=[to_legacy('LEG-E1', inward=True)])
+
+        def get(path, **kwargs):
+            raise requests.Timeout('slow')
+        with patch.object(jira_server, 'current_jira_get', side_effect=get):
+            data = self.created(legacy_created(LEG_E1_OPEN_HEAD, counterparts=[undated]))
+        self.assertEqual(list(self.rows(data)), ['LEG-E1'])
+        self.assertNotIn('lineage', self.rows(data)['LEG-E1'])
+        self.assertEqual(data['meta']['lineage']['incomplete'], 1)
+
+    def test_counterpart_auth_error_keeps_the_401(self):
+        from backend.auth.jira_auth import AuthError
+        search = legacy_created(LEG_E1_OPEN_HEAD, counterpart_reply=Mock(side_effect=AuthError('expired')))
+        body = self.cohort(search, {'startQuarter': '2026Q4', 'endQuarter': '2026Q4', 'components': ['Comp A']},
+                           status=401)
+        self.assertEqual(body['error'], 'auth_required')
+
+    def test_second_hop_reads_other_legacy_source_and_consolidates(self):
+        head = cohort_issue('DLV-I1', DLV_INITIATIVE, created='2027-01-10', status='Done', resolved='2027-03-01',
+                            links=[to_legacy('LEG-E1', inward=True), to_legacy('LEG-E2', inward=True)])
+        other = cohort_issue('LEG-E2', LEG_EPIC, created='2026-04-01', status='Incomplete', resolved='2026-09-01',
+                             links=[to_delivery('DLV-I1')])
+        search = legacy_created(LEG_E1_OPEN_HEAD, counterparts=[head, other])
+        data = self.created(search)
+        self.assertEqual([counterpart_keys(p['jql']) for p, _ in search.counterpart_calls()], [['DLV-I1'], ['LEG-E2']])
+        lineage = self.rows(data)['LEG-E1']['lineage']
+        self.assertEqual((lineage['headKey'], lineage['sourceKeys'], lineage['startDate']),
+                         ('DLV-I1', ['LEG-E1', 'LEG-E2'], '2026-04-01'))
+        self.assertEqual({m['key']: m['inFetchedSet'] for m in lineage['members']},
+                         {'DLV-I1': False, 'LEG-E1': True, 'LEG-E2': False})
+        self.assertEqual(list(self.rows(data)), ['LEG-E1'])
+        self.assertEqual(data['meta']['lineage']['counterpartPages'], 2)
+
+    def test_ambiguous_counted_and_unread(self):
+        row = cohort_issue('LEG-E1', LEG_EPIC, created='2026-10-05', links=[to_delivery('DLV-I1'), to_delivery('DLV-I2')])
+        search = legacy_created(row, counterparts=[DLV_I1_LATE])
+        data = self.created(search)
+        self.assertNotIn('lineage', self.rows(data)['LEG-E1'])
+        self.assertEqual((data['meta']['lineage']['ambiguous'], data['meta']['lineage']['valid']), (1, 0))
+        self.assertEqual(search.counterpart_calls(), [])
+
+    def test_link_stub_without_id_is_incomplete_and_not_read(self):
+        stub_without_id = {'id': '1', 'type': {'name': 'Relates'}, 'outwardIssue': {
+            'key': 'DLV-I1', 'fields': {'summary': 'Summary DLV-I1', 'status': {'name': 'Done'},
+                                        'issuetype': dict(DLV_INITIATIVE)}}}
+        row = cohort_issue('LEG-E1', LEG_EPIC, created='2026-10-05', links=[stub_without_id])
+        search = legacy_created(row, counterparts=[DLV_I1_LATE])
+        data = self.created(search)
+        self.assertNotIn('lineage', self.rows(data)['LEG-E1'])
+        self.assertEqual(data['meta']['lineage']['incomplete'], 1)
+        self.assertEqual(search.counterpart_calls(), [])
 
     def test_counterpart_never_admitted_as_row_and_scope_not_widened(self):
         extra = cohort_issue('DLV-I9', DLV_INITIATIVE, created='2026-10-10', status='Done', resolved='2026-11-01')
@@ -603,6 +691,68 @@ class CohortLineageTests(CohortLineageBase):
         self.assertEqual(search.counterpart_calls(), [])
         self.assertNotIn('lineage', json.dumps(data))
         self.assertNotIn('lineage', json.dumps(body))
+
+
+class CohortLineageTeamFieldTests(CohortLineageBase):
+    """Team is one field for every configuration: a DELIVERY ``own`` Team mapping is stored as Legacy's.
+
+    So the two sides can never map Team differently, and the request's Team field is each counterpart's.
+    """
+
+    def seed_lineage(self):
+        def mutate(bundle):
+            legacy, delivery = bundle['configurations']
+            legacy['scope']['projects'] = [{'key': 'LEG', 'type': 'product'}, {'key': 'LEGB', 'type': 'tech'}]
+            legacy['scope']['boardId'] = '7001'
+            delivery['scope']['projects'] = [{'key': 'DLV', 'type': 'other'}]
+            delivery['hierarchy'].update(planningIssueTypeId='10002', parentIssueTypeId='10001')
+            for name in ('sprint', 'storyPoints'):
+                delivery['fields'][name] = {'fieldId': f'customfield_2{len(name)}', 'fieldName': name}
+            legacy['fields']['team'] = {'fieldId': 'customfield_701', 'fieldName': 'Legacy team'}
+            delivery['fields']['team'] = {'fieldId': 'customfield_702', 'fieldName': 'Delivery team', 'mode': 'own'}
+        return self.seed(mutate=mutate)
+
+    def test_counterpart_team_uses_the_one_shared_team_field(self):
+        from backend.services import planning_work, work_structure as ws
+        entries = self.entries()
+        self.assertEqual({planning_work.WorkRoles(ws._context_for(ws.effective_entry(entries, entry), '')).team_field_id
+                          for entry in entries}, {'customfield_701'})
+        head = cohort_issue('DLV-I1', DLV_INITIATIVE, created='2027-01-10', status='Done', resolved='2027-03-01',
+                            links=[to_legacy('LEG-E1', inward=True)])
+        head['fields']['customfield_701'] = {'id': 'team-d', 'name': 'Delivery Team'}
+        head['fields']['customfield_702'] = {'id': 'wrong', 'name': 'Wrong team'}
+        search = legacy_created(LEG_E1_OPEN_HEAD, counterparts=[head])
+        data = self.created(search)
+        (payload, _), = search.counterpart_calls()
+        self.assertIn('customfield_701', payload['fields'])
+        self.assertNotIn('customfield_702', payload['fields'])
+        team = self.rows(data)['LEG-E1']['lineage']['head']['team']
+        self.assertIn('team-d', json.dumps(team))
+        self.assertNotIn('wrong', json.dumps(team))
+
+
+class CohortLineageOverlapTests(CohortLineageBase):
+    def seed_lineage(self):
+        def mutate(bundle):
+            legacy, delivery = bundle['configurations']
+            # DELIVERY has one project; listing it in the Legacy scope too makes it overlapping.
+            legacy['scope']['projects'] = [{'key': 'LEG', 'type': 'product'}, {'key': 'DLV', 'type': 'tech'}]
+            legacy['scope']['boardId'] = '7001'
+            delivery['scope']['projects'] = [{'key': 'DLV', 'type': 'other'}]
+            delivery['hierarchy'].update(planningIssueTypeId='10002', parentIssueTypeId='10001')
+            for name in ('sprint', 'storyPoints', 'team'):
+                delivery['fields'][name] = {'fieldId': f'customfield_2{len(name)}', 'fieldName': name}
+            legacy['fields']['team'] = dict(delivery['fields']['team'])
+            delivery['fields']['team'] = {'fieldId': '', 'fieldName': '', 'mode': 'shared'}
+        return self.seed(mutate=mutate)
+
+    def test_overlapping_project_link_skipped_and_counted(self):
+        row = cohort_issue('LEG-E1', LEG_EPIC, created='2026-10-05', links=[to_delivery('DLV-I1')])
+        search = legacy_created(row)
+        data = self.created(search)
+        self.assertNotIn('lineage', self.rows(data)['LEG-E1'])
+        self.assertEqual(data['meta']['lineage']['overlapSkipped'], 1)
+        self.assertEqual(search.counterpart_calls(), [])
 
 
 class CohortLineageNoRequestContextTests(WorkStructureRouteBase):

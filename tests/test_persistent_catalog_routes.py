@@ -1095,10 +1095,11 @@ class PersistentCatalogRouteTests(unittest.TestCase):
             isolated_payload = {'issues': [{
                 'fields': {'customfield_10001': {'id': 'isolated', 'name': 'Isolated'}},
             }], 'isLast': True}
+            # The isolated workspace is read on a deployment configured for its own site.
             with patch.object(
                 jira_server, 'current_jira_search',
                 return_value=self._response(200, isolated_payload),
-            ):
+            ), patch.object(jira_server, 'JIRA_URL', 'https://isolated.example.test'):
                 isolated = client_c.get('/api/teams?sprint=101&all=true')
         self.assertEqual(owner.status_code, 200)
         self.assertEqual(shared.status_code, 200, shared.get_data(as_text=True))

@@ -246,17 +246,19 @@ class PromotedTasksTests(WorkStructureRouteBase):
         response = self.run_tasks({'quarter': '2027Q1', 'sprint': '5', 'purpose': 'alerts', 'teamLabels': 'alias'}, search)
         self.assertEqual((response.status_code, response.get_json()['error']), (422, 'alert_scope_too_large'))
 
-    def test_initiative_discovery_without_team_aliases_lists_no_initiatives(self):
+    def test_initiative_discovery_without_team_aliases_is_scoped_by_department_teams(self):
         search = FakeSearch(
             (r'issuetype = 10002', [epic_row('PLAN-1', parent='PLAN-I1', sprint=5, team='t1')]),
-            (r'issuetype = 10001', [initiative_row('PLAN-I1', labels=('alias',))]),
+            (r'issuetype = 10001', [initiative_row('PLAN-I1')]),
             (r'issueKey in', [initiative_row('PLAN-I1')]),
         )
         response = self.run_tasks({'quarter': '2027Q1', 'sprint': '5', 'purpose': 'alerts', 'teamIds': 't1'}, search)
         self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
-        # No alias scopes the Department: a status-only query would list every open Initiative of the project.
-        self.assertEqual([jql for jql in search.calls if 'issuetype = 10001' in jql and 'status not in' in jql], [])
-        self.assertEqual(response.get_json()['epicsInScope'], [])
+        discovery = [jql for jql in search.calls if 'issuetype = 10001' in jql and 'status not in' in jql]
+        self.assertEqual(len(discovery), 1, search.calls)
+        self.assertIn('"Team[Team]" = "t1"', discovery[0])
+        self.assertNotIn('labels =', discovery[0])
+        self.assertEqual({epic['key'] for epic in response.get_json()['epicsInScope']}, {'PLAN-I1'})
 
     def test_epic_refresh_gate_accepts_a_viewed_quarter_instead_of_a_product_tech_lane(self):
         from backend.services import epic_refresh

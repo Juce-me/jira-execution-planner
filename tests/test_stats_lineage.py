@@ -426,6 +426,8 @@ TOUCHED_JIRA_SERVER_FUNCTIONS = (
     '_cohort_range_fetch', 'get_epic_cohort_stats', '_build_excluded_capacity_stats_source_fields',
     'build_excluded_capacity_issue_payload', 'fetch_cached_excluded_capacity_epic_summaries',
     'excluded_capacity_epic_summary_cache_key', 'fetch_excluded_capacity_stats_source',
+    'cohort_lineage_scope', 'annotate_cohort_lineage', '_read_lineage_counterparts', '_cohort_lineage_groups',
+    '_cohort_lineage_shape',
 )
 ALLOWED_STDLIB = {'__future__', 'collections', 'dataclasses', 'datetime', 're', 'typing'}
 ALLOWED_BACKEND = {'backend.services.planning_work', 'backend.services.work_structure'}

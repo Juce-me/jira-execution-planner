@@ -210,6 +210,10 @@ EPIC_COHORT_ENRICH_MAX_ISSUES = int(os.getenv('EPIC_COHORT_ENRICH_MAX_ISSUES', '
 EPIC_COHORT_ENRICH_WORKERS = int(os.getenv('EPIC_COHORT_ENRICH_WORKERS', '4'))
 EPIC_COHORT_ENRICH_TIMEOUT_SECONDS = float(os.getenv('EPIC_COHORT_ENRICH_TIMEOUT_SECONDS', '10'))
 EPIC_COHORT_ADHOC_MAX_EPICS = int(os.getenv('EPIC_COHORT_ADHOC_MAX_EPICS', '200'))
+# Lead Times lineage counterpart reads (plan EXEC-stats-lineage-migration, performance gates).
+LINEAGE_MAX_COUNTERPARTS = 200
+LINEAGE_MAX_PAGES = 6
+LINEAGE_COHORT_FIELDS = ('issuetype', 'issuelinks')
 PROJECT_TRACK_PHASE_MAX_EPICS = int(os.getenv('PROJECT_TRACK_PHASE_MAX_EPICS', '200'))
 PROJECT_TRACK_PHASE_WORKERS = int(os.getenv('PROJECT_TRACK_PHASE_WORKERS', '4'))
 PROJECT_TRACK_PHASE_TIMEOUT_SECONDS = float(os.getenv('PROJECT_TRACK_PHASE_TIMEOUT_SECONDS', '10'))
@@ -2761,13 +2765,18 @@ def build_tasks_cache_key(sprint, group_id, project_filter, team_ids, team_label
     return f"tasks:{digest}"
 
 
+def stats_lineage_links_enabled():
+    """Temporary ``STATS_LINEAGE_LINKS`` switch (default on) for the lineage latency comparison; removed after it."""
+    return os.getenv('STATS_LINEAGE_LINKS', 'true').strip().lower() not in ('0', 'false', 'no', 'off')
+
+
 def tasks_lineage_scope(work_request, lightweight=False):
     """``(LineageRoles, side, cache segment)`` when Catch Up shows related items (D-L6), else None.
 
     Built from the stored entries the request was admitted with; unpromoted requests (no request) and
     workspaces without both a Legacy and a DELIVERY entry keep their fields, keys and bodies unchanged.
     """
-    if work_request is None or lightweight:
+    if work_request is None or lightweight or not stats_lineage_links_enabled():
         return None
     entries = list(work_request.entries)
     roles = _stats_lineage.LineageRoles.from_entries(entries)
@@ -5598,11 +5607,13 @@ def _cohort_fetch_terminal_date_from_changelog(issue_key, target_status, headers
     return issue_key, resolved, None
 
 
-def _normalize_cohort_issues(all_issues, headers, team_field_id, ad_hoc_key_set, context, warnings, *, today, truncated=False, full_changelog=False):
+def _normalize_cohort_issues(all_issues, headers, team_field_id, ad_hoc_key_set, context, warnings, *, today, truncated=False, full_changelog=False, enrich_limit=None, enrich_reads=None):
     """Enrich terminal dates from the changelog and normalize Jira Epics for the cohort views.
 
     ``truncated`` is the flag accumulated by the caller (page cap); the returned flag is that value OR anything
-    the enrichment sets, so a page-cap truncation is never overwritten.
+    the enrichment sets, so a page-cap truncation is never overwritten.  ``enrich_limit`` replaces the
+    per-call ``EPIC_COHORT_ENRICH_MAX_ISSUES`` cap (lineage counterparts get what the request has left) and
+    ``enrich_reads`` (a one-item list) accumulates the changelog reads this call submits.
     """
     terminal_candidates = []
     for issue in all_issues:
@@ -5616,7 +5627,7 @@ def _normalize_cohort_issues(all_issues, headers, team_field_id, ad_hoc_key_set,
 
     resolved_terminal_dates = {}
     if terminal_candidates:
-        max_targets = max(1, int(EPIC_COHORT_ENRICH_MAX_ISSUES))
+        max_targets = max(1, int(EPIC_COHORT_ENRICH_MAX_ISSUES)) if enrich_limit is None else max(0, int(enrich_limit))
         workers = max(1, int(EPIC_COHORT_ENRICH_WORKERS))
         timeout_budget = max(1.0, float(EPIC_COHORT_ENRICH_TIMEOUT_SECONDS))
         if len(terminal_candidates) > max_targets:
@@ -5632,6 +5643,8 @@ def _normalize_cohort_issues(all_issues, headers, team_field_id, ad_hoc_key_set,
                     continue
                 future = pool.submit(_cohort_fetch_terminal_date_from_changelog, issue_key, status_name, headers, context, full_changelog=full_changelog)
                 future_map[future] = issue_key
+            if enrich_reads is not None:
+                enrich_reads[0] += len(future_map)
             try:
                 for future in as_completed(future_map, timeout=timeout_budget):
                     issue_key, resolved_date, warning = future.result()
@@ -5754,7 +5767,7 @@ def _cohort_leaf_scope_builder(roles, scoped_team_ids, scoped_components, *, uni
     return name, lambda batch: epic_cohort_closed.build_leaf_scope_jql(project_clause, planning, clause_for(batch))
 
 
-def fetch_epic_cohort_data(start_date, end_date, headers, team_field_id, team_ids=None, component_names=None, context=None, ad_hoc_capacity_epics=None, roles=None):
+def fetch_epic_cohort_data(start_date, end_date, headers, team_field_id, team_ids=None, component_names=None, context=None, ad_hoc_capacity_epics=None, roles=None, lineage=None):
     scoped_projects = _cohort_project_scope(roles)
     if not scoped_projects:
         return {
@@ -5793,6 +5806,8 @@ def fetch_epic_cohort_data(start_date, end_date, headers, team_field_id, team_id
     fields = ['summary', 'created', 'status', 'resolutiondate', 'assignee', 'project']
     if team_field_id and team_field_id not in fields:
         fields.append(team_field_id)
+    if lineage is not None:
+        fields.extend(LINEAGE_COHORT_FIELDS)
 
     warnings = []
     all_issues = []
@@ -5812,7 +5827,7 @@ def fetch_epic_cohort_data(start_date, end_date, headers, team_field_id, team_id
             if next_page_token:
                 payload['nextPageToken'] = next_page_token
 
-            response = jira_search_request(payload)
+            response = jira_search_request(payload, **({'context': context} if lineage is not None else {}))
             if response.status_code != 200:
                 return response
             data = response.json() or {}
@@ -5856,8 +5871,10 @@ def fetch_epic_cohort_data(start_date, end_date, headers, team_field_id, team_id
 
     normalized_issues, truncated = _normalize_cohort_issues(
         all_issues, headers, team_field_id, ad_hoc_key_set, context, warnings,
-        today=date.today(), truncated=truncated,
+        today=date.today(), truncated=truncated, enrich_reads=lineage.enrich_reads if lineage is not None else None,
     )
+    if lineage is not None:
+        lineage.collect(all_issues, normalized_issues)
 
     payload = {
         'range': {
@@ -5874,7 +5891,7 @@ def fetch_epic_cohort_data(start_date, end_date, headers, team_field_id, team_id
     return payload, None
 
 
-def fetch_closed_epic_cohort_data(mode, start_date, end_date, headers, team_field_id, team_ids=None, component_names=None, context=None, ad_hoc_capacity_epics=None, roles=None):
+def fetch_closed_epic_cohort_data(mode, start_date, end_date, headers, team_field_id, team_ids=None, component_names=None, context=None, ad_hoc_capacity_epics=None, roles=None, lineage=None):
     """Closed-mode counterpart of fetch_epic_cohort_data; see backend/services/epic_cohort_closed.py."""
     ceiling = epic_cohort_closed.LAST_N_WINDOW
 
@@ -5908,6 +5925,8 @@ def fetch_closed_epic_cohort_data(mode, start_date, end_date, headers, team_fiel
     fields = ['summary', 'created', 'status', 'resolutiondate', 'assignee', 'project']
     if team_field_id and team_field_id not in fields:
         fields.append(team_field_id)
+    if lineage is not None:
+        fields.extend(LINEAGE_COHORT_FIELDS)
 
     def make_pair(batch, since):
         if through_leaves:
@@ -5924,9 +5943,12 @@ def fetch_closed_epic_cohort_data(mode, start_date, end_date, headers, team_fiel
     search_pages = _make_cohort_pager(fields, context, warnings)
 
     def normalize(rows):
-        return _normalize_cohort_issues(
+        issues, truncated = _normalize_cohort_issues(
             rows, headers, team_field_id, ad_hoc_key_set, context, warnings,
-            today=date.today(), full_changelog=True)
+            today=date.today(), full_changelog=True, enrich_reads=lineage.enrich_reads if lineage is not None else None)
+        if lineage is not None:
+            lineage.collect(rows, issues)
+        return issues, truncated
 
     try:
         leaf_capped = False
@@ -6652,7 +6674,7 @@ def get_burnout_stats():
         return jsonify(payload), status
 
 
-def _cohort_range_fetch(mode, parsed, segments, team_ids, component_names, ad_hoc_epics, auth_context):
+def _cohort_range_fetch(mode, parsed, segments, team_ids, component_names, ad_hoc_epics, auth_context, lineage=None):
     """Run one fetch per configuration segment of a mixed-era range and merge them.
 
     Returns ``(payload, error_response, first_error_code)``; segments whose configuration is incomplete
@@ -6675,11 +6697,12 @@ def _cohort_range_fetch(mode, parsed, segments, team_ids, component_names, ad_ho
         if mode == 'created':
             seg_payload, error_response = fetch_epic_cohort_data(
                 seg_start, seg_end, None, roles.team_field_id, team_ids=team_ids, component_names=component_names,
-                context=auth_context, ad_hoc_capacity_epics=ad_hoc_epics, roles=roles)
+                context=auth_context, ad_hoc_capacity_epics=ad_hoc_epics, roles=roles, lineage=lineage)
         else:
             seg_payload, error_response = fetch_closed_epic_cohort_data(
                 mode, seg_start, seg_end, None, roles.team_field_id, team_ids=team_ids,
-                component_names=component_names, context=auth_context, ad_hoc_capacity_epics=ad_hoc_epics, roles=roles)
+                component_names=component_names, context=auth_context, ad_hoc_capacity_epics=ad_hoc_epics, roles=roles,
+                lineage=lineage)
         if error_response is not None:
             return None, error_response, None
         if merged is None:
@@ -6694,6 +6717,181 @@ def _cohort_range_fetch(mode, parsed, segments, team_ids, component_names, ad_ho
     if unavailable:
         merged['meta']['unavailablePeriods'] = unavailable
     return merged, None, None
+
+
+class CohortLineage:
+    """Request-local lineage state of one Lead Times request (plan EXEC-stats-lineage-migration, D-L2..D-L4).
+
+    ``read`` maps each read parent's key to ``(raw issue, normalized row)``: the raw ``issuelinks`` stay here and
+    never reach the response.  ``enrich_reads`` counts changelog reads so counterparts get the remaining budget.
+    """
+
+    def __init__(self, roles):
+        self.roles = roles
+        self.read = {}
+        self.enrich_reads = [0]
+
+    def collect(self, raw_issues, normalized_rows):
+        by_key = {row['key']: row for row in normalized_rows}
+        for issue in raw_issues:
+            key = str(issue.get('key') or '').strip()
+            if key in by_key:
+                self.read.setdefault(key, (issue, by_key[key]))
+
+
+def cohort_lineage_scope(entries):
+    """``CohortLineage`` for a promoted request with a Legacy and a DELIVERY entry, else None (unchanged reads)."""
+    if entries is None or not stats_lineage_links_enabled():
+        return None
+    roles = _stats_lineage.LineageRoles.from_entries(entries)
+    return CohortLineage(roles) if roles is not None else None
+
+
+def _lineage_issue_side(issue, roles):
+    project = ((issue.get('fields') or {}).get('project') or {}).get('key') or str(issue.get('key') or '').rsplit('-', 1)[0]
+    return roles.side_of(project)
+
+
+def _lineage_aliased(issue, aliases):
+    """``issue`` with link ends of moved counterparts re-keyed to the key Jira returned for their id."""
+    links = (issue.get('fields') or {}).get('issuelinks') or []
+    if not aliases or not links:
+        return issue
+
+    def rekey(link):
+        link = dict(link)
+        for side in ('inwardIssue', 'outwardIssue'):
+            end = link.get(side)
+            if isinstance(end, dict) and end.get('key') in aliases:
+                link[side] = {**end, 'key': aliases[end['key']]}
+        return link
+    return {**issue, 'fields': {**issue['fields'], 'issuelinks': [rekey(link) for link in links]}}
+
+
+def _cohort_lineage_groups(lineage, aliases, row_keys):
+    """``(groups touching a returned row, overlap-skipped count)`` over every parent read so far."""
+    issues = [_lineage_aliased(raw, aliases) for raw, _row in lineage.read.values()]
+    result = _stats_lineage.group_lineages(issues, level='parent', roles=lineage.roles)
+    states = (_stats_lineage.STATE_VALID, _stats_lineage.STATE_AMBIGUOUS, _stats_lineage.STATE_INCOMPLETE)
+    groups = [group for state in states for group in result[state]
+              if any(key in row_keys for key in group['member_keys'])]
+    return groups, result['overlap_skipped']
+
+
+def _read_lineage_counterparts(keys, ids, lineage, search_pages, budget, fields):
+    """Raw counterparts for ``keys`` by bounded ``key in`` batches (MRT031), matched to their links by Jira id.
+
+    Never raises for a Jira or scope failure: unread keys simply stay unread, which marks their groups
+    incomplete.  A ``400`` batch (an unreadable or deleted key) is retried once per request as two halves.
+    """
+    projects = sorted(lineage.roles.projects(_stats_lineage.LEGACY) | lineage.roles.projects(_stats_lineage.DELIVERY))
+    project_clause = ', '.join(f'"{_escape_jql_literal(project)}"' for project in projects)
+
+    def pair(batch, _since):
+        keys_clause = ','.join(f'"{_escape_jql_literal(key)}"' for key in batch)
+        return {'read': f'key in ({keys_clause}) AND project in ({project_clause})'}
+
+    try:
+        queue = [list(batch) for batch in epic_cohort_closed.key_batches(keys, pair, fields)]
+    except epic_cohort_closed.EpicCohortScopeError:
+        return {}
+    found = []
+    while queue and budget['pages'] < LINEAGE_MAX_PAGES:
+        batch = queue.pop(0)
+        budget['pages'] += 1
+        try:
+            rows, _stop = search_pages(pair(batch, None)['read'], stop_when=lambda _rows: True)
+        except epic_cohort_closed.EpicCohortSearchError as exc:
+            if getattr(exc.response, 'status_code', None) == 400 and not budget['bisected'] and len(batch) > 1:
+                budget['bisected'] = True
+                middle = len(batch) // 2
+                queue[0:0] = [batch[:middle], batch[middle:]]
+            continue
+        found.extend(rows)
+    stub_by_id = {str(ids[key]): key for key in keys if ids.get(key)}
+    matched = {}
+    for issue in found:
+        stub_key = stub_by_id.get(str(issue.get('id') or ''))
+        if stub_key is not None:
+            matched[stub_key] = issue
+    return matched
+
+
+def _cohort_lineage_shape(group, lineage, row_keys):
+    """Cohort ``lineage`` object of a valid group whose members were all read, else None."""
+    if any(key not in lineage.read for key in group['member_keys']):
+        return None
+    rows = {key: {**lineage.read[key][1], 'inFetchedSet': key in row_keys} for key in group['member_keys']}
+    summary = _stats_lineage.lineage_summary(group, rows, today=date.today(), period_of=assign_to_period)
+    shape = _stats_lineage.compact_lineage(group, surface='cohort')
+    if summary is None or shape is None:
+        return None
+    head = lineage.read[group['head_key']][1]
+    return {**shape, **summary, 'head': {name: head.get(name) for name in ('summary', 'team', 'assignee', 'jiraStatus')}}
+
+
+def annotate_cohort_lineage(payload, lineage, *, context, team_field_id, ad_hoc_key_set, full_changelog):
+    """Annotate merged Lead Times rows with their lineage (D-L2/D-L3) and set ``meta.lineage``.
+
+    Counterparts outside the fetched set are read with the explicit ``context`` through a cohort pager, at most
+    two hops, ``LINEAGE_MAX_COUNTERPARTS`` keys and ``LINEAGE_MAX_PAGES`` pages; they are never added as rows.
+    Over a cap or after a failed read the affected groups are incomplete and nothing merges.
+    """
+    rows = payload['issues']
+    row_keys = {row['key'] for row in rows}
+    fields = ['summary', 'created', 'status', 'resolutiondate', 'assignee', 'project']
+    if team_field_id and team_field_id not in fields:
+        fields.append(team_field_id)
+    fields.extend(LINEAGE_COHORT_FIELDS)
+    search_pages = _make_cohort_pager(fields, context, [])
+    aliases, requested, budget = {}, set(), {'pages': 0, 'bisected': False}
+    for _hop in range(2):
+        groups, _overlap = _cohort_lineage_groups(lineage, aliases, row_keys)
+        wanted = sorted({key for group in groups if group['state'] != _stats_lineage.STATE_AMBIGUOUS
+                         for key in group['unread_keys'] + group['unread_heads']} - requested)
+        take = wanted[:max(0, LINEAGE_MAX_COUNTERPARTS - len(requested))]
+        requested.update(wanted)
+        if not take:
+            break
+        ids = {}
+        for raw, _row in lineage.read.values():
+            side = _lineage_issue_side(raw, lineage.roles)
+            if side in (_stats_lineage.LEGACY, _stats_lineage.DELIVERY):
+                for end in _stats_lineage.lineage_links(raw, level='parent', side=side, roles=lineage.roles):
+                    ids.setdefault(end.key, end.id)
+        matched = _read_lineage_counterparts(take, ids, lineage, search_pages, budget, fields)
+        fresh = {stub: issue for stub, issue in matched.items()
+                 if str(issue.get('key') or '').strip() and str(issue.get('key')).strip() not in lineage.read}
+        if not fresh:
+            continue
+        normalized, _truncated = _normalize_cohort_issues(
+            list(fresh.values()), None, team_field_id, ad_hoc_key_set, context, [], today=date.today(),
+            full_changelog=full_changelog,
+            enrich_limit=max(0, int(EPIC_COHORT_ENRICH_MAX_ISSUES) - lineage.enrich_reads[0]),
+            enrich_reads=lineage.enrich_reads)
+        lineage.collect(fresh.values(), normalized)
+        for stub, issue in fresh.items():
+            if str(issue.get('key')).strip() != stub:
+                aliases[stub] = str(issue.get('key')).strip()
+
+    groups, overlap = _cohort_lineage_groups(lineage, aliases, row_keys)
+    counts = {'valid': 0, 'ambiguous': 0, 'incomplete': 0}
+    by_key = {row['key']: row for row in rows}
+    for group in groups:
+        if group['state'] == _stats_lineage.STATE_AMBIGUOUS:
+            counts['ambiguous'] += 1
+            continue
+        shape = (_cohort_lineage_shape(group, lineage, row_keys)
+                 if group['state'] == _stats_lineage.STATE_VALID and group['head_read'] else None)
+        if shape is None:
+            counts['incomplete'] += 1
+            continue
+        counts['valid'] += 1
+        for key in group['member_keys']:
+            if key in by_key:
+                by_key[key]['lineage'] = shape
+    payload['meta']['lineage'] = {'computed': True, 'leafComputed': False, **counts, 'overlapSkipped': overlap,
+                                  'counterpartPages': budget['pages']}
 
 
 def get_epic_cohort_stats():
@@ -6728,6 +6926,10 @@ def get_epic_cohort_stats():
             return work_error
         cache_configuration = segments
     roles = work_request.roles if work_request is not None else None
+    admitted = [work_request] if work_request is not None else [
+        item['request'] for item in segments or () if item['request'] is not None]
+    # Lineage roles come from the entries the request was admitted with (no further snapshot read).
+    lineage = cohort_lineage_scope(admitted[0].entries if admitted else None)
     if segments is not None:
         scoped_projects = sorted({key for item in segments if item['request'] is not None
                                   for key in item['request'].roles.project_keys})
@@ -6755,7 +6957,7 @@ def get_epic_cohort_stats():
     try:
         if segments is not None:
             cohort_payload, error_response, unavailable_code = _cohort_range_fetch(
-                mode, parsed, segments, team_ids, component_names, ad_hoc_epics, auth_context)
+                mode, parsed, segments, team_ids, component_names, ad_hoc_epics, auth_context, lineage=lineage)
             if unavailable_code is not None:
                 return work_error_json(WorkConfigError(unavailable_code))
         elif mode == 'created':
@@ -6787,12 +6989,18 @@ def get_epic_cohort_stats():
                 context=auth_context,
                 ad_hoc_capacity_epics=ad_hoc_epics,
                 roles=roles,
+                lineage=lineage,
             )
         if error_response is not None:
             return jsonify({
                 'error': 'Failed to fetch epic cohort stats',
                 'details': error_response.text
             }), error_response.status_code
+        if lineage is not None and cohort_payload is not None:
+            # After the segments merge, so a pair split across configurations is one lineage.
+            annotate_cohort_lineage(cohort_payload, lineage, context=auth_context,
+                                    team_field_id=admitted[0].roles.team_field_id,
+                                    ad_hoc_key_set=set(ad_hoc_epics), full_changelog=mode != 'created')
     except epic_cohort_closed.EpicCohortScopeError:
         return jsonify({'error': 'Component scope too large for Lead Times'}), 400
     except WorkConfigError as error:

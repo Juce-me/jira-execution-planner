@@ -266,6 +266,407 @@ class UnpromotedTasksTests(WorkStructureRouteBase):
         self.assertEqual(original(*call.args, **call.kwargs), f"tasks:{hashlib.sha1(raw.encode('utf-8')).hexdigest()[:12]}")
 
 
+LEGACY_SELECTORS = {'quarter': '2026Q4', 'configurationId': 'legacy', 'configurationRevision': 1}
+DELIVERY_SELECTORS = {'quarter': '2027Q1', 'configurationId': 'delivery', 'configurationRevision': 1}
+
+
+def cohort_issue(key, issue_type, *, created, status='Done', resolved=None, links=(), issue_id=None):
+    """A raw Jira cohort parent (Legacy Epic or DELIVERY Initiative) with its own ``issuelinks``."""
+    return {'id': issue_id or f'id-{key}', 'key': key, 'fields': {
+        'summary': f'Row {key}', 'created': f'{created}T10:00:00.000+0000', 'status': {'name': status},
+        'resolutiondate': f'{resolved}T10:00:00.000+0000' if resolved else None, 'assignee': None,
+        'project': {'key': key.rsplit('-', 1)[0]}, 'issuetype': dict(issue_type), 'issuelinks': list(links)}}
+
+
+def leaf(key, parent):
+    return {'key': key, 'fields': {'parent': {'key': parent}}}
+
+
+def counterpart_keys(jql):
+    """Keys of a lineage counterpart read (``key in (...)`` first), else None."""
+    match = re.match(r'^key in \(([^)]*)\)', jql)
+    return [item.strip('"') for item in match.group(1).split(',')] if match else None
+
+
+class CohortSearch:
+    """Scripted cohort search. ``counterparts`` answers ``key in`` reads by key; ``fail`` maps a key to a status."""
+
+    def __init__(self, *responders, counterparts=(), fail=None, counterpart_reply=None):
+        self.responders = list(responders)
+        self.counterparts = {issue['key']: issue for issue in counterparts}
+        self.fail = dict(fail or {})
+        self.counterpart_reply = counterpart_reply
+        self.calls = []
+
+    def __call__(self, payload, *args, **kwargs):
+        self.calls.append((payload, kwargs))
+        keys = counterpart_keys(payload['jql'])
+        if keys is not None:
+            statuses = [self.fail[key] for key in keys if key in self.fail]
+            if statuses:
+                return jira_response(statuses[0], {'errorMessages': ['synthetic']}, text='synthetic')
+            if self.counterpart_reply is not None:
+                return jira_response(200, {'issues': self.counterpart_reply(keys), 'isLast': True})
+            return jira_response(200, {'issues': [self.counterparts[key] for key in keys if key in self.counterparts],
+                                       'isLast': True})
+        for pattern, rows in self.responders:
+            if re.search(pattern, payload['jql']):
+                return jira_response(200, {'issues': rows, 'isLast': True})
+        return jira_response(200, {'issues': [], 'isLast': True})
+
+    def counterpart_calls(self):
+        return [(payload, kwargs) for payload, kwargs in self.calls if counterpart_keys(payload['jql']) is not None]
+
+    def main_calls(self):
+        return [(payload, kwargs) for payload, kwargs in self.calls if counterpart_keys(payload['jql']) is None]
+
+
+def to_legacy(key, **extra):
+    return relates(key, LEG_EPIC, **extra)
+
+
+def to_delivery(key, **extra):
+    return relates(key, DLV_INITIATIVE, **extra)
+
+
+class CohortLineageBase(LineageTasksBase):
+    def setUp(self):
+        super().setUp()
+        self.stack.enter_context(patch.object(jira_server, 'jira_home_process_cache_enabled', return_value=False))
+        original = jira_server.parse_epic_cohort_request
+        from datetime import date
+        self.stack.enter_context(patch.object(
+            jira_server, 'parse_epic_cohort_request',
+            side_effect=lambda payload, reference_date=None: original(payload, reference_date=date(2027, 6, 1))))
+
+    def cohort(self, search, body, *, status=200):
+        with patch.object(jira_server, 'jira_search_request', side_effect=search):
+            response = self.client.post('/api/stats/epic-cohort', json=body, headers=self.headers())
+        self.assertEqual(response.status_code, status, response.get_data(as_text=True))
+        return response.get_json()
+
+    def created(self, search, start='2026Q4', end='2026Q4'):
+        return self.cohort(search, {'startQuarter': start, 'endQuarter': end, 'components': ['Comp A']})['data']
+
+    def closed(self, search, start='2027Q1', end='2027Q1'):
+        return self.cohort(search, {'mode': 'closed', 'startQuarter': start, 'endQuarter': end,
+                                    'components': ['Comp A']})['data']
+
+    def last_n(self, search, selectors=DELIVERY_SELECTORS):
+        return self.cohort(search, {'mode': 'last_n', 'components': ['Comp A'], **selectors})['data']
+
+    @staticmethod
+    def rows(data):
+        return {issue['key']: issue for issue in data['issues']}
+
+    def entries(self):
+        from backend.services import work_structure as ws
+        return ws.stored_bundle(self.row()[0])['configurations']
+
+
+LEG_E1_OPEN_HEAD = cohort_issue('LEG-E1', LEG_EPIC, created='2026-10-05', status='Killed', resolved='2026-11-20',
+                                links=[to_delivery('DLV-I1')])
+DLV_I1_LATE = cohort_issue('DLV-I1', DLV_INITIATIVE, created='2027-01-10', status='Done', resolved='2027-03-01',
+                           links=[to_legacy('LEG-E1', inward=True)])
+
+
+def legacy_created(*rows, **kwargs):
+    return CohortSearch((r'issuetype = Epic', list(rows)), **kwargs)
+
+
+class CohortLineageTests(CohortLineageBase):
+    def test_created_mode_annotates_lineage_and_reads_out_of_range_head(self):
+        search = legacy_created(LEG_E1_OPEN_HEAD, counterparts=[DLV_I1_LATE])
+        data = self.created(search)
+        self.assertEqual(list(self.rows(data)), ['LEG-E1'])
+        lineage = self.rows(data)['LEG-E1']['lineage']
+        from datetime import date
+        self.assertEqual({key: lineage[key] for key in (
+            'id', 'headKey', 'headStatus', 'memberKeys', 'sourceKeys', 'startDate', 'startQuarter', 'startMonth',
+            'endDate', 'status', 'leadTimeDays', 'terminalDateSource')}, {
+            'id': 'DLV-I1,LEG-E1', 'headKey': 'DLV-I1', 'headStatus': 'Done', 'memberKeys': ['DLV-I1', 'LEG-E1'],
+            'sourceKeys': ['LEG-E1'], 'startDate': '2026-10-05', 'startQuarter': '2026Q4', 'startMonth': '2026-10',
+            'endDate': '2027-03-01', 'status': 'Done', 'leadTimeDays': (date(2027, 3, 1) - date(2026, 10, 5)).days,
+            'terminalDateSource': 'resolutiondate'})
+        members = {member['key']: member for member in lineage['members']}
+        self.assertEqual(members['LEG-E1']['inFetchedSet'], True)
+        self.assertEqual(members['DLV-I1'], {'key': 'DLV-I1', 'projectKey': 'DLV', 'createdDate': '2027-01-10',
+                                             'terminalDate': '2027-03-01', 'status': 'Done', 'inFetchedSet': False})
+        self.assertEqual(set(lineage['head']), {'summary', 'team', 'assignee', 'jiraStatus'})
+        self.assertEqual((lineage['head']['summary'], lineage['head']['jiraStatus']), ('Row DLV-I1', 'Done'))
+        self.assertEqual(data['meta']['lineage'], {'computed': True, 'leafComputed': False, 'valid': 1, 'ambiguous': 0,
+                                                   'incomplete': 0, 'overlapSkipped': 0, 'counterpartPages': 1})
+        (payload, kwargs), = search.counterpart_calls()
+        self.assertEqual(counterpart_keys(payload['jql']), ['DLV-I1'])
+        self.assertIsNotNone(kwargs.get('context'))
+        self.assertIn('issuelinks', payload['fields'])
+        self.assertNotIn('issuelinks', json.dumps(data))
+
+    def test_closed_mode_reaches_legacy_source_of_delivery_head(self):
+        head = cohort_issue('DLV-I1', DLV_INITIATIVE, created='2027-01-02', status='Done', resolved='2027-02-01',
+                            links=[to_legacy('LEG-E1', inward=True, status='Killed')])
+        source = cohort_issue('LEG-E1', LEG_EPIC, created='2026-06-01', status='Killed', resolved='2026-12-01',
+                              links=[to_delivery('DLV-I1')])
+        search = CohortSearch((r'issuetype = 10002 AND parent is not EMPTY', [leaf('DLV-11', 'DLV-I1')]),
+                              (r'issuetype = 10001 .*resolutiondate >=', [head]), counterparts=[source])
+        data = self.closed(search)
+        self.assertEqual(list(self.rows(data)), ['DLV-I1'])
+        lineage = self.rows(data)['DLV-I1']['lineage']
+        self.assertEqual((lineage['startDate'], lineage['endDate'], lineage['status']), ('2026-06-01', '2027-02-01', 'Done'))
+        self.assertEqual({m['key']: m['inFetchedSet'] for m in lineage['members']}, {'DLV-I1': True, 'LEG-E1': False})
+        self.assertEqual([counterpart_keys(p['jql']) for p, _ in search.counterpart_calls()], [['LEG-E1']])
+
+    def test_last_n_annotates_without_changing_window_membership(self):
+        head = cohort_issue('DLV-I1', DLV_INITIATIVE, created='2027-01-02', status='Done', resolved='2027-02-01',
+                            links=[to_legacy('LEG-E1', inward=True)])
+        other = cohort_issue('DLV-I2', DLV_INITIATIVE, created='2027-01-03', status='Done', resolved='2027-01-15')
+        source = cohort_issue('LEG-E1', LEG_EPIC, created='2026-06-01', status='Incomplete', resolved='2026-12-01',
+                              links=[to_delivery('DLV-I1')])
+
+        def search():
+            return CohortSearch((r'issuetype = 10002 AND parent is not EMPTY', [leaf('DLV-11', 'DLV-I1'), leaf('DLV-12', 'DLV-I2')]),
+                                (r'issuetype = 10001 .*resolutiondate is not EMPTY', [head, other]), counterparts=[source])
+        with patch.dict('os.environ', {'STATS_LINEAGE_LINKS': 'false'}):
+            baseline = self.last_n(search())
+        data = self.last_n(search())
+        self.assertEqual([row['key'] for row in data['issues']], [row['key'] for row in baseline['issues']])
+        self.assertEqual([row['key'] for row in data['issues']], ['DLV-I1', 'DLV-I2'])
+        self.assertEqual(data['meta']['windowFull'], baseline['meta']['windowFull'])
+        self.assertEqual(self.rows(data)['DLV-I1']['lineage']['sourceKeys'], ['LEG-E1'])
+        self.assertNotIn('lineage', self.rows(data)['DLV-I2'])
+        stripped = [{k: v for k, v in row.items() if k != 'lineage'} for row in data['issues']]
+        self.assertEqual(stripped, baseline['issues'])
+
+    def test_mixed_era_segments_merged_before_lineage(self):
+        legacy = cohort_issue('LEG-E1', LEG_EPIC, created='2026-10-02', status='Done', resolved='2026-11-05',
+                              links=[to_delivery('DLV-I1')])
+        head = cohort_issue('DLV-I1', DLV_INITIATIVE, created='2027-01-02', status='Done', resolved='2027-01-20',
+                            links=[to_legacy('LEG-E1', inward=True, status='Done')])
+        search = CohortSearch((r'issuetype = 10002 AND parent is not EMPTY', [leaf('DLV-11', 'DLV-I1')]),
+                              (r'issuetype = Epic .*resolutiondate >=', [legacy]),
+                              (r'issuetype = 10001 .*resolutiondate >=', [head]))
+        data = self.closed(search, start='2026Q4', end='2027Q1')
+        rows = self.rows(data)
+        self.assertEqual(sorted(rows), ['DLV-I1', 'LEG-E1'])
+        self.assertEqual(rows['DLV-I1']['lineage'], rows['LEG-E1']['lineage'])
+        self.assertEqual({m['key']: m['inFetchedSet'] for m in rows['DLV-I1']['lineage']['members']},
+                         {'DLV-I1': True, 'LEG-E1': True})
+        self.assertEqual(search.counterpart_calls(), [])
+        self.assertEqual(data['meta']['lineage']['counterpartPages'], 0)
+        self.assertEqual(data['meta']['lineage']['valid'], 1)
+
+    def test_counterpart_pages_capped_at_six_through_request_pager(self):
+        rows = [cohort_issue(f'LEG-E{n}', LEG_EPIC, created='2026-10-05', links=[to_delivery(f'DLV-I{n}')])
+                for n in range(1, 301)]
+        search = legacy_created(*rows, counterpart_reply=lambda keys: [])
+        pager = jira_server._make_cohort_pager
+        with patch.object(jira_server, '_make_cohort_pager', side_effect=pager) as spy:
+            data = self.created(search)
+        requested = [key for payload, _ in search.counterpart_calls() for key in counterpart_keys(payload['jql'])]
+        self.assertLessEqual(len(set(requested)), jira_server.LINEAGE_MAX_COUNTERPARTS)
+        self.assertEqual(jira_server.LINEAGE_MAX_COUNTERPARTS, 200)
+        self.assertLessEqual(len(search.counterpart_calls()), 6)
+        self.assertTrue(spy.called)
+        self.assertEqual(data['meta']['lineage']['incomplete'], 300)
+        self.assertEqual(len(data['issues']), 300)
+        with patch.object(jira_server, 'LINEAGE_MAX_COUNTERPARTS', 1000):
+            search = legacy_created(*rows, counterpart_reply=lambda keys: [])
+            data = self.created(search)
+        self.assertEqual(len(search.counterpart_calls()), jira_server.LINEAGE_MAX_PAGES)
+        self.assertEqual(jira_server.LINEAGE_MAX_PAGES, 6)
+        self.assertEqual(data['meta']['lineage']['counterpartPages'], 6)
+        self.assertTrue(all(len(counterpart_keys(p['jql'])) <= 40 and p['maxResults'] == 100
+                            for p, _ in search.counterpart_calls()))
+        self.assertTrue(all(kwargs.get('context') is not None for _, kwargs in search.counterpart_calls()))
+
+    def test_counterpart_scope_error_marks_incomplete_not_400(self):
+        from backend.services import epic_cohort_closed
+        search = legacy_created(LEG_E1_OPEN_HEAD, counterparts=[DLV_I1_LATE])
+        with patch.object(epic_cohort_closed, 'key_batches',
+                          side_effect=epic_cohort_closed.EpicCohortScopeError('too large')):
+            data = self.created(search)
+        self.assertNotIn('lineage', self.rows(data)['LEG-E1'])
+        self.assertEqual(data['meta']['lineage']['incomplete'], 1)
+        self.assertEqual(search.counterpart_calls(), [])
+
+    def test_counterpart_batch_400_bisected_once_then_incomplete(self):
+        rows = [cohort_issue(f'LEG-E{n}', LEG_EPIC, created='2026-10-05', links=[to_delivery(f'DLV-I{n}')])
+                for n in (1, 2, 3)]
+        heads = [cohort_issue(f'DLV-I{n}', DLV_INITIATIVE, created='2027-01-10', status='To Do',
+                              links=[to_legacy(f'LEG-E{n}', inward=True)]) for n in (1, 2, 3)]
+        search = legacy_created(*rows, counterparts=heads, fail={'DLV-I3': 400})
+        data = self.created(search)
+        self.assertEqual([counterpart_keys(p['jql']) for p, _ in search.counterpart_calls()],
+                         [['DLV-I1', 'DLV-I2', 'DLV-I3'], ['DLV-I1'], ['DLV-I2', 'DLV-I3']])
+        rows = self.rows(data)
+        self.assertEqual(rows['LEG-E1']['lineage']['headKey'], 'DLV-I1')
+        self.assertNotIn('lineage', rows['LEG-E2'])
+        self.assertNotIn('lineage', rows['LEG-E3'])
+        self.assertEqual((data['meta']['lineage']['valid'], data['meta']['lineage']['incomplete'],
+                          data['meta']['lineage']['counterpartPages']), (1, 2, 3))
+
+    def test_linked_id_missing_from_results_incomplete(self):
+        stranger = cohort_issue('DLV-I1', DLV_INITIATIVE, created='2027-01-10', issue_id='some-other-id',
+                                links=[to_legacy('LEG-E1', inward=True)])
+        data = self.created(legacy_created(LEG_E1_OPEN_HEAD, counterparts=[stranger]))
+        self.assertNotIn('lineage', self.rows(data)['LEG-E1'])
+        self.assertEqual(data['meta']['lineage']['incomplete'], 1)
+        data = self.created(legacy_created(LEG_E1_OPEN_HEAD))
+        self.assertNotIn('lineage', self.rows(data)['LEG-E1'])
+        self.assertEqual(data['meta']['lineage']['incomplete'], 1)
+
+    def test_moved_counterpart_matched_by_id(self):
+        moved = cohort_issue('DLV-I7', DLV_INITIATIVE, created='2027-01-10', status='Done', resolved='2027-03-01',
+                             issue_id='id-DLV-I1', links=[to_legacy('LEG-E1', inward=True)])
+        search = legacy_created(LEG_E1_OPEN_HEAD, counterpart_reply=lambda keys: [moved])
+        data = self.created(search)
+        lineage = self.rows(data)['LEG-E1']['lineage']
+        self.assertEqual((lineage['headKey'], lineage['memberKeys']), ('DLV-I7', ['DLV-I7', 'LEG-E1']))
+        self.assertEqual(data['meta']['lineage']['valid'], 1)
+
+    def test_counterpart_changelog_reads_share_remaining_enrich_budget(self):
+        rows = [cohort_issue(f'LEG-E{n}', LEG_EPIC, created='2026-10-05', status='Killed',
+                             links=[to_delivery(f'DLV-I{n}')]) for n in (1, 2)]
+        heads = [cohort_issue(f'DLV-I{n}', DLV_INITIATIVE, created='2027-01-10', status='Done',
+                              links=[to_legacy(f'LEG-E{n}', inward=True)]) for n in (1, 2)]
+        changelog = []
+
+        def get(path, **kwargs):
+            changelog.append(path)
+            return jira_response(200, {'changelog': {'histories': [{'created': '2027-02-01T10:00:00.000+0000', 'items': [
+                {'field': 'status', 'toString': 'Done'}, {'field': 'status', 'toString': 'Killed'}]}]}})
+        with patch.object(jira_server, 'current_jira_get', side_effect=get), \
+                patch.object(jira_server, 'EPIC_COHORT_ENRICH_MAX_ISSUES', 3):
+            self.created(legacy_created(*rows, counterparts=heads))
+        self.assertEqual(len(changelog), 3)
+        self.assertEqual(sum('DLV-I' in path for path in changelog), 1)
+
+    def test_counterpart_never_admitted_as_row_and_scope_not_widened(self):
+        extra = cohort_issue('DLV-I9', DLV_INITIATIVE, created='2026-10-10', status='Done', resolved='2026-11-01')
+        search = legacy_created(LEG_E1_OPEN_HEAD, counterpart_reply=lambda keys: [DLV_I1_LATE, extra])
+        data = self.created(search)
+        self.assertEqual(list(self.rows(data)), ['LEG-E1'])
+        self.assertEqual(self.rows(data)['LEG-E1']['lineage']['memberKeys'], ['DLV-I1', 'LEG-E1'])
+        (payload, _), = search.counterpart_calls()
+        self.assertEqual(payload['jql'], 'key in ("DLV-I1") AND project in ("DLV", "LEG", "LEGB")')
+        self.assertNotIn('DLV-I9', json.dumps(data))
+
+    def test_request_body_and_created_cache_key_unchanged(self):
+        original = jira_server._build_epic_cohort_cache_key
+        results = []
+        for switch in ('false', 'true'):
+            search = legacy_created(LEG_E1_OPEN_HEAD, counterparts=[DLV_I1_LATE])
+            with patch.dict('os.environ', {'STATS_LINEAGE_LINKS': switch}), \
+                    patch.object(jira_server, '_build_epic_cohort_cache_key', side_effect=original) as spy:
+                self.created(search)
+            (call,) = spy.call_args_list
+            results.append((call.args, call.kwargs, original(*call.args, **call.kwargs), search.main_calls()))
+        (off_args, off_kwargs, off_key, off_calls), (on_args, on_kwargs, on_key, on_calls) = results
+        self.assertEqual((off_args, off_key), (on_args, on_key))
+        self.assertEqual([p['jql'] for p, _ in off_calls], [p['jql'] for p, _ in on_calls])
+        for (off, _), (on, _) in zip(off_calls, on_calls):
+            self.assertEqual(on['fields'], off['fields'] + ['issuetype', 'issuelinks'])
+            self.assertEqual({k: v for k, v in on.items() if k != 'fields'}, {k: v for k, v in off.items() if k != 'fields'})
+
+    def test_lineage_roles_single_snapshot_read(self):
+        counts = []
+        for switch in ('false', 'true'):
+            snapshot = work_routes.workspace_snapshot
+            with patch.dict('os.environ', {'STATS_LINEAGE_LINKS': switch}), \
+                    patch.object(work_routes, 'workspace_snapshot', side_effect=snapshot) as spy:
+                self.created(legacy_created(LEG_E1_OPEN_HEAD, counterparts=[DLV_I1_LATE]))
+                self.last_n(legacy_created(LEG_E1_OPEN_HEAD, counterparts=[DLV_I1_LATE]), selectors=LEGACY_SELECTORS)
+            counts.append(spy.call_count)
+        self.assertEqual(counts[0], counts[1])
+
+    def test_oauth_context_only(self):
+        boom = AssertionError('forbidden credential helper')
+        with patch.object(jira_server, 'build_jira_headers', side_effect=boom), \
+                patch.object(jira_server, 'oauth_session_data', side_effect=boom), \
+                patch.object(jira_server, 'save_oauth_session', side_effect=boom):
+            created = self.created(legacy_created(LEG_E1_OPEN_HEAD, counterparts=[DLV_I1_LATE]))
+            head = cohort_issue('DLV-I1', DLV_INITIATIVE, created='2027-01-02', status='Done', resolved='2027-02-01',
+                                links=[to_legacy('LEG-E1', inward=True)])
+            closed = self.closed(CohortSearch((r'issuetype = 10002 AND parent is not EMPTY', [leaf('DLV-11', 'DLV-I1')]),
+                                              (r'issuetype = 10001 .*resolutiondate >=', [head]),
+                                              counterparts=[LEG_E1_OPEN_HEAD]))
+        self.assertEqual(self.rows(created)['LEG-E1']['lineage']['headKey'], 'DLV-I1')
+        self.assertEqual(self.rows(closed)['DLV-I1']['lineage']['sourceKeys'], ['LEG-E1'])
+
+    def test_switch_off_requests_no_issuelinks(self):
+        with patch.dict('os.environ', {'STATS_LINEAGE_LINKS': 'false'}):
+            search = legacy_created(LEG_E1_OPEN_HEAD, counterparts=[DLV_I1_LATE])
+            data = self.created(search)
+            tasks = legacy_search()
+            body = self.tasks('2026Q4', tasks)
+        self.assertTrue(all('issuelinks' not in p['fields'] for p, _ in search.calls + tasks.calls))
+        self.assertEqual(search.counterpart_calls(), [])
+        self.assertNotIn('lineage', json.dumps(data))
+        self.assertNotIn('lineage', json.dumps(body))
+
+
+class CohortLineageNoRequestContextTests(WorkStructureRouteBase):
+    """No Flask request and no ``current_jira_get`` stub: the counterpart read goes through the real OAuth wrapper."""
+
+    entries = CohortLineageBase.entries
+
+    def test_lineage_reads_without_request_context_reach_real_auth_wrapper(self):
+        LineageTasksBase.seed_lineage(self)
+        from backend.auth.jira_auth import AuthConfig
+        from backend.auth.context import RequestAuthContext
+        import time
+        context = RequestAuthContext(
+            auth_mode='atlassian_oauth', user_id='user:me-1', stable_subject='me-1', atlassian_account_id='me-1',
+            workspace_id='workspace-1', auth_connection_id='connection:me-1', cloud_id='cloud-1',
+            site_url='https://cloud-1.example.test', token_version='1', account_status='active', is_admin=False,
+            granted_scopes=('read:jira-work', 'read:jira-user'), granted_scopes_verified=True)
+        lineage = jira_server.cohort_lineage_scope(self.entries())
+        rows, _truncated = jira_server._normalize_cohort_issues(
+            [LEG_E1_OPEN_HEAD], None, None, set(), None, [], today=jira_server.date(2027, 6, 1))
+        lineage.collect([LEG_E1_OPEN_HEAD], rows)
+        payload = {'issues': rows, 'meta': {}}
+        reply = Mock(status_code=200, headers={})
+        reply.json.return_value = {'issues': [DLV_I1_LATE], 'isLast': True}
+        config = AuthConfig(auth_mode='atlassian_oauth', jira_url='https://example.test')
+        session_data = {'access_token': 'synthetic-oauth', 'expires_at': time.time() + 3600}
+        with patch.object(jira_server, 'current_auth_config', return_value=config), \
+                patch.object(jira_server, 'db_oauth_session_data_for_auth_context', return_value=session_data), \
+                patch.object(jira_server, 'oauth_session_data_for_auth_context', side_effect=AssertionError('local token store')), \
+                patch.object(jira_server, 'build_jira_headers', side_effect=AssertionError('basic headers')), \
+                patch.object(jira_server.HTTP_SESSION, 'request', return_value=reply) as transport:
+            jira_server.annotate_cohort_lineage(payload, lineage, context=context, team_field_id=None,
+                                                ad_hoc_key_set=set(), full_changelog=False)
+        self.assertEqual(payload['issues'][0]['lineage']['headKey'], 'DLV-I1')
+        self.assertEqual(transport.call_count, 1)
+        call = transport.call_args
+        self.assertEqual(call.kwargs['headers']['Authorization'], 'Bearer synthetic-oauth')
+        self.assertTrue(call.args[1].startswith('https://api.atlassian.com/ex/jira/cloud-1/'))
+
+
+class UnpromotedCohortTests(WorkStructureRouteBase):
+    def test_unpromoted_no_issuelinks_and_byte_identical(self):
+        self.stack.enter_context(patch.object(jira_server, 'jira_home_process_cache_enabled', return_value=False))
+        self.stack.enter_context(patch.object(jira_server, '_cohort_project_scope', return_value=['LEG']))
+        self.stack.enter_context(patch.object(jira_server, 'resolve_team_field_id', return_value='customfield_1'))
+        bodies = []
+        for switch in ('false', 'true'):
+            search = legacy_created(LEG_E1_OPEN_HEAD, counterparts=[DLV_I1_LATE])
+            with patch.dict('os.environ', {'STATS_LINEAGE_LINKS': switch}), \
+                    patch.object(stats_lineage.LineageRoles, 'from_entries', side_effect=AssertionError('lineage roles')), \
+                    patch.object(jira_server, 'jira_search_request', side_effect=search):
+                response = self.client.post('/api/stats/epic-cohort', json={
+                    'startQuarter': '2026Q4', 'endQuarter': '2026Q4', 'components': ['Comp A']}, headers=self.headers())
+            self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+            body = response.get_json()
+            body.pop('generatedAt')
+            bodies.append(json.dumps(body, sort_keys=True))
+            self.assertTrue(all('issuelinks' not in p['fields'] for p, _ in search.calls))
+            self.assertEqual(search.counterpart_calls(), [])
+            self.assertTrue(all(kwargs == {} for _, kwargs in search.calls))
+        self.assertEqual(bodies[0], bodies[1])
+        self.assertNotIn('lineage', bodies[1])
+
+
 if __name__ == '__main__':
     import unittest
     unittest.main()

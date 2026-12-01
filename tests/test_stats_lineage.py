@@ -248,17 +248,86 @@ class GroupTests(unittest.TestCase):
         self.assertEqual((result['valid'], result['ambiguous'], result['incomplete']), ([], [], []))
 
     def test_compact_lineage_for_catch_up_adds_state_and_summaries(self):
-        result = self.group([leg_epic('LEG-1', rel_d('DLV-1', summary='Head'), rel_d('DLV-2'))])
-        compact = sl.compact_lineage(result['ambiguous'][0], surface='tasks')
+        ambiguous = sl.issue_lineage_group(leg_epic('LEG-1', rel_d('DLV-1', summary='Head'), rel_d('DLV-2')),
+                                           level='parent', side='legacy', roles=self.r)
+        compact = sl.compact_lineage(ambiguous, surface='tasks')
         self.assertEqual(compact['state'], 'ambiguous')
         self.assertEqual(compact['headKeys'], ['DLV-1', 'DLV-2'])
         self.assertIsNone(compact['headKey'])
         self.assertEqual(compact['summaries']['DLV-1'], 'Head')
-        self.assertIsNone(sl.compact_lineage(result['ambiguous'][0], surface='cohort'))
-        valid = self.group([leg_epic('LEG-1', rel_d('DLV-1', summary='Head'))])['valid'][0]
+        self.assertIsNone(sl.compact_lineage(self.group([leg_epic('LEG-1', rel_d('DLV-1'), rel_d('DLV-2'))])['ambiguous'][0],
+                                             surface='cohort'))
+        valid = sl.issue_lineage_group(leg_epic('LEG-1', rel_d('DLV-1', summary='Head')),
+                                       level='parent', side='legacy', roles=self.r)
         self.assertEqual(sl.compact_lineage(valid, surface='tasks')['state'], 'valid')
-        incomplete = self.group([dlv_init('DLV-1', rel_l('LEG-2', inward=True))])['incomplete'][0]
-        self.assertIsNone(sl.compact_lineage(incomplete, surface='tasks'))
+
+    def test_catch_up_state_comes_from_own_links_only(self):
+        # A DELIVERY row sees its Legacy sources as stubs; the unloaded LEG-2 never hides either row.
+        head = dlv_init('DLV-1', rel_l('LEG-1', inward=True), rel_l('LEG-2', inward=True))
+        group = sl.issue_lineage_group(head, level='parent', side='delivery', roles=self.r)
+        compact = sl.compact_lineage(group, surface='tasks')
+        self.assertEqual((compact['state'], compact['headKey'], compact['sourceKeys']),
+                         ('valid', 'DLV-1', ['LEG-1', 'LEG-2']))
+        source = sl.issue_lineage_group(leg_epic('LEG-1', rel_d('DLV-1')), level='parent', side='legacy', roles=self.r)
+        self.assertEqual(sl.compact_lineage(source, surface='tasks')['headKey'], 'DLV-1')
+        self.assertIsNone(sl.issue_lineage_group(leg_epic('LEG-3'), level='parent', side='legacy', roles=self.r))
+        self.assertEqual([g['state'] for g in self.group([head])['incomplete']], ['incomplete'])
+
+    def test_head_read_reported_per_group(self):
+        unread = self.group([leg_epic('LEG-1', rel_d('DLV-1'))])['valid'][0]
+        self.assertEqual((unread['head_read'], unread['unread_heads']), (False, ['DLV-1']))
+        read = self.group([leg_epic('LEG-1', rel_d('DLV-1')), dlv_init('DLV-1', rel_l('LEG-1', inward=True))])['valid'][0]
+        self.assertEqual((read['head_read'], read['unread_heads']), (True, []))
+
+    def test_overlap_counts_only_links_that_would_match_and_once_per_pair(self):
+        def overlap(legacy, _delivery):
+            legacy['scope']['projects'].append({'key': 'DLV', 'type': 'tech'})
+        r = roles(overlap)
+        both_read = group_lineages([leg_epic('LEG-1', rel_d('DLV-1')),
+                                    dlv_init('DLV-1', rel_l('LEG-1', inward=True))], level='parent', roles=r)
+        self.assertEqual(both_read['overlap_skipped'], 1)
+        # mixed: DELIVERY-project Initiative (overlap) related to a Legacy-only Epic would match; a wrong type would not.
+        mixed = group_lineages([leg_epic('LEG-2', rel_d('DLV-2')), leg_epic('LEG-3', link('DLV-3', DLV_EPIC))],
+                               level='parent', roles=r)
+        self.assertEqual(mixed['overlap_skipped'], 1)
+        by_level = [group_lineages([leg_epic('LEG-2', rel_d('DLV-2'))], level=level, roles=r)['overlap_skipped']
+                    for level in ('parent', 'planning')]
+        self.assertEqual(by_level, [1, 0])
+        other = group_lineages([leg_epic('LEG-4', link('DLV-4', INITIATIVE, kind='Blocks'))], level='parent', roles=r)
+        self.assertEqual(other['overlap_skipped'], 0)
+
+    def test_stub_and_read_issue_are_one_node_by_upper_cased_key(self):
+        no_id = leg_epic('LEG-1', rel_d('DLV-1'))
+        no_id.pop('id')
+        head = dlv_init('DLV-1', rel_l('LEG-1', inward=True))
+        head['id'] = '999'
+        (group,) = self.group([no_id, head])['valid']
+        self.assertEqual((group['member_keys'], group['head_read']), (['DLV-1', 'LEG-1'], True))
+        lower = leg_epic('LEG-1', rel_d('DLV-1'))
+        lower['key'] = 'leg-1'
+        self.assertEqual(len(self.group([lower, head])['valid'][0]['member_keys']), 2)
+
+    def test_read_issue_status_wins_over_stub_in_either_order(self):
+        legacy = leg_epic('LEG-1', rel_d('DLV-1', status='Stale'))
+        head = dlv_init('DLV-1', rel_l('LEG-1', inward=True), status='Done')
+        for issues in ([legacy, head], [head, legacy]):
+            (group,) = self.group(issues)['valid']
+            self.assertEqual(group['members']['DLV-1']['status'], 'Done')
+            self.assertEqual(sl.compact_lineage(group, surface='cohort')['headStatus'], 'Done')
+
+    def test_planning_level_groups(self):
+        story = issue('LEG-1', STORY, [link('DLV-1', DLV_EPIC, status='Done')])
+        epic = issue('DLV-1', DLV_EPIC, [link('LEG-1', STORY, inward=True)])
+        result = group_lineages([story, epic], level='planning', roles=self.r)
+        (group,) = result['valid']
+        self.assertEqual((group['head_key'], group['source_keys'], group['head_read']), ('DLV-1', ['LEG-1'], True))
+        self.assertEqual(group_lineages([story, epic], level='parent', roles=self.r)['valid'], [])
+
+    def test_ambiguous_outranks_incomplete(self):
+        result = self.group([leg_epic('LEG-1', rel_d('DLV-1'), rel_d('DLV-2')),
+                             dlv_init('DLV-1', rel_l('LEG-1', inward=True), rel_l('LEG-2', inward=True))])
+        self.assertEqual(result['incomplete'], [])
+        self.assertEqual(result['ambiguous'][0]['unread_keys'], ['LEG-2'])
 
 
 TODAY = date(2026, 12, 1)
@@ -336,6 +405,12 @@ class LeadTimeTests(unittest.TestCase):
                                            'capacityType': 'ad_hoc', 'inFetchedSet': False})
         self.assertTrue(by_key['DLV-1']['inFetchedSet'])
         self.assertNotIn('capacityType', by_key['DLV-1'])
+
+    def test_head_done_without_terminal_date_has_no_end(self):
+        result = self.summary(row('DLV-1', '2026-06-01', 'Done', None), row('LEG-1', '2026-01-01', 'Killed', '2026-05-01'))
+        self.assertEqual((result['status'], result['endDate'], result['leadTimeDays']), ('Done', None, None))
+        with_legacy = self.summary(row('DLV-1', '2026-06-01', 'Done', None), row('LEG-1', '2026-01-01', 'Done', '2026-05-01'))
+        self.assertEqual((with_legacy['endDate'], with_legacy['leadTimeDays']), ('2026-05-01', 120))
 
     def test_missing_head_row_gives_no_summary(self):
         r = roles()

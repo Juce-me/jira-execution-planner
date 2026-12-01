@@ -111,7 +111,8 @@ def _issue_project(issue):
 
 
 def _node_id(item):
-    return str(item.get('id') or str(item.get('key') or '').upper())
+    """Node identity: the upper-cased key, so a stub and the read issue of one item are the same node."""
+    return str(item.get('key') or '').upper()
 
 
 def _is_relates(link):
@@ -123,8 +124,16 @@ def _end_of(link):
     return end if isinstance(end, dict) and end.get('key') else None
 
 
+def _possible_sides(side):
+    return (LEGACY, DELIVERY) if side == 'overlap' else (side,)
+
+
 def _scan(issue, level, side, roles):
-    """``(ends, overlap_pairs)``: lineage ends of ``issue`` and the Relates links skipped for overlapping projects."""
+    """``(ends, overlap_pairs)``: lineage ends of ``issue`` and the Relates links skipped for overlapping projects.
+
+    A link is counted as skipped only when it would match the level were the overlapping project on the right
+    side (Relates, opposite sides, both issue types right), so counts of different levels never overlap.
+    """
     other = DELIVERY if side == LEGACY else LEGACY
     fields = issue.get('fields') or {}
     project = _issue_project(issue)
@@ -139,15 +148,18 @@ def _scan(issue, level, side, roles):
         end_side = roles.side_of(end_project)
         if end_side is None or own_side is None:
             continue
-        if 'overlap' in (own_side, end_side):
-            overlaps.add(frozenset((_node_id(issue), _node_id(end))))
-            continue
         end_fields = end.get('fields') or {}
+        if 'overlap' in (own_side, end_side):
+            if any(a != b and roles.matches(a, level, project, fields.get('issuetype'))
+                   and roles.matches(b, level, end_project, end_fields.get('issuetype'))
+                   for a in _possible_sides(own_side) for b in _possible_sides(end_side)):
+                overlaps.add(frozenset((_node_id(issue), _node_id(end))))
+            continue
         if not (own_ok and end_side == other and roles.matches(other, level, end_project, end_fields.get('issuetype'))):
             continue
         status = (end_fields.get('status') or {}).get('name')
         summary = end_fields.get('summary')
-        ends.append(LinkEnd(_node_id(end), str(end['key']), status,
+        ends.append(LinkEnd(str(end.get('id') or _node_id(end)), str(end['key']), status,
                             summary if isinstance(summary, str) else None))
     return list({end.id: end for end in ends}.values()), overlaps
 
@@ -164,13 +176,15 @@ def group_lineages(read_issues, *, level, roles):
     when a member is unread); with one head it is incomplete while a Legacy member was not read, else valid.
     Each group is ``{id, state, head_key, head_keys, member_keys, source_keys, unread_keys, members}``.
     """
-    read_ids = {_node_id(issue) for issue in read_issues}
+    read_map = {_node_id(issue): issue for issue in read_issues}
+    read_ids = set(read_map)
     nodes, adjacent, overlaps = {}, {}, set()
 
     def register(node_id, key, side, status, summary):
         info = nodes.setdefault(node_id, {'id': node_id, 'key': key, 'side': side, 'status': None, 'summary': None})
-        info['status'] = info['status'] or status
-        info['summary'] = info['summary'] or summary
+        own = (read_map.get(node_id) or {}).get('fields') or {}
+        info['status'] = (own.get('status') or {}).get('name') or info['status'] or status
+        info['summary'] = own.get('summary') or info['summary'] or summary
         adjacent.setdefault(node_id, set())
         return info
 
@@ -189,9 +203,10 @@ def group_lineages(read_issues, *, level, roles):
         register(node_id, str(issue.get('key')), side, ((issue.get('fields') or {}).get('status') or {}).get('name'),
                  (issue.get('fields') or {}).get('summary'))
         for end in ends:
-            register(end.id, end.key, DELIVERY if side == LEGACY else LEGACY, end.status, end.summary)
-            adjacent[node_id].add(end.id)
-            adjacent[end.id].add(node_id)
+            register(_node_id({'key': end.key}), end.key, DELIVERY if side == LEGACY else LEGACY, end.status, end.summary)
+            end_node = _node_id({'key': end.key})
+            adjacent[node_id].add(end_node)
+            adjacent[end_node].add(node_id)
 
     result = {STATE_VALID: [], STATE_AMBIGUOUS: [], STATE_INCOMPLETE: [], 'overlap_skipped': len(overlaps)}
     seen = set()
@@ -215,6 +230,7 @@ def _build_group(members, read_ids):
     heads = sorted(item['key'] for item in members if item['side'] == DELIVERY)
     sources = sorted(item['key'] for item in members if item['side'] == LEGACY)
     unread = sorted(item['key'] for item in members if item['side'] == LEGACY and item['id'] not in read_ids)
+    unread_heads = sorted(item['key'] for item in members if item['side'] == DELIVERY and item['id'] not in read_ids)
     if len(heads) > 1:
         state = STATE_AMBIGUOUS
     elif unread:
@@ -225,16 +241,45 @@ def _build_group(members, read_ids):
     return {
         'id': ','.join(keys), 'state': state, 'head_key': heads[0] if state == STATE_VALID else None,
         'head_keys': heads, 'member_keys': keys, 'source_keys': sources, 'unread_keys': unread,
+        'unread_heads': unread_heads, 'head_read': len(heads) == 1 and not unread_heads,
         'members': {item['key']: {'id': item['id'], 'side': item['side'], 'status': item['status'],
                                   'summary': item['summary']} for item in members},
+    }
+
+
+def issue_lineage_group(issue, *, level, side, roles):
+    """Catch Up group of one issue from its own links only, independent of what else is loaded.
+
+    Valid with one or more related ends (a Legacy item with one head, or a DELIVERY item with its sources),
+    ambiguous for a Legacy item with two or more heads, None without related ends.
+    """
+    ends = lineage_links(issue, level=level, side=side, roles=roles)
+    if not ends:
+        return None
+    fields = issue.get('fields') or {}
+    own = {'id': str(issue.get('id') or ''), 'side': side, 'status': (fields.get('status') or {}).get('name'),
+           'summary': fields.get('summary')}
+    members = {str(issue['key']): own}
+    for end in ends:
+        members[end.key] = {'id': end.id, 'side': DELIVERY if side == LEGACY else LEGACY,
+                            'status': end.status, 'summary': end.summary}
+    heads = sorted(key for key, info in members.items() if info['side'] == DELIVERY)
+    keys = sorted(members)
+    return {
+        'id': ','.join(keys), 'state': STATE_AMBIGUOUS if len(heads) > 1 else STATE_VALID,
+        'head_key': heads[0] if len(heads) == 1 else None, 'head_keys': heads, 'member_keys': keys,
+        'source_keys': sorted(key for key, info in members.items() if info['side'] == LEGACY),
+        'unread_keys': [], 'unread_heads': [] if side == DELIVERY else heads,
+        'head_read': side == DELIVERY, 'members': members,
     }
 
 
 def compact_lineage(group, *, surface):
     """The response shape of one group, or None when the surface shows nothing for it.
 
-    ``tasks`` (Catch Up) shows valid and ambiguous groups, adding ``state`` and the stub summaries; the
-    Statistics surfaces (``cohort``, ``stats``) show valid groups only.
+    ``tasks`` (Catch Up) takes the per-issue group of ``issue_lineage_group`` (own links only), shows valid and
+    ambiguous ones and adds ``state`` and the stub summaries; the Statistics surfaces (``cohort``, ``stats``)
+    take ``group_lineages`` groups and show valid ones only.
     """
     state = group['state']
     if state == STATE_INCOMPLETE or (state == STATE_AMBIGUOUS and surface != 'tasks'):

@@ -108,14 +108,14 @@ function legacyClosedOpenHead(status) {
     return row('LEG-10', { terminalDate: '2026-11-01', status, jiraStatus: status, lineage: closed });
 }
 
-test('a Legacy Epic closed Killed or Incomplete with an open head is open, not killed', () => {
-    for (const status of ['Killed', 'Incomplete']) {
+test('a Legacy Epic closed Done, Killed or Incomplete with an open head is open and never counted as closed work', () => {
+    for (const status of ['Done', 'Killed', 'Incomplete']) {
         const legacy = legacyClosedOpenHead(status);
         const rows = lineageModule.collapseCohortLineages([legacy], { mode: 'created', range: { startDate: '2026-04-01', endDate: '2026-06-30' } });
         assert.equal(cohort.normalizeCohortStatus(rows[0].status), 'open', status);
         assert.equal(rows[0].jiraStatus, 'In Progress', status);
         const summary = cohort.aggregateCohortSummary(rows);
-        assert.equal(summary.killed + summary.incomplete, 0, status);
+        assert.equal(summary.done + summary.killed + summary.incomplete, 0, status);
         assert.equal(summary.open, 1, status);
         const closedRows = lineageModule.collapseCohortLineages([legacy], { mode: 'closed', range: { startDate: '2026-10-01', endDate: '2026-12-31' } });
         assert.deepEqual(cohort.filterCohortIssues(closedRows, { closedOnly: true, statusToggles: { done: true, killed: true, incomplete: true } }), [], status);

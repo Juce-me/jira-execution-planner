@@ -12,7 +12,7 @@ import jira_server
 from backend.routes import work_structure_routes as work_routes
 from backend.services import stats_lineage
 from tests.test_work_reader_routes import seed_department
-from tests.test_work_structure_routes import WorkStructureRouteBase, jira_response
+from tests.test_work_structure_routes import SITE, WorkStructureRouteBase, jira_response
 
 LEG_STORY = {'id': '10101', 'name': 'Story'}
 LEG_EPIC = {'id': '10100', 'name': 'Epic'}
@@ -844,6 +844,225 @@ class UnpromotedCohortTests(WorkStructureRouteBase):
             self.assertTrue(all(kwargs == {} for _, kwargs in search.calls))
         self.assertEqual(bodies[0], bodies[1])
         self.assertNotIn('lineage', bodies[1])
+
+
+
+# Task 5: the Statistics stats source (D-L5). Legacy Sprint 11 (2026Q4), DELIVERY Sprint 22 (2027Q1).
+STATS_SPRINTS = {'11': ('legacy', '2026Q4'), '22': ('delivery', '2027Q1')}
+STATS_LEGACY_ROWS = [
+    row('LEG-1', LEG_STORY, [relates('DLV-10', DLV_EPIC)], parent='LEG-E1', parent_type=LEG_EPIC),
+    row('LEG-2', LEG_STORY, [relates('DLV-10', DLV_EPIC), relates('DLV-11', DLV_EPIC, inward=True)],
+        parent='LEG-E1', parent_type=LEG_EPIC),
+    row('LEG-7', LEG_STORY, [], parent='LEG-E1', parent_type=LEG_EPIC),
+    row('LEG-8', LEG_STORY, [], parent='LEG-E2', parent_type=LEG_EPIC),
+]
+STATS_DELIVERY_ROWS = [
+    row('DLV-10', DLV_EPIC, [relates('LEG-1', LEG_STORY, inward=True), relates('LEG-5', LEG_STORY, status='Killed')],
+        parent='DLV-I1', parent_type=DLV_INITIATIVE),
+    row('DLV-20', DLV_EPIC, [], parent='DLV-I1', parent_type=DLV_INITIATIVE),
+]
+STATS_LEGACY_EPICS = LEGACY_EPICS + [
+    row('LEG-E2', LEG_EPIC, [relates('DLV-I1', DLV_INITIATIVE), relates('DLV-I2', DLV_INITIATIVE)])]
+SHARED_SHAPE = {'id', 'headKey', 'headStatus', 'memberKeys', 'sourceKeys'}
+
+
+def stats_search():
+    return Recorder((r'Sprint in \(11\)', STATS_LEGACY_ROWS), (r'cf\[26\] in \(22\)', STATS_DELIVERY_ROWS),
+                    (r'^key in \("LEG-E', STATS_LEGACY_EPICS), (r'^key in \("DLV-I', DELIVERY_EPICS))
+
+
+def summary_calls(search):
+    return [(payload, kwargs) for payload, kwargs in search.calls if payload['jql'].startswith('key in (')]
+
+
+def main_calls(search):
+    return [(payload, kwargs) for payload, kwargs in search.calls if not payload['jql'].startswith('key in (')]
+
+
+class StatsSourceLineageBase(LineageTasksBase):
+    def setUp(self):
+        super().setUp()
+        # The route fixture's connection site; the runner's JIRA_URL names another one (stale-site check).
+        self.stack.enter_context(patch.object(jira_server, 'JIRA_URL', SITE))
+
+        def admit(auth_context, sources, sprint_id, configuration_id=None, quarter=None):
+            if sprint_id not in STATS_SPRINTS:  # Catch Up's Sprint, as the base admits it
+                return Mock(), {'id': 5, 'name': '2027Q1'}
+            configuration, name = STATS_SPRINTS[sprint_id]
+            return Mock(configuration_id=configuration), {'id': int(sprint_id), 'name': name}
+        self.stack.enter_context(patch.object(work_routes, 'admit_sprint_source', side_effect=admit))
+        self.stack.enter_context(patch.object(jira_server, 'load_team_catalog', return_value={}))
+        self.stack.enter_context(patch.object(jira_server, 'EXCLUDED_CAPACITY_STATS_SOURCE_CACHE', {}))
+        self.stack.enter_context(patch.object(jira_server, 'EXCLUDED_CAPACITY_EPIC_SUMMARY_CACHE', {}))
+
+    def source(self, search, sprint_ids=('11', '22'), **extra):
+        with patch.object(jira_server, 'jira_search_request', side_effect=search):
+            response = self.client.post('/api/stats/excluded-capacity-source', headers=self.headers(), json={
+                'groupId': 'dept', 'sprintIds': list(sprint_ids), **extra})
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        return response.get_json()
+
+    def entries(self):
+        from backend.services import work_structure as ws
+        return ws.stored_bundle(self.row()[0])['configurations']
+
+
+class StatsSourceLineageTests(StatsSourceLineageBase):
+    def test_stats_source_leaf_lineage_with_head_status_from_stub(self):
+        body = self.source(stats_search())
+        rows = self.by_key(body['data'])
+        # A Legacy Story: its head DELIVERY Epic is known only from the link stub, so its status is the stub's.
+        self.assertEqual(rows['LEG-1']['lineage'], {
+            'id': 'DLV-10,LEG-1', 'headKey': 'DLV-10', 'headStatus': 'In Progress',
+            'memberKeys': ['DLV-10', 'LEG-1'], 'sourceKeys': ['LEG-1']})
+        # The DELIVERY Epic is the head: its own status, its Legacy sources from its own links.
+        self.assertEqual(rows['DLV-10']['lineage'], {
+            'id': 'DLV-10,LEG-1,LEG-5', 'headKey': 'DLV-10', 'headStatus': 'To Do',
+            'memberKeys': ['DLV-10', 'LEG-1', 'LEG-5'], 'sourceKeys': ['LEG-1', 'LEG-5']})
+        # Ambiguous: nothing merges; the Legacy row carries the held-back marker of Lead Times (Task 4).
+        self.assertEqual(rows['LEG-2']['lineage'], {'state': 'ambiguous', 'headKeys': ['DLV-10', 'DLV-11']})
+        for key in ('LEG-7', 'LEG-8', 'DLV-20'):
+            self.assertNotIn('lineage', rows[key], key)
+        self.assertEqual(body['data']['meta']['lineage'], {
+            'computed': True, 'leafComputed': True, 'valid': 1, 'ambiguous': 1, 'incomplete': 0,
+            'overlapSkipped': 0, 'counterpartPages': 0})
+        self.assertEqual(body['data']['meta']['warnings'], [])
+
+    def test_parent_lineage_from_summary_fetch(self):
+        search = stats_search()
+        rows = self.by_key(self.source(search)['data'])
+        legacy_parent = {'id': 'DLV-I1,LEG-E1', 'headKey': 'DLV-I1', 'headStatus': 'In Progress',
+                         'memberKeys': ['DLV-I1', 'LEG-E1'], 'sourceKeys': ['LEG-E1']}
+        for key in ('LEG-1', 'LEG-2', 'LEG-7'):
+            self.assertEqual(rows[key]['epicKey'], 'LEG-E1')
+            self.assertEqual(rows[key]['epicLineage'], legacy_parent, key)
+        self.assertEqual(rows['LEG-8']['epicLineage'], {'state': 'ambiguous', 'headKeys': ['DLV-I1', 'DLV-I2']})
+        for key in ('DLV-10', 'DLV-20'):
+            self.assertEqual(rows[key]['epicLineage'], {
+                'id': 'DLV-I1,LEG-E1', 'headKey': 'DLV-I1', 'headStatus': 'To Do',
+                'memberKeys': ['DLV-I1', 'LEG-E1'], 'sourceKeys': ['LEG-E1']}, key)
+        summaries = summary_calls(search)
+        self.assertEqual(len(summaries), 2)
+        for payload, kwargs in summaries:
+            self.assertIn('issuelinks', payload['fields'])
+            self.assertIn('issuetype', payload['fields'])
+            self.assertIsNotNone(kwargs.get('context'))
+
+    def test_summary_cache_segment_has_both_digests_and_refresh_bypasses_it(self):
+        from backend.services import work_structure as ws
+        entries = self.entries()
+        legacy, delivery = entries
+        scope = jira_server.stats_source_lineage_scope(entries)
+        self.assertEqual(scope[1], f'lineage:{ws.effective_digest(entries, legacy)}:{ws.effective_digest(entries, delivery)}')
+        plain = jira_server.excluded_capacity_epic_summary_cache_key('LEG-E1')
+        self.assertEqual(plain, ('excluded-capacity-epic-summary', 'basic', 'LEG-E1'))
+        self.assertEqual(jira_server.excluded_capacity_epic_summary_cache_key('LEG-E1', lineage=None), plain)
+        self.assertEqual(jira_server.excluded_capacity_epic_summary_cache_key('LEG-E1', lineage=scope[1]),
+                         (*plain, scope[1]))
+        search = stats_search()
+        self.source(search, sprint_ids=('11',))
+        jira_server.EXCLUDED_CAPACITY_STATS_SOURCE_CACHE.clear()  # isolate the parent-summary cache
+        self.source(search, sprint_ids=('11',))
+        self.assertEqual(len(summary_calls(search)), 1)
+        self.assertTrue(jira_server.EXCLUDED_CAPACITY_EPIC_SUMMARY_CACHE)
+        self.assertTrue(all(key[-1] == scope[1] for key in jira_server.EXCLUDED_CAPACITY_EPIC_SUMMARY_CACHE))
+        refreshed = self.source(search, sprint_ids=('11',), refresh=True)
+        self.assertEqual(len(summary_calls(search)), 2)
+        self.assertEqual(self.by_key(refreshed['data'])['LEG-1']['epicLineage']['headKey'], 'DLV-I1')
+
+    def test_stats_source_no_extra_jira_calls(self):
+        with_links = stats_search()
+        self.source(with_links)
+        jira_server.EXCLUDED_CAPACITY_STATS_SOURCE_CACHE.clear()
+        jira_server.EXCLUDED_CAPACITY_EPIC_SUMMARY_CACHE.clear()
+        with patch.object(stats_lineage.LineageRoles, 'from_entries', return_value=None):
+            without = stats_search()
+            self.source(without)
+        self.assertEqual([p['jql'] for p, _ in with_links.calls], [p['jql'] for p, _ in without.calls])
+        self.assertEqual(len(main_calls(with_links)), 2)
+        for (on, _), (off, _) in zip(with_links.calls, without.calls):
+            self.assertEqual(on['fields'], off['fields'] + [f for f in ('issuetype', 'issuelinks') if f not in off['fields']])
+            self.assertEqual({k: v for k, v in on.items() if k != 'fields'}, {k: v for k, v in off.items() if k != 'fields'})
+        self.assertTrue(all('issuelinks' not in p['fields'] for p, _ in without.calls))
+
+    def test_stats_source_switch_off_matches_no_lineage_roles(self):
+        # Promoted with the switch off: the same requests and body as without lineage roles.
+        bodies = []
+        for variant in ('switch-off', 'no-roles'):
+            jira_server.EXCLUDED_CAPACITY_STATS_SOURCE_CACHE.clear()
+            jira_server.EXCLUDED_CAPACITY_EPIC_SUMMARY_CACHE.clear()
+            search = stats_search()
+            env = {'STATS_LINEAGE_LINKS': 'false' if variant == 'switch-off' else 'true'}
+            with patch.dict('os.environ', env), \
+                    patch.object(stats_lineage.LineageRoles, 'from_entries',
+                                 **({'return_value': None} if variant == 'no-roles' else {'side_effect': AssertionError('roles')})):
+                body = self.source(search)
+            body.pop('generatedAt')
+            bodies.append((json.dumps(body, sort_keys=True), [p for p, _ in search.calls]))
+            self.assertTrue(all('issuelinks' not in p['fields'] for p, _ in search.calls))
+            self.assertFalse(any(str(part).startswith('lineage:')
+                                 for key in jira_server.EXCLUDED_CAPACITY_EPIC_SUMMARY_CACHE for part in key))
+        self.assertEqual(bodies[0], bodies[1])
+        self.assertNotIn('ineage', bodies[0][0])
+
+
+class UnpromotedStatsSourceTests(WorkStructureRouteBase):
+    def test_stats_source_unpromoted_byte_identical(self):
+        self.stack.enter_context(patch.object(jira_server, 'JIRA_URL', SITE))
+        self.stack.enter_context(patch.object(jira_server, 'load_team_catalog', return_value={}))
+        self.stack.enter_context(patch.object(jira_server, 'EXCLUDED_CAPACITY_EPIC_SUMMARY_CACHE', {}))
+        self.stack.enter_context(patch.object(jira_server, 'resolve_team_field_id', return_value='customfield_1'))
+        self.stack.enter_context(patch.object(jira_server, 'resolve_epic_link_field_id', return_value='customfield_2'))
+        self.stack.enter_context(patch.object(jira_server, 'get_sprint_field_id', return_value='customfield_3'))
+        self.stack.enter_context(patch.object(jira_server, 'get_story_points_field_id', return_value='customfield_4'))
+        self.stack.enter_context(patch.object(jira_server, 'get_project_track_field_id', return_value='customfield_5'))
+        bodies = []
+        for refresh in (False, True):
+            search = Recorder((r'^key in', LEGACY_EPICS), (r'.', [row('LEG-1', LEG_STORY, [relates('DLV-10', DLV_EPIC)],
+                                                                      parent='LEG-E1', parent_type=LEG_EPIC)]))
+            spy_key = jira_server.excluded_capacity_epic_summary_cache_key
+            with patch.object(stats_lineage.LineageRoles, 'from_entries', side_effect=AssertionError('lineage roles')), \
+                    patch.object(jira_server, 'jira_search_request', side_effect=search), \
+                    patch.object(jira_server, 'excluded_capacity_epic_summary_cache_key', side_effect=spy_key) as keys:
+                response = self.client.post('/api/stats/excluded-capacity-source', headers=self.headers(),
+                                            json={'sprintIds': ['101'], 'refresh': refresh})
+            self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+            body = response.get_json()
+            body.pop('generatedAt')
+            bodies.append(json.dumps(body, sort_keys=True))
+            main = search.calls[0][0]
+            self.assertEqual(main['fields'], ['customfield_4', 'parent', 'project', 'customfield_3', 'customfield_2',
+                                              'customfield_1', 'status'])
+            self.assertTrue(all('issuelinks' not in p['fields'] for p, _ in search.calls))
+            self.assertTrue(all(set(call.kwargs) <= {'context', 'configuration'} for call in keys.call_args_list))
+            # The parent-summary cache keeps its pre-lineage behaviour: a refresh does not bypass it.
+            self.assertEqual(len([p for p, _ in search.calls if p['jql'].startswith('key in')]), 0 if refresh else 1)
+        self.assertEqual(bodies[0], bodies[1])
+        self.assertNotIn('ineage', bodies[0])
+        self.assertNotIn('issuelinks', bodies[0])
+
+
+class StatsSourceShapeTests(StatsSourceLineageBase):
+    def test_raw_issuelinks_not_returned(self):
+        body = self.source(stats_search())
+        self.assertNotIn('issuelinks', json.dumps(body))
+        self.assertNotIn('issuelinks', json.dumps(list(jira_server.EXCLUDED_CAPACITY_EPIC_SUMMARY_CACHE.values())))
+        self.assertNotIn('issuelinks', json.dumps(list(jira_server.EXCLUDED_CAPACITY_STATS_SOURCE_CACHE.values()),
+                                                  default=str))
+
+    def test_shared_shape_matches_cohort_and_tasks(self):
+        rows = self.by_key(self.source(stats_search())['data'])
+        stats_leaf = rows['LEG-1']['lineage']
+        self.assertEqual(set(stats_leaf), SHARED_SHAPE)
+        self.assertEqual(set(rows['LEG-1']['epicLineage']), SHARED_SHAPE)
+        # Catch Up reads the same issue the same way: the shared keys carry the same values.
+        tasks = self.by_key(self.tasks('2026Q4', legacy_search()))
+        self.assertEqual({key: tasks['LEG-1']['lineage'][key] for key in SHARED_SHAPE}, stats_leaf)
+        # The cohort shape is the same compact shape before its lead-time additions.
+        roles = stats_lineage.LineageRoles.from_entries(self.entries())
+        group = stats_lineage.issue_lineage_group(STATS_LEGACY_ROWS[0], level='planning', side='legacy', roles=roles)
+        self.assertEqual(set(stats_lineage.compact_lineage(group, surface='cohort')), SHARED_SHAPE)
+        self.assertEqual(stats_lineage.compact_lineage(group, surface='stats'), stats_leaf)
 
 
 if __name__ == '__main__':

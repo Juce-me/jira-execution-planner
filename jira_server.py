@@ -533,6 +533,7 @@ def current_request_auth_context():
             context = resolve_db_request_auth_context(
                 db_session_data,
                 required_scopes=ATLASSIAN_SCOPES,
+                configured_jira_url=JIRA_URL,
                 **({'budget': budget} if budget is not None else {}),
             )
             if context.browser_session_id:
@@ -576,6 +577,7 @@ def scenario_draft_request_auth_context():
         return resolve_db_request_auth_context(
             db_session_data,
             required_scopes=ATLASSIAN_SCOPES,
+            configured_jira_url=JIRA_URL,
             **({'budget': budget} if budget is not None else {}),
         )
     return current_request_auth_context()

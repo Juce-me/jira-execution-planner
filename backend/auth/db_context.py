@@ -97,6 +97,17 @@ def _project_access(session, connection) -> tuple[ProjectAccessSnapshot, ...]:
     return tuple(snapshots)
 
 
+def _site_key(value) -> str:
+    return str(value or '').strip().rstrip('/').lower()
+
+
+def _site_differs_from_configured(configured_jira_url, connection, workspace) -> bool:
+    """True when the configured JIRA_URL names another site than the one this connection was authorised for."""
+    configured = _site_key(configured_jira_url)
+    connected = _site_key(connection.site_url or workspace.jira_site_url)
+    return bool(configured and connected and configured != connected)
+
+
 def resolve_db_request_auth_context(
     session_data,
     *,
@@ -104,6 +115,7 @@ def resolve_db_request_auth_context(
     required_scopes: str = '',
     now: float | None = None,
     budget=None,
+    configured_jira_url: str | None = None,
 ) -> RequestAuthContext:
     current_time = time.time() if now is None else now
     with ExitStack() as budget_stack, db_engine.session_factory(database_url)() as session:
@@ -137,6 +149,8 @@ def resolve_db_request_auth_context(
             raise AuthError('account_disabled', 'Your account is disabled.')
         if connection_status != 'active':
             raise AuthError('auth_connection_revoked', 'Your Jira connection needs to be reconnected.')
+        if _site_differs_from_configured(configured_jira_url, connection, workspace):
+            raise AuthError('auth_connection_stale', 'The configured Jira site changed. Sign in again to continue.')
 
         session_token_version = str((session_data or {}).get('db_token_version') or '')
         if not browser_session_id and session_token_version != str(connection.token_version):

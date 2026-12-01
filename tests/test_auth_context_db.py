@@ -204,6 +204,22 @@ class DbAuthContextTests(unittest.TestCase):
 
         self.assertEqual(raised.exception.code, 'auth_connection_revoked')
 
+    def test_changed_configured_jira_url_requires_reauthentication(self):
+        _, _, connection_id = self._seed_connection()
+        session_data = {'db_auth_connection_id': connection_id, 'db_token_version': '3'}
+
+        with self.assertRaises(AuthError) as raised:
+            resolve_db_request_auth_context(
+                session_data, database_url=self.database_url, required_scopes=FULL_SCOPE,
+                configured_jira_url='https://other.atlassian.net')
+        self.assertEqual(raised.exception.code, 'auth_connection_stale')
+
+        for configured in ('https://Example.atlassian.net/', 'https://example.atlassian.net', '', None):
+            context = resolve_db_request_auth_context(
+                session_data, database_url=self.database_url, required_scopes=FULL_SCOPE,
+                configured_jira_url=configured)
+            self.assertEqual(context.site_url, 'https://example.atlassian.net')
+
     def test_stale_token_version_is_rejected(self):
         _, _, connection_id = self._seed_connection(token_version=4)
 

@@ -861,4 +861,10 @@ test('Lead Times lineage filters run on the loaded data and a filter change send
     } finally { global.fetch = priorFetch; global.window = priorWindow; }
     assert.equal(fetches, 0);
     assert.deepEqual(shown, [['DLV-20'], ['DLV-20'], [], ['DLV-20'], []]);
+    // Filters are no query dimension: the cohort key that gates every fetch is identical under each of them.
+    const keyOf = (filters) => renderLayer('A', Object.assign(inputs(), { cohortStartQuarter: '2026Q1', cohortEndQuarter: '2026Q2' }, filters)).cohortQueryKey;
+    const base = keyOf({});
+    for (const filters of [{ cohortProjectFilter: 'LEG' }, { cohortExcludeCapacity: false }, { cohortExcludeAdHoc: true }, { cohortStatusToggles: { done: false } }]) {
+        assert.equal(keyOf(filters), base, JSON.stringify(filters));
+    }
 });

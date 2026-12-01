@@ -142,6 +142,10 @@ test('scope names the Legacy parent word for lineage text, from the Legacy summa
     assert.equal(scope.describeStatsScope(DELIVERY, summaries).legacyParent, 'Feature');
     assert.equal(scope.describeStatsScope(LEGACY, summaries).legacyParent, 'Feature');
     assert.equal(scope.describeStatsScope(DELIVERY, [summaries[1]]).legacyParent, 'Epic', 'no Legacy summary: the Legacy default');
+    const deliveryRoleTypes = { planning: { id: '6', name: 'Capability', hierarchyLevel: 1 }, parent: { id: '7', name: 'Theme', hierarchyLevel: 2 }, ancestor: null, optionalAncestor: null };
+    const withDelivery = [summaries[0], { ...summaries[1], digest: 'dd', roleTypes: deliveryRoleTypes }];
+    assert.deepEqual({ ...scope.describeStatsScope(LEGACY, withDelivery).deliveryRoles }, { parent: 'Theme', parents: 'Themes', child: 'Capability', children: 'Capabilities' });
+    assert.equal(scope.describeStatsScope(LEGACY, [summaries[0]]).deliveryRoles, null, 'no DELIVERY summary: no head words');
 });
 
 test('unavailable periods are distinct from zero and null points keep their missing marker', () => {

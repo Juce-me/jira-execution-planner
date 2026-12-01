@@ -18,6 +18,7 @@ export function describeStatsScope(workContext, summaries) {
     const name = String(summary?.name || '').trim();
     // Lead Times names a lineage's Legacy sources in the Legacy configuration's parent word, whichever quarter is viewed.
     const legacy = (Array.isArray(summaries) ? summaries : []).find(item => !isCombinedWorkModel(item?.model)) || null;
+    const delivery = (Array.isArray(summaries) ? summaries : []).find(item => isCombinedWorkModel(item?.model)) || null;
     return {
         quarter: workContext.quarter,
         configurationName: name,
@@ -27,6 +28,8 @@ export function describeStatsScope(workContext, summaries) {
         parentTypeId: isCombinedWorkModel(model) ? summary?.roleTypes?.parent?.id ?? null : null,
         label: name ? `${workContext.quarter} · ${name}` : workContext.quarter,
         legacyParent: resolveEntityNames(WORK_MODEL_LEGACY, legacy?.roleTypes ?? null, null, legacy?.digest ?? null).parent,
+        // Collapsed lineage rows are DELIVERY heads; the note names them in that configuration's words.
+        deliveryRoles: delivery ? roleLabels(resolveEntityNames(delivery.model, delivery.roleTypes ?? null, null, delivery.digest ?? null)) : null,
     };
 }
 

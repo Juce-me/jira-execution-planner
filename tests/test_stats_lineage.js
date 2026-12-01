@@ -101,19 +101,60 @@ test('Closed and Last N place a lineage by the head end', () => {
     assert.deepEqual(cohort.selectLastClosedEpics(lastN, 1).map(item => item.key), ['DLV-40'], 'Last N ranks the lineage by the head end');
 });
 
+// The server already resolved status and end (D-L3); each fixture is built with the status it would send, never mutated.
+function legacyClosedOpenHead(status) {
+    const { lineage } = openPair({ headInSet: false });
+    const closed = { ...lineage, members: [lineage.members[0], { ...lineage.members[1], status }] };
+    return row('LEG-10', { terminalDate: '2026-11-01', status, jiraStatus: status, lineage: closed });
+}
+
 test('a Legacy Epic closed Killed or Incomplete with an open head is open, not killed', () => {
     for (const status of ['Killed', 'Incomplete']) {
-        const { legacy } = openPair({ headInSet: false });
-        legacy.status = status;
-        legacy.lineage.members[1].status = status;
+        const legacy = legacyClosedOpenHead(status);
         const rows = lineageModule.collapseCohortLineages([legacy], { mode: 'created', range: { startDate: '2026-04-01', endDate: '2026-06-30' } });
         assert.equal(cohort.normalizeCohortStatus(rows[0].status), 'open', status);
+        assert.equal(rows[0].jiraStatus, 'In Progress', status);
         const summary = cohort.aggregateCohortSummary(rows);
         assert.equal(summary.killed + summary.incomplete, 0, status);
         assert.equal(summary.open, 1, status);
         const closedRows = lineageModule.collapseCohortLineages([legacy], { mode: 'closed', range: { startDate: '2026-10-01', endDate: '2026-12-31' } });
         assert.deepEqual(cohort.filterCohortIssues(closedRows, { closedOnly: true, statusToggles: { done: true, killed: true, incomplete: true } }), [], status);
     }
+});
+
+// D-L3 rule 3: a Killed, Incomplete or Postponed head with a Done Legacy source is Done at the Legacy Done date.
+test('a terminal head with a Done Legacy source shows and counts as Done', () => {
+    for (const headStatus of ['Killed', 'Incomplete', 'Postponed']) {
+        const lineage = {
+            id: 'DLV-60,LEG-50', headKey: 'DLV-60', headStatus, memberKeys: ['DLV-60', 'LEG-50'], sourceKeys: ['LEG-50'],
+            startDate: '2026-04-01', startQuarter: '2026Q2', startMonth: '2026-04', endDate: '2026-12-15', status: 'Done', leadTimeDays: 258,
+            terminalDateSource: 'resolutiondate',
+            members: [member('DLV-60', { createdDate: '2027-01-03', terminalDate: '2027-01-20', status: headStatus }),
+                member('LEG-50', { createdDate: '2026-04-01', terminalDate: '2026-12-15', status: 'Done' })],
+            head: { summary: 'Summary DLV-60', team: null, assignee: null, jiraStatus: headStatus },
+        };
+        const head = row('DLV-60', { createdDate: '2027-01-03', terminalDate: '2027-01-20', status: headStatus, jiraStatus: headStatus, lineage });
+        const legacy = row('LEG-50', { createdDate: '2026-04-01', terminalDate: '2026-12-15', status: 'Done', jiraStatus: 'Done', lineage });
+        const rows = lineageModule.collapseCohortLineages([legacy, head], { mode: 'created', range: { startDate: '2026-04-01', endDate: '2027-03-31' } });
+        assert.equal(rows.length, 1, headStatus);
+        assert.equal(rows[0].status, 'Done', headStatus);
+        assert.equal(rows[0].jiraStatus, 'Done', `${headStatus}: the pill agrees with the count`);
+        const summary = cohort.aggregateCohortSummary(rows);
+        assert.deepEqual([summary.done, summary.killed, summary.incomplete, summary.postponed], [1, 0, 0, 0], headStatus);
+        const completed = cohort.buildCompletedEpicsBars(rows);
+        assert.deepEqual(completed.map(bar => [bar.key, bar.status, bar.daysOpen]), [['DLV-60', 'Done', 258]], headStatus);
+        assert.deepEqual(cohort.filterCohortIssues(rows, { statusToggles: { done: true, killed: false, incomplete: false, postponed: false } }).map(item => item.key), ['DLV-60'], headStatus);
+    }
+    // A head whose own Jira status is non-terminal keeps it (workflow card counts stay as Jira reports them).
+    const { legacy } = openPair({ headInSet: false });
+    assert.equal(lineageModule.collapseCohortLineages([legacy], { mode: 'created', range: { startDate: '2026-04-01', endDate: '2026-06-30' } })[0].jiraStatus, 'In Progress');
+});
+
+test('a lineage without an id is still collapsed once, by its head key', () => {
+    const { lineage, legacy, head } = openPair();
+    const noId = { ...lineage, id: undefined };
+    const rows = lineageModule.collapseCohortLineages([{ ...legacy, lineage: noId }, { ...head, lineage: noId }], { mode: 'created', range: { startDate: '2026-04-01', endDate: '2027-03-31' } });
+    assert.deepEqual(rows.map(item => item.key), ['DLV-20']);
 });
 
 test('rows without a lineage (absent, ambiguous or incomplete) are unchanged and keep their identity', () => {
@@ -148,16 +189,29 @@ test('exclusion hides a lineage when any member key is listed or any member is A
     assert.deepEqual(keys({}), ['DLV-20', 'DLV-40']);
 });
 
-test('the note counts come from meta.lineage and show each line only when non-zero', () => {
-    const words = { parent: 'Initiative', parents: 'Initiatives' };
-    assert.equal(lineageModule.lineageNoteText(null, words), '');
-    assert.equal(lineageModule.lineageNoteText({ computed: true, valid: 0, ambiguous: 0, incomplete: 0 }, words), '');
-    assert.equal(lineageModule.lineageNoteText({ computed: true, valid: 3, ambiguous: 0, incomplete: 0 }, words),
-        '3 Initiatives include their earlier Legacy history.');
-    assert.equal(lineageModule.lineageNoteText({ computed: true, valid: 2, ambiguous: 4, incomplete: 5 }, words),
-        '2 Initiatives include their earlier Legacy history. 4 have more than one DELIVERY item related and are shown separately. Couldn’t read the Legacy history of 5 Initiatives.');
-    assert.equal(lineageModule.lineageNoteText({ computed: true, valid: 1, ambiguous: 1, incomplete: 1 }, words),
-        '1 Initiative includes its earlier Legacy history. 1 has more than one DELIVERY item related and is shown separately. Couldn’t read the Legacy history of 1 Initiative.');
+test('the note counts the displayed lineage rows in the heads\' word and the other counts from meta.lineage', () => {
+    const words = { parent: 'Epic', parents: 'Epics' };
+    const headWords = { parent: 'Initiative', parents: 'Initiatives' };
+    const note = (meta, shown) => lineageModule.lineageNoteText(meta, { shown, words, headWords });
+    assert.equal(note(null, 3), '');
+    assert.equal(note({ computed: true, valid: 0, ambiguous: 0, incomplete: 0 }, 0), '');
+    assert.equal(note({ computed: true, valid: 5, ambiguous: 0, incomplete: 0 }, 3), '3 Initiatives include their earlier Legacy history.');
+    assert.equal(note({ computed: true, valid: 5, ambiguous: 0, incomplete: 0 }, 0), '', 'lineages placed outside the range or filtered out are not counted');
+    assert.equal(note({ computed: true, valid: 2, ambiguous: 4, incomplete: 5 }, 2),
+        '2 Initiatives include their earlier Legacy history. 4 have more than one DELIVERY item related and are shown separately. Couldn\u2019t read the Legacy history of 5 Epics.');
+    assert.equal(note({ computed: true, valid: 1, ambiguous: 1, incomplete: 1 }, 1),
+        '1 Initiative includes its earlier Legacy history. 1 has more than one DELIVERY item related and is shown separately. Couldn\u2019t read the Legacy history of 1 Epic.');
+    assert.equal(lineageModule.lineageNoteText({ computed: true, valid: 2 }, { shown: 2, words }), '2 Epics include their earlier Legacy history.', 'no head words: the viewed words');
+});
+
+test('the summary counts the displayed lineage rows after placement and filters', () => {
+    const { legacy, head } = openPair();
+    const done = donePair();
+    const placed = lineageModule.collapseCohortLineages([legacy, head, done.head, row('X-1')], { mode: 'created', range: { startDate: '2026-01-01', endDate: '2027-12-31' } });
+    assert.equal(cohort.aggregateCohortSummary(placed).lineages, 2);
+    assert.equal(cohort.aggregateCohortSummary(cohort.filterCohortIssues(placed, { excludeAdHoc: true })).lineages, 1, 'a filtered-out lineage is not counted');
+    const outside = lineageModule.collapseCohortLineages([head, row('X-1')], { mode: 'created', range: { startDate: '2027-01-01', endDate: '2027-03-31' } });
+    assert.equal(cohort.aggregateCohortSummary(outside).lineages, 0, 'a lineage placed outside the range is not counted');
 });
 
 test('the from text names one Legacy key or counts the Legacy parents with the Legacy parent word', () => {

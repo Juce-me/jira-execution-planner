@@ -40,10 +40,12 @@ test('Jira export control is mounted once in the shared dashboard header', () =>
     assert.ok(!epmRollupPanelSource.includes('jiraExportButton'), 'Did not expect EPM rollup panel to own export placement');
 });
 
-test('Lead Times links closed-mode charts through the listed keys and keeps the Created JQL builder', () => {
+test('Lead Times links closed-mode charts and Created lineage rows through the listed keys and keeps the Created JQL builder', () => {
     const charts = fs.readFileSync('frontend/src/cohort/LeadTimesEpicCharts.jsx', 'utf8');
     assert.match(charts, /buildJiraClosedEpicsSearchUrl\(\s*jiraUrl,\s*cohortCompletedBars\.map/);
-    assert.match(charts, /cohortMode === 'created'\s*\?\s*buildCohortSearchUrl\(/);
+    // Created keeps the created-date JQL builder; only collapsed lineage rows on display switch it to the listed keys.
+    assert.match(charts, /cohortMode === 'created'\s*\?\s*createdSearchUrl\(/);
+    assert.match(charts, /lineageSourceKeys\)\)\s*\?\s*buildJiraClosedEpicsSearchUrl\(jiraUrl, rows\.map\(item => item\.key\)\)\s*:\s*buildCohortSearchUrl\(/);
     assert.match(charts, /cohortCompletedBars\.length > DEFAULT_MAX_JQL_KEYS/);
     assert.match(charts, /<div className="stats-note">/);
 });

@@ -77,14 +77,19 @@ export default function LeadTimesEpicCharts({
         issueType,
         issueTypeId
     };
+    // Collapsed lineage rows (statsLineage.js) are placed by the lineage start, which a created-date JQL cannot express:
+    // with any on display the Created links list exactly the displayed keys (within DEFAULT_MAX_JQL_KEYS).
+    const createdSearchUrl = rows => (rows.some(item => Array.isArray(item?.lineageSourceKeys))
+        ? buildJiraClosedEpicsSearchUrl(jiraUrl, rows.map(item => item.key))
+        : buildCohortSearchUrl({ ...searchFilters, rows }));
     const openJiraSearchUrl = React.useMemo(
-        () => buildCohortSearchUrl({ ...searchFilters, rows: cohortOpenBars }),
+        () => createdSearchUrl(cohortOpenBars),
         [cohortOpenBars, jiraUrl, cohortStartQuarter, cohortEndQuarter, cohortGroupBy, cohortSelectedRow, cohortProjectFilter, activeGroupMissingComponents, burnoutScopedTeamIds, issueType, issueTypeId]
     );
     // Created describes its set by a created-date JQL; the closed modes link exactly the Epics the chart lists.
     const completedJiraSearchUrl = React.useMemo(
         () => (cohortMode === 'created'
-            ? buildCohortSearchUrl({ ...searchFilters, rows: cohortCompletedBars })
+            ? createdSearchUrl(cohortCompletedBars)
             : buildJiraClosedEpicsSearchUrl(jiraUrl, cohortCompletedBars.map((item) => item.key))),
         [cohortMode, cohortCompletedBars, jiraUrl, cohortStartQuarter, cohortEndQuarter, cohortGroupBy, cohortSelectedRow, cohortProjectFilter, activeGroupMissingComponents, burnoutScopedTeamIds, issueType, issueTypeId]
     );

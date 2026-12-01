@@ -2,6 +2,8 @@
 
 > **Status:** Draft, not started (revision 3, 2026-12-01). Revision 3 applies the operator's decisions of 2026-12-01: the related pair is created and linked by people (or a one-off script), never by the app; the plan reads only each issue's own native Relates links; a closed Legacy item's work continues in its related DELIVERY item; Catch Up shows the links on both sides. Revision 2 closed one independent review (5 P1, 9 P2). Written against `origin/main` `f85c3ce3`. It can execute from a freshly fetched `origin/main`; the only precondition is the Task 0 probe.
 
+> **Execution status (2026-12-01):** Tasks 1 and 2 done on `feature/stats-lineage-catchup-links` (commits `27b99879`, `43897c4d`, `bcfa3e2b`); operator approved the Catch Up truck-icon placement. Task 0 (live probe) was skipped by ruling and the code uses the standard Jira `issuelinks` shape, so the first live check is still open. Divergence: the control uses a delivery-truck glyph (the row already has a link icon); `WorkRequest.entries` was added in `backend/services/planning_work.py`. Tasks 3-10 not started; this is a partial delivery.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** When a Legacy item and a DELIVERY item are related by a native Relates link at matching levels, (1) Catch Up shows the relation on both rows, and (2) Statistics treats the pair as one piece of work (a **lineage**): Lead Times runs from the earliest start across the pair to the DELIVERY item's terminal date, and no view counts the pair twice where it would not count a rolled-over Story twice.

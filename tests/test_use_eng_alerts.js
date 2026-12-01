@@ -245,3 +245,22 @@ test('selected Team scope keeps unknown missing-info stories and groups prioriti
     assert.deepEqual([...result.missingAlertKeySet], ['PROD-75']);
     assert.equal(result.missingAlertTeams[0].name, 'Unknown Team');
 });
+
+test('DELIVERY Missing labels flags an Initiative with neither a Department Component nor Allocation', () => {
+    const delivery = {
+        workModel: 'rnd_2027', isFutureSprintSelected: true, selectedSprintState: 'future',
+        activeGroupMissingInfoComponents: ['Alpha Component'], activeGroupAllocationTypes: [{ value: 'Run', type: 'product' }],
+        epicsInScope: [
+            epic('PROD-90', 'Analysis', { components: ['alpha component'], allocation: 'Other' }),
+            epic('PROD-91', 'Analysis', { components: ['Elsewhere'], allocation: ' Run ' }),
+            epic('PROD-92', 'Analysis', { components: ['Elsewhere'], allocation: 'Other' }),
+            epic('PROD-93', 'Analysis', {}),
+            epic('PROD-94', 'Analysis', { sprint: '8', fields: { customfield_10101: [{ id: 8, name: 'Sprint 8' }] } }),
+        ],
+    };
+    const result = render(delivery);
+    assert.deepEqual(result.visibleAlertCollections.missingLabelEpics.map(value => value.key), ['PROD-92', 'PROD-93']);
+    assert.equal(result.alertCounts.missingLabels, 2);
+    assert.equal(render({ ...delivery, activeGroupMissingInfoComponents: [], activeGroupAllocationTypes: [] }).alertCounts.missingLabels, 0);
+    assert.equal(render({ ...delivery, isFutureSprintSelected: false }).alertCounts.missingLabels, 0);
+});

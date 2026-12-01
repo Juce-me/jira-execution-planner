@@ -5350,7 +5350,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 isFutureSprintSelected, backlogProductEpics, backlogTechEpics, selectedSprintState,
                 dismissedStoryRequirementIds, engWorkHierarchy, readyToCloseEpicsInScope, readyToCloseTasks,
                 selectionTasks, visibleTasksForList, searchQuery, epicDetails, engCatchUpFilters,
-                burnoutTaskFilter
+                burnoutTaskFilter, activeGroupMissingInfoComponents: activeGroup?.missingInfoComponents || [],
+                activeGroupAllocationTypes: activeGroup?.allocationTypes || []
             });
             const {
                 missingAlertKeySet, blockedAlertKeySet, postponedAlertKeySet, needsStoriesAlertKeySet, waitingAlertKeySet, emptyAlertKeySet, doneAlertKeySet, alertCounts

@@ -270,3 +270,123 @@ test('Story status strips preserve the range, capacity-side and exclusion scope'
     adHocEpicSet: new Set(['AD-1']), excludedEpicSet: new Set(['EX-1']) };
   assert.deepEqual(buildProjectTrackColumnSplit(tasks, opts, board).all, { Committed: { 'col-done': 2 } });
 });
+
+// ---- Legacy <-> DELIVERY lineage (plan EXEC-stats-lineage-migration, D-L5 U2). Synthetic keys only.
+// LEG-1 (Legacy Story, Legacy Sprint 10) continues in DLV-1 (DELIVERY Epic, DELIVERY Sprint 20), 5 SP each. Parents:
+// LEG-10 (Legacy Epic) continues in DLV-10 (DELIVERY Initiative). The two sides carry different lineage ids.
+const leafLineage = (headStatus, id) => ({ id, headKey: 'DLV-1', headStatus, memberKeys: ['DLV-1', 'LEG-1'], sourceKeys: ['LEG-1'] });
+const parentLineage = (headStatus, id) => ({ id, headKey: 'DLV-10', headStatus, memberKeys: ['DLV-10', 'LEG-10'], sourceKeys: ['LEG-10'] });
+function lineagePair({ legacyStatus = 'Killed', headStatus = 'In Progress', legacyEpicStatus = 'Incomplete', initiativeStatus = 'In Progress' } = {}) {
+  const legacy = story('LEG-1', 5, 'Flexible', 10, { epicKey: 'LEG-10', status: legacyStatus, epicStatus: legacyEpicStatus,
+    teamId: 'team-leg', projectKey: 'LEG', assignee: 'Legacy Owner' });
+  legacy.fields.lineage = leafLineage(headStatus, 'DLV-1,LEG-1');
+  legacy.fields.epicLineage = parentLineage(initiativeStatus, 'DLV-10,LEG-10');
+  const head = story('DLV-1', 5, 'Committed', 20, { epicKey: 'DLV-10', status: headStatus, epicStatus: initiativeStatus,
+    teamId: 'team-dlv', projectKey: 'DLV', assignee: 'Initiative Owner' });
+  head.fields.lineage = leafLineage(headStatus, 'DLV-1,LEG-1,LEG-5');
+  head.fields.epicLineage = parentLineage(initiativeStatus, 'DLV-10,LEG-10,LEG-50');
+  return { legacy, head };
+}
+const lineageOpts = { ...base, capacitySide: 'both' };
+const withoutLineage = (tasks) => tasks.map((task) => {
+  const { lineage, epicLineage, ...fields } = task.fields;
+  return { ...task, fields };
+});
+
+test('lineage Team mode: Legacy Killed + DELIVERY open counts once, in the Legacy Sprint and the head status column', () => {
+  const { legacy, head } = lineagePair();
+  const tasks = [legacy, head];
+  const series = buildProjectTrackSprintSeries(tasks, lineageOpts);
+  assert.deepEqual(series.sprints, ['10']);
+  assert.equal(summarizeProjectTrackTotals(series).total, 5);
+  const rows = buildProjectTrackBreakdownRows(tasks, lineageOpts).rows;
+  assert.deepEqual(rows.map((row) => [row.id, row.total]), [['team-leg', 5]]);
+  const split = buildProjectTrackColumnSplit(tasks, lineageOpts, board);
+  assert.deepEqual(split.all, { Flexible: { 'col-build': 5 } });
+  assert.deepEqual(split.rows['team-leg'], { Flexible: { 'col-build': 5 } });
+});
+
+test('lineage Team mode: DELIVERY Killed + Legacy open is dropped', () => {
+  const { legacy, head } = lineagePair({ legacyStatus: 'In Progress', headStatus: 'Killed' });
+  const series = buildProjectTrackSprintSeries([legacy, head], lineageOpts);
+  assert.equal(summarizeProjectTrackTotals(series).total, 0);
+  assert.deepEqual(buildProjectTrackBreakdownRows([legacy, head], lineageOpts).rows, []);
+});
+
+test('lineage Team mode: a Killed Legacy Epic whose Initiative is open is not a Killed parent', () => {
+  const { legacy, head } = lineagePair({ legacyEpicStatus: 'Killed', legacyStatus: 'In Progress' });
+  assert.deepEqual(buildProjectTrackSprintSeries([legacy, head], lineageOpts).cells, { 10: { Flexible: 5 } });
+});
+
+test('lineage Team mode counts the pair like one Story (equal to a rolled-over control)', () => {
+  const { legacy, head } = lineagePair({ legacyStatus: 'In Progress' });
+  const control = story('CTL-1', 5, 'Flexible', 10, { epicKey: 'CTL-10', status: 'In Progress', teamId: 'team-leg' });
+  control.fields.customfield_10101.push({ id: '20', name: 'Sprint 20', state: 'active' });
+  const pair = summarizeProjectTrackTotals(buildProjectTrackSprintSeries([legacy, head], lineageOpts));
+  const alone = summarizeProjectTrackTotals(buildProjectTrackSprintSeries([control], lineageOpts));
+  assert.deepEqual(pair, alone);
+});
+
+test('lineage Epic mode: Legacy Epic Incomplete + Initiative open is one group under the Initiative with its track', () => {
+  const { legacy, head } = lineagePair();
+  const sibling = story('LEG-2', 3, 'Flexible', 10, { epicKey: 'LEG-10', epicStatus: 'Incomplete', projectKey: 'LEG', assignee: 'Legacy Owner' });
+  sibling.fields.epicLineage = parentLineage('In Progress', 'DLV-10,LEG-10');
+  const tasks = [legacy, head, sibling];
+  const opts = { ...lineageOpts, mode: 'epic' };
+  const series = buildProjectTrackSprintSeries(tasks, opts);
+  assert.deepEqual(series.tracks, ['Committed']);
+  assert.deepEqual(series.cells, { 10: { Committed: 8 } });
+  const rows = buildProjectTrackBreakdownRows(tasks, opts).rows;
+  assert.deepEqual(rows.map((row) => [row.label, row.total, row.epicKeysByTrack]),
+    [['Initiative Owner', 8, { Committed: ['DLV-10'] }]]);
+});
+
+test('lineage Epic mode: a closed Initiative drops the group even while its Legacy Epic is open', () => {
+  const { legacy, head } = lineagePair({ legacyEpicStatus: 'In Progress', initiativeStatus: 'Done' });
+  const series = buildProjectTrackSprintSeries([legacy, head], { ...lineageOpts, mode: 'epic' });
+  assert.equal(summarizeProjectTrackTotals(series).total, 0);
+});
+
+test('lineage Epic mode falls back to the Legacy Epic track when the Initiative has no loaded Story', () => {
+  const { legacy } = lineagePair({ legacyStatus: 'In Progress' });
+  const series = buildProjectTrackSprintSeries([legacy], { ...lineageOpts, mode: 'epic' });
+  assert.deepEqual(series.cells, { 10: { Flexible: 5 } }, 'no head row loaded: the Legacy Epic track stays');
+  assert.deepEqual(buildProjectTrackBreakdownRows([legacy], { ...lineageOpts, mode: 'epic' }).rows[0].epicKeysByTrack, { Flexible: ['DLV-10'] });
+});
+
+test('lineage placement takes the earliest in-range member; out-of-range members do not count', () => {
+  const { legacy, head } = lineagePair({ legacyStatus: 'In Progress' });
+  const onlyDelivery = buildProjectTrackSprintSeries([legacy, head], { ...lineageOpts, sprintOrder: ['20'] });
+  assert.deepEqual(onlyDelivery.cells, { 20: { Committed: 5 } });
+  assert.deepEqual(buildProjectTrackBreakdownRows([legacy, head], { ...lineageOpts, sprintOrder: ['20'] }).rows.map((row) => row.id), ['team-dlv']);
+});
+
+test('lineage filters run after the dedupe: the earliest member decides the exclusion', () => {
+  const { legacy, head } = lineagePair({ legacyStatus: 'In Progress' });
+  const opts = { ...lineageOpts, excludeExcludedCapacity: true, excludedEpicSet: new Set(['LEG-10']) };
+  assert.equal(summarizeProjectTrackTotals(buildProjectTrackSprintSeries([legacy, head], opts)).total, 0);
+});
+
+test('ambiguous Legacy rows are held back as open: a Killed Story and a closed Epic still count', () => {
+  const killed = story('LEG-3', 4, 'Flexible', 10, { epicKey: 'LEG-30', status: 'Killed', projectKey: 'LEG' });
+  killed.fields.lineage = { state: 'ambiguous', headKeys: ['DLV-3', 'DLV-4'] };
+  assert.equal(summarizeProjectTrackTotals(buildProjectTrackSprintSeries([killed], lineageOpts)).total, 4);
+  const closedEpic = story('LEG-5', 2, 'Flexible', 10, { epicKey: 'LEG-50', epicStatus: 'Done', projectKey: 'LEG' });
+  closedEpic.fields.epicLineage = { state: 'ambiguous', headKeys: ['DLV-50', 'DLV-51'] };
+  assert.equal(summarizeProjectTrackTotals(buildProjectTrackSprintSeries([closedEpic], { ...lineageOpts, mode: 'epic' })).total, 2);
+  assert.equal(summarizeProjectTrackTotals(buildProjectTrackSprintSeries(withoutLineage([killed]), lineageOpts)).total, 0, 'without the marker it drops');
+});
+
+test('lineage keeps the time-in-phase Epic set unchanged (Q7)', () => {
+  const { legacy, head } = lineagePair();
+  const opts = { ...lineageOpts, mode: 'epic' };
+  assert.deepEqual(inScopeEpicKeys([legacy, head], opts), inScopeEpicKeys(withoutLineage([legacy, head]), opts));
+});
+
+test('without lineage the Project Track outputs are today\'s: the pair counts twice', () => {
+  const { legacy, head } = lineagePair({ legacyStatus: 'In Progress', legacyEpicStatus: 'In Progress' });
+  const tasks = withoutLineage([legacy, head]);
+  assert.deepEqual(buildProjectTrackSprintSeries(tasks, lineageOpts).cells, { 10: { Flexible: 5 }, 20: { Committed: 5 } });
+  assert.deepEqual(buildProjectTrackBreakdownRows(tasks, { ...lineageOpts, mode: 'epic' }).rows.map((row) => row.epicKeysByTrack),
+    [{ Flexible: ['LEG-10'] }, { Committed: ['DLV-10'] }]);
+});

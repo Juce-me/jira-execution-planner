@@ -287,3 +287,43 @@ test('the note says how many Legacy rows are held back, in the configured words'
         '1 Legacy Epic is related to more than one DELIVERY Initiative and is counted as open until one is kept.');
     assert.equal(lineageModule.lineageNoteText(meta, { heldBack: 0, words, headWords: words, legacyParentWord: 'Epic' }), '', 'none on display: no sentence');
 });
+
+// ---- Stats-source helpers (Task 7, D-L5).
+const statsTask = (key, { epicKey, lineage, epicLineage, status = 'In Progress' } = {}) => ({ key, fields: { epicKey, status: { name: status },
+    ...(lineage ? { lineage } : {}), ...(epicLineage ? { epicLineage } : {}) } });
+const leaf = (id, headStatus = 'In Progress') => ({ id, headKey: 'DLV-1', headStatus, memberKeys: ['DLV-1', 'LEG-1'], sourceKeys: ['LEG-1'] });
+
+test('parentGroupKey is the valid parent head, else the own parent key', () => {
+    assert.equal(lineageModule.parentGroupKey(statsTask('LEG-1', { epicLineage: { id: 'x', headKey: 'dlv-10' } }), 'LEG-10'), 'DLV-10');
+    assert.equal(lineageModule.parentGroupKey(statsTask('LEG-1', { epicLineage: { state: 'ambiguous', headKeys: ['DLV-10', 'DLV-11'] } }), 'LEG-10'), 'LEG-10');
+    assert.equal(lineageModule.parentGroupKey(statsTask('LEG-1'), 'LEG-10'), 'LEG-10');
+});
+
+test('collapseRangeLineages keeps one member per head key (ids differ per side), the earliest, with the head status', () => {
+    const legacy = statsTask('LEG-1', { lineage: leaf('DLV-1,LEG-1', 'Done'), status: 'Killed' });
+    const head = statsTask('DLV-1', { lineage: leaf('DLV-1,LEG-1,LEG-5', 'Done'), status: 'Done' });
+    const other = statsTask('X-1');
+    const rank = { 'LEG-1': 0, 'DLV-1': 1, 'X-1': 0 };
+    const out = lineageModule.collapseRangeLineages([head, other, legacy], task => rank[task.key]);
+    assert.deepEqual(out.map(task => [task.key, task.fields.status.name]), [['X-1', 'In Progress'], ['LEG-1', 'Done']]);
+    assert.equal(out[0], other, 'rows without lineage stay the same objects');
+    assert.equal(legacy.fields.status.name, 'Killed', 'the input is not mutated');
+    const tie = lineageModule.collapseRangeLineages([legacy, head], () => 0);
+    assert.deepEqual(tie.map(task => task.key), ['DLV-1'], 'a tie counts the head');
+    assert.deepEqual(lineageModule.collapseRangeLineages([legacy, head], task => (task.key === 'DLV-1' ? 0 : null)).map(task => task.key), ['DLV-1'],
+        'a member outside the range is never the placement');
+    const plain = [other];
+    assert.equal(lineageModule.collapseRangeLineages(plain, () => 0), plain, 'no lineage: the same array');
+});
+
+test('countsOncePerBucket counts two members of one lineage in one bucket once, as the head', () => {
+    const legacy = statsTask('LEG-1', { lineage: leaf('DLV-1,LEG-1') });
+    const head = statsTask('DLV-1', { lineage: leaf('DLV-1,LEG-1,LEG-5') });
+    const counts = lineageModule.countsOncePerBucket([legacy, head], task => (task.key === 'LEG-1' ? ['A::1', 'A::2'] : ['A::2', 'A::3']));
+    assert.equal(counts(legacy, 'A::1'), true);
+    assert.equal(counts(legacy, 'A::2'), false);
+    assert.equal(counts(head, 'A::2'), true);
+    assert.equal(counts(head, 'A::3'), true);
+    const ambiguous = statsTask('LEG-2', { lineage: { state: 'ambiguous', headKeys: ['DLV-1', 'DLV-2'] } });
+    assert.equal(lineageModule.countsOncePerBucket([ambiguous, head], () => ['A::2'])(ambiguous, 'A::2'), true, 'an ambiguous row never merges');
+});

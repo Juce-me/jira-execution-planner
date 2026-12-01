@@ -751,3 +751,124 @@ test('sortSprintsNewestFirst lists unscheduled and future Sprints before archive
     assert.deepEqual(catalog.map(sprint => sprint.id), before);
     assert.deepEqual(sortSprintsNewestFirst(undefined), []);
 });
+
+// ---- Legacy <-> DELIVERY lineage (plan EXEC-stats-lineage-migration, D-L5). Synthetic keys only.
+// LEG-1 (Legacy Story, under LEG-10, Legacy Sprint 101) continues in DLV-1 (DELIVERY Epic, under DLV-10, DELIVERY
+// Sprint 201), 5 SP each; LEG-10 continues in DLV-10. CTL-1 is a control Story rolled over from 101 to 201.
+const LINEAGE_SPRINTS = [
+    { id: 101, name: 'Legacy Sprint', startDate: '2026-10-01' },
+    { id: 201, name: 'Delivery Sprint', startDate: '2027-01-04' },
+];
+function lineageStory(key, { epicKey, teamId, sprintIds, status = 'In Progress', points = 5 }) {
+    const task = story({ key, epicKey, teamId, teamName: `Name ${teamId}`, sprintId: sprintIds[0], sprintName: '', points });
+    task.fields.customfield_10101 = sprintIds.map(id => ({ id, name: LINEAGE_SPRINTS.find(sprint => sprint.id === id)?.name || String(id) }));
+    task.fields.status = { name: status };
+    return task;
+}
+function lineageFixture({ legacySprint = 101, headSprint = 201, legacyStatus = 'Killed', headStatus = 'In Progress', legacyTeam = 'team-leg', headTeam = 'team-dlv' } = {}) {
+    const legacy = lineageStory('LEG-1', { epicKey: 'LEG-10', teamId: legacyTeam, sprintIds: [legacySprint], status: legacyStatus });
+    const head = lineageStory('DLV-1', { epicKey: 'DLV-10', teamId: headTeam, sprintIds: [headSprint], status: headStatus });
+    // Each side's lineage comes from its own links, so the ids differ; the head key is the shared identity.
+    legacy.fields.lineage = { id: 'DLV-1,LEG-1', headKey: 'DLV-1', headStatus, memberKeys: ['DLV-1', 'LEG-1'], sourceKeys: ['LEG-1'] };
+    head.fields.lineage = { id: 'DLV-1,LEG-1,LEG-5', headKey: 'DLV-1', headStatus, memberKeys: ['DLV-1', 'LEG-1', 'LEG-5'], sourceKeys: ['LEG-1', 'LEG-5'] };
+    legacy.fields.epicLineage = { id: 'DLV-10,LEG-10', headKey: 'DLV-10', headStatus: 'In Progress', memberKeys: ['DLV-10', 'LEG-10'], sourceKeys: ['LEG-10'] };
+    head.fields.epicLineage = { id: 'DLV-10,LEG-10,LEG-50', headKey: 'DLV-10', headStatus: 'In Progress', memberKeys: ['DLV-10', 'LEG-10', 'LEG-50'], sourceKeys: ['LEG-10', 'LEG-50'] };
+    const control = lineageStory('CTL-1', { epicKey: 'CTL-10', teamId: 'team-ctl', sprintIds: [101, 201] });
+    return { legacy, head, control };
+}
+const stripLineage = tasks => tasks.map(task => {
+    const { lineage, epicLineage, ...fields } = task.fields;
+    return { ...task, fields };
+});
+const pointsByTeam = rows => Object.fromEntries(rows.map(row => [row.teamId, row.totalPoints]));
+
+test('lineage Effort Split counts the pair once under the Legacy Team, equal to the rolled-over control', async () => {
+    const { buildEffortTypeSplitRows } = await loadModule();
+    const { legacy, head, control } = lineageFixture();
+    const rows = buildEffortTypeSplitRows([legacy, head, control], LINEAGE_SPRINTS, {});
+    assert.deepEqual(pointsByTeam(rows), { 'team-ctl': 5, 'team-leg': 5 });
+    const killedHead = lineageFixture({ legacyStatus: 'In Progress', headStatus: 'Killed' });
+    assert.deepEqual(pointsByTeam(buildEffortTypeSplitRows([killedHead.legacy, killedHead.head], LINEAGE_SPRINTS, {})), { 'team-leg': 5 });
+});
+
+test('lineage Effort Split places the pair by its earliest in-range member and keeps that member\'s own parent for exclusion', async () => {
+    const { buildEffortTypeSplitRows } = await loadModule();
+    const { legacy, head } = lineageFixture();
+    const onlyDelivery = buildEffortTypeSplitRows([legacy, head], [LINEAGE_SPRINTS[1]], { excludedEpicKeys: ['LEG-10'] });
+    assert.deepEqual(onlyDelivery.map(row => [row.teamId, row.totalPoints, row.excludedCapacityPoints]), [['team-dlv', 5, 0]]);
+    const both = buildEffortTypeSplitRows([legacy, head], LINEAGE_SPRINTS, { excludedEpicKeys: ['LEG-10'] });
+    assert.deepEqual(both.map(row => [row.teamId, row.totalPoints, row.excludedCapacityPoints]), [['team-leg', 5, 5]]);
+});
+
+test('lineage Effort Split keeps a null Story Points value as zero for the counted member', async () => {
+    const { buildEffortTypeSplitRows } = await loadModule();
+    const { legacy, head } = lineageFixture();
+    legacy.fields.customfield_10004 = null;
+    assert.deepEqual(pointsByTeam(buildEffortTypeSplitRows([legacy, head], LINEAGE_SPRINTS, {})), { 'team-leg': 0 });
+});
+
+test('lineage Excluded Capacity trend counts each member in its own Sprint, like the control', async () => {
+    const { buildExcludedCapacityTimeSeries } = await loadModule();
+    const { legacy, head, control } = lineageFixture({ headTeam: 'team-leg' });
+    const controlAsLeg = { ...control, fields: { ...control.fields, teamId: 'team-ctl' } };
+    const pair = buildExcludedCapacityTimeSeries([legacy, head], LINEAGE_SPRINTS, { excludedEpicKeys: ['LEG-10'] });
+    const ctl = buildExcludedCapacityTimeSeries([controlAsLeg], LINEAGE_SPRINTS, { excludedEpicKeys: ['CTL-10'] });
+    assert.deepEqual(pair.map(row => [row.sprintId, row.totalPoints, row.excludedPoints]), [['101', 5, 5], ['201', 5, 0]],
+        'Excluded membership is each leaf\'s own parent');
+    assert.deepEqual(pair.map(row => row.totalPoints), ctl.map(row => row.totalPoints));
+    assert.deepEqual(pair, buildExcludedCapacityTimeSeries(stripLineage([legacy, head]), LINEAGE_SPRINTS, { excludedEpicKeys: ['LEG-10'] }));
+});
+
+test('lineage Mono vs Cross counts each member in its own Sprint, equal to the control', async () => {
+    const { buildEpicTeamModeOverall, buildEpicTeamModeSprintRows } = await loadModule();
+    const { legacy, head, control } = lineageFixture();
+    const opts = { includeAllEpics: true, sprints: LINEAGE_SPRINTS };
+    const pair = buildEpicTeamModeOverall([legacy, head], opts);
+    assert.deepEqual(pair, buildEpicTeamModeOverall([control], opts));
+    assert.deepEqual(buildEpicTeamModeSprintRows([legacy, head], opts), buildEpicTeamModeSprintRows([control], opts));
+});
+
+test('lineage same-Sprint pair lands in one parent-group Sprint bucket and counts once, as the head', async () => {
+    const { buildEpicTeamModeOverall, buildEpicTeamModeShare, buildExcludedCapacityTimeSeries, classifyEpicTeamMode, buildEpicTeamCrossShareLineSeries } = await loadModule();
+    const { legacy, head } = lineageFixture({ legacySprint: 201, headSprint: 201 });
+    const opts = { includeAllEpics: true, sprints: [LINEAGE_SPRINTS[1]] };
+    assert.deepEqual(classifyEpicTeamMode([legacy, head], { sprints: [LINEAGE_SPRINTS[1]] }), { 'DLV-10::201': 'mono' });
+    const overall = buildEpicTeamModeOverall([legacy, head], opts);
+    assert.equal(overall.sharedPoints, 5);
+    assert.equal(overall.crossPoints, 0, 'the two teams of one counted item never make the bucket cross');
+    assert.deepEqual(buildEpicTeamModeShare([legacy, head], opts).map(row => [row.teamId, row.sharedPoints]), [['team-dlv', 5]]);
+    const trend = buildExcludedCapacityTimeSeries([legacy, head], [LINEAGE_SPRINTS[1]], {});
+    assert.deepEqual(trend.map(row => [row.teamId, row.totalPoints]), [['team-dlv', 5], ['team-leg', 0]]);
+    const share = buildEpicTeamCrossShareLineSeries([legacy, head], [LINEAGE_SPRINTS[1]], {});
+    assert.deepEqual(share.series.map(item => [item.seriesId, item.points[0].totalPoints]), [['team-dlv', 5], ['team-leg', 0]]);
+});
+
+test('lineage parent grouping joins Legacy and DELIVERY siblings of one Initiative in a Sprint', async () => {
+    const { classifyEpicTeamMode, buildEpicTeamModeOverall } = await loadModule();
+    const sprint = LINEAGE_SPRINTS[1];
+    const legacy = lineageStory('LEG-2', { epicKey: 'LEG-10', teamId: 'team-leg', sprintIds: [201] });
+    legacy.fields.epicLineage = { id: 'DLV-10,LEG-10', headKey: 'DLV-10', headStatus: 'In Progress', memberKeys: ['DLV-10', 'LEG-10'], sourceKeys: ['LEG-10'] };
+    const delivery = lineageStory('DLV-2', { epicKey: 'DLV-10', teamId: 'team-dlv', sprintIds: [201] });
+    assert.deepEqual(classifyEpicTeamMode([legacy, delivery], { sprints: [sprint] }), { 'DLV-10::201': 'cross' });
+    assert.equal(buildEpicTeamModeOverall([legacy, delivery], { includeAllEpics: true, sprints: [sprint] }).crossPoints, 10);
+    const ambiguous = { ...legacy, fields: { ...legacy.fields, epicLineage: { state: 'ambiguous', headKeys: ['DLV-10', 'DLV-11'] } } };
+    assert.deepEqual(classifyEpicTeamMode([ambiguous, delivery], { sprints: [sprint] }), { 'LEG-10::201': 'mono', 'DLV-10::201': 'mono' },
+        'an ambiguous parent groups by its own key');
+});
+
+test('lineage Team Cross Share is unchanged when the members are in different Sprints', async () => {
+    const { buildEpicTeamCrossShareLineSeries } = await loadModule();
+    const { legacy, head, control } = lineageFixture();
+    const tasks = [legacy, head, control];
+    assert.deepEqual(buildEpicTeamCrossShareLineSeries(tasks, LINEAGE_SPRINTS, {}),
+        buildEpicTeamCrossShareLineSeries(stripLineage(tasks), LINEAGE_SPRINTS, {}));
+});
+
+test('without lineage the stats-source outputs are today\'s: the pair counts twice in range-once views', async () => {
+    const { buildEffortTypeSplitRows, buildEpicTeamModeOverall, classifyEpicTeamMode } = await loadModule();
+    const { legacy, head, control } = lineageFixture({ legacySprint: 201 });
+    const plain = stripLineage([legacy, head, control]);
+    assert.deepEqual(pointsByTeam(buildEffortTypeSplitRows(plain, LINEAGE_SPRINTS, {})), { 'team-ctl': 5, 'team-dlv': 5, 'team-leg': 5 });
+    assert.deepEqual(classifyEpicTeamMode(plain, { sprints: [LINEAGE_SPRINTS[1]] }), { 'LEG-10::201': 'mono', 'DLV-10::201': 'mono', 'CTL-10::201': 'mono' });
+    assert.equal(buildEpicTeamModeOverall(plain, { includeAllEpics: true, sprints: [LINEAGE_SPRINTS[1]] }).sharedPoints, 15);
+});

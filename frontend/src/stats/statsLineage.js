@@ -92,3 +92,96 @@ export function lineageFromText(sourceKeys, legacyParentWord) {
     if (!keys.length) return '';
     return keys.length === 1 ? ` · from ${keys[0]}` : ` · from ${keys.length} Legacy ${pluralizeEntityName(legacyParentWord)}`;
 }
+
+// ---- Stats-source views (D-L5). The server annotates a leaf with `fields.lineage` and its parent with
+// `fields.epicLineage`: `{id, headKey, headStatus, memberKeys, sourceKeys}`, or `{state: 'ambiguous', headKeys}` on an
+// ambiguous Legacy row. Each side's lineage comes from its own links, so the two sides of one pair can carry different
+// `id`s: the head key is the shared identity. Without these fields every helper returns its input unchanged.
+const upperKey = value => String(value || '').trim().toUpperCase();
+const validStatsLineage = lineage => (lineage && lineage.state !== 'ambiguous' && lineage.headKey ? lineage : null);
+
+// Views that group by the parent group by the valid parent lineage's head, else by the parent's own key.
+export function parentGroupKey(task, epicKey) {
+    const parent = validStatsLineage(task?.fields?.epicLineage);
+    return parent ? upperKey(parent.headKey) : epicKey;
+}
+
+// U2 (range-once views): one member per valid leaf lineage, the one `rankOf` places earliest (a tie counts the head);
+// `rankOf` returns null for a member outside the range. The counted member keeps its own placement (Sprint, Team,
+// Story Points, parent) and takes the head's status, read from the link stub. View filters run on the result.
+export function collapseRangeLineages(tasks, rankOf) {
+    const source = Array.isArray(tasks) ? tasks : [];
+    if (!source.some(task => validStatsLineage(task?.fields?.lineage))) return source;
+    const picks = new Map();
+    source.forEach((task) => {
+        const lineage = validStatsLineage(task?.fields?.lineage);
+        const rank = lineage ? rankOf(task) : null;
+        if (rank == null) return;
+        const headKey = upperKey(lineage.headKey);
+        const isHead = upperKey(task?.key) === headKey;
+        const current = picks.get(headKey);
+        if (!current || rank < current.rank || (rank === current.rank && isHead && !current.isHead)) picks.set(headKey, { task, rank, isHead });
+    });
+    const out = [];
+    source.forEach((task) => {
+        const lineage = validStatsLineage(task?.fields?.lineage);
+        if (!lineage) { out.push(task); return; }
+        const pick = picks.get(upperKey(lineage.headKey));
+        if (!pick || pick.task !== task) return;
+        out.push(pick.isHead || !lineage.headStatus ? task
+            : { ...task, fields: { ...task.fields, status: { ...(task.fields.status || {}), name: lineage.headStatus } } });
+    });
+    return out;
+}
+
+// U1 (per-Sprint views): each member counts in its own bucket, like a rollover; two members of one valid leaf lineage
+// in the same bucket count once, as the head when it is loaded, else the first. `bucketKeysOf(task)` lists a task's
+// buckets (`parentGroupKey::sprint`). Returns `counts(task, bucketKey)`.
+export function countsOncePerBucket(tasks, bucketKeysOf) {
+    const source = Array.isArray(tasks) ? tasks : [];
+    if (!source.some(task => validStatsLineage(task?.fields?.lineage))) return () => true;
+    const winners = new Map();
+    source.forEach((task) => {
+        const lineage = validStatsLineage(task?.fields?.lineage);
+        if (!lineage) return;
+        const headKey = upperKey(lineage.headKey);
+        bucketKeysOf(task).forEach((bucketKey) => {
+            const slot = `${bucketKey}|${headKey}`;
+            if (!winners.has(slot) || upperKey(task?.key) === headKey) winners.set(slot, task);
+        });
+    });
+    return (task, bucketKey) => {
+        const lineage = validStatsLineage(task?.fields?.lineage);
+        return !lineage || winners.get(`${bucketKey}|${upperKey(lineage.headKey)}`) === task;
+    };
+}
+
+// Project Track counting fields (D-L3 counting rule, D-L5): a Legacy row under a valid parent lineage takes the parent
+// head's status as its parent status (the closed-parent gate) and, with `headTrack` (Epic mode) and the head's own rows
+// loaded, the head's track and owner. Task 4's hold-back: an ambiguous Legacy row whose own status (leaf) or parent status (parent) is
+// Done, Killed or Incomplete counts as open; `lineageCountsOpen` exempts such a leaf from the Killed drop, and the
+// parent's closed status is cleared. Returns the input array when no row carries lineage.
+export function withLineageCountingFields(tasks, { headTrack = false } = {}) {
+    const source = Array.isArray(tasks) ? tasks : [];
+    if (!source.some(task => task?.fields?.lineage || task?.fields?.epicLineage)) return source;
+    const headParents = new Map();
+    source.forEach((task) => {
+        const key = upperKey(task?.fields?.epicKey);
+        if (key && !headParents.has(key)) headParents.set(key, task.fields);
+    });
+    const closed = value => HELD_BACK_STATUSES.has(String(value?.name ?? value ?? '').trim().toLowerCase());
+    return source.map((task) => {
+        const fields = task?.fields || {};
+        const patch = {};
+        if (fields.lineage?.state === 'ambiguous' && closed(fields.status)) patch.lineageCountsOpen = true;
+        const parent = fields.epicLineage;
+        if (parent?.state === 'ambiguous') {
+            if (closed(fields.epicStatus)) patch.epicStatus = null;
+        } else if (validStatsLineage(parent) && upperKey(parent.headKey) !== upperKey(fields.epicKey)) {
+            if (parent.headStatus) patch.epicStatus = parent.headStatus;
+            const head = headTrack ? headParents.get(upperKey(parent.headKey)) : null;
+            if (head) Object.assign(patch, { epicProjectTrack: head.epicProjectTrack, epicAssignee: head.epicAssignee });
+        }
+        return Object.keys(patch).length ? { ...task, fields: { ...fields, ...patch } } : task;
+    });
+}

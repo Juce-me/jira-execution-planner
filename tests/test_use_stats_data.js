@@ -795,3 +795,70 @@ test('capacity source caches separate Departments and saved Allocation mappings 
         assert.ok(requests.every(body => body.teamIds.join() === 'same-team'));
     } finally { cleanup?.(); global.fetch = priorFetch; global.window = priorWindow; }
 });
+
+// Lead Times lineage collapse (plan EXEC-stats-lineage-migration, Task 4). Synthetic LEG-*/DLV-* keys.
+const lineagePair = () => {
+    const lineage = {
+        id: 'DLV-20,LEG-10', headKey: 'DLV-20', headStatus: 'In Progress', memberKeys: ['DLV-20', 'LEG-10'], sourceKeys: ['LEG-10'],
+        startDate: '2026-02-01', startQuarter: '2026Q1', startMonth: '2026-02', endDate: '2026-06-10', status: 'Done', leadTimeDays: 129,
+        terminalDateSource: 'resolutiondate',
+        members: [{ key: 'DLV-20', projectKey: 'DLV', createdDate: '2026-05-01', terminalDate: '2026-06-10', status: 'Done', inFetchedSet: true },
+            { key: 'LEG-10', projectKey: 'LEG', createdDate: '2026-02-01', terminalDate: '2026-04-01', status: 'Killed', inFetchedSet: true }],
+        head: { summary: 'Head', team: null, assignee: null, jiraStatus: 'Done' },
+    };
+    return [
+        { ...cohortEpic('LEG-10', { project: 'LEG', created: '2026-02-01', terminal: '2026-04-01', status: 'Killed' }), lineage },
+        { ...cohortEpic('DLV-20', { project: 'DLV', created: '2026-05-01', terminal: '2026-06-10' }), summary: 'Head', lineage },
+    ];
+};
+const lineageMeta = { computed: true, leafComputed: false, valid: 1, ambiguous: 0, incomplete: 0, overlapSkipped: 0, counterpartPages: 0 };
+
+test('Lead Times shows one row per valid lineage and places Created by its start', () => {
+    const issues = [...lineagePair(), cohortEpic('X-1', { project: 'X' })];
+    const render = (range, overrides = {}) => renderLayer('B', Object.assign(inputs(), {
+        cohortMode: 'created', cohortStatusToggles: { done: true, open: true, killed: true, incomplete: true },
+        cohortExcludeCapacity: false, cohortData: { range, issues, meta: { warnings: [], lineage: lineageMeta } }, ...overrides,
+    }));
+    const wide = render({ startDate: '2026-01-01', endDate: '2026-06-30' });
+    assert.deepEqual(wide.cohortDisplayedIssues.map(item => item.key), ['DLV-20', 'X-1']);
+    assert.equal(wide.cohortDisplayedIssues[0].leadTimeDays, 129);
+    assert.equal(wide.cohortSummary.killed, 0);
+    assert.equal(wide.cohortSummary.done, 2);
+    assert.equal(wide.cohortGridModel.rows[0].key, '2026Q1', 'the lineage sits where its work began');
+    assert.deepEqual(wide.cohortProjectOptions.map(option => option.value), ['all', 'DLV', 'LEG', 'X']);
+    assert.equal(wide.cohortFetchedCount, 3);
+    const deliveryOnly = render({ startDate: '2026-04-01', endDate: '2026-06-30' });
+    assert.deepEqual(deliveryOnly.cohortDisplayedIssues.map(item => item.key), ['X-1'], 'a range holding only the DELIVERY creation drops the lineage');
+    const unannotated = issues.map(({ lineage, ...rest }) => rest);
+    const plain = render({ startDate: '2026-01-01', endDate: '2026-06-30' }, { cohortData: { range: null, issues: unannotated, meta: { warnings: [] } } });
+    assert.equal(plain.cohortDisplayedIssues.length, 3);
+    plain.cohortDisplayedIssues.forEach((item, index) => assert.equal(item, unannotated[index], 'rows without lineage keep their identity'));
+});
+
+test('Lead Times lineage filters run on the loaded data and a filter change sends no request', async () => {
+    const effects = [], fakeReact = { useMemo: (fn) => fn(), useRef: (initial) => ({ current: initial }), useEffect: (fn) => effects.push(fn) };
+    const hooks = loadHooks({ reactRuntime: fakeReact });
+    const payload = { range: { startDate: '2026-01-01', endDate: '2026-06-30' }, issues: lineagePair(), meta: { warnings: [], lineage: lineageMeta } };
+    const priorFetch = global.fetch, priorWindow = global.window; let fetches = 0;
+    global.fetch = async () => { fetches++; return new Response('{}'); };
+    global.window = { setTimeout: (fn) => setTimeout(fn, 1), clearTimeout };
+    const shown = [];
+    try {
+        for (const filters of [{}, { cohortProjectFilter: 'LEG' }, { cohortExcludeCapacity: true, excludedEpicSet: new Set(['LEG-10']) },
+            { cohortExcludeAdHoc: true }, { cohortStatusToggles: { done: false, open: true } }]) {
+            effects.length = 0;
+            const value = Object.assign(inputs(), {
+                showStats: true, statsView: 'cohort', cohortMode: 'created', cohortQueryKey: 'synthetic-lineage', cohortExcludeCapacity: false,
+                cohortStatusToggles: { done: true, open: true }, cohortData: payload, automaticRefreshRef: { current: null },
+            }, filters);
+            if (filters.excludedEpicSet) value.scope = { ...value.scope, excludedEpicSet: filters.excludedEpicSet };
+            value.cohortCacheRef.current['synthetic-lineage'] = payload;
+            const result = hooks.useStatsDerivedB(value);
+            effects.find((fn) => fn.toString().includes('const fetchCohort'))();
+            shown.push(result.cohortDisplayedIssues.map(item => item.key));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+    } finally { global.fetch = priorFetch; global.window = priorWindow; }
+    assert.equal(fetches, 0);
+    assert.deepEqual(shown, [['DLV-20'], ['DLV-20'], [], ['DLV-20'], []]);
+});

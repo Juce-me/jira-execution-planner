@@ -136,6 +136,14 @@ test('scope role words come from the summary roleTypes; roleLabels takes EntityN
     assert.deepEqual({ ...scope.roleLabels(null) }, { parent: 'Epic', parents: 'Epics', child: 'Story', children: 'Stories' });
 });
 
+test('scope names the Legacy parent word for lineage text, from the Legacy summary roleTypes', () => {
+    const roleTypes = { planning: { id: '1', name: 'Task', hierarchyLevel: 0 }, parent: { id: '2', name: 'Feature', hierarchyLevel: 1 }, ancestor: null, optionalAncestor: null };
+    const summaries = [{ id: 'legacy', name: 'Legacy', model: 'legacy', digest: 'dl', roleTypes }, { id: 'delivery', name: 'DELIVERY', model: 'rnd_2027' }];
+    assert.equal(scope.describeStatsScope(DELIVERY, summaries).legacyParent, 'Feature');
+    assert.equal(scope.describeStatsScope(LEGACY, summaries).legacyParent, 'Feature');
+    assert.equal(scope.describeStatsScope(DELIVERY, [summaries[1]]).legacyParent, 'Epic', 'no Legacy summary: the Legacy default');
+});
+
 test('unavailable periods are distinct from zero and null points keep their missing marker', () => {
     const periods = scope.classifyPeriods([{ id: 1, name: '2026Q4 S1' }, { id: 2, name: '2027Q1 S1' }, { id: 3, name: '2027Q1 S2' }], ['1', '2'], ['2']);
     assert.deepEqual(periods.map(item => item.state), ['loaded', 'unavailable', 'unavailable']);

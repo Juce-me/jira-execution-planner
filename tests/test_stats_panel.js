@@ -223,3 +223,28 @@ test('the Lead Times Mode and selection handlers clear the selected heatmap row'
     assert.match(lastNSelect, /setCohortLastN\(/);
     assert.match(lastNSelect, /setCohortSelectedRow\(null\)/);
 });
+
+// Lead Times lineage wording (plan EXEC-stats-lineage-migration, Task 4, D-L7). Synthetic keys only.
+test('Lead Times rows name their Legacy sources with the Legacy parent word in DELIVERY scope', () => {
+    const scope = { ...NEW_MODEL_SCOPE, legacyParent: 'Feature' };
+    const one = { ...barItem, key: 'DLV-20', lineageSourceKeys: ['LEG-10'] };
+    const two = { ...barItem, key: 'DLV-40', lineageSourceKeys: ['LEG-30', 'LEG-31'] };
+    const html = renderLeadTimes({ cohortGridModel: gridModel, cohortOpenBars: [one], cohortCompletedBars: [two] }, scope).replace(/<!-- -->/g, '');
+    assert.match(html, /<div class="cohort-open-meta">X · T · A · from LEG-10<\/div>/);
+    assert.match(html, /<div class="cohort-open-meta">X · T · A · from 2 Legacy Features<\/div>/);
+    const legacy = renderLeadTimes({ cohortGridModel: gridModel, cohortCompletedBars: [two] }, LEGACY_SCOPE);
+    assert.match(legacy, /from 2 Legacy Epics/);
+    const plain = renderLeadTimes({ cohortGridModel: gridModel, cohortCompletedBars: [barItem] }, scope).replace(/<!-- -->/g, '');
+    assert.match(plain, /<div class="cohort-open-meta">X · T · A<\/div>/);
+});
+
+test('Lead Times shows one lineage note from meta.lineage, only with non-zero counts', () => {
+    const counts = { computed: true, leafComputed: false, valid: 2, ambiguous: 1, incomplete: 3, overlapSkipped: 0, counterpartPages: 1 };
+    const html = renderLeadTimes({ cohortData: { meta: { lineage: counts } } }, NEW_MODEL_SCOPE);
+    assert.match(html, /<div class="stats-note" data-stats-lineage-note="true">2 Initiatives include their earlier Legacy history\. 1 has more than one DELIVERY item related and is shown separately\. Couldn\u2019t read the Legacy history of 3 Initiatives\.<\/div>/);
+    assert.equal((html.match(/data-stats-lineage-note/g) || []).length, 1);
+    for (const lineage of [null, undefined, { ...counts, valid: 0, ambiguous: 0, incomplete: 0 }]) {
+        assert.equal(/data-stats-lineage-note|Legacy history/.test(renderLeadTimes({ cohortData: { meta: { lineage } } }, NEW_MODEL_SCOPE)), false);
+    }
+    assert.equal(/Legacy history/.test(renderLeadTimes({ cohortData: { meta: { lineage: counts } }, cohortAwaitingMode: true }, NEW_MODEL_SCOPE)), false, 'no note while another mode is awaited');
+});

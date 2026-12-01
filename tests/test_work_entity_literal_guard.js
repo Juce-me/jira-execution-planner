@@ -52,6 +52,7 @@ const FILES = [
     'frontend/src/eng/engBoardColumns.js',
     'frontend/src/eng/engBoardFilters.js',
     'frontend/src/stats/StatsPanel.jsx',
+    'frontend/src/stats/statsLineage.js',
     'frontend/src/cohort/LeadTimesEpicCharts.jsx',
     'frontend/src/stats/StatsTeamsView.jsx',
     'frontend/src/cohort/OpenEpicsChart.jsx',

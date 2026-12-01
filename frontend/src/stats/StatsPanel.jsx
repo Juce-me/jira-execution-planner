@@ -18,6 +18,7 @@ import ProjectTrackPhaseChart from './ProjectTrackPhaseChart.jsx';
 import StatsRangeControl from './StatsRangeControl.jsx';
 import UnconfiguredWorkspaceNotice from '../settings/UnconfiguredWorkspaceNotice.jsx';
 import { describeStatsScope, roleLabels, unavailablePeriodSpans } from './statsScope.js';
+import { lineageNoteText } from './statsLineage.js';
 import { entityArticle, isCombinedWorkModel, lowerEntityWord, resolveEntityNames } from '../eng/engWorkModel.js';
 import { useActiveWorkContext } from '../workStructure/useActiveWorkContext.js';
 import { analyticsToken } from '../analytics/dashboardAnalytics.js';
@@ -192,6 +193,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
     const cohortShortfallNote = cohortLastNShortfall
         ? `Showing ${cohortLastNShortfall.shown} of ${cohortLastNShortfall.requested}: filters leave fewer than ${cohortLastNShortfall.requested} ${statWords.parents} in ${cohortLastNShortfall.ceiling != null ? `the most recent ${cohortLastNShortfall.ceiling} closed` : 'the recent closed window'}.`
         : '';
+    const cohortLineageNote = cohortAwaitingMode ? '' : lineageNoteText(cohortModeMeta(stats)?.lineage, statWords);
     const { buildStatLink, buildPriorityStatLink } = links;
     const { trackStatsAction, trackStatsAnalyticsAction } = analytics;
     const setBurnoutTaskFilter = onSelectBurnoutTask;
@@ -952,6 +954,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                             />
                         )}
                         {cohortShortfallNote && <div className="stats-note">{cohortShortfallNote}</div>}
+                        {cohortLineageNote && <div className="stats-note" data-stats-lineage-note="true">{cohortLineageNote}</div>}
 
                         <div className="stats-actions cohort-status-actions">
                             {cohortStatusControls.map((item) => (
@@ -1057,6 +1060,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                                 <LeadTimesEpicCharts
                                     cohortMode={cohortMode}
                                     roles={statWords}
+                                    legacyParentWord={workScope?.legacyParent || roleLabels(null).parent}
                                     {...parentLink}
                                     cohortOpenBars={cohortOpenBars}
                                     cohortCompletedBars={cohortCompletedBars}

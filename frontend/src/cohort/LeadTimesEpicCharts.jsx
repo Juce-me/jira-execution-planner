@@ -47,6 +47,7 @@ function buildCohortSearchUrl({
 export default function LeadTimesEpicCharts({
     cohortMode = 'created',
     roles = null,
+    legacyParentWord = roleLabels(null).parent,
     cohortOpenBars,
     cohortCompletedBars,
     cohortSelectedRowLabel,
@@ -98,6 +99,7 @@ export default function LeadTimesEpicCharts({
                     items={cohortOpenBars}
                     itemWord={word}
                     itemName={parent}
+                    legacyParentWord={legacyParentWord}
                     jiraBaseUrl={jiraUrl}
                     jiraSearchUrl={openJiraSearchUrl}
                     jiraSearchLabel={`Open all open ${word} in Jira`}
@@ -116,6 +118,7 @@ export default function LeadTimesEpicCharts({
                     items={cohortCompletedBars}
                     itemWord={word}
                     itemName={parent}
+                    legacyParentWord={legacyParentWord}
                     jiraBaseUrl={jiraUrl}
                     jiraSearchUrl={completedJiraSearchUrl}
                     jiraSearchLabel={`Open all completed ${word} in Jira`}

@@ -21,12 +21,12 @@ export function useEngAlerts({
     isFutureSprintSelected, backlogProductEpics, backlogTechEpics, selectedSprintState,
     dismissedStoryRequirementIds, engWorkHierarchy, readyToCloseEpicsInScope, readyToCloseTasks,
     selectionTasks, visibleTasksForList, searchQuery, epicDetails, engCatchUpFilters,
-    burnoutTaskFilter
+    burnoutTaskFilter, activeGroupMissingInfoComponents = [], activeGroupAllocationTypes = []
 }) {
     const { selectedSprint, selectedSprintInfo, isAllTeamsSelected, selectedTeamSet, teamNameById, techProjectKeys } = scope;
-    // Combined (rnd_2027) model: tasks are Epic leaves and epicsInScope are their Initiative parents. The Backlog, Missing Team and
-    // Missing Labels parent-hygiene alerts are retired outright (no lists, so no requests); every other category keeps its rule at the
-    // shifted role. Legacy is untouched.
+    // Combined (rnd_2027) model: tasks are Epic leaves and epicsInScope are their Initiative parents. The Backlog and Missing Team
+    // parent-hygiene alerts are retired outright (no lists, so no requests); Missing Labels checks the Department's Component or
+    // Allocation Category on each Initiative; every other category keeps its rule at the shifted role. Legacy is untouched.
     const combinedLane = isCombinedWorkModel(workModel);
     const parentName = (entityNames || resolveEntityNames(workModel)).parent;
     const dismissedAlertSet = React.useMemo(() => new Set(dismissedAlertKeys || []), [dismissedAlertKeys]);
@@ -206,8 +206,27 @@ export function useEngAlerts({
         () => new Set(missingTeamEpics.map(epic => epic.key).filter(Boolean)),
         [missingTeamEpics]
     );
+    // DELIVERY tag check on Initiatives: fine with a Component in the Department list OR an Allocation Category in its
+    // Allocation values; flagged only with neither. A Department with no configured tags cannot be validated, so it is silent.
+    const departmentComponentSet = React.useMemo(
+        () => new Set((activeGroupMissingInfoComponents || []).map(name => String(name || '').trim().toLowerCase()).filter(Boolean)),
+        [activeGroupMissingInfoComponents]
+    );
+    const departmentAllocationSet = React.useMemo(
+        () => new Set((activeGroupAllocationTypes || []).map(item => String(item?.value ?? '').trim()).filter(Boolean)),
+        [activeGroupAllocationTypes]
+    );
     const missingLabelEpics = React.useMemo(() => {
-        if (!isFutureSprintSelected || combinedLane) return [];
+        if (!isFutureSprintSelected) return [];
+        if (combinedLane) {
+            if (!departmentComponentSet.size && !departmentAllocationSet.size) return [];
+            return planningCandidateEpics.filter((epic) => {
+                if (backlogEpicKeySet.has(epic.key) || !epicMatchesPlanningSprintValue(epic)) return false;
+                const hasComponent = (epic.components || []).some(name => departmentComponentSet.has(String(name || '').trim().toLowerCase()));
+                const hasAllocation = departmentAllocationSet.has(String(epic.allocation ?? '').trim());
+                return !hasComponent && !hasAllocation;
+            });
+        }
         return planningCandidateEpics.filter((epic) => {
             if (backlogEpicKeySet.has(epic.key) || missingTeamEpicKeySet.has(epic.key)) return false;
             if (!epicMatchesPlanningSprintValue(epic)) return false;
@@ -216,7 +235,7 @@ export function useEngAlerts({
                 teamLabels: normalizedActiveGroupTeamLabels
             });
         });
-    }, [isFutureSprintSelected, planningCandidateEpics, backlogEpicKeySet, missingTeamEpicKeySet, selectedTeamSet, normalizedActiveGroupTeamLabels, epicMatchesPlanningSprintValue, epicHasPlanningSprintLabel, combinedLane]);
+    }, [isFutureSprintSelected, planningCandidateEpics, backlogEpicKeySet, missingTeamEpicKeySet, selectedTeamSet, normalizedActiveGroupTeamLabels, epicMatchesPlanningSprintValue, epicHasPlanningSprintLabel, combinedLane, departmentComponentSet, departmentAllocationSet]);
     const missingLabelEpicKeySet = React.useMemo(
         () => new Set(missingLabelEpics.map(epic => epic.key).filter(Boolean)),
         [missingLabelEpics]

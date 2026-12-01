@@ -3045,9 +3045,6 @@ def fetch_epics_for_empty_alert(jql, headers, team_field_id, epic_name_field, sp
     epic_jql = derive_epic_jql(remove_team_filter_from_jql(jql), EPIC_EMPTY_TEAM_IDS, roles=roles)
     if roles is None or roles.uses_epic_link:
         epic_jql = add_sprint_label_alternative_to_jql(epic_jql, scope_sprint_label)
-    if roles is not None and not roles.is_legacy:
-        # Initiatives carry no Sprint and an optional Team: discovery is by Team aliases only.
-        scope_team_ids = None
     scope_clause = _group_config_service.build_epic_alert_scope_clause(scope_team_ids, scope_team_labels, normalize_team_ids)
     if scope_clause:
         epic_jql = add_clause_to_jql(epic_jql, scope_clause)
@@ -3063,6 +3060,8 @@ def fetch_epics_for_empty_alert(jql, headers, team_field_id, epic_name_field, sp
         extract_team_name=extract_team_name,
         complete_alert_scope=complete_alert_scope,
         log_warning_fn=log_warning,
+        allocation_field_id=(roles.allocation_field_id or None) if roles is not None and not roles.is_legacy else None,
+        allocation_value=_allocation.allocation_value,
     )
 
 

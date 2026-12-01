@@ -18,7 +18,7 @@ const alertSummaryConfig = names => [
 
 // Parent-hygiene panels the combined (rnd_2027) model retires: an Initiative legitimately has no Sprint, optional Initiative Team is
 // not a defect and quarter labels are not required. Unsprinted Epics stay in the Backlog view.
-const RETIRED_COMBINED_SECTIONS = new Set(['eng-alert-backlog', 'eng-alert-missing-team', 'eng-alert-missing-labels']);
+const RETIRED_COMBINED_SECTIONS = new Set(['eng-alert-backlog', 'eng-alert-missing-team']);
 
 export default function EngAlertsPanel({
     workModel,
@@ -632,7 +632,9 @@ export default function EngAlertsPanel({
                                                         </span>
                                                     </button>
                                                     <div className="alert-title">{ALERT_CATEGORY_STYLE['eng-alert-missing-labels'].icon} Missing Labels</div>
-                                                    <div className="alert-subtitle">These {parentWords} need the selected sprint label or its _candidate form, plus the mapped team label.</div>
+                                                    <div className="alert-subtitle">{combined
+                                                        ? `These ${parentWords} need a Component or Allocation Category from the Department.`
+                                                        : `These ${parentWords} need the selected sprint label or its _candidate form, plus the mapped team label.`}</div>
                                                     {renderCategoryChip(missingLabelEpics.map(epic => epic.key), parentCount(missingLabelEpics.length), `Open these ${parentWords} in Jira`)}
                                                 </div>
                                                 <div className={`alert-card-body ${showMissingLabelsAlert ? '' : 'collapsed'}`}>

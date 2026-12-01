@@ -380,6 +380,8 @@ class WorkRequest:
     context: object
     roles: WorkRoles
     sprint: dict | None = None
+    # The stored configuration entries the request was admitted with (one snapshot read): lineage roles.
+    entries: tuple = ()
 
     @property
     def cache_context(self):
@@ -454,7 +456,8 @@ def resolve_work_request(args, auth_context, *, needed=(), sprint_id=None, snaps
         if sprint_admitter is None or _SPRINT_ID_RE.fullmatch(str(sprint_id)) is None:
             raise WorkConfigError('sprint_catalog_mismatch')
         row = sprint_admitter(context, str(sprint_id))
-    return WorkRequest(context=context, roles=WorkRoles(context), sprint=row)
+    return WorkRequest(context=context, roles=WorkRoles(context), sprint=row,
+                       entries=tuple(ws.stored_bundle(snapshot.payload)['configurations']))
 
 
 # --- bounded search and the facade -------------------------------------------------------

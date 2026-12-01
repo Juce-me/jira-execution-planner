@@ -172,6 +172,27 @@
             padding-right: 2.2rem;
         }
 
+        /* Related-item links (D-L6): one fixed 24px slot immediately left of the ✕ lane, reserved on every card while
+           lineage applies to the view, so nothing shifts when links arrive. Statically centred on the title line by the
+           headline's own `align-items: center`; positioned against the header's right edge. Layout only, not a hook. */
+        .task-lineage-slot {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex: 0 0 24px;
+            width: 24px;
+            height: 24px;
+        }
+
+        .task-header:has(> .task-headline > .task-lineage-slot) {
+            padding-right: calc(2.2rem + 24px + 0.35rem);
+        }
+
+        .task-headline > .task-lineage-slot {
+            position: absolute;
+            right: 2.2rem;
+        }
+
         .task-remove {
             position: absolute;
             top: 0.45rem;

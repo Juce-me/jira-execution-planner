@@ -70,6 +70,7 @@ import PlanningTeamCapacityCards from './eng/PlanningTeamCapacityCards.jsx';
 import { isTechIssue } from './capacityClassification.mjs';
 import { ENG_TASK_LOAD_OUTCOME, useEngSprintData } from './eng/useEngSprintData.js';
 import { useWorkEntityNames } from './eng/useWorkEntityNames.js';
+import { relatedItemNames } from './eng/RelatedItemsControl.jsx';
 import { storyReadinessAnswersAwaited, useStoryReadiness } from './eng/useStoryReadiness.js';
 import { storyReadinessStatusMessage, useEngWorkHierarchy } from './eng/useEngWorkHierarchy.js';
 import { strictEngBoardMutationProps, strictEngBoardViewProps, useStrictEngBoardOwner, useStrictEngBoardPresentation } from './eng/useStrictEngBoardIntegration.js';
@@ -6216,7 +6217,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 </PlanningAssigneeCapacity>
             );
             const epicBlockProps = {
-                renderEpicShareControl, entityNames, InitiativeIcon,
+                renderEpicShareControl, entityNames, InitiativeIcon, relatedNames: quarterMode ? relatedItemNames(workBootstrap.summaries, workModel) : null,
                 statusTransitions,
                 priorityTransitions,
                 projectTrackTransitions,

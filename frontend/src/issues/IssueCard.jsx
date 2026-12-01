@@ -10,6 +10,7 @@ import PersonAvatar from '../ui/PersonAvatar.jsx';
 import StoryPointsEditor from './StoryPointsEditor.jsx';
 import WorkTypeGlyph from './WorkTypeGlyph.jsx';
 import { WORK_MODEL_LEGACY, resolveEntityNames } from '../eng/engWorkModel.js';
+import RelatedItemsControl from '../eng/RelatedItemsControl.jsx';
 
 export const IssueCardContext = React.createContext({});
 export const REMOVE_FADE_MS = 240;
@@ -66,6 +67,8 @@ export default function IssueCard({
     entityNames = null,
     isPlanningLeaf,
     InitiativeIcon = null,
+    // Catch Up only: `{label, ambiguousWord}` while lineage applies to the view (reserves the related-item slot).
+    relatedItems = null,
 }) {
     if (readingDeparture) { statusTransitionEnabled = false; priorityTransitionEnabled = false; issueFieldEdits = null; onRemove = null; onToggleSubtasks = null; onRetrySubtasks = null; subtaskState = null; }
     const statusName = task.fields.status?.name;
@@ -269,6 +272,7 @@ export default function IssueCard({
                         </a>
                     </h3>
                     {canSelect && selectionCheckbox}
+                    {relatedItems && !readingDeparture && <RelatedItemsControl issueKey={task.key} lineage={task.fields.lineage} names={relatedItems} jiraUrl={jiraUrl} />}
                 </div>
                 <div className="task-header-right">
                     <span className="task-inline-meta">

@@ -32,6 +32,7 @@ const FILES = [
     'frontend/src/futurePlanningNeedsStories.mjs',
     'frontend/src/eng/StoryRequirementCard.jsx',
     'frontend/src/eng/EpicBlock.jsx',
+    'frontend/src/eng/RelatedItemsControl.jsx',
     'frontend/src/issues/IssueCard.jsx',
     'frontend/src/issues/WorkTypeGlyph.jsx',
     'frontend/src/eng/EngView.jsx',

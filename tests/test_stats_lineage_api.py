@@ -1,0 +1,271 @@
+"""Lineage on the read routes (plan EXEC-stats-lineage-migration). Task 2: Catch Up related-item links.
+
+Synthetic keys only (LEG-*, DLV-*). The Jira ``issuelinks`` stubs follow the standard Jira shape
+(``type.name``, ``inwardIssue``/``outwardIssue`` with ``id``, ``key`` and ``fields.summary/status/issuetype``).
+"""
+import hashlib
+import json
+import re
+from unittest.mock import Mock, patch
+
+import jira_server
+from backend.routes import work_structure_routes as work_routes
+from backend.services import stats_lineage
+from tests.test_work_reader_routes import seed_department
+from tests.test_work_structure_routes import WorkStructureRouteBase, jira_response
+
+LEG_STORY = {'id': '10101', 'name': 'Story'}
+LEG_EPIC = {'id': '10100', 'name': 'Epic'}
+DLV_EPIC = {'id': '10002', 'name': 'Epic'}
+DLV_INITIATIVE = {'id': '10001', 'name': 'Initiative'}
+
+
+def stub(key, issue_type, status='In Progress', summary=None):
+    fields = {'summary': summary or f'Summary {key}', 'status': {'name': status}}
+    if issue_type is not None:
+        fields['issuetype'] = dict(issue_type)
+    return {'id': f'id-{key}', 'key': key, 'fields': fields}
+
+
+def relates(key, issue_type, *, kind='Relates', inward=False, **extra):
+    return {'id': '1', 'type': {'name': kind}, ('inwardIssue' if inward else 'outwardIssue'): stub(key, issue_type, **extra)}
+
+
+def row(key, issue_type, links=(), parent=None, parent_type=None, status='To Do'):
+    fields = {'summary': f'Row {key}', 'status': {'id': '1', 'name': status}, 'issuetype': dict(issue_type),
+              'project': {'key': key.rsplit('-', 1)[0], 'name': key.rsplit('-', 1)[0]}, 'issuelinks': list(links),
+              'customfield_211': 3}
+    if parent:
+        fields['parent'] = {'key': parent, 'fields': {'summary': f'Parent {parent}', 'issuetype': dict(parent_type)}}
+    return {'id': f'row-{key}', 'key': key, 'fields': fields}
+
+
+class Recorder:
+    """Scripted ``jira_search_request``: first matching responder wins; payloads and keyword arguments are recorded."""
+
+    def __init__(self, *responders):
+        self.responders = list(responders)
+        self.calls = []
+
+    def __call__(self, payload, *args, **kwargs):
+        self.calls.append((payload, kwargs))
+        for pattern, rows in self.responders:
+            if re.search(pattern, payload['jql']):
+                return jira_response(200, {'issues': rows, 'isLast': True})
+        return jira_response(200, {'issues': [], 'isLast': True})
+
+
+LEGACY_ROWS = [
+    row('LEG-1', LEG_STORY, [relates('DLV-10', DLV_EPIC)], parent='LEG-E1', parent_type=LEG_EPIC),
+    row('LEG-2', LEG_STORY, [relates('DLV-10', DLV_EPIC), relates('DLV-11', DLV_EPIC, inward=True)],
+        parent='LEG-E1', parent_type=LEG_EPIC),
+    # Hidden or partial: a stub without its type, another link type, a project in no configuration, another level.
+    row('LEG-3', LEG_STORY, [relates('DLV-12', None)], parent='LEG-E1', parent_type=LEG_EPIC),
+    row('LEG-4', LEG_STORY, [relates('DLV-13', DLV_EPIC, kind='Blocks')], parent='LEG-E1', parent_type=LEG_EPIC),
+    row('LEG-6', LEG_STORY, [relates('ZZZ-1', DLV_EPIC), relates('DLV-14', DLV_INITIATIVE)],
+        parent='LEG-E1', parent_type=LEG_EPIC),
+    row('LEG-7', LEG_STORY, [], parent='LEG-E1', parent_type=LEG_EPIC),
+]
+LEGACY_EPICS = [row('LEG-E1', LEG_EPIC, [relates('DLV-I1', DLV_INITIATIVE)])]
+DELIVERY_ROWS = [
+    row('DLV-10', DLV_EPIC, [relates('LEG-1', LEG_STORY, inward=True), relates('LEG-5', LEG_STORY, status='Killed')],
+        parent='DLV-I1', parent_type=DLV_INITIATIVE),
+    row('DLV-20', DLV_EPIC, [], parent='DLV-I1', parent_type=DLV_INITIATIVE),
+]
+DELIVERY_EPICS = [row('DLV-I1', DLV_INITIATIVE, [relates('LEG-E1', LEG_EPIC, inward=True)])]
+
+
+def legacy_search():
+    return Recorder((r'type = "Story"', LEGACY_ROWS), (r'issueKey in', LEGACY_EPICS))
+
+
+def delivery_search():
+    return Recorder((r'issuetype = 10002', DELIVERY_ROWS), (r'issueKey in', DELIVERY_EPICS))
+
+
+class LineageTasksBase(WorkStructureRouteBase):
+    def setUp(self):
+        super().setUp()
+        self.seed_lineage()
+        seed_department(self)
+        self.stack.enter_context(patch.object(jira_server, 'current_jira_get', return_value=jira_response(200, {})))
+        self.stack.enter_context(patch.object(
+            jira_server, 'resolve_request_catalog_sources', return_value=[Mock()]))
+        self.stack.enter_context(patch.object(
+            work_routes, 'admit_sprint_source', return_value=(Mock(), {'id': 5, 'name': '2027Q1'})))
+
+    def seed_lineage(self):
+        def mutate(bundle):
+            legacy, delivery = bundle['configurations']
+            legacy['scope']['projects'] = [{'key': 'LEG', 'type': 'product'}, {'key': 'LEGB', 'type': 'tech'}]
+            legacy['scope']['boardId'] = '7001'
+            delivery['scope']['projects'] = [{'key': 'DLV', 'type': 'other'}]
+            delivery['hierarchy'].update(planningIssueTypeId='10002', parentIssueTypeId='10001')
+            for name in ('sprint', 'storyPoints', 'team'):
+                delivery['fields'][name] = {'fieldId': f'customfield_2{len(name)}', 'fieldName': name}
+            legacy['fields']['team'] = dict(delivery['fields']['team'])
+            delivery['fields']['team'] = {'fieldId': '', 'fieldName': '', 'mode': 'shared'}
+        return self.seed(mutate=mutate)
+
+    def tasks(self, quarter, search, **extra):
+        with patch.object(jira_server, 'jira_search_request', side_effect=search):
+            response = self.client.get('/api/tasks', query_string={
+                'groupId': 'dept', 'quarter': quarter, 'sprint': '5', 'refresh': 'true', **extra})
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        return response.get_json()
+
+    @staticmethod
+    def by_key(body):
+        return {issue['key']: issue['fields'] for issue in body['issues']}
+
+
+class CatchUpLineageTests(LineageTasksBase):
+    def test_tasks_lineage_both_sides_from_own_links(self):
+        legacy = self.tasks('2026Q4', legacy_search())
+        lineage = self.by_key(legacy)['LEG-1']['lineage']
+        self.assertEqual({key: lineage[key] for key in ('id', 'headKey', 'headStatus', 'memberKeys', 'sourceKeys', 'state')}, {
+            'id': 'DLV-10,LEG-1', 'headKey': 'DLV-10', 'headStatus': 'In Progress',
+            'memberKeys': ['DLV-10', 'LEG-1'], 'sourceKeys': ['LEG-1'], 'state': 'valid'})
+        # The row's own summary is already on the row; only the related items' summaries travel.
+        self.assertEqual(lineage['summaries'], {'DLV-10': 'Summary DLV-10'})
+        self.assertEqual(legacy['epics']['LEG-E1']['lineage']['headKey'], 'DLV-I1')
+        self.assertEqual(legacy['epics']['LEG-E1']['lineage']['sourceKeys'], ['LEG-E1'])
+
+        delivery = self.tasks('2027Q1', delivery_search(), teamIds='t1')
+        lineage = self.by_key(delivery)['DLV-10']['lineage']
+        self.assertEqual(lineage['headKey'], 'DLV-10')
+        self.assertEqual(lineage['sourceKeys'], ['LEG-1', 'LEG-5'])
+        self.assertEqual(lineage['state'], 'valid')
+        self.assertEqual(lineage['summaries'], {'LEG-1': 'Summary LEG-1', 'LEG-5': 'Summary LEG-5'})
+        self.assertNotIn('lineage', self.by_key(delivery)['DLV-20'])
+        self.assertEqual(delivery['epics']['DLV-I1']['lineage']['sourceKeys'], ['LEG-E1'])
+
+    def test_tasks_ambiguous_lists_keys_with_state(self):
+        lineage = self.by_key(self.tasks('2026Q4', legacy_search()))['LEG-2']['lineage']
+        self.assertEqual(lineage['state'], 'ambiguous')
+        self.assertIsNone(lineage['headKey'])
+        self.assertEqual(lineage['headKeys'], ['DLV-10', 'DLV-11'])
+        self.assertEqual(set(lineage['summaries']), {'DLV-10', 'DLV-11'})
+
+    def test_tasks_hidden_or_missing_stub_shows_nothing(self):
+        rows = self.by_key(self.tasks('2026Q4', legacy_search()))
+        for key in ('LEG-3', 'LEG-4', 'LEG-6', 'LEG-7'):
+            self.assertNotIn('lineage', rows[key], key)
+
+    def test_tasks_no_extra_jira_calls(self):
+        with_links = legacy_search()
+        self.tasks('2026Q4', with_links)
+        with patch.object(stats_lineage.LineageRoles, 'from_entries', return_value=None):
+            without = legacy_search()
+            self.tasks('2026Q4', without)
+        self.assertEqual(len(with_links.calls), len(without.calls))
+        self.assertEqual([p['jql'] for p, _ in with_links.calls], [p['jql'] for p, _ in without.calls])
+        # The links ride on the searches the route already makes.
+        main = [p for p, _ in with_links.calls if 'type = "Story"' in p['jql'] and 'issueKey' not in p['jql']]
+        self.assertTrue(main and all('issuelinks' in p['fields'] for p in main))
+        details = [p for p, _ in with_links.calls if p['jql'].startswith('issueKey in')]
+        self.assertTrue(details and all('issuelinks' in p['fields'] for p in details))
+        self.assertTrue(all('issuelinks' not in p['fields'] for p, _ in without.calls))
+
+    def test_tasks_raw_issuelinks_not_returned(self):
+        for quarter, search, extra in (('2026Q4', legacy_search(), {}), ('2027Q1', delivery_search(), {'teamIds': 't1'})):
+            body = self.tasks(quarter, search, **extra)
+            self.assertNotIn('issuelinks', json.dumps(body))
+
+    def test_tasks_lineage_payload_is_small_and_absent_elsewhere(self):
+        rows = self.by_key(self.tasks('2026Q4', legacy_search()))
+        lineage = dict(rows['LEG-1']['lineage'])
+        summaries = lineage.pop('summaries')
+        self.assertLessEqual(len(json.dumps(lineage, separators=(',', ':'))), 140)  # measured 138 bytes for one link
+        self.assertEqual(list(summaries), ['DLV-10'])
+        self.assertEqual(sum('lineage' in fields for fields in rows.values()), 2)
+
+    def test_tasks_cache_key_gains_lineage_segment_only_when_applicable(self):
+        args = ('5', 'dept', '', ['t1'], [], False, False)
+        self.assertEqual(jira_server.build_tasks_cache_key(*args), jira_server.build_tasks_cache_key(*args, lineage=None))
+        self.assertEqual(jira_server.build_tasks_cache_key(*args), jira_server.build_tasks_cache_key(*args, lineage=''))
+        self.assertNotEqual(jira_server.build_tasks_cache_key(*args),
+                            jira_server.build_tasks_cache_key(*args, lineage='lineage:a:b'))
+        original = jira_server.build_tasks_cache_key
+        with patch.object(jira_server, 'build_tasks_cache_key', side_effect=original) as spy:
+            self.tasks('2026Q4', legacy_search())
+        segments = {call.kwargs.get('lineage') for call in spy.call_args_list}
+        self.assertEqual(len(segments), 1)
+        segment = segments.pop()
+        self.assertRegex(segment, r'^lineage:[0-9a-f]+:[0-9a-f]+$')
+        # The segment changes only with what lineage reads: the two configurations' effective digests.
+        from backend.services import work_structure as ws
+        entries = ws.stored_bundle(self.row()[0])['configurations']
+        legacy, delivery = entries
+        self.assertEqual(segment, f'lineage:{ws.effective_digest(entries, legacy)}:{ws.effective_digest(entries, delivery)}')
+
+    def test_epic_details_lineage_with_explicit_context(self):
+        from backend.services import work_structure as ws
+        entries = ws.stored_bundle(self.row()[0])['configurations']
+        roles = stats_lineage.LineageRoles.from_entries(entries)
+        context = object()
+        search = Recorder((r'issueKey in', LEGACY_EPICS))
+        with patch.object(jira_server, 'jira_search_request', side_effect=search):
+            details = jira_server.fetch_epic_details_bulk(['LEG-E1'], None, None, lineage=(roles, 'legacy'), context=context)
+        payload, kwargs = search.calls[0]
+        self.assertIs(kwargs.get('context'), context)
+        self.assertIn('issuelinks', payload['fields'])
+        self.assertIn('issuetype', payload['fields'])
+        self.assertEqual(details['LEG-E1']['lineage']['headKey'], 'DLV-I1')
+        self.assertNotIn('issuelinks', json.dumps(details))
+        # Without lineage the read is unchanged: no context argument, no link or type field.
+        search = Recorder((r'issueKey in', LEGACY_EPICS))
+        with patch.object(jira_server, 'jira_search_request', side_effect=search):
+            details = jira_server.fetch_epic_details_bulk(['LEG-E1'], None, None)
+        payload, kwargs = search.calls[0]
+        self.assertEqual(kwargs, {})
+        self.assertNotIn('issuelinks', payload['fields'])
+        self.assertNotIn('issuetype', payload['fields'])
+        self.assertNotIn('lineage', details['LEG-E1'])
+
+
+class CacheGenerationTests(WorkStructureRouteBase):
+    def test_task_cache_writes_still_compare_generation(self):
+        import inspect
+        source = inspect.getsource(jira_server.fetch_tasks)
+        write = source.index('TASKS_CACHE[cache_key] =')
+        guard = source.rindex('if get_jira_issue_cache_generation() == cache_generation:', 0, write)
+        self.assertGreater(source.rindex('with _cache_lock:', 0, write), source.rindex('def publish_result', 0, write))
+        self.assertLess(guard, write)
+
+
+class UnpromotedTasksTests(WorkStructureRouteBase):
+    def test_tasks_unpromoted_fields_cache_key_and_body_unchanged(self):
+        self.stack.enter_context(patch.object(jira_server, 'current_jira_get', return_value=jira_response(200, {})))
+        boom = AssertionError('lineage roles built on an unpromoted read')
+        search = Recorder((r'.', [row('LEG-1', LEG_STORY, [relates('DLV-10', DLV_EPIC)], parent='LEG-E1', parent_type=LEG_EPIC)]))
+        original = jira_server.build_tasks_cache_key
+        with patch.object(stats_lineage.LineageRoles, 'from_entries', side_effect=boom), \
+                patch.object(jira_server, 'jira_search_request', side_effect=search), \
+                patch.object(jira_server, 'build_tasks_cache_key', side_effect=original) as spy, \
+                patch.object(jira_server, 'get_story_points_field_id', return_value='customfield_10004'), \
+                patch.object(jira_server, 'get_sprint_field_id', return_value='customfield_10101'):
+            response = self.client.get('/api/tasks', query_string={'sprint': '5', 'refresh': 'true'})
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        body = response.get_json()
+        self.assertNotIn('lineage', json.dumps(body))
+        self.assertNotIn('issuelinks', json.dumps(body))
+        main = search.calls[0][0]
+        self.assertEqual(main['fields'][:10], ['summary', 'status', 'priority', 'issuetype', 'assignee', 'updated',
+                                               'customfield_10004', 'parent', 'project', 'subtasks'])
+        self.assertTrue(all('issuelinks' not in payload['fields'] for payload, _ in search.calls))
+        # The key is byte-identical to the format before lineage: no lineage segment.
+        call = spy.call_args_list[0]
+        self.assertIn(call.kwargs.get('lineage'), (None, ''))
+        sprint, group_id, project_filter, team_ids, team_labels, include_team_name, use_template, purpose, epic_keys = call.args
+        raw = (f"{jira_server.TASKS_CACHE_SCHEMA_VERSION}::{purpose}::{sprint}::{call.kwargs.get('sprint_name', '')}::{group_id}::"
+               f"{project_filter}::{','.join(team_ids)}::{','.join(sorted(team_labels))}::{include_team_name}::{use_template}::"
+               f"{','.join(sorted(epic_keys or []))}")
+        self.assertIsNone(call.kwargs.get('configuration'))
+        self.assertIsNone(call.kwargs.get('department'))
+        self.assertEqual(original(*call.args, **call.kwargs), f"tasks:{hashlib.sha1(raw.encode('utf-8')).hexdigest()[:12]}")
+
+
+if __name__ == '__main__':
+    import unittest
+    unittest.main()

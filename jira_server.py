@@ -34,6 +34,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as
 from backend.services.request_performance import measure_task_load, mark_task_cache_hit, submit_with_performance
 from backend.services.jira_batches import JiraBatchIncomplete
 from backend.services import epic_cohort_closed
+from backend.services import stats_lineage as _stats_lineage
 from backend.epm import config as epm_config
 from backend.security.avatar_urls import sanitize_avatar_url
 from backend.frontend_build import frontend_build_missing, frontend_build_stale
@@ -2745,7 +2746,7 @@ def classified_department(context, group_id):
     return group, None
 
 
-def build_tasks_cache_key(sprint, group_id, project_filter, team_ids, team_labels, include_team_name, use_template, purpose='dashboard', epic_keys=None, sprint_name='', configuration=None, department=None):
+def build_tasks_cache_key(sprint, group_id, project_filter, team_ids, team_labels, include_team_name, use_template, purpose='dashboard', epic_keys=None, sprint_name='', configuration=None, department=None, lineage=None):
     epic_signature = ','.join(sorted({str(k).strip() for k in (epic_keys or []) if str(k).strip()}))
     label_signature = ','.join(sorted({str(v).strip() for v in (team_labels or []) if str(v).strip()}))
     raw = f"{TASKS_CACHE_SCHEMA_VERSION}::{purpose}::{sprint}::{str(sprint_name or '').strip().casefold()}::{group_id}::{project_filter}::{','.join(team_ids)}::{label_signature}::{include_team_name}::{use_template}::{epic_signature}"
@@ -2754,8 +2755,41 @@ def build_tasks_cache_key(sprint, group_id, project_filter, team_ids, team_label
         raw = f"{raw}::{segment}"
     if department is not None:
         raw += '::' + _allocation.department_allocation_digest(department)
+    if lineage:
+        raw += '::' + lineage
     digest = hashlib.sha1(raw.encode('utf-8')).hexdigest()[:12]
     return f"tasks:{digest}"
+
+
+def tasks_lineage_scope(work_request, lightweight=False):
+    """``(LineageRoles, side, cache segment)`` when Catch Up shows related items (D-L6), else None.
+
+    Built from the stored entries the request was admitted with; unpromoted requests (no request) and
+    workspaces without both a Legacy and a DELIVERY entry keep their fields, keys and bodies unchanged.
+    """
+    if work_request is None or lightweight:
+        return None
+    entries = list(work_request.entries)
+    roles = _stats_lineage.LineageRoles.from_entries(entries)
+    if roles is None:
+        return None
+    from backend.services import work_structure as _ws
+    digest = lambda legacy: ','.join(_ws.effective_digest(entries, entry) for entry in entries
+                                     if (entry['model'] == _ws.MODEL_LEGACY) == legacy)
+    side = _stats_lineage.LEGACY if work_request.roles.is_legacy else _stats_lineage.DELIVERY
+    return roles, side, f'lineage:{digest(True)}:{digest(False)}'
+
+
+def catch_up_lineage(issue, lineage, level):
+    """Compact ``lineage`` of one Catch Up issue from its own links, or None; never the raw ``issuelinks``."""
+    roles, side = lineage[0], lineage[1]
+    group = _stats_lineage.issue_lineage_group(issue, level=level, side=side, roles=roles)
+    shape = _stats_lineage.compact_lineage(group, surface='tasks') if group is not None else None
+    if shape and 'summaries' in shape:
+        shape['summaries'].pop(str(issue.get('key')), None)  # the row already carries its own summary
+        if not shape['summaries']:
+            del shape['summaries']
+    return shape
 
 
 def classify_project(project_name, project_key=None, roles=None):
@@ -2835,10 +2869,11 @@ def fetch_sprints_from_jira():
     )
 
 
-def fetch_epic_details_bulk(epic_keys, headers, epic_name_field, roles=None, ancestor_misses=None):
+def fetch_epic_details_bulk(epic_keys, headers, epic_name_field, roles=None, ancestor_misses=None, lineage=None, context=None):
     """Fetch epic details in small batches to avoid per-epic network calls.
 
-    ``ancestor_misses`` (promoted only) collects the keys whose typed parent is not of the ancestor type."""
+    ``ancestor_misses`` (promoted only) collects the keys whose typed parent is not of the ancestor type.
+    ``lineage`` (``(LineageRoles, side)``, promoted only) adds each header's related items, read with ``context``."""
     epic_details = {}
     if not epic_keys:
         return epic_details
@@ -2865,10 +2900,10 @@ def fetch_epic_details_bulk(epic_keys, headers, epic_name_field, roles=None, anc
         jql = f'issueKey in ({",".join(batch_keys)})'
         fields = [value for value in ('summary', 'status', 'priority', 'reporter', 'assignee', 'parent', epic_field, project_track_field, 'updated', 'project', 'components', team_field, allocation_field) if value]
         # Delivery Owner is only requested once an admin has configured a field id (O11).
-        payload = {'jql': jql, 'maxResults': len(batch_keys), 'fields': fields + ([delivery_owner_field] if delivery_owner_field else [])}
+        payload = {'jql': jql, 'maxResults': len(batch_keys), 'fields': fields + ([delivery_owner_field] if delivery_owner_field else []) + (['issuetype', 'issuelinks'] if lineage else [])}
 
         try:
-            resp = jira_search_request(payload)
+            resp = jira_search_request(payload, context=context) if lineage else jira_search_request(payload)
             if resp.status_code != 200:
                 log_warning(f'Epic batch {start}-{start + len(batch_keys)} failed: status={resp.status_code}')
                 continue
@@ -2896,6 +2931,9 @@ def fetch_epic_details_bulk(epic_keys, headers, epic_name_field, roles=None, anc
                     epic_details[key]['deliveryOwner'] = shape_jira_person(fields.get(delivery_owner_field), avatar=True)
                 if allocation_field:
                     epic_details[key]['allocation'] = _allocation.allocation_value(fields.get(allocation_field))
+                related = catch_up_lineage(issue, lineage, 'parent') if lineage else None
+                if related:
+                    epic_details[key]['lineage'] = related
                 # Extract initiative from parent if present
                 parent = fields.get('parent')
                 if parent and parent.get('key'):
@@ -3457,6 +3495,7 @@ def fetch_tasks(include_team_name=False):
             return work_error
         roles = work_request.roles if work_request is not None else None
         work_context = work_request.context if work_request is not None else None
+        lineage = tasks_lineage_scope(work_request, lightweight_ready_to_close)
         department = None
         if roles is not None and not roles.is_legacy:
             department, department_error = classified_department(auth_context, request.args.get('groupId'))
@@ -3476,7 +3515,7 @@ def fetch_tasks(include_team_name=False):
         raw_cache_key = build_tasks_cache_key(
             sprint, group_id, project_filter, team_ids, team_label_values,
             include_team_name, use_template, request_purpose, epic_keys_filter, sprint_name=sprint_name,
-            configuration=work_context, department=department,
+            configuration=work_context, department=department, lineage=lineage[2] if lineage else None,
         )
         cache_generation = get_jira_issue_cache_generation()
         measurement_campaign = getattr(g, 'measurement_campaign', None)
@@ -3563,7 +3602,9 @@ def fetch_tasks(include_team_name=False):
         # Only a full new-model Catch Up read reports workTypes (observed names, mismatched links).
         report_work_types = roles is not None and not roles.is_legacy and request_purpose == 'dashboard' and not epic_keys_filter
         ancestor_misses = [] if report_work_types else None
-        scoped_details_fetcher = partial(fetch_epic_details_bulk, roles=roles, ancestor_misses=ancestor_misses) if roles is not None else fetch_epic_details_bulk
+        scoped_details_fetcher = (partial(fetch_epic_details_bulk, roles=roles, ancestor_misses=ancestor_misses,
+                                          **({'lineage': lineage, 'context': auth_context} if lineage else {}))
+                                  if roles is not None else fetch_epic_details_bulk)
         scoped_derive_epic_jql = partial(derive_epic_jql, roles=roles) if roles is not None else derive_epic_jql
         scoped_counts_available = bool(epic_link_field_id) or (roles is not None and not roles.uses_epic_link)
 
@@ -3601,6 +3642,8 @@ def fetch_tasks(include_team_name=False):
             fields_list.append(epic_link_field_id)
         if team_field_id:
             fields_list.append(team_field_id)
+        if lineage:
+            fields_list.append('issuelinks')  # reduced to `fields.lineage` below; never returned raw
         stamps_allocation = (roles is not None and not roles.is_legacy and not lightweight_ready_to_close
                              and request_purpose != 'alerts')  # alerts keep only outcomes
 
@@ -3842,6 +3885,9 @@ def fetch_tasks(include_team_name=False):
                 }
                 if classifications is not None:
                     slim_issue['fields']['projectClassification'] = classifications.get(issue.get('key'), 'none')
+                related = catch_up_lineage(issue, lineage, 'planning') if lineage else None
+                if related:
+                    slim_issue['fields']['lineage'] = related
                 subtask_summary = build_embedded_subtask_summary(fields.get('subtasks'))
                 if subtask_summary.get('total', 0) > 0:
                     slim_issue['fields']['subtaskSummary'] = subtask_summary
@@ -3877,7 +3923,8 @@ def fetch_tasks(include_team_name=False):
             if cache_enabled and is_epic_refresh:
                 evict_scope_entries(TASKS_CACHE, _cache_lock, lambda purpose: build_jira_home_process_cache_key(
                     auth_context, build_tasks_cache_key(sprint, group_id, project_filter, team_ids, team_label_values,
-                                                        include_team_name, use_template, purpose, None, sprint_name=sprint_name, configuration=work_context, department=department)))
+                                                        include_team_name, use_template, purpose, None, sprint_name=sprint_name, configuration=work_context, department=department,
+                                                        lineage=lineage[2] if lineage else None)))
             response = jsonify(data)
             response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
             response.headers['Pragma'] = 'no-cache'

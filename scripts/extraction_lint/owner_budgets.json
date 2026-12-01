@@ -17993,6 +17993,7 @@
             "onboardingPreviewSession",
             "priorityTransitions",
             "projectTrackTransitions",
+            "relatedNames",
             "removeTask",
             "renderEpicShareControl",
             "renderPriorityIcon",
@@ -18106,6 +18107,9 @@
             "projectTrackTransitions.projectTrackResult",
             "projectTrackTransitions.projectTrackSubmitting",
             "projectTrackTransitions.submitProjectTrackChange",
+            "relatedNames",
+            "relatedNames.child",
+            "relatedNames.parent",
             "removeTask",
             "renderEpicShareControl",
             "renderPriorityIcon",
@@ -18134,13 +18138,13 @@
             "toggleStorySubtasks"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 123,
+          "expandedInputCount": 126,
           "returnCount": 0,
-          "propCount": 35,
+          "propCount": 36,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 123,
+          "expandedInputCeiling": 126,
           "returnCeiling": 0,
-          "propCeiling": 35,
+          "propCeiling": 36,
           "unresolved": [
             "bag epicGroup member alias epicInfo",
             "forwarded input epicGroup",
@@ -18149,7 +18153,7 @@
             "bag storySubtasksByKey dynamic deep member"
           ],
           "inventory": {
-            "sourceDigest": "a918bf493a22732ac7de1b15e880058cb8259c5b1ed74f15a4399981c304b8ac",
+            "sourceDigest": "96c0af435b05518b40c4d3dee4cf8d919271a160cc25dd66af64081ff1806e99",
             "reviewed": true,
             "memberNames": [
               "canEditSharedConfiguration",
@@ -18232,7 +18236,7 @@
               "toggleSharedGroupExcludedCapacityEpic",
               "toggleStorySubtasks"
             ],
-            "rationale": "Re-reviewed 2026-11-10: epicInfo aliases epicGroup.epic; status/priority accept existing string-or-name-object forms and assignee exposes displayName/avatarUrl. Rows/tasks remain hierarchy records passed unchanged to StoryRequirementCard/IssueCard. epicRefresh.epicStates is indexed by epicGroup.key; leavingKeys.has uses task.key and refreshEpic remains the existing callback. storySubtasksByKey is indexed by task.key. The retired Planning List props showPlanning, selectedTasks and toggleTaskSelection and selectedTasks[task.key] reads are absent. App passes 34 shared bindings in epicBlockProps plus each row's epicGroup (35 props); the retained renderer invokes them only after initialization. The three transition handles are read through their existing members and mapped onto menu and IssueCard props; Priority and Project Track gates equal statusTransitionEnabled. renderEpicShareControl is invoked only for the row Epic key. No getter, effect or state ownership changes."
+            "rationale": "Re-reviewed 2026-11-10: epicInfo aliases epicGroup.epic; status/priority accept existing string-or-name-object forms and assignee exposes displayName/avatarUrl. Rows/tasks remain hierarchy records passed unchanged to StoryRequirementCard/IssueCard. epicRefresh.epicStates is indexed by epicGroup.key; leavingKeys.has uses task.key and refreshEpic remains the existing callback. storySubtasksByKey is indexed by task.key. The retired Planning List props showPlanning, selectedTasks and toggleTaskSelection and selectedTasks[task.key] reads are absent. App passes 35 shared bindings in epicBlockProps plus each row's epicGroup (36 props); relatedNames (Catch Up related-item labels, null when lineage does not apply) is read as relatedNames.parent for the header slot and forwards relatedNames.child to IssueCard; the retained renderer invokes them only after initialization. The three transition handles are read through their existing members and mapped onto menu and IssueCard props; Priority and Project Track gates equal statusTransitionEnabled. renderEpicShareControl is invoked only for the row Epic key. No getter, effect or state ownership changes."
           },
           "callers": [
             {

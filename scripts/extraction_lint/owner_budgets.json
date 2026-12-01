@@ -16617,6 +16617,8 @@
         {
           "exportName": "useEngAlerts",
           "inputNames": [
+            "activeGroupAllocationTypes",
+            "activeGroupMissingInfoComponents",
             "activeGroupTeamLabels",
             "alertScopeTooLarge",
             "backlogProductEpics",
@@ -16674,6 +16676,8 @@
           ],
           "propNames": [],
           "expandedInputNames": [
+            "activeGroupAllocationTypes",
+            "activeGroupMissingInfoComponents",
             "activeGroupTeamLabels",
             "alertScopeTooLarge",
             "backlogProductEpics",
@@ -16725,11 +16729,11 @@
             "workModel"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 49,
+          "expandedInputCount": 51,
           "returnCount": 21,
           "propCount": 0,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 49,
+          "expandedInputCeiling": 51,
           "returnCeiling": 21,
           "propCeiling": 0,
           "unresolved": [
@@ -16742,7 +16746,7 @@
             "forwarded input burnoutTaskFilter"
           ],
           "inventory": {
-            "sourceDigest": "a0184b9445f6ca3cf859d3bdba0388dee0cbbd98c5e3e2eb2ff861b42239fb73",
+            "sourceDigest": "84f231ecc09940aeba6e6466175159777f1e46d6c423487a0d7543a10fb62caa",
             "reviewed": true,
             "rationale": "Reviewed exact Task 4 immutable closure ledger: priorityOrder aliases PRIORITY_ORDER and is indexed only by task priority names for numeric sorting (fallback 999); member paths name both consolidated item.task and task sort comparators. Spread backlogProductEpics/backlogTechEpics are the existing remote Backlog Epic arrays; readyToCloseEpicsInScope is the existing independently loaded ready-to-close Epic array. Each spread is iterated only as Epic metadata with existing key/status/team predicates. burnoutTaskFilter is converted only by Boolean() to the unchanged focusedFilterActive argument of useEngAlertFilters; no member or callback invocation. All six scope aliases are destructured directly and explicit App helpers remain synchronous predicates, with deferred dismissAlertItem/celebration callbacks staying App-owned. Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext data read by the same consumers.",
             "memberNames": [

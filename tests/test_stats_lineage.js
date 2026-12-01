@@ -198,9 +198,9 @@ test('the note counts the displayed lineage rows in the heads\' word and the oth
     assert.equal(note({ computed: true, valid: 5, ambiguous: 0, incomplete: 0 }, 3), '3 Initiatives include their earlier Legacy history.');
     assert.equal(note({ computed: true, valid: 5, ambiguous: 0, incomplete: 0 }, 0), '', 'lineages placed outside the range or filtered out are not counted');
     assert.equal(note({ computed: true, valid: 2, ambiguous: 4, incomplete: 5 }, 2),
-        '2 Initiatives include their earlier Legacy history. 4 have more than one DELIVERY item related and are shown separately. Couldn\u2019t read the Legacy history of 5 Epics.');
+        '2 Initiatives include their earlier Legacy history. Couldn\u2019t read the Legacy history of 5 Epics.', 'meta.ambiguous alone adds no sentence: held-back rows on display do');
     assert.equal(note({ computed: true, valid: 1, ambiguous: 1, incomplete: 1 }, 1),
-        '1 Initiative includes its earlier Legacy history. 1 has more than one DELIVERY item related and is shown separately. Couldn\u2019t read the Legacy history of 1 Epic.');
+        '1 Initiative includes its earlier Legacy history. Couldn\u2019t read the Legacy history of 1 Epic.');
     assert.equal(lineageModule.lineageNoteText({ computed: true, valid: 2 }, { shown: 2, words }), '2 Epics include their earlier Legacy history.', 'no head words: the viewed words');
 });
 
@@ -232,4 +232,58 @@ test('bars carry the lineage sources only for collapsed rows', () => {
     const open = cohort.buildOpenEpicsBars(lineageModule.collapseCohortLineages([legacy], { mode: 'created', range: { startDate: '2026-04-01', endDate: '2026-06-30' } }));
     assert.deepEqual(open[0].lineageSourceKeys, ['LEG-10']);
     assert.equal(open[0].teamName, 'Head Team');
+});
+
+// Operator 2026-12-01 ("hold back"): a Legacy row related to two or more DELIVERY items (ambiguous) never merges; while
+// its own status is Done, Killed or Incomplete it counts as open work with no end and lead time to today.
+const heldBack = (status, overrides = {}) => row('LEG-70', { createdDate: '2026-04-01', terminalDate: '2026-05-01', status, jiraStatus: status,
+    leadTimeDays: 61, terminalDateSource: 'resolutiondate', lineage: { state: 'ambiguous', headKeys: ['DLV-71', 'DLV-72'] }, ...overrides });
+const TODAY = new Date('2026-06-30T00:00:00');
+
+test('an ambiguous Legacy row closed Done, Killed or Incomplete is held back as open work with its own identity', () => {
+    for (const status of ['Done', 'Killed', 'Incomplete']) {
+        const source = heldBack(status);
+        const [held] = lineageModule.collapseCohortLineages([source], { mode: 'created', range: { startDate: '2026-04-01', endDate: '2026-06-30' }, today: TODAY });
+        assert.notEqual(held, source, status);
+        assert.deepEqual({ ...held }, { ...source, status: 'open', terminalDate: null, leadTimeDays: 90, terminalDateSource: null }, status);
+        const summary = cohort.aggregateCohortSummary([held]);
+        assert.deepEqual([summary.open, summary.done, summary.killed, summary.incomplete, summary.resolvedWithDate, summary.heldBack, summary.lineages], [1, 0, 0, 0, 0, 1, 0], status);
+        assert.deepEqual(cohort.buildOpenEpicsBars([held], { today: TODAY }).map(bar => [bar.key, bar.daysOpen]), [['LEG-70', 90]], status);
+        assert.deepEqual(cohort.buildCompletedEpicsBars([held]), [], status);
+        assert.equal(cohort.buildCohortGridModel([held]).rows[0].openCount, 1, status);
+    }
+});
+
+test('a held-back row is absent from the closed modes and from Last N', () => {
+    for (const status of ['Done', 'Killed', 'Incomplete']) {
+        const toggles = { done: true, killed: true, incomplete: true };
+        const closed = lineageModule.collapseCohortLineages([heldBack(status, { terminalDate: '2026-05-01' })], { mode: 'closed', range: { startDate: '2026-04-01', endDate: '2026-06-30' }, today: TODAY });
+        assert.deepEqual(cohort.filterCohortIssues(closed, { closedOnly: true, statusToggles: toggles }), [], status);
+        const lastN = lineageModule.collapseCohortLineages([heldBack(status), row('X-9', { status: 'Done', terminalDate: '2026-04-01' })], { mode: 'last_n', range: null, today: TODAY });
+        assert.deepEqual(cohort.selectLastClosedEpics(cohort.filterCohortIssues(lastN, { closedOnly: true, statusToggles: toggles }), 30).map(item => item.key), ['X-9'], status);
+    }
+});
+
+test('the held-back lead time counts whole days across a daylight-saving change', () => {
+    const [held] = lineageModule.collapseCohortLineages([heldBack('Done', { createdDate: '2026-03-01' })], { mode: 'created', range: null, today: TODAY });
+    assert.equal(held.leadTimeDays, 121);
+});
+
+test('an ambiguous row that is open or Postponed, and rows without a marker, are unchanged', () => {
+    const open = heldBack('open', { terminalDate: null, leadTimeDays: 10, terminalDateSource: null });
+    const postponed = heldBack('Postponed');
+    const plain = row('LEG-80', { status: 'Done', terminalDate: '2026-05-01' });
+    const out = lineageModule.collapseCohortLineages([open, postponed, plain], { mode: 'created', range: { startDate: '2026-01-01', endDate: '2026-12-31' }, today: TODAY });
+    out.forEach((item, index) => assert.equal(item, [open, postponed, plain][index]));
+    assert.equal(cohort.aggregateCohortSummary(out).heldBack, 2, 'every ambiguous Legacy row on display is counted for the note');
+});
+
+test('the note says how many Legacy rows are held back, in the configured words', () => {
+    const words = { parent: 'Initiative', parents: 'Initiatives' };
+    const meta = { computed: true, valid: 0, ambiguous: 3, incomplete: 0 };
+    assert.equal(lineageModule.lineageNoteText(meta, { heldBack: 2, words, headWords: words, legacyParentWord: 'Feature' }),
+        '2 Legacy Features are related to more than one DELIVERY Initiative and are counted as open until one is kept.');
+    assert.equal(lineageModule.lineageNoteText(meta, { heldBack: 1, words, headWords: words, legacyParentWord: 'Epic' }),
+        '1 Legacy Epic is related to more than one DELIVERY Initiative and is counted as open until one is kept.');
+    assert.equal(lineageModule.lineageNoteText(meta, { heldBack: 0, words, headWords: words, legacyParentWord: 'Epic' }), '', 'none on display: no sentence');
 });

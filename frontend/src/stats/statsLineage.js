@@ -3,19 +3,33 @@
 // lead time already resolved, D-L2/D-L3); the client only collapses the members into one row and words the result.
 // Rows without `lineage` (none, ambiguous or incomplete) pass through unchanged, as the same objects.
 import { pluralizeEntityName } from '../eng/engWorkModel.js';
-import { isTerminalCohortStatus, normalizeCohortStatus } from '../cohort/cohortUtils.js';
+import { isTerminalCohortStatus, normalizeCohortStatus, parseIsoDate } from '../cohort/cohortUtils.js';
 
 const outside = (day, range) => Boolean(day && range && ((range.startDate && day < range.startDate) || (range.endDate && day > range.endDate)));
 
 // One row per valid lineage, at the position of its first member row. Created mode places it by the lineage start
 // (where the work began), Closed mode by its end (the head's, D-L3); Last N has no range and ranks by that end.
-export function collapseCohortLineages(issues, { mode = 'created', range = null } = {}) {
+// Operator 2026-12-01 ("hold back"): a Legacy row the server marks `{state: 'ambiguous', headKeys}` (related to two or
+// more DELIVERY items) never merges; while its own status is Done, Killed or Incomplete it counts as open work, with no
+// end and lead time to `today`, keeping its own identity and created date.
+const HELD_BACK_STATUSES = new Set(['done', 'killed', 'incomplete']);
+// Whole calendar days, as the server counts them (`date` differences), so a daylight-saving change never drops a day.
+const startOfDay = day => new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+function holdBack(issue, today) {
+    if (!HELD_BACK_STATUSES.has(normalizeCohortStatus(issue?.status))) return issue;
+    const created = parseIsoDate(issue?.createdDate);
+    const leadTimeDays = created ? Math.max(0, Math.round((startOfDay(today) - created.getTime()) / 86400000)) : null;
+    return { ...issue, status: 'open', terminalDate: null, leadTimeDays, terminalDateSource: null };
+}
+
+export function collapseCohortLineages(issues, { mode = 'created', range = null, today = new Date() } = {}) {
     const source = Array.isArray(issues) ? issues : [];
     const byKey = new Map(source.map(issue => [issue?.key, issue]));
     const seen = new Set();
     const rows = [];
     source.forEach((issue) => {
         const lineage = issue?.lineage;
+        if (lineage?.state === 'ambiguous') { rows.push(holdBack(issue, today)); return; }
         if (!lineage || !lineage.headKey || !Array.isArray(lineage.members)) { rows.push(issue); return; }
         const id = lineage.id || lineage.headKey;
         if (seen.has(id)) return;
@@ -55,15 +69,19 @@ export function collapseCohortLineages(issues, { mode = 'created', range = null 
 // `<n> <parents>` with the singular word for one.
 const countOf = (count, words) => `${count} ${count === 1 ? words.parent : words.parents}`;
 
-// The one Lead Times note. `shown` counts the collapsed lineage rows on display (after placement and filters) and is
-// named in `headWords`, the heads' (DELIVERY) parent words; the ambiguous and unread counts come from `meta.lineage` and
-// use `words`, the viewed scope's.
-export function lineageNoteText(meta, { shown = 0, words, headWords = null } = {}) {
+// The one Lead Times note. `shown` counts the collapsed lineage rows on display (after placement and filters), named in
+// `headWords`, the heads' (DELIVERY) parent words; `heldBack` counts the ambiguous Legacy rows on display, named in the
+// Legacy parent word; the unread count comes from `meta.lineage` and uses `words`, the viewed scope's.
+export function lineageNoteText(meta, { shown = 0, heldBack = 0, words, headWords = null, legacyParentWord = null } = {}) {
     if (!meta || !meta.computed) return '';
-    const valid = Number(shown) || 0, ambiguous = Number(meta.ambiguous) || 0, incomplete = Number(meta.incomplete) || 0;
+    const valid = Number(shown) || 0, held = Number(heldBack) || 0, incomplete = Number(meta.incomplete) || 0;
+    const heads = headWords || words;
     const parts = [];
-    if (valid) parts.push(`${countOf(valid, headWords || words)} ${valid === 1 ? 'includes its' : 'include their'} earlier Legacy history.`);
-    if (ambiguous) parts.push(`${ambiguous} ${ambiguous === 1 ? 'has' : 'have'} more than one DELIVERY item related and ${ambiguous === 1 ? 'is' : 'are'} shown separately.`);
+    if (valid) parts.push(`${countOf(valid, heads)} ${valid === 1 ? 'includes its' : 'include their'} earlier Legacy history.`);
+    if (held) {
+        const legacy = legacyParentWord || words.parent;
+        parts.push(`${held} Legacy ${held === 1 ? legacy : pluralizeEntityName(legacy)} ${held === 1 ? 'is' : 'are'} related to more than one DELIVERY ${heads.parent} and ${held === 1 ? 'is' : 'are'} counted as open until one is kept.`);
+    }
     if (incomplete) parts.push(`Couldn\u2019t read the Legacy history of ${countOf(incomplete, words)}.`);
     return parts.join(' ');
 }

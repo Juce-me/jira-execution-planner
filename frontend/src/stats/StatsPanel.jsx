@@ -193,7 +193,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
     const cohortShortfallNote = cohortLastNShortfall
         ? `Showing ${cohortLastNShortfall.shown} of ${cohortLastNShortfall.requested}: filters leave fewer than ${cohortLastNShortfall.requested} ${statWords.parents} in ${cohortLastNShortfall.ceiling != null ? `the most recent ${cohortLastNShortfall.ceiling} closed` : 'the recent closed window'}.`
         : '';
-    const cohortLineageNote = cohortAwaitingMode ? '' : lineageNoteText(cohortModeMeta(stats)?.lineage, { shown: cohortSummary.lineages, words: statWords, headWords: workScope?.deliveryRoles });
+    const cohortLineageNote = cohortAwaitingMode ? '' : lineageNoteText(cohortModeMeta(stats)?.lineage, { shown: cohortSummary.lineages, heldBack: cohortSummary.heldBack, words: statWords, headWords: workScope?.deliveryRoles, legacyParentWord: workScope?.legacyParent });
     const { buildStatLink, buildPriorityStatLink } = links;
     const { trackStatsAction, trackStatsAnalyticsAction } = analytics;
     const setBurnoutTaskFilter = onSelectBurnoutTask;

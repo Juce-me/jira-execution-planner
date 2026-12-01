@@ -248,12 +248,14 @@ export function aggregateCohortSummary(issues) {
         inProgress: 0,
         awaitingValidation: 0,
         resolvedWithDate: 0,
-        lineages: 0
+        lineages: 0,
+        heldBack: 0
     };
     source.forEach((issue) => {
         const status = normalizeCohortStatus(issue?.status);
         summary[status] += 1;
-        if (issue?.lineage) summary.lineages += 1;
+        if (issue?.lineage?.headKey) summary.lineages += 1;
+        if (issue?.lineage?.state === 'ambiguous') summary.heldBack += 1;
         const jiraStatus = normalizeCohortJiraStatus(issue?.jiraStatus || issue?.status);
         if (jiraStatus === 'in progress') {
             summary.inProgress += 1;

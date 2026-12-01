@@ -614,9 +614,36 @@ class CohortLineageTests(CohortLineageBase):
         row = cohort_issue('LEG-E1', LEG_EPIC, created='2026-10-05', links=[to_delivery('DLV-I1'), to_delivery('DLV-I2')])
         search = legacy_created(row, counterparts=[DLV_I1_LATE])
         data = self.created(search)
-        self.assertNotIn('lineage', self.rows(data)['LEG-E1'])
+        self.assertEqual(self.rows(data)['LEG-E1']['lineage'], {'state': 'ambiguous', 'headKeys': ['DLV-I1', 'DLV-I2']})
         self.assertEqual((data['meta']['lineage']['ambiguous'], data['meta']['lineage']['valid']), (1, 0))
         self.assertEqual(search.counterpart_calls(), [])
+
+    def test_ambiguous_closed_legacy_row_carries_held_back_marker(self):
+        # Operator 2026-12-01 ("hold back"): a Legacy row related to two or more DELIVERY items is marked so the
+        # client counts it as open; nothing merges and no counterpart is read.
+        for status in ('Done', 'Killed', 'Incomplete'):
+            row = cohort_issue('LEG-E1', LEG_EPIC, created='2026-10-05', status=status, resolved='2026-11-20',
+                               links=[to_delivery('DLV-I2'), to_delivery('DLV-I1')])
+            plain = cohort_issue('LEG-E3', LEG_EPIC, created='2026-10-07', status=status, resolved='2026-11-21')
+            search = legacy_created(row, plain, counterparts=[DLV_I1_LATE])
+            data = self.created(search)
+            rows = self.rows(data)
+            self.assertEqual(rows['LEG-E1']['lineage'], {'state': 'ambiguous', 'headKeys': ['DLV-I1', 'DLV-I2']}, status)
+            self.assertEqual((rows['LEG-E1']['status'], rows['LEG-E1']['terminalDate']), (status, '2026-11-20'), status)
+            self.assertNotIn('lineage', rows['LEG-E3'], status)
+            self.assertEqual(list(rows), ['LEG-E1', 'LEG-E3'], status)
+            self.assertEqual((data['meta']['lineage']['ambiguous'], data['meta']['lineage']['valid']), (1, 0), status)
+            self.assertEqual(search.counterpart_calls(), [], status)
+
+    def test_ambiguous_marker_only_on_legacy_rows_of_the_group(self):
+        legacy = cohort_issue('LEG-E1', LEG_EPIC, created='2026-10-05', status='Done', resolved='2026-11-20',
+                              links=[to_delivery('DLV-I1'), to_delivery('DLV-I2')])
+        head = cohort_issue('DLV-I1', DLV_INITIATIVE, created='2026-10-10', links=[to_legacy('LEG-E1', inward=True)])
+        search = CohortSearch((r'issuetype = Epic', [legacy]), (r'issuetype = Initiative', [head]))
+        rows = self.rows(self.created(search))
+        self.assertEqual(rows['LEG-E1']['lineage']['state'], 'ambiguous')
+        if 'DLV-I1' in rows:
+            self.assertNotIn('lineage', rows['DLV-I1'])
 
     def test_link_stub_without_id_is_incomplete_and_not_read(self):
         stub_without_id = {'id': '1', 'type': {'name': 'Relates'}, 'outwardIssue': {
@@ -642,8 +669,10 @@ class CohortLineageTests(CohortLineageBase):
     def test_request_body_and_created_cache_key_unchanged(self):
         original = jira_server._build_epic_cohort_cache_key
         results = []
+        ambiguous = cohort_issue('LEG-E5', LEG_EPIC, created='2026-10-06', status='Done', resolved='2026-11-20',
+                                 links=[to_delivery('DLV-I1'), to_delivery('DLV-I2')])
         for switch in ('false', 'true'):
-            search = legacy_created(LEG_E1_OPEN_HEAD, counterparts=[DLV_I1_LATE])
+            search = legacy_created(LEG_E1_OPEN_HEAD, ambiguous, counterparts=[DLV_I1_LATE])
             with patch.dict('os.environ', {'STATS_LINEAGE_LINKS': switch}), \
                     patch.object(jira_server, '_build_epic_cohort_cache_key', side_effect=original) as spy:
                 self.created(search)

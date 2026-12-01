@@ -240,15 +240,15 @@ test('Lead Times rows name their Legacy sources with the Legacy parent word in D
 
 test('Lead Times shows one lineage note: displayed lineage rows in the heads\' word, other counts from meta.lineage', () => {
     const counts = { computed: true, leafComputed: false, valid: 2, ambiguous: 1, incomplete: 3, overlapSkipped: 0, counterpartPages: 1 };
-    const summary = { total: 2, done: 2, killed: 0, incomplete: 0, open: 0, inProgress: 0, postponed: 0, awaitingValidation: 0, lineages: 2 };
+    const summary = { total: 3, done: 2, killed: 0, incomplete: 0, open: 1, inProgress: 0, postponed: 0, awaitingValidation: 0, lineages: 2, heldBack: 1 };
     const legacyScope = { ...LEGACY_SCOPE, legacyParent: 'Epic', deliveryRoles: { parent: 'Initiative', parents: 'Initiatives', child: 'Epic', children: 'Epics' } };
     const html = renderLeadTimes({ cohortData: { meta: { lineage: counts } }, cohortSummary: summary }, legacyScope);
-    assert.match(html, /<div class="stats-note" data-stats-lineage-note="true">2 Initiatives include their earlier Legacy history\. 1 has more than one DELIVERY item related and is shown separately\. Couldn\u2019t read the Legacy history of 3 Epics\.<\/div>/);
+    assert.match(html, /<div class="stats-note" data-stats-lineage-note="true">2 Initiatives include their earlier Legacy history\. 1 Legacy Epic is related to more than one DELIVERY Initiative and is counted as open until one is kept\. Couldn\u2019t read the Legacy history of 3 Epics\.<\/div>/);
     assert.equal((html.match(/data-stats-lineage-note/g) || []).length, 1);
-    const filtered = renderLeadTimes({ cohortData: { meta: { lineage: { ...counts, ambiguous: 0, incomplete: 0 } } }, cohortSummary: { ...summary, lineages: 0 } }, legacyScope);
+    const filtered = renderLeadTimes({ cohortData: { meta: { lineage: { ...counts, ambiguous: 0, incomplete: 0 } } }, cohortSummary: { ...summary, lineages: 0, heldBack: 0 } }, legacyScope);
     assert.equal(/Legacy history/.test(filtered), false, 'lineages filtered out of view are not counted');
     for (const lineage of [null, undefined, { ...counts, valid: 0, ambiguous: 0, incomplete: 0 }]) {
-        assert.equal(/data-stats-lineage-note|Legacy history/.test(renderLeadTimes({ cohortData: { meta: { lineage } }, cohortSummary: { ...summary, lineages: 0 } }, NEW_MODEL_SCOPE)), false);
+        assert.equal(/data-stats-lineage-note|Legacy history/.test(renderLeadTimes({ cohortData: { meta: { lineage } }, cohortSummary: { ...summary, lineages: 0, heldBack: 0 } }, NEW_MODEL_SCOPE)), false);
     }
     assert.equal(/Legacy history/.test(renderLeadTimes({ cohortData: { meta: { lineage: counts } }, cohortSummary: summary, cohortAwaitingMode: true }, NEW_MODEL_SCOPE)), false, 'no note while another mode is awaited');
 });

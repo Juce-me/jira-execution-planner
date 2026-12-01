@@ -34,10 +34,11 @@ const issues = [
     row('LEG-10', '2026-01-05', '2026-03-01', 'Killed', { lineage: pairOpen }), row('DLV-20', '2026-03-02', null, 'open', { ...pairOpen.head, lineage: pairOpen }),
     row('DLV-40', '2026-02-10', '2026-03-20', 'Done', { ...pairDone.head, lineage: pairDone }),
     row('LEG-55', '2026-02-01', null, 'open'), row('DLV-56', '2026-02-03', '2026-03-03', 'Done'),
+    row('LEG-57', '2026-01-25', '2026-03-10', 'Done', { lineage: { state: 'ambiguous', headKeys: ['DLV-58', 'DLV-59'] } }),
 ];
 const range = { startDate: '2026-01-01', endDate: '2026-03-31' };
 const meta = { warnings: [], lineage: { computed: true, leafComputed: false, valid: 2, ambiguous: 1, incomplete: 1, overlapSkipped: 0, counterpartPages: 1 } };
-const shown = filterCohortIssues(collapseCohortLineages(issues, { mode: 'created', range }), { statusToggles: { done: true, open: true } });
+const shown = filterCohortIssues(collapseCohortLineages(issues, { mode: 'created', range, today: new Date('2026-07-24T00:00:00') }), { statusToggles: { done: true, open: true } });
 const empty = { done: 0, incomplete: 0, killed: 0 };
 const stats = {
     statsView: 'cohort', canRenderStatsPanel: true, statsGraphMode: 'weighted', setStatsView() {}, setStatsGraphMode() {},
@@ -115,6 +116,11 @@ for (const width of [1100, 1280, 1440]) test(`Lead Times lineage rows and note s
     expect(contents).toContain('DLV · Synthetic Team Beta · Synthetic Person Two · from 2 Legacy Epics');
     expect(contents.filter(text => text.includes('from'))).toHaveLength(2);
     expect(contents.some(text => text.includes('LEG-55') || text.startsWith('LEG ·'))).toBe(true);
+    // The ambiguous Done Legacy row is held back: listed once with the open work, not with the completed work.
+    const openKeys = await page.locator('.cohort-open-chart').first().locator('.cohort-open-key').allTextContents();
+    const completedKeys = await page.locator('.cohort-open-chart').nth(1).locator('.cohort-open-key').allTextContents();
+    expect(openKeys).toContain('LEG-57');
+    expect(completedKeys).not.toContain('LEG-57');
     const keys = await page.locator('.cohort-open-key').allTextContents();
     expect(keys).not.toContain('LEG-10');
     expect(keys.filter(key => key === 'DLV-20')).toHaveLength(1);
@@ -133,7 +139,7 @@ for (const width of [1100, 1280, 1440]) test(`Lead Times lineage rows and note s
         expect(box.right).toBeLessThanOrEqual(box.linkRight + 0.5);
     }
     const note = page.locator('[data-stats-lineage-note]');
-    await expect(note).toHaveText('2 Initiatives include their earlier Legacy history. 1 has more than one DELIVERY item related and is shown separately. Couldn’t read the Legacy history of 1 Initiative.');
+    await expect(note).toHaveText('2 Initiatives include their earlier Legacy history. 1 Legacy Epic is related to more than one DELIVERY Initiative and is counted as open until one is kept. Couldn’t read the Legacy history of 1 Initiative.');
     await expect(note).toHaveCount(1);
     const n = await textBox(note);
     expect(n.scrollWidth).toBeLessThanOrEqual(n.clientWidth + 0.5);

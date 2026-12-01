@@ -6897,6 +6897,12 @@ def annotate_cohort_lineage(payload, lineage, *, context, team_field_id, ad_hoc_
     for group in groups:
         if group['state'] == _stats_lineage.STATE_AMBIGUOUS:
             counts['ambiguous'] += 1
+            # Operator 2026-12-01 ("hold back"): the group's Legacy rows carry a marker so the client counts a closed
+            # one as open until one related DELIVERY item is kept; nothing merges.
+            marker = {'state': _stats_lineage.STATE_AMBIGUOUS, 'headKeys': list(group['head_keys'])}
+            for key in group['source_keys']:
+                if key in by_key:
+                    by_key[key]['lineage'] = marker
             continue
         shape = (_cohort_lineage_shape(group, lineage, row_keys)
                  if group['state'] == _stats_lineage.STATE_VALID and group['head_read'] else None)

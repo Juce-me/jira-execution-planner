@@ -188,11 +188,11 @@ function PerformanceBoardLoads({ samples, week }) {
     </>;
 }
 
-export default function PerformanceBoardWeeks({ weekly, samples = [] }) {
-    const weeks = weekly?.weeks || [];
+const SCOPE_LABELS = { allocation: 'DELIVERY (allocation)', component: 'Legacy (component)', all_work: 'All work' };
+
+function BoardWeekSeries({ weeks, samples }) {
     const [selected, setSelected] = React.useState(null);
     const selectedWeek = weeks.find(week => week.weekStart === selected) || weeks[weeks.length - 1];
-    if (weekly?.mixedScopes) return <p role="status">Choose one Scope to see weekly stats: Component and All work loads are different amounts of work.</p>;
     if (!selectedWeek) return <p role="status">No complete Board loads with a phase breakdown in this selection yet.</p>;
     return <>
         <p className="performance-summary">Week of {weekLabel(selectedWeek.weekStart)}{selectedWeek.partial ? ' (so far)' : ''}: median <strong>{seconds(selectedWeek.medianMs)}</strong> · p95 <strong>{seconds(selectedWeek.p95Ms)}</strong> · {selectedWeek.loads} loads · {selectedWeek.breachCount} above 4s · {selectedWeek.errors} errors · {selectedWeek.cancelled} cancelled</p>
@@ -201,5 +201,17 @@ export default function PerformanceBoardWeeks({ weekly, samples = [] }) {
         <p className="performance-note">{weeks.some(week => week.partial) ? '* current week, still filling. ' : ''}Columns stack each phase's median, so a column can differ slightly from the median load. The diamond is the week's p95 load.</p>
         <PerformanceWeekTable weeks={weeks} selectedWeek={selectedWeek.weekStart} onSelect={setSelected} />
         <PerformanceBoardLoads samples={samples} week={selectedWeek} />
+    </>;
+}
+
+// Mixed Scopes get one series each: Delivery loads (single project, one fetch) are compared with Legacy loads, not averaged in.
+export default function PerformanceBoardWeeks({ weekly, samples = [] }) {
+    if (!weekly?.mixedScopes) return <BoardWeekSeries weeks={weekly?.weeks || []} samples={samples} />;
+    return <>
+        <p className="performance-note">Each Scope has its own amount of work per Board load, so they are shown apart.</p>
+        {(weekly.splits || []).map(split => <section key={split.scopeType} className="performance-scope-split">
+            <h3>{SCOPE_LABELS[split.scopeType] || split.scopeType}</h3>
+            <BoardWeekSeries weeks={split.weeks} samples={samples.filter(sample => sample.scopeType === split.scopeType)} />
+        </section>)}
     </>;
 }

@@ -28,6 +28,10 @@ import { reviewLabels, reviewRowIssueKind } from './planningReviewKinds.js';
 import { resolveEntityNames } from './engWorkModel.js';
 import { buildPlanningReviewRows, buildPlanningReviewColumns, hasZeroStoryPoints, reviewSelectionState, reviewValue, selectedStoryPoints, sortPlanningReviewRows, planningReviewTotals } from './planningReviewTableModel.js';
 
+// Column widths a user drags to; the server stores them in the layout and rejects anything outside this range.
+const MIN_COLUMN_WIDTH = 80;
+const MAX_COLUMN_WIDTH = 720;
+
 function TrimmedValue({ value, children = value }) {
     const editable = React.isValidElement(children) && typeof children.props.onOpen === 'function';
     return <EpicHeaderValueReadout value={value} suppressed={editable && children.props.isOpen}
@@ -119,6 +123,10 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
     const hidden = new Set(review.layouts?.[mode]?.hidden ?? DEFAULT_REVIEW_HIDDEN_COLUMNS);
     const draggedColumn = React.useRef(null);
     const [dropColumn, setDropColumn] = React.useState(null);
+    const widths = review.layouts?.[mode]?.widths || {};
+    const [resizing, setResizing] = React.useState(null);
+    const widthOf = columnId => resizing?.id === columnId ? resizing.width : widths[columnId];
+    const sizeStyle = column => widthOf(column.id) ? { width: widthOf(column.id), minWidth: widthOf(column.id), maxWidth: widthOf(column.id) } : undefined;
     const [sort, setSort] = React.useState([]);
     const [editing, updateEditing] = React.useState(null);
     const [openMenu, updateOpenMenu] = React.useState(null);   // 'add' or a column id
@@ -262,10 +270,41 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
         const column = { id, rowKind: mode, label, type, aggregation: type === 'number' ? 'sum' : 'none', archived: false, order: review.columns.filter(item => item.rowKind === mode).length, after };
         if (!review.changeSchema({ action: 'add', column })) { setFormError(REVIEW_LIMIT_MESSAGES.review_column_limit); return; }
         const nextHidden = [...hidden].filter(columnId => columnId !== id);
-        review.changeSchema({ action: 'layout', rowKind: mode, order: insertColumnId(order, id, after), hidden: nextHidden });
+        review.changeSchema({ action: 'layout', rowKind: mode, order: insertColumnId(order, id, after), hidden: nextHidden, widths });
         setNewColumnId(id); setName(''); setFormError(''); setOpenMenu(null); setAddAfter(null); trackedAction('column_added');
     };
-    const updateLayout = (order, nextHidden = [...hidden]) => review.changeSchema({ action: 'layout', rowKind: mode, order, hidden: nextHidden });
+    const updateLayout = (order, nextHidden = [...hidden], nextWidths = widths) => review.changeSchema({ action: 'layout', rowKind: mode, order, hidden: nextHidden, widths: nextWidths });
+    // Pointer events cover mouse and touch alike; the width is saved with the layout draft, so Save review keeps it.
+    const startResize = (column, event) => {
+        if (!editable || event.button > 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const handle = event.currentTarget;
+        const startX = event.clientX;
+        const startWidth = Math.round(handle.closest('th').getBoundingClientRect().width);
+        let width = startWidth;
+        handle.setPointerCapture?.(event.pointerId);
+        const move = moveEvent => {
+            width = Math.round(Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, startWidth + moveEvent.clientX - startX)));
+            setResizing({ id: column.id, width });
+        };
+        const end = () => {
+            handle.removeEventListener('pointermove', move);
+            handle.removeEventListener('pointerup', end);
+            handle.removeEventListener('pointercancel', end);
+            setResizing(null);
+            if (width !== startWidth && updateLayout(movableIds(), [...hidden], { ...widths, [column.id]: width })) trackedAction('column_resized');
+        };
+        handle.addEventListener('pointermove', move);
+        handle.addEventListener('pointerup', end);
+        handle.addEventListener('pointercancel', end);
+    };
+    // Double-click clears this column's saved width, so it falls back to its natural size.
+    const resetWidth = column => {
+        if (!editable || !widths[column.id]) return;
+        const { [column.id]: removed, ...rest } = widths;
+        if (updateLayout(movableIds(), [...hidden], rest)) trackedAction('column_resized');
+    };
     const setColumnVisible = (columnId, visible, afterId = null) => {
         const next = new Set(hidden);
         if (visible) next.delete(columnId); else next.add(columnId);
@@ -332,6 +371,7 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
             {addContent}
         </ReviewColumnPopover>;
         return <thead><tr><th className="planning-review-selection planning-review-text" aria-label="Select">{corner}</th>{columns.map(column => {
+        const resizer = !['key', 'summary'].includes(column.id) && editable && <span className="planning-review-resize" aria-hidden="true" onPointerDown={event => startResize(column, event)} onDoubleClick={() => resetWidth(column)} />;
         // The grip sits in a right-hand gutter outside the content box, so headings, values and totals share their alignment edge.
         const grip = !['key', 'summary'].includes(column.id) && <button type="button" className="planning-review-drag" tabIndex={docked ? -1 : undefined} aria-hidden={docked ? true : undefined} draggable={editable} disabled={!editable} aria-label={`Move ${columnName(column, labels)} column`} title="Drag to move column"
             onDragStart={event => { draggedColumn.current = column.id; setDragging(true); event.dataTransfer.setData('text/plain', column.id); event.dataTransfer.effectAllowed = 'move'; }} onDragEnd={() => { draggedColumn.current = null; setDropColumn(null); setDragging(false); }}
@@ -354,13 +394,13 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
         // The marker leads a right-aligned (numeric) label and trails a left-aligned one, so the label keeps the edge it shares with its values.
         const marker = column.derived && <DerivedMarker column={column} docked={!interactive} />;
         const leading = column.type === 'number';
-        return <th key={column.id} aria-label={columnName(column, labels)} data-column-id={column.id} className={`planning-review-${column.id}${column.custom || column.derived ? ' planning-review-custom' : ''} planning-review-${column.type === 'number' ? 'numeric' : 'text'}${movable(column)}${hotBoundary === column.id ? ' planning-review-boundary-hot' : ''}${dropColumn === column.id ? ' planning-review-drop' : ''}`}
+        return <th key={column.id} aria-label={columnName(column, labels)} data-column-id={column.id} style={sizeStyle(column)} className={`planning-review-${column.id}${column.custom || column.derived ? ' planning-review-custom' : ''} planning-review-${column.type === 'number' ? 'numeric' : 'text'}${movable(column)}${widthOf(column.id) ? ' planning-review-sized' : ''}${hotBoundary === column.id ? ' planning-review-boundary-hot' : ''}${dropColumn === column.id ? ' planning-review-drop' : ''}`}
             onDragOver={event => { if (editable && draggedColumn.current && !['key', 'summary'].includes(column.id)) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setDropColumn(column.id); } }}
             onDrop={event => { event.preventDefault(); const source = draggedColumn.current; moveColumn(source, column.id, event.clientX > event.currentTarget.getBoundingClientRect().left + event.currentTarget.offsetWidth / 2); draggedColumn.current = null; setDropColumn(null); setDragging(false); }}>
-            <span className="planning-review-head">{leading && marker}{heading}{!leading && marker}{grip}{menu}</span>{boundary}</th>;
+            <span className="planning-review-head">{leading && marker}{heading}{!leading && marker}{grip}{menu}</span>{boundary}{resizer}</th>;
     })}</tr></thead>;
     };
-    const footer = <tfoot><tr><th className="planning-review-selection planning-review-text"><span aria-hidden="true">Σ</span><span className="planning-review-sr-only">Total</span></th>{columns.map(column => <td key={column.id} className={`planning-review-${column.id}${column.custom || column.derived ? ' planning-review-custom' : ''} planning-review-${column.type === 'number' ? 'numeric' : 'text'}${movable(column)}`}>{column.id === 'key' ? '' : totals[column.id] ?? ''}</td>)}</tr></tfoot>;
+    const footer = <tfoot><tr><th className="planning-review-selection planning-review-text"><span aria-hidden="true">Σ</span><span className="planning-review-sr-only">Total</span></th>{columns.map(column => <td key={column.id} style={sizeStyle(column)} className={`planning-review-${column.id}${column.custom || column.derived ? ' planning-review-custom' : ''} planning-review-${column.type === 'number' ? 'numeric' : 'text'}${movable(column)}${widthOf(column.id) ? ' planning-review-sized' : ''}`}>{column.id === 'key' ? '' : totals[column.id] ?? ''}</td>)}</tr></tfoot>;
     // The header the user can see: the docked clone while docked, otherwise the real one. Boundaries must fall inside the scroller.
     const liveHeader = () => {
         const host = dock?.header && dockedHeader.current ? dockedHeader.current : scroller.current;
@@ -394,7 +434,7 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
             <tbody ref={tbodyRef}>{displayed.map(row => <tr key={`${row.rowKind}:${row.id || row.key}`} data-planning-row-key={row.id || row.key} data-row-kind={row.rowKind} data-epic-key={row.synthetic ? undefined : row.rowKind === 'epic' ? row.key : row.epicKey} data-review-row={`${row.rowKind}:${row.id || row.key}`} data-issue-key={row.synthetic ? undefined : row.key} className={row.synthetic ? 'planning-review-synthetic' : hasZeroStoryPoints(row) ? 'planning-review-zero-sp' : ''}>
                 {row.readingDeparture ? <td colSpan={columns.length + 1}><IssueCard task={row.issue} jiraUrl={jiraUrl} teamLabel={row.issue.fields?.teamName || ''} readingDeparture entityNames={names} /></td> : <>
                 <td className="planning-review-selection"><Selection row={row} selectedKeys={selectedStoryKeys} onToggleStory={onToggleStory} onSelectStories={onSelectStories} disabled={Boolean(review.discarding || review.unconfirmed || review.loading || review.planReady === false || review.capabilities?.canSave === false || row.rowKind === 'story' && review.unavailableIssueIds?.includes(row.issueId))} /></td>
-                {columns.map(column => <td key={column.id} className={`planning-review-${column.id}${column.custom || column.derived ? ' planning-review-custom' : ''} planning-review-${column.type === 'number' ? 'numeric' : 'text'}${movable(column)}`}>
+                {columns.map(column => <td key={column.id} style={sizeStyle(column)} className={`planning-review-${column.id}${column.custom || column.derived ? ' planning-review-custom' : ''} planning-review-${column.type === 'number' ? 'numeric' : 'text'}${movable(column)}${widthOf(column.id) ? ' planning-review-sized' : ''}`}>
                     {column.derived ? <PlanningReviewDerivedCell row={row} column={column} review={review} derivedContext={derivedContext} />
                         : column.custom ? <CustomCell row={row} column={column} review={review} editing={editing === row.id} setEditing={setEditing} onHold={onHoldRow} focusNew={newColumnId === column.id && row === displayed.find(item => !item.synthetic && item.issueId)} />
                         : column.id === 'key' ? (row.synthetic ? row.rowKind === 'requirement' ? 'Not created' : '—' : <TrackedExternalLink href={`${jiraUrl.replace(/\/+$/, '')}/browse/${encodeURIComponent(row.key)}`} className="task-key-link" target="_blank" rel="noopener noreferrer" analyticsMeta={buildJiraBrowseLinkAnalytics({ issueKind: kindOf(row.rowKind), sourceSurface: 'planning' })}>{row.key}</TrackedExternalLink>)

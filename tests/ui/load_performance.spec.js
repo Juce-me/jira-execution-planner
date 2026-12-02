@@ -324,12 +324,16 @@ test('Board loads list sorts by total, expands details and keeps the revision di
     await expect(page.locator('.performance-load-detail')).toContainText('666 KB');
 });
 
-test('Board weekly view asks for one scope when scopes are mixed', async ({ page }) => {
+test('Board weekly view shows one series per Scope when scopes are mixed', async ({ page }) => {
     await page.setViewportSize({ width: 1000, height: 800 });
-    await openPanel(page, { ...boardPayload, weekly: { scopeType: null, mixedScopes: true, weeks: [] } });
+    await openPanel(page, { ...boardPayload, weekly: { scopeType: null, mixedScopes: true, weeks: [], splits: [
+        { scopeType: 'allocation', weeks: boardPayload.weekly.weeks },
+        { scopeType: 'component', weeks: [] },
+    ] } });
     await page.getByLabel('Performance surface', { exact: true }).selectOption('eng_board');
-    await expect(page.getByRole('status')).toContainText('Choose one Scope');
-    await expect(page.locator('.performance-week-chart')).toHaveCount(0);
+    await expect(page.locator('.performance-scope-split h3')).toHaveText(['DELIVERY (allocation)', 'Legacy (component)']);
+    await expect(page.locator('.performance-week-chart')).toHaveCount(1);
+    await expect(page.locator('.performance-scope-split').nth(1)).toContainText('No complete Board loads');
 });
 
 test('weekly chart labels and marks stay inside the drawing, and the page never scrolls sideways', async ({ page }) => {

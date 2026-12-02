@@ -73,11 +73,14 @@
         }
 
         .compact-sticky-header .sprint-dropdown,
-        .compact-sticky-header .group-dropdown,
         .compact-sticky-header .team-dropdown {
             min-width: 0;
             width: 100%;
             max-width: 170px;
+        }
+
+        .compact-sticky-header .team-dropdown {
+            max-width: 13.5rem;
         }
 
         .compact-sticky-header .sprint-dropdown-toggle,
@@ -201,10 +204,36 @@
             }
 
             .compact-sticky-header .header-filter-dropdown--sprint > .sprint-dropdown-panel .sprint-dropdown-option {
-                overflow-wrap: anywhere;
-                text-overflow: clip;
-                white-space: normal;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
             }
+
+            .compact-sticky-header .header-filter-dropdown--team {
+                width: min(var(--header-filter-dropdown-width), 13.5rem);
+            }
+        }
+
+        .compact-sticky-header .sprint-dropdown-panel {
+            padding-right: 0;
+        }
+
+        .compact-sticky-header .header-filter-dropdown > .team-dropdown-panel {
+            left: auto;
+            right: 0;
+            width: max-content;
+            min-width: 16rem;
+            max-width: 18rem;
+        }
+
+        .compact-sticky-header .team-dropdown-panel label.team-dropdown-option {
+            white-space: nowrap;
+        }
+
+        .compact-sticky-header .team-dropdown-panel label.team-dropdown-option span {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
         .view-selector .header-filter-dropdown--sprint > .sprint-dropdown-panel,

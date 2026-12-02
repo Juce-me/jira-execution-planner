@@ -521,7 +521,8 @@ async function readHeaderDropdownGeometry(dropdown, kind) {
     }, kind);
 }
 
-function expectOpenHeaderDropdownGeometry(geometry, closedWidth) {
+// `rightAnchored` is the compact sticky Teams panel: 16-18rem wide, right edge on the trigger's, so it extends left past it.
+function expectOpenHeaderDropdownGeometry(geometry, closedWidth, { rightAnchored = false } = {}) {
     expect(geometry.hasToggle).toBe(true);
     expect(geometry.hasPanel).toBe(true);
     expect(geometry.hasInput).toBe(true);
@@ -532,10 +533,16 @@ function expectOpenHeaderDropdownGeometry(geometry, closedWidth) {
     expect(geometry.caretWidth).toBeGreaterThan(0);
     expect(Math.abs(geometry.rootWidth - closedWidth)).toBeLessThanOrEqual(1);
     expect(Math.abs(geometry.toggleWidth - geometry.rootWidth)).toBeLessThanOrEqual(1);
-    expect(Math.abs(geometry.panelWidth - geometry.rootWidth)).toBeLessThanOrEqual(1);
+    if (rightAnchored) {
+        expect(geometry.panelWidth).toBeGreaterThanOrEqual(256 - 1);
+        expect(geometry.panelWidth).toBeLessThanOrEqual(288 + 1);
+        expect(geometry.panelLeft).toBeLessThanOrEqual(geometry.rootLeft + 1);
+    } else {
+        expect(Math.abs(geometry.panelWidth - geometry.rootWidth)).toBeLessThanOrEqual(1);
+        expect(Math.abs(geometry.panelLeft - geometry.rootLeft)).toBeLessThanOrEqual(1);
+    }
     expect(Math.abs(geometry.toggleLeft - geometry.rootLeft)).toBeLessThanOrEqual(1);
     expect(Math.abs(geometry.toggleRight - geometry.rootRight)).toBeLessThanOrEqual(1);
-    expect(Math.abs(geometry.panelLeft - geometry.rootLeft)).toBeLessThanOrEqual(1);
     expect(Math.abs(geometry.panelRight - geometry.rootRight)).toBeLessThanOrEqual(1);
     expect(geometry.inputLeft).toBeGreaterThanOrEqual(geometry.toggleLeft - 1);
     expect(geometry.inputRight).toBeLessThanOrEqual(geometry.toggleRight + 1);
@@ -3511,7 +3518,7 @@ test('open header dropdown toggles filter groups teams and sprints', async ({ pa
         expect(Math.abs(geometry.rootRight - geometry.toggleRight)).toBeLessThanOrEqual(1);
         return geometry.rootWidth;
     };
-    const assertLongSprintOptions = async (dropdown) => {
+    const assertLongSprintOptions = async (dropdown, compact = false) => {
         const options = dropdown.locator('.sprint-dropdown-option');
         await expect(options).toHaveCount(2);
         expect(await options.allTextContents()).toEqual([expect.stringContaining('East'), expect.stringContaining('West')]);
@@ -3525,24 +3532,26 @@ test('open header dropdown toggles filter groups teams and sprints', async ({ pa
             return { whiteSpace: getComputedStyle(option).whiteSpace, overflow: option.scrollWidth - option.clientWidth, left: rect.left, right: rect.right, panelLeft: panel.left, panelRight: panel.right, lines };
         }));
         metrics.forEach(metric => {
-            expect(metric.whiteSpace).toBe('normal');
-            expect(metric.overflow).toBeLessThanOrEqual(1);
+            // The compact sticky header keeps every option on one ellipsised line; the main header wraps.
+            expect(metric.whiteSpace).toBe(compact ? 'nowrap' : 'normal');
+            if (!compact) expect(metric.overflow).toBeLessThanOrEqual(1);
             expect(metric.left).toBeGreaterThanOrEqual(metric.panelLeft - 1);
             expect(metric.right).toBeLessThanOrEqual(metric.panelRight + 1);
         });
-        expect(metrics.some(metric => metric.lines > 1)).toBe(true);
+        expect(metrics.some(metric => metric.lines > 1)).toBe(!compact);
     };
-    const exerciseOpenStates = async (dropdown, { kind, inputName, query }, closedWidth, screenshotPrefix) => {
+    const exerciseOpenStates = async (dropdown, { kind, inputName, query }, closedWidth, screenshotPrefix, compact = false) => {
         const toggle = dropdown.locator(`.${kind}-dropdown-toggle`);
         const input = dropdown.getByRole(kind === 'sprint' ? 'combobox' : 'textbox', { name: inputName });
+        const options = { rightAnchored: compact && kind === 'team' };
         await toggle.focus();
         await page.keyboard.press('Enter');
         await expect(input).toBeFocused();
-        expectOpenHeaderDropdownGeometry(await readHeaderDropdownGeometry(dropdown, kind), closedWidth);
+        expectOpenHeaderDropdownGeometry(await readHeaderDropdownGeometry(dropdown, kind), closedWidth, options);
         await input.fill(query);
-        expectOpenHeaderDropdownGeometry(await readHeaderDropdownGeometry(dropdown, kind), closedWidth);
+        expectOpenHeaderDropdownGeometry(await readHeaderDropdownGeometry(dropdown, kind), closedWidth, options);
         if (kind === 'sprint') {
-            await assertLongSprintOptions(dropdown);
+            await assertLongSprintOptions(dropdown, compact);
             await waitForVisualSettled(page);
             await page.screenshot({ path: path.join(headerDropdownAfterDir, `${screenshotPrefix}-typed-open.png`), fullPage: false });
         }
@@ -3552,7 +3561,7 @@ test('open header dropdown toggles filter groups teams and sprints', async ({ pa
         await page.keyboard.press('Enter');
         await expect(input).toBeFocused();
         await expect(input).toHaveValue('');
-        expectOpenHeaderDropdownGeometry(await readHeaderDropdownGeometry(dropdown, kind), closedWidth);
+        expectOpenHeaderDropdownGeometry(await readHeaderDropdownGeometry(dropdown, kind), closedWidth, options);
         if (kind === 'sprint') {
             await waitForVisualSettled(page);
             await page.screenshot({ path: path.join(headerDropdownAfterDir, `${screenshotPrefix}-reopened.png`), fullPage: false });
@@ -3621,19 +3630,20 @@ test('open header dropdown toggles filter groups teams and sprints', async ({ pa
         expect(compactShareBox.height).toBeCloseTo(38, 1);
         expect(compactShareBox.x).toBeGreaterThanOrEqual(0);
         expect(compactShareBox.x + compactShareBox.width).toBeLessThanOrEqual(viewportWidth + 1);
-        for (const dropdownCase of dropdownCases) {
+        await expect(compactHeader.locator('.group-dropdown')).toHaveCount(0);   // Group lives only in the main header
+        for (const dropdownCase of dropdownCases.filter(item => item.kind !== 'group')) {
             const dropdown = compactHeader.locator(`.${dropdownCase.kind}-dropdown.header-filter-dropdown`);
             await expect(dropdown).toHaveClass(new RegExp(`header-filter-dropdown--${dropdownCase.kind}`));
             const closedWidth = await readClosedWidth(dropdown, dropdownCase.kind);
             expect(closedWidth).toBeGreaterThanOrEqual(24);
-            expect(closedWidth).toBeLessThanOrEqual(170);
+            expect(closedWidth).toBeLessThanOrEqual(dropdownCase.kind === 'team' ? 216 : 170);
             const compactBounds = await dropdown.evaluate((root) => {
                 const rect = root.getBoundingClientRect();
                 return { left: rect.left, right: rect.right };
             });
             expect(compactBounds.left).toBeGreaterThanOrEqual(0);
             expect(compactBounds.right).toBeLessThanOrEqual(viewportWidth + 1);
-            await exerciseOpenStates(dropdown, dropdownCase, closedWidth, 'stable-compact-header-dropdown');
+            await exerciseOpenStates(dropdown, dropdownCase, closedWidth, 'stable-compact-header-dropdown', true);
         }
         if (viewportWidth === 1440) {
             const sprint = compactHeader.locator('.sprint-dropdown.header-filter-dropdown');

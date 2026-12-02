@@ -475,45 +475,54 @@ async function expectAlertPanelToggleStates(page) {
     await expect(page.locator('.alert-panels')).toBeVisible();
 }
 
-async function expectHeaderSprintOptionsWrapInsidePanel(page) {
+async function singleLineMetrics(locator) {
+    return locator.evaluateAll((nodes) => nodes.map(node => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const lineTops = Array.from(range.getClientRects())
+            .filter(rect => rect.width > 0 && rect.height > 0)
+            .map(rect => Math.round(rect.top));
+        range.detach();
+        return {
+            lines: new Set(lineTops).size,
+            whiteSpace: getComputedStyle(node).whiteSpace,
+            text: node.textContent.trim(),
+        };
+    }));
+}
+
+async function expectCompactHeaderDropdownsSingleLine(page) {
     await page.evaluate(() => window.scrollTo(0, 420));
     await expect(page.locator('.compact-sticky-header.is-visible')).toBeVisible();
+    await expect(page.locator('.compact-sticky-header .group-dropdown')).toHaveCount(0);
+
     const sprintDropdown = page.locator('.compact-sticky-header .sprint-dropdown').first();
     await sprintDropdown.locator('.sprint-dropdown-toggle').click();
     await expect(sprintDropdown.locator('.sprint-dropdown-panel')).toBeVisible();
-    const metrics = await sprintDropdown.locator('.sprint-dropdown-option').evaluateAll((options) => {
-        return options.map(option => {
-            const style = getComputedStyle(option);
-            const range = document.createRange();
-            range.selectNodeContents(option);
-            const lineTops = Array.from(range.getClientRects())
-                .filter(rect => rect.width > 0 && rect.height > 0)
-                .map(rect => Math.round(rect.top));
-            range.detach();
-            const panel = option.closest('.sprint-dropdown-panel').getBoundingClientRect();
-            const rect = option.getBoundingClientRect();
-            return {
-                lines: new Set(lineTops).size,
-                overflowX: option.scrollWidth - option.clientWidth,
-                whiteSpace: style.whiteSpace,
-                left: rect.left,
-                right: rect.right,
-                panelLeft: panel.left,
-                panelRight: panel.right,
-                text: option.textContent,
-            };
-        });
+    const sprintOptions = await singleLineMetrics(sprintDropdown.locator('.sprint-dropdown-option > span'));
+    expect(sprintOptions.length).toBeGreaterThan(1);
+    sprintOptions.forEach(option => {
+        expect(option.whiteSpace, option.text).toBe('nowrap');
+        expect(option.lines, option.text).toBe(1);
     });
-    metrics.forEach(metric => {
-        expect(metric.whiteSpace).toBe('normal');
-        expect(metric.overflowX).toBeLessThanOrEqual(1);
-        expect(metric.left).toBeGreaterThanOrEqual(metric.panelLeft - 1);
-        expect(metric.right).toBeLessThanOrEqual(metric.panelRight + 1);
+    await page.keyboard.press('Escape');
+
+    const teamDropdown = page.locator('.compact-sticky-header .team-dropdown').first();
+    await teamDropdown.locator('.team-dropdown-toggle').click();
+    const teamPanel = teamDropdown.locator('.team-dropdown-panel');
+    await expect(teamPanel).toBeVisible();
+    const teamOptions = await singleLineMetrics(teamDropdown.locator('.team-dropdown-option > span'));
+    expect(teamOptions.length).toBeGreaterThan(1);
+    teamOptions.forEach(option => {
+        expect(option.whiteSpace, option.text).toBe('nowrap');
+        expect(option.lines, option.text).toBe(1);
     });
-    expect(metrics.some(metric => metric.text.includes('East'))).toBe(true);
-    expect(metrics.some(metric => metric.text.includes('West'))).toBe(true);
-    expect(metrics.some(metric => metric.lines > 1)).toBe(true);
-    await page.screenshot({ path: `${screenshotDir}/desktop-sticky-sprint-dropdown.png`, fullPage: false });
+    const geometry = await teamDropdown.evaluate(node => ({
+        trigger: node.querySelector('.team-dropdown-toggle').getBoundingClientRect().left,
+        panel: node.querySelector('.team-dropdown-panel').getBoundingClientRect().left,
+    }));
+    expect(geometry.panel).toBeLessThan(geometry.trigger);
+    await page.screenshot({ path: `${screenshotDir}/desktop-sticky-team-dropdown.png`, fullPage: false });
 }
 
 test('the filter bar holds one row at desktop widths with every facet active', async ({ page }) => {
@@ -1172,9 +1181,9 @@ test('the inherited Catch Up rows are untouched by the new chrome', async ({ pag
 });
 
 
-test('the compact sticky header wraps long sprint options inside its stable panel', async ({ page }) => {
+test('the compact sticky header keeps sprint and team options on one line and omits Group', async ({ page }) => {
     await openEngCatchUp(page, { width: 1440, height: 760 });
-    await expectHeaderSprintOptionsWrapInsidePanel(page);
+    await expectCompactHeaderDropdownsSingleLine(page);
 });
 
 test('every control in the bar is legible and free of the global button styling', async ({ page }) => {

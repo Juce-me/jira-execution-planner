@@ -290,11 +290,18 @@ def _week_start(moment):
 
 
 def _weekly(rows, now):
-    """Median phase times per UTC calendar week (Monday start), for one Board scope at a time."""
+    """Board weekly stats. Mixed Scopes are split per Scope, since each Scope carries a different amount of work."""
     board = [row for row in rows if row.surface == 'eng_board']
-    scopes = {row.scope_type for row in board}
+    scopes = sorted({row.scope_type for row in board}, key=lambda scope: scope or '')
     if len(scopes) > 1:
-        return dict(scopeType=None, mixedScopes=True, weeks=[])
+        return dict(scopeType=None, mixedScopes=True, weeks=[], splits=[
+            dict(scopeType=scope, weeks=_board_weeks([row for row in board if row.scope_type == scope], now))
+            for scope in scopes])
+    weeks = _board_weeks(board, now)
+    return dict(scopeType=scopes[0] if scopes and weeks else None, mixedScopes=False, weeks=weeks)
+
+
+def _board_weeks(board, now):
     by_week = defaultdict(list)
     for row in board:
         by_week[_week_start(row.recorded_at)].append(row)
@@ -318,7 +325,7 @@ def _weekly(rows, now):
             errors=sum(row.outcome == 'error' for row in group),
             cancelled=sum(row.outcome == 'cancelled' for row in group),
             partial=start + timedelta(days=7) > now.date()))
-    return dict(scopeType=next(iter(scopes)) if scopes and weeks else None, mixedScopes=False, weeks=weeks)
+    return weeks
 
 
 def _finite(value):

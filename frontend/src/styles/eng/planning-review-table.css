@@ -114,9 +114,9 @@
 .planning-review-boundary { position: fixed; z-index: calc(var(--sticky-epic-z, 50) + 5); width: 0; height: 32px; pointer-events: none; }
 .planning-review-boundary[hidden] { display: none; }
 .planning-review-boundary-line { position: absolute; left: -1px; top: 0; width: 2px; height: 32px; background: #3b82f6; }
-.planning-review-boundary-hit { position: absolute; left: -8px; top: 4px; width: 16px; height: 24px; padding: 0; margin: 0; border: 0; border-radius: 8px; background: transparent; pointer-events: auto; cursor: pointer; box-shadow: none; letter-spacing: 0; }
+.planning-review-boundary-hit { position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; padding: 0; margin: 0; border: 0; border-radius: 8px; background: transparent; pointer-events: auto; cursor: pointer; box-shadow: none; letter-spacing: 0; }
 .planning-review-boundary-hit:hover { box-shadow: none; }
-.planning-review-boundary-dot { display: grid; place-items: center; width: 16px; height: 16px; margin: 4px 0; border-radius: 50%; background: #3b82f6; color: #fff; font: 700 12px/1 'IBM Plex Mono', monospace; letter-spacing: 0; }
+.planning-review-boundary-dot { display: grid; place-items: center; width: 16px; height: 16px; margin: 0; border-radius: 50%; background: #3b82f6; color: #fff; font: 700 12px/1 'IBM Plex Mono', monospace; letter-spacing: 0; }
 /* Corner "+" in the pinned select header cell; absolute so the header row stays 32px. */
 .planning-review-corner { position: absolute; top: calc(50% - 12px); left: calc(50% - 12px); border-color: var(--border); border-radius: 50%; color: var(--text-primary); }
 /* Key is a fixed 96px pinned cell with no lane: its chevron sits inside the heading's right edge instead of beside it. */
@@ -275,3 +275,10 @@
 /* Assignee and Delivery Owner cells: the shared person mark (#336) beside the name, inside the cell's existing height. */
 .planning-review-person { display: flex; align-items: center; gap: 0.35rem; min-width: 0; }
 .planning-review-person .task-assignee-icon { flex: none; }
+
+/* Column width drag: the header cell's whole right edge, 5px wide. A faint bar shows while the header is hovered and turns accent over the
+   handle itself. The boundary + is a 16px dot centred on the header row's top line (8px above, 8px inside), so the edge below it stays grabbable. */
+.planning-review-table thead th .planning-review-resize { position: absolute; top: 0; right: 0; bottom: 0; width: 5px; cursor: col-resize; z-index: 2; }
+.planning-review-table thead th:hover .planning-review-resize { background: linear-gradient(var(--border), var(--border)) right / 2px 100% no-repeat; }
+.planning-review-table thead th .planning-review-resize:hover { background: linear-gradient(var(--accent), var(--accent)) right / 2px 100% no-repeat; }
+.planning-review-table .planning-review-sized { overflow: hidden; text-overflow: ellipsis; }

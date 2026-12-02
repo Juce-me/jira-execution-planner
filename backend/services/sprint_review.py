@@ -38,6 +38,8 @@ MAX_REQUEST_BYTES = 256 * 1024
 MAX_RESPONSE_BYTES = 1024 * 1024
 SPRINT_ORDER_WIDTH = 128
 MAX_GROUP_VIEWS = 500
+MIN_COLUMN_WIDTH = 80
+MAX_COLUMN_WIDTH = 720
 MAX_GROUP_DEFINITIONS = 240
 LEGACY_KINDS = ('epic', 'story')
 CONFIGURATION_KINDS = ('epic', 'initiative')
@@ -176,6 +178,15 @@ def _id_list(ids, limit):
         raise ReviewError()
 
 
+def _widths(widths):
+    if not isinstance(widths, dict) or len(widths) > 254:
+        raise ReviewError()
+    for column_id, width in widths.items():
+        if not isinstance(column_id, str) or not 1 <= len(column_id) <= 254 or isinstance(width, bool) \
+                or not isinstance(width, int) or not MIN_COLUMN_WIDTH <= width <= MAX_COLUMN_WIDTH:
+            raise ReviewError()
+
+
 def validate_schema_changes(changes, configuration_id=None):
     """Stateless shape checks for every schema action, run before Jira authorization.
 
@@ -202,12 +213,13 @@ def validate_schema_changes(changes, configuration_id=None):
             if after is not None and (not isinstance(after, str) or not 1 <= len(after) <= 64):
                 raise ReviewError()
         elif action == 'layout':
-            _keys(change, ('action', 'rowKind', 'order', 'hidden'))
+            _keys(change, ('action', 'rowKind', 'order', 'hidden', 'widths'))
             row_kind(change.get('rowKind'), kinds)
             for field in ('order', 'hidden'):
                 if field not in change:
                     raise ReviewError()
                 _id_list(change[field], 254)
+            _widths(change.get('widths', {}))
         elif action == 'reorder':
             _keys(change, ('action', 'rowKind', 'columnIds'))
             row_kind(change.get('rowKind'), kinds)
@@ -309,7 +321,11 @@ def apply_layouts(layouts, columns, changes, configuration_id=None):
         # Every column but the pinned Summary can be hidden; Key is pinned first, so it hides but is never part of the order.
         if not set(change['order']) <= allowed or not set(change['hidden']) <= allowed | {'key'}:
             raise ReviewError()
+        if not set(change.get('widths', {})) <= allowed:
+            raise ReviewError()
         result[kind] = {'order': list(change['order']), 'hidden': list(change['hidden'])}
+        if change.get('widths'):
+            result[kind]['widths'] = dict(change['widths'])
     return result
 
 

@@ -247,6 +247,7 @@ When none apply, the move is mechanical: verify what you can locally, make the s
 
 When the user corrects your approach, append a one-line rule here before ending the session. Write it concretely ("Always use X for Y"), never abstractly ("be careful with Y"). If an existing line already covers the correction, tighten it instead of adding a new one. Remove lines when the underlying issue goes away (model upgrades, refactors, process changes).
 
+- Every reply that changes files or runs checks ends with four parts in this order: what was done (with verification actually run), what the operator must decide or do, the agent's recommendation, and the next action. Prepare the next action before replying, not after the user asks.
 - Skip Scenario-specific backend, frontend unit and Chromium tests for local development and publication verification when the change cannot affect Scenario behavior or a shared contract Scenario consumes. Use scoped test selection, retain coverage of affected shared contracts, and record the exclusion with the verification results.
 - Keep auth-mode changes and OAuth entry screens isolated from `frontend/src/dashboard.jsx` unless the user explicitly approves dashboard auth UI.
 - Keep progress updates compact: state the action directly instead of explaining routine tool choices.
@@ -442,7 +443,7 @@ When the user corrects your approach, append a one-line rule here before ending 
 
 - Automatic background refreshes must preserve loaded content, drafts, selection, expansion, focus and reading position; defer around user edits and keep held data on failure instead of raising manual loading or error UI.
 
-- Keyboard-only accessibility is deprioritized: park findings in `docs/TODO.md` (Deferred) instead of building them; touch support is still required, so every action must work by tap and none may require dragging.
+- Keyboard-only accessibility is deprioritized: park findings in `docs/TODO.md` (Deferred) instead of building them; touch, tap and mobile are not supported either (decision 2026-12-02): do not build, size or test controls for finger input, and a pointer-only action such as a drag is acceptable. This supersedes earlier touch/tap wording in this file.
 
 - Every ENG status pill, in every view, writes only its own issue key; never let the Planning selection or any default selection widen a status write.
 

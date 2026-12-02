@@ -424,6 +424,8 @@ Dragging a column or using its keyboard movement emits `columns_reordered`
 through `planning_action`; it includes only the row-mode category. Optional
 visibility changes are intermediate configuration covered by `save_review`
 and do not emit another event.
+Dragging a header's right edge to resize a column, or double-clicking it to reset the width, emits `column_resized` through
+`planning_action` with only the row-mode category; no column id, label or width is sent.
 Save outcomes use the typed `result` enum `success|failure|conflict|unknown`.
 The combined **Save plan** gesture retains `workflow_action=save_review` and emits
 one outcome event after the attempted save: `success` for a confirmed acknowledgement,

@@ -20,7 +20,9 @@ MAX_PEAK_CHILD_SEARCHES = 4
 STAGES = frozenset({'cache', 'collect', 'total', 'jira-search', 'normalize-tasks',
                     'epic-enrichment', 'epic-counts-distribution', 'build-response',
                     'parse-params', 'auth-headers', 'epic-details', 'epic-counts',
-                    'epic-distribution', 'dependencies', 'team-names'})
+                    'epic-distribution', 'dependencies', 'team-names', 'build-jql', 'cache-store',
+                    'auth-context', 'admission', 'groups', 'field-ids', 'work-types', 'serialize',
+                    'metrics-serialize'})
 TOP_KEYS = {'loadId', 'groupId', 'sprintId', 'surface', 'outcome', 'durationMs', 'lanes'}
 LANE_KEYS = {'project', 'durationMs', 'issueCount', 'epicCount', 'storyCount',
              'payloadBytes', 'cacheState', 'completeness', 'stages',

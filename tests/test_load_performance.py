@@ -903,3 +903,20 @@ class EpmLoadPerformanceTests(unittest.TestCase):
         for bad in ({'projectId': ''}, {'projectId': 'x' * 129}, {'scopeType': 'other'}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 self.report(**bad)
+
+
+class LaneStageWhitelistTests(unittest.TestCase):
+    def test_every_stage_the_browser_keeps_is_accepted_by_the_server(self):
+        # A stage the browser keeps but the server rejects drops the whole sample ("Invalid stages").
+        import re
+        from pathlib import Path
+        source = (Path(__file__).resolve().parent.parent / 'frontend/src/eng/loadPerformance.js').read_text(encoding='utf8')
+        browser = set(re.findall(r"'([a-z-]+)'", re.search(r'const STAGES = new Set\(\[(.*?)\]\)', source, re.S).group(1)))
+        self.assertIn('epic-enrichment', browser)
+        self.assertEqual(set(), browser - performance.STAGES)
+
+    def test_request_preparation_and_serialization_stages_are_valid(self):
+        payload = observation()
+        payload['lanes'][0]['stages'] = {'auth-context': 1, 'admission': 2, 'groups': 3, 'build-jql': 4, 'field-ids': 5,
+                                         'work-types': 6, 'serialize': 7, 'metrics-serialize': 8, 'total': 900}
+        performance.validate_load(payload)

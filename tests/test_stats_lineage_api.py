@@ -250,7 +250,8 @@ class UnpromotedTasksTests(WorkStructureRouteBase):
         body = response.get_json()
         self.assertNotIn('lineage', json.dumps(body))
         self.assertNotIn('issuelinks', json.dumps(body))
-        main = search.calls[0][0]
+        # The story search is the request thread's read; the reads beside it carry a captured context.
+        main = next(payload for payload, options in search.calls if 'context' not in options)
         self.assertEqual(main['fields'][:10], ['summary', 'status', 'priority', 'issuetype', 'assignee', 'updated',
                                                'customfield_10004', 'parent', 'project', 'subtasks'])
         self.assertTrue(all('issuelinks' not in payload['fields'] for payload, _ in search.calls))

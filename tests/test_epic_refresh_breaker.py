@@ -90,8 +90,13 @@ class EpicRefreshBreakerIsolationTests(unittest.TestCase):
         self.session.get.reset_mock()
         response = self._route('project=product&sprint=123')
         self.assertEqual(response.status_code, 503)
-        self.assertEqual(self.session.get.call_count, 4)
-        self.assertEqual(_failures(self.global_breaker), 1)
+        # The epicsInScope read runs beside the story search, so both dashboard reads take the global breaker
+        # and the default four attempts; the epic-refresh breaker keeps only the earlier refresh failure.
+        story_attempts = [call for call in self.session.get.call_args_list
+                          if 'Epic' not in call.kwargs['params']['jql']]
+        self.assertEqual(len(story_attempts), 4)
+        self.assertEqual(self.session.get.call_count, 8)
+        self.assertEqual(_failures(self.global_breaker), 2)
         self.assertEqual(_failures(self.epic_breaker), 1)
 
     def test_unbound_request_passes_the_global_breaker_and_no_attempt_override(self):

@@ -7,7 +7,8 @@ export function createPerformanceGate() {
         resolve(enabled) { value = enabled === true; resolveReady(); } };
 }
 const STAGES = new Set(['jira-search', 'normalize-tasks', 'epic-enrichment', 'epic-counts-distribution',
-    'build-response', 'total', 'cache', 'parse-params', 'auth-headers', 'build-jql', 'cache-store']);
+    'build-response', 'total', 'cache', 'parse-params', 'auth-headers', 'build-jql', 'cache-store',
+    'auth-context', 'admission', 'groups', 'field-ids', 'work-types', 'serialize', 'metrics-serialize']);
 
 // Two frames allow React's committed result to be painted. Background documents are
 // cancelled instead of inflating the successful-load distribution with throttled frames.

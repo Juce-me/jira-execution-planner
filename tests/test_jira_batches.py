@@ -12,6 +12,7 @@ from backend.services.jira_batches import (
     BatchOutcome,
     JiraBatchIncomplete,
     run_batches,
+    start_beside,
 )
 
 
@@ -477,6 +478,44 @@ class JiraBatchesTests(unittest.TestCase):
             clock['now'] += 0.02
             self.assertEqual(peak_for_run(), 4)
             self.assertGreater(self.admission.acquired, acquired_before)
+
+
+
+class StartBesideTests(unittest.TestCase):
+    def setUp(self):
+        self.admission = CountingAdmission()
+        patcher = patch.object(jira_batches, '_ADMISSION', self.admission)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_runs_on_a_helper_holding_one_slot_until_the_call_returns(self):
+        release = threading.Event()
+        future = start_beside(lambda value: (release.wait(2), threading.current_thread(), value)[1:], 'scope')
+        self.assertIsNotNone(future)
+        self.assertEqual(1, self.admission.held)
+        release.set()
+        thread, value = future.result(2)
+        self.assertIsNot(threading.current_thread(), thread)
+        self.assertEqual('scope', value)
+        self.assertTrue(all_slots_free(self.admission))
+
+    def test_declines_without_a_free_slot_or_during_a_rate_limit_cooldown(self):
+        taken = [self.admission.try_acquire_helper() for _ in range(JIRA_BATCH_GLOBAL_SLOTS)]
+        self.assertTrue(all(taken))
+        self.assertIsNone(start_beside(lambda: 'never'))
+        for _ in taken:
+            self.admission.release_helper()
+        self.admission.start_cooldown()
+        self.assertIsNone(start_beside(lambda: 'never'))
+        self.assertTrue(all_slots_free(self.admission))
+
+    def test_a_failing_call_releases_its_slot_and_reraises_on_result(self):
+        def boom():
+            raise RuntimeError('jira down')
+        future = start_beside(boom)
+        with self.assertRaises(RuntimeError):
+            future.result(2)
+        self.assertTrue(all_slots_free(self.admission))
 
 
 if __name__ == '__main__':

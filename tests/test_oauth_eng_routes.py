@@ -1,4 +1,5 @@
 import os
+import re
 import threading
 import time
 import unittest
@@ -512,7 +513,8 @@ class OAuthEngRouteTests(DbOAuthFixture, unittest.TestCase):
         epic = _synthetic_epic()
 
         def fake_search(payload, *args, **kwargs):
-            if threading.get_ident() != main_thread_id:
+            # Workers have no Flask request, so they must carry the captured OAuth context explicitly.
+            if threading.get_ident() != main_thread_id and not is_db_auth_context(kwargs.get("context")):
                 raise jira_server.AuthError("auth_required", "Atlassian authentication is required.")
             calls.append(payload.get("jql", ""))
             jql = payload.get("jql", "")
@@ -546,6 +548,67 @@ class OAuthEngRouteTests(DbOAuthFixture, unittest.TestCase):
         self.assertEqual(response.get_json()["issues"][0]["fields"]["epicKey"], "PROD-EPIC")
         self.assertTrue(any("issueKey in" in jql for jql in calls))
         self.assertTrue(any("type = Epic" in jql for jql in calls))
+
+    def test_tasks_lane_overlaps_independent_jira_reads_through_the_real_auth_wrapper(self):
+        # The epicsInScope query needs only the lane JQL, so it runs beside the story search, and the
+        # epic-detail batches run beside each other; workers carry the captured context, not the request.
+        epic_keys = [f"PROD-E{index}" for index in range(41)]  # detail batches of 40 and 1
+        stories = []
+        for index, epic_key in enumerate(epic_keys):
+            story = _synthetic_issue()
+            story.update(id=str(10001 + index), key=f"PROD-{index + 1}")
+            story["fields"] = dict(story["fields"], customfield_epic=epic_key)
+            stories.append(story)
+        search_beside_scope = threading.Barrier(2, timeout=5)
+        detail_batches = threading.Barrier(2, timeout=5)
+        broken, request_contexts = [], []
+
+        def overlap(barrier, label):
+            try:
+                barrier.wait()
+            except threading.BrokenBarrierError:
+                broken.append(label)
+
+        def response(payload):
+            return SimpleNamespace(status_code=200, headers={}, text="", content=b"{}", json=lambda: payload)
+
+        def fake_get(url, *args, params=None, **kwargs):
+            from flask import has_request_context
+            jql = (params or {}).get("jql", "")
+            request_contexts.append(has_request_context())
+            if "issueKey in" in jql:
+                overlap(detail_batches, "epic details")
+                keys = re.search(r"issueKey in \(([^)]*)\)", jql).group(1).split(",")
+                return response({"issues": [{"id": key, "key": key, "fields": {"summary": key, "status": {"name": "To Do"}}}
+                                            for key in keys], "isLast": True})
+            if "type = Epic" in jql:
+                overlap(search_beside_scope, "epics in scope")
+                return response({"issues": [_synthetic_epic()], "isLast": True})
+            overlap(search_beside_scope, "story search")
+            return response({"issues": stories, "isLast": True})
+
+        with patch.dict(os.environ, {"APP_PERFORMANCE_DEBUG": "true"}), \
+             patch.object(jira_server, "HTTP_SESSION", SimpleNamespace(get=fake_get, post=None)), \
+             patch.object(jira_server, "JIRA_SEARCH_CIRCUIT_BREAKER", jira_server._jira_client.JiraCircuitBreaker()), \
+             patch.object(jira_server, "build_base_jql", return_value='project = "PROD"'), \
+             patch.object(jira_server, "get_selected_projects_typed", return_value=[]), \
+             patch.object(jira_server, "get_configured_issue_types", return_value=[]), \
+             patch.object(jira_server, "resolve_team_field_id", return_value="customfield_team"), \
+             patch.object(jira_server, "resolve_epic_link_field_id", return_value="customfield_epic"), \
+             patch.object(jira_server, "get_sprint_field_id", return_value="customfield_sprint"), \
+             patch.object(jira_server, "get_story_points_field_id", return_value="customfield_sp"):
+            result = self.client.get("/api/tasks-with-team-name?sprint=2026Q2&project=all&refresh=true&debugTimings=1")
+
+        self.assertEqual(result.status_code, 200, result.get_data(as_text=True))
+        self.assertEqual([], broken, "independent lane reads ran one after another")
+        self.assertIn(False, request_contexts, "worker reads must reach the real Jira wrapper off the request")
+        body = result.get_json()
+        self.assertEqual(sorted(epic_keys), sorted(body["epics"]))
+        self.assertEqual(["PROD-EPIC"], [epic["key"] for epic in body["epicsInScope"]])
+        self.assertEqual(4, body["loadMetrics"]["jiraRequests"], "worker reads must be counted")
+        stages = {token.split(";")[0].strip() for token in result.headers["Server-Timing"].split(",")}
+        self.assertLessEqual({"auth-context", "admission", "groups", "build-jql", "field-ids", "jira-search",
+                              "epic-enrichment", "build-response", "serialize", "metrics-serialize", "total"}, stages)
 
     def test_missing_info_route_is_oauth_ready(self):
         with patch.object(jira_server, "JIRA_AUTH_MODE", "atlassian_oauth"), \

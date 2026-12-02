@@ -31,8 +31,8 @@ import io
 from requests import Session
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as FuturesTimeoutError
-from backend.services.request_performance import measure_task_load, mark_task_cache_hit, submit_with_performance
-from backend.services.jira_batches import JiraBatchIncomplete
+from backend.services.request_performance import carry_performance, measure_task_load, mark_task_cache_hit, submit_with_performance
+from backend.services.jira_batches import JIRA_BATCH_CONCURRENCY, JiraBatchIncomplete, run_batches, start_beside
 from backend.services import epic_cohort_closed
 from backend.services import stats_lineage as _stats_lineage
 from backend.epm import config as epm_config
@@ -2885,11 +2885,12 @@ def fetch_sprints_from_jira():
     )
 
 
-def fetch_epic_details_bulk(epic_keys, headers, epic_name_field, roles=None, ancestor_misses=None, lineage=None, context=None):
+def fetch_epic_details_bulk(epic_keys, headers, epic_name_field, roles=None, ancestor_misses=None, lineage=None, context=None, max_concurrency=1):
     """Fetch epic details in small batches to avoid per-epic network calls.
 
     ``ancestor_misses`` (promoted only) collects the keys whose typed parent is not of the ancestor type.
-    ``lineage`` (``(LineageRoles, side)``, promoted only) adds each header's related items, read with ``context``."""
+    ``lineage`` (``(LineageRoles, side)``, promoted only) adds each header's related items, read with ``context``.
+    ``max_concurrency`` above 1 runs the batches side by side on workers, only with a captured ``context``."""
     epic_details = {}
     if not epic_keys:
         return epic_details
@@ -2911,7 +2912,8 @@ def fetch_epic_details_bulk(epic_keys, headers, epic_name_field, roles=None, anc
     keys_list = list(epic_keys)
     batch_size = 40  # keep JQL length reasonable for GET
 
-    for start in range(0, len(keys_list), batch_size):
+    def fetch_batch(start):
+        details, misses = {}, []
         batch_keys = keys_list[start:start + batch_size]
         jql = f'issueKey in ({",".join(batch_keys)})'
         fields = [value for value in ('summary', 'status', 'priority', 'reporter', 'assignee', 'parent', epic_field, project_track_field, 'updated', 'project', 'components', team_field, allocation_field) if value]
@@ -2919,16 +2921,16 @@ def fetch_epic_details_bulk(epic_keys, headers, epic_name_field, roles=None, anc
         payload = {'jql': jql, 'maxResults': len(batch_keys), 'fields': fields + ([delivery_owner_field] if delivery_owner_field else []) + (['issuetype', 'issuelinks'] if lineage else [])}
 
         try:
-            resp = jira_search_request(payload, context=context) if lineage else jira_search_request(payload)
+            resp = jira_search_request(payload) if context is None else jira_search_request(payload, context=context)
             if resp.status_code != 200:
                 log_warning(f'Epic batch {start}-{start + len(batch_keys)} failed: status={resp.status_code}')
-                continue
+                return details, misses
 
             data = resp.json()
             for issue in data.get('issues', []):
                 fields = issue.get('fields', {}) or {}
                 key = issue.get('key')
-                epic_details[key] = {
+                details[key] = {
                     'id': str(issue.get('id') or ''),
                     'team': fields.get(team_field),
                     'components': [c.get('name') for c in (fields.get('components') or []) if c.get('name')],
@@ -2944,12 +2946,12 @@ def fetch_epic_details_bulk(epic_keys, headers, epic_name_field, roles=None, anc
                 }
                 # Omitted while unconfigured: "no field is set up" must not read as "no owner".
                 if delivery_owner_field:
-                    epic_details[key]['deliveryOwner'] = shape_jira_person(fields.get(delivery_owner_field), avatar=True)
+                    details[key]['deliveryOwner'] = shape_jira_person(fields.get(delivery_owner_field), avatar=True)
                 if allocation_field:
-                    epic_details[key]['allocation'] = _allocation.allocation_value(fields.get(allocation_field))
+                    details[key]['allocation'] = _allocation.allocation_value(fields.get(allocation_field))
                 related = catch_up_lineage(issue, lineage, 'parent') if lineage else None
                 if related:
-                    epic_details[key]['lineage'] = related
+                    details[key]['lineage'] = related
                 # Extract initiative from parent if present
                 parent = fields.get('parent')
                 if parent and parent.get('key'):
@@ -2961,18 +2963,28 @@ def fetch_epic_details_bulk(epic_keys, headers, epic_name_field, roles=None, anc
                         is_ancestor = (ancestor_term is not None and (
                             str(parent_type.get('id') or '') == ancestor_term[1] if ancestor_term[0] == 'id'
                             else type_name == ancestor_term[1].lower()))
-                        if ancestor_misses is not None and ancestor_term is not None and parent_type and not is_ancestor:
-                            ancestor_misses.append(key)
+                        if ancestor_term is not None and parent_type and not is_ancestor:
+                            misses.append(key)
                     else:
                         is_ancestor = type_name == 'initiative' or hierarchy_level == 0
                     if is_ancestor:
-                        epic_details[key]['initiative'] = {
+                        details[key]['initiative'] = {
                             'key': parent['key'],
                             'summary': parent_fields.get('summary'),
                         }
         except Exception as exc:
             log_warning(f'Epic batch fetch error: {exc}')
+        return details, misses
 
+    # Workers have no Flask request, so only a captured context may leave the caller's thread; the shared
+    # runner bounds helpers process-wide.  A failed batch is logged and contributes nothing.
+    outcome = run_batches(range(0, len(keys_list), batch_size), carry_performance(fetch_batch),
+                          max_concurrency=max_concurrency if context is not None else 1)
+    outcome.raise_if_failed()
+    for details, misses in outcome.results:
+        epic_details.update(details)
+        if ancestor_misses is not None:
+            ancestor_misses.extend(misses)
     return epic_details
 
 
@@ -3047,8 +3059,10 @@ def issue_has_sprint(value):
     return True
 
 
-def fetch_epics_for_empty_alert(jql, headers, team_field_id, epic_name_field, sprint_field_id=None, scope_team_ids=None, scope_team_labels=None, scope_sprint_label=None, complete_alert_scope=False, epic_keys=None, roles=None):
-    """Fetch epics matching the current sprint/team filters so UI can flag epics with 0 stories."""
+def fetch_epics_for_empty_alert(jql, headers, team_field_id, epic_name_field, sprint_field_id=None, scope_team_ids=None, scope_team_labels=None, scope_sprint_label=None, complete_alert_scope=False, epic_keys=None, roles=None, context=None):
+    """Fetch epics matching the current sprint/team filters so UI can flag epics with 0 stories.
+
+    ``context`` (a captured auth context) lets the read run on a worker without the Flask request."""
     epic_jql = derive_epic_jql(remove_team_filter_from_jql(jql), EPIC_EMPTY_TEAM_IDS, roles=roles)
     if roles is None or roles.uses_epic_link:
         epic_jql = add_sprint_label_alternative_to_jql(epic_jql, scope_sprint_label)
@@ -3061,7 +3075,7 @@ def fetch_epics_for_empty_alert(jql, headers, team_field_id, epic_name_field, sp
         epic_jql = add_clause_to_jql(epic_jql, f'issueKey in ({", ".join(quote_jql_value(key) for key in epic_keys)})')
     return fetch_epics_for_alert_scope_service(
         epic_jql, team_field_id, epic_name_field, sprint_field_id,
-        search_request=jira_search_request,
+        search_request=jira_search_request if context is None else partial(jira_search_request, context=context),
         parent_name_field_default=PARENT_NAME_FIELD_DEFAULT,
         build_team_value=build_team_value,
         extract_team_name=extract_team_name,
@@ -3504,7 +3518,10 @@ def fetch_tasks(include_team_name=False):
         lightweight_ready_to_close = request_purpose == 'ready-to-close'
         is_epic_refresh = request_purpose == EPIC_REFRESH_PURPOSE
         record_timing('parse_params', parse_started)
+        auth_context_started = time.perf_counter()
         auth_context = current_request_auth_context()
+        record_timing('auth_context', auth_context_started)
+        admission_started = time.perf_counter()
         work_request, work_error = admit_work_request(auth_context, sprint)
         if work_error is not None:
             return work_error
@@ -3522,6 +3539,7 @@ def fetch_tasks(include_team_name=False):
             denied_response, denied_status = project_access_denied_response(auth_context, project_filter)
             if denied_response is not None:
                 return denied_response, denied_status
+        record_timing('admission', admission_started)
         groups_started = time.perf_counter()
         saved_team_labels = (_group_config_service.resolve_group_team_label_values({'groups': [department]} if department is not None else load_request_effective_groups(auth_context), group_id, team_ids, normalize_team_ids)
                              if request.args.get('groupId', '').strip() and team_ids else [])
@@ -3597,6 +3615,7 @@ def fetch_tasks(include_team_name=False):
                 tasks_jqls.append(add_clause_to_jql(tasks_jql, roles.children_clause(quoted_epics) if roles is not None else f'("Epic Link" in ({quoted_epics}) OR parent in ({quoted_epics}))'))
         record_timing('build_jql', jql_started)
 
+        field_ids_started = time.perf_counter()
         if roles is not None:
             # Promoted: the admitted configuration's mapped fields only (no process-wide field caches).
             team_field_id = roles.team_field_id
@@ -3609,6 +3628,7 @@ def fetch_tasks(include_team_name=False):
             epic_link_field_id = resolve_epic_link_field_id(headers, context=auth_context)
             sprint_field_id = get_sprint_field_id()
             story_points_field_id = get_story_points_field_id()
+        record_timing('field_ids', field_ids_started)
         scoped_alert_fetchers = ((partial(fetch_epics_for_empty_alert, roles=roles), partial(fetch_story_counts_for_epics, roles=roles),
                                   partial(fetch_story_distribution_for_epics, roles=roles))
                                  if roles is not None else
@@ -3672,6 +3692,13 @@ def fetch_tasks(include_team_name=False):
             f'Jira task fetch start purpose={request_purpose} sprint={sprint or "all"} '
             f'project={project_filter or "all"} mode={"lightweight" if lightweight_ready_to_close else "full"}'
         )
+
+        # The epicsInScope query reads only the lane JQL, so it runs beside the story search on a helper that
+        # carries the captured auth context; without a free process-wide slot it runs after the search as before.
+        # The search never asks for `expand=names`, so the names-map fallbacks cannot change its fields.
+        scope_future = None
+        if not is_epic_refresh and not lightweight_ready_to_close:
+            scope_future = start_beside(carry_performance(scoped_epics_fetcher), jql, headers, team_field_id, None, sprint_field_id, team_ids, team_label_values, sprint_name, complete_alert_scope=(request_purpose == 'alerts'), context=auth_context)
 
         jira_fetch_started = time.perf_counter()
         for tasks_jql in tasks_jqls:
@@ -3813,18 +3840,15 @@ def fetch_tasks(include_team_name=False):
             else:
                 epics_in_scope = scoped_epics_fetcher(jql, headers, team_field_id, epic_name_field, sprint_field_id, team_ids, team_label_values, sprint_name, complete_alert_scope=(request_purpose == 'alerts'))
         else:
-            if JIRA_AUTH_MODE == AUTH_MODE_ATLASSIAN_OAUTH:
-                epic_details = scoped_details_fetcher(epic_keys, headers, epic_name_field)
-                epics_in_scope = scoped_epics_fetcher(jql, headers, team_field_id, epic_name_field, sprint_field_id, team_ids, team_label_values, sprint_name, complete_alert_scope=(request_purpose == 'alerts'))
-            else:
-                with ThreadPoolExecutor(max_workers=2) as pool:
-                    future_epic_details = submit_with_performance(pool, scoped_details_fetcher, epic_keys, headers, epic_name_field)
-                    future_epics_in_scope = submit_with_performance(pool, scoped_epics_fetcher, jql, headers, team_field_id, epic_name_field, sprint_field_id, team_ids, team_label_values, sprint_name, request_purpose == 'alerts')
-                    epic_details = future_epic_details.result()
-                    epics_in_scope = future_epics_in_scope.result()
+            epic_details = scoped_details_fetcher(epic_keys, headers, epic_name_field, context=auth_context,
+                                                  max_concurrency=JIRA_BATCH_CONCURRENCY)
+            epics_in_scope = (scope_future.result() if scope_future is not None else
+                              scoped_epics_fetcher(jql, headers, team_field_id, epic_name_field, sprint_field_id, team_ids, team_label_values, sprint_name, complete_alert_scope=(request_purpose == 'alerts')))
         record_timing('epic_enrichment', enrich_epics_started)
         if report_work_types:  # from the raw rows, before trimming; cached with the response
+            work_types_started = time.perf_counter()
             data['workTypes'] = {'digest': work_context.digest, **roles.summarize_links(collected_issues, epic_details, ancestor_misses)}
+            record_timing('work_types', work_types_started)
 
         if epic_keys_filter:
             epic_filter_set = set(epic_keys_filter)
@@ -3940,12 +3964,15 @@ def fetch_tasks(include_team_name=False):
                     auth_context, build_tasks_cache_key(sprint, group_id, project_filter, team_ids, team_label_values,
                                                         include_team_name, use_template, purpose, None, sprint_name=sprint_name, configuration=work_context, department=department,
                                                         lineage=lineage[2] if lineage else None)))
+            serialize_started = time.perf_counter()
             response = jsonify(data)
+            record_timing('serialize', serialize_started)
             response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
             response.headers['Pragma'] = 'no-cache'
             response.headers['Expires'] = '0'
             tokens = [f'{key.replace("_", "-")};dur={timings_ms[key]}' for key in
-                      ('groups', 'jira_search', 'normalize_tasks', 'epic_enrichment', 'epic_counts_distribution', 'build_response')
+                      ('auth_context', 'admission', 'groups', 'build_jql', 'field_ids', 'jira_search', 'normalize_tasks',
+                       'epic_enrichment', 'work_types', 'epic_counts_distribution', 'build_response', 'serialize')
                       if key in timings_ms]
             if tokens: response.headers['Server-Timing'] = ', '.join(tokens)
             return response

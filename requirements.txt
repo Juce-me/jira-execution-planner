@@ -6,7 +6,7 @@ openpyxl==3.1.5
 urllib3==2.8.0
 werkzeug==3.1.9
 SQLAlchemy==2.0.58
-alembic==1.14.0
+alembic==1.20.1
 psycopg[binary]==3.2.13
 google-auth==2.63.2
 cryptography==50.0.2

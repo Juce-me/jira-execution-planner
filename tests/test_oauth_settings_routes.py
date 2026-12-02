@@ -5,6 +5,7 @@ import jira_server
 from backend.db import engine as db_engine, models
 from tests.oauth_test_helpers import install_oauth_session, set_up_db_oauth
 
+SITE = "https://oauth-site.atlassian.net"
 
 
 class FakeResponse:
@@ -23,7 +24,10 @@ class OAuthSettingsRouteTests(unittest.TestCase):
         jira_server.app.config["TESTING"] = True
         jira_server.app.secret_key = "test-secret"
         self.client = jira_server.app.test_client()
-        self.session_payload = install_oauth_session(self.client, site_url="https://oauth-site.atlassian.net")
+        site_patch = patch.object(jira_server, 'JIRA_URL', SITE)
+        site_patch.start()
+        self.addCleanup(site_patch.stop)
+        self.session_payload = install_oauth_session(self.client, site_url=SITE)
 
     def tearDown(self):
         jira_server.PROJECTS_CACHE.update({"data": None, "timestamp": 0})
@@ -43,7 +47,8 @@ class OAuthSettingsRouteTests(unittest.TestCase):
                                                    created_by=user_id, updated_by=user_id))
 
     def test_config_is_oauth_ready_and_uses_session_site_url(self):
-        with patch.object(jira_server, 'JIRA_URL', 'https://other-site.atlassian.net'):
+        # Same site as the session, spelled differently: the response echoes the session's URL.
+        with patch.object(jira_server, 'JIRA_URL', 'https://OAUTH-SITE.atlassian.net/'):
             response = self.client.get('/api/config')
         self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
         self.assertEqual(response.get_json()['jiraUrl'], 'https://oauth-site.atlassian.net')

@@ -633,6 +633,28 @@ class TestEpicCohortClosedFetch(unittest.TestCase):
         self.assertIn('changelog enrichment capped at 1 issues', payload['meta']['warnings'])
 
     @patch.object(jira_server, 'current_jira_get')
+    def test_normalize_enrich_limit_and_read_count_are_opt_in(self, mock_get):
+        mock_get.side_effect = self._changelog_get({
+            'U-1': [self._done_history('2026-02-02')], 'U-2': [self._done_history('2026-02-03')]})
+        rows = [self._epic('U-1', resolution=None), self._epic('U-2', resolution=None)]
+        normalize = lambda **extra: jira_server._normalize_cohort_issues(
+            rows, None, None, set(), object(), warnings, today=date(2026, 6, 1), **extra)
+        warnings = []
+        issues, truncated = normalize()  # the default cap is unchanged
+        self.assertEqual([issue['terminalDate'] for issue in issues], ['2026-02-02', '2026-02-03'])
+        self.assertFalse(truncated)
+        reads = [5]
+        warnings = []
+        issues, truncated = normalize(enrich_limit=1, enrich_reads=reads)
+        self.assertEqual(reads, [6])
+        self.assertTrue(truncated)
+        self.assertEqual(sum(issue['terminalDate'] is not None for issue in issues), 1)
+        reads = [0]
+        issues, _ = normalize(enrich_limit=0, enrich_reads=reads)
+        self.assertEqual(reads, [0])
+        self.assertTrue(all(issue['terminalDate'] is None for issue in issues))
+
+    @patch.object(jira_server, 'current_jira_get')
     @patch.object(jira_server, 'jira_search_request')
     def test_closed_uses_full_changelog_when_total_exceeds_embedded(self, mock_search, mock_get):
         mock_search.side_effect = self._router([

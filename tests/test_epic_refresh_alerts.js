@@ -360,3 +360,8 @@ test('alertCallsForEdit: outside Catch Up nothing is re-checked', () => {
     assert.deepEqual(alertCallsForEdit({ field: 'status', isFutureSprint: true, isCatchUp: false }), []);
     assert.deepEqual(alertCallsForEdit({ field: 'status', isFutureSprint: true }), []);
 });
+
+test('alertCallsFor: an epic that still awaits Stories re-checks Stories Required even when nothing changed', () => {
+    assert.deepEqual(alertCallsFor(update({ awaitingStories: true }), catchUp), ['readiness']);
+    assert.deepEqual(alertCallsFor(update({ awaitingStories: true }), { isFutureSprint: false, isCatchUp: false }), []);
+});

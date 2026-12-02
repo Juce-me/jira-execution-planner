@@ -3,6 +3,7 @@ import { isAuthenticationRequiredError } from '../api/authRequired.js';
 import { admitCohortResult, aggregateCohortSummary, buildCohortGridModel, buildCohortQueryKey, buildCohortRequest, cohortConfigurationFailure, buildCompletedEpicsBars, buildOpenEpicsBars, buildQuarterOptions, createdRangeOf, deriveProjectOptions, filterCohortIssues, getCurrentQuarterLabel, normalizeCohortStatus, selectLastClosedEpics } from '../cohort/cohortUtils.js';
 import { buildDefaultExcludedCapacityRange, buildEpicTeamCrossShareLineSeries, buildEpicTeamModeOverall, buildEpicTeamModeSprintRows, buildEffortTypeSplitRows, buildExcludedCapacityLineSeries, buildExcludedCapacityTimeSeries, buildExcludedEpicCatalog, getSprintRange, loadExcludedCapacityStatsSourceChunks, mergeExcludedCapacityStatsSourceChunks, sortSprintsNewestFirst, summarizeEffortTypeSplitTotals } from './excludedCapacityStats.js';
 import { buildBurnoutChartModel } from './burnoutChartUtils.js';
+import { collapseCohortLineages } from './statsLineage.js';
 import { buildLocalStatsFromTasks, computePriorityWeighted, computeRate, getPriorityLabel } from './statsUtils.js';
 import { buildProjectTrackSprintSeries, summarizeProjectTrackTotals, buildProjectTrackBreakdownRows, buildProjectTrackColumnSplit, inScopeEpicKeys as projectTrackInScopeEpicKeys } from './projectTrackStats.js';
 import { summarizeTrackPhaseDurations } from './projectTrackPhaseStats.js';
@@ -497,15 +498,21 @@ export function useStatsDerivedB({
         return Array.isArray(cohortModeData?.issues) ? cohortModeData.issues : [];
     }, [cohortModeData]);
     const cohortProjectOptions = React.useMemo(() => deriveProjectOptions(cohortIssues), [cohortIssues]);
+    // One row per valid Legacy <-> DELIVERY lineage, placed by its start (Created) or end (closed modes); filters run on the
+    // loaded rows, so a filter change never refetches.
+    const cohortCollapsedIssues = React.useMemo(
+        () => collapseCohortLineages(cohortIssues, { mode: cohortMode, range: cohortModeData?.range }),
+        [cohortIssues, cohortMode, cohortModeData]
+    );
     const cohortFilteredIssues = React.useMemo(() => {
-        return filterCohortIssues(cohortIssues, {
+        return filterCohortIssues(cohortCollapsedIssues, {
             projectKey: cohortProjectFilter,
             excludeAdHoc: cohortExcludeAdHoc,
             excludeEpicKeys: cohortExcludeCapacity ? excludedEpicSet : EMPTY_ARRAY,
             statusToggles: cohortStatusToggles,
             closedOnly: cohortMode !== 'created'
         });
-    }, [cohortIssues, cohortProjectFilter, cohortExcludeAdHoc, cohortExcludeCapacity, cohortStatusToggles, excludedEpicSet, cohortMode]);
+    }, [cohortCollapsedIssues, cohortProjectFilter, cohortExcludeAdHoc, cohortExcludeCapacity, cohortStatusToggles, excludedEpicSet, cohortMode]);
     // Last N counts after the filters: the server sends one bounded window, the newest N that pass them are shown.
     const cohortDisplayedIssues = React.useMemo(() => {
         return cohortMode === 'last_n' ? selectLastClosedEpics(cohortFilteredIssues, cohortLastN) : cohortFilteredIssues;

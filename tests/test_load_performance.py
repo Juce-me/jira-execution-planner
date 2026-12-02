@@ -734,7 +734,8 @@ class LoadPerformanceSecurityTests(unittest.TestCase):
         other_client = self.server.app.test_client()
         self.sign_in(other_client, roles=('admin',), cloudid='synthetic-other-cloud',
                      site_url='https://other.example.invalid')
-        other_response = other_client.get('/api/admin/performance')
+        with patch.object(self.server, 'JIRA_URL', 'https://other.example.invalid'):
+            other_response = other_client.get('/api/admin/performance')
         self.assertEqual(other_response.status_code, 200, other_response.get_json())
         other = other_response.get_json()
         self.assertEqual(other['summary']['sampleCount'], 0)

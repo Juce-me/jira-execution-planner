@@ -40,11 +40,16 @@ class AssigneeCapacityUserOptionsRouteTests(unittest.TestCase):
         jira_server.app.config["TESTING"] = True
         jira_server.app.secret_key = "test-secret"
         set_up_db_oauth(self)
+        site_patch = patch.object(jira_server, 'JIRA_URL', jira_server.JIRA_URL)
+        site_patch.start()
+        self.addCleanup(site_patch.stop)
         self.client = jira_server.app.test_client()
         self.context = persisted_verified_context(account_id='me-1')
         self._install_context(self.context)
 
     def _install_context(self, context):
+        # The configured Jira site follows the signed-in connection's site.
+        jira_server.JIRA_URL = context.site_url
         with self.client.session_transaction() as cookie:
             cookie['db_oauth_session'] = {'db_browser_session_id': context.browser_session_id}
 

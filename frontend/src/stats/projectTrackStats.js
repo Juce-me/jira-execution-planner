@@ -3,6 +3,7 @@ import { storyPointsFor } from './excludedCapacityStats.js'; // exported in Step
 import { getProjectTrackRank } from '../eng/engTaskUtils.js';
 import { deriveDefaultBoardColumns, resolveBoardColumnOwner } from '../eng/engBoardColumns.js';
 import { BOARD_COLUMN_COLOURS, DEFAULT_COLUMN_COLOUR } from '../settings/groupBoardModel.js';
+import { collapseRangeLineages, parentGroupKey, withLineageCountingFields } from './statsLineage.js';
 
 export const NO_TRACK_LABEL = 'No track';
 // Epic mode drops closed Epics (#186); Team mode counts every Epic in the range so capacity does
@@ -36,7 +37,7 @@ export function inScope(task, opts) {
   const epicStatus = String(task?.fields?.epicStatus || '').trim().toLowerCase();
   if (opts.mode === 'team') {
     const storyStatus = String(task?.fields?.status?.name || '').trim().toLowerCase();
-    if (epicStatus === 'killed' || storyStatus === 'killed') return false;
+    if (epicStatus === 'killed' || (storyStatus === 'killed' && !task?.fields?.lineageCountsOpen)) return false;
   } else if (CLOSED_EPIC_STATUSES.has(epicStatus)) return false;
   const sprint = firstSprint(task);
   if (!sprint) return false;
@@ -52,6 +53,19 @@ function withAllowed(opts) {
   return { ...opts, allowedSprintIds: Array.isArray(opts.sprintOrder) && opts.sprintOrder.length
     ? new Set(opts.sprintOrder) : null };
 }
+// The SP sections count a Legacy <-> DELIVERY lineage once per range (plan EXEC-stats-lineage-migration, D-L5 U2):
+// placed by its earliest in-range member, with the head's status and the parent head's status (and, in Epic mode, the
+// parent head's track and owner); inScope's filters then run on those values. Without lineage the tasks are returned as given.
+function countedTasks(tasks, opts) {
+  const orderIndex = new Map((opts.sprintOrder || []).map((id, i) => [String(id), i]));
+  const counting = withLineageCountingFields(tasks || [], { headTrack: (opts.mode || 'epic') === 'epic' });
+  return collapseRangeLineages(counting, (task) => {
+    const sprint = firstSprint(task);
+    if (!sprint || (opts.allowedSprintIds && !opts.allowedSprintIds.has(sprint.id))) return null;
+    return orderIndex.has(sprint.id) ? orderIndex.get(sprint.id) : 0;
+  });
+}
+const epicGroupKey = (task) => parentGroupKey(task, String(task?.fields?.epicKey || task?.key || '').trim().toUpperCase());
 function orderTracks(set) {
   return Array.from(set).sort((a, b) => {
     if (a === NO_TRACK_LABEL) return 1;
@@ -77,11 +91,11 @@ export function buildProjectTrackSprintSeries(tasks, rawOpts) {
     cells[id][track] = (cells[id][track] || 0) + pts;
     trackSet.add(track); sprintLabels[id] = name;
   };
-  const scoped = (tasks || []).filter((t) => inScope(t, opts) && storyPointsFor(t) > 0);
+  const scoped = countedTasks(tasks, opts).filter((t) => inScope(t, opts) && storyPointsFor(t) > 0);
   if ((opts.mode || 'epic') === 'epic') {
     const byEpic = new Map();
     for (const task of scoped) {
-      const epicKey = String(task?.fields?.epicKey || task?.key || '').trim().toUpperCase();
+      const epicKey = epicGroupKey(task);
       const sprint = firstSprint(task);
       if (!byEpic.has(epicKey)) byEpic.set(epicKey, { track: trackOf(task), bySprint: new Map(), names: {} });
       const rec = byEpic.get(epicKey);
@@ -125,11 +139,11 @@ export function buildProjectTrackBreakdownRows(tasks, rawOpts) {
     return rowMap.get(id);
   };
   const addRow = (row, track, pts) => { row.byTrack[track] = (row.byTrack[track] || 0) + pts; row.total += pts; trackSet.add(track); };
-  const scoped = (tasks || []).filter((t) => inScope(t, opts) && storyPointsFor(t) > 0);
+  const scoped = countedTasks(tasks, opts).filter((t) => inScope(t, opts) && storyPointsFor(t) > 0);
   if ((opts.mode || 'epic') === 'epic') {
     const byEpic = new Map();
     for (const task of scoped) {
-      const epicKey = String(task?.fields?.epicKey || task?.key || '').trim().toUpperCase();
+      const epicKey = epicGroupKey(task);
       if (!byEpic.has(epicKey)) byEpic.set(epicKey, { track: trackOf(task),
         assignee: task?.fields?.epicAssignee?.displayName || 'Unassigned', total: 0 });
       byEpic.get(epicKey).total += storyPointsFor(task);
@@ -181,7 +195,7 @@ function resolveStripColumns(boardColumns, tasks) {
 // column parts sum to that track's segment and `all` sums to the totals bar.
 export function buildProjectTrackColumnSplit(tasks, rawOpts, boardColumns) {
   const opts = withAllowed(rawOpts);
-  const scoped = (tasks || []).filter((t) => inScope(t, opts) && storyPointsFor(t) > 0);
+  const scoped = countedTasks(tasks, opts).filter((t) => inScope(t, opts) && storyPointsFor(t) > 0);
   const { owner, columns } = resolveStripColumns(Array.isArray(boardColumns) ? boardColumns : [], scoped);
   const rows = {}; const all = {};
   const add = (bucket, track, columnId, pts) => {

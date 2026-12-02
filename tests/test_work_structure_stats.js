@@ -136,6 +136,18 @@ test('scope role words come from the summary roleTypes; roleLabels takes EntityN
     assert.deepEqual({ ...scope.roleLabels(null) }, { parent: 'Epic', parents: 'Epics', child: 'Story', children: 'Stories' });
 });
 
+test('scope names the Legacy parent word for lineage text, from the Legacy summary roleTypes', () => {
+    const roleTypes = { planning: { id: '1', name: 'Task', hierarchyLevel: 0 }, parent: { id: '2', name: 'Feature', hierarchyLevel: 1 }, ancestor: null, optionalAncestor: null };
+    const summaries = [{ id: 'legacy', name: 'Legacy', model: 'legacy', digest: 'dl', roleTypes }, { id: 'delivery', name: 'DELIVERY', model: 'rnd_2027' }];
+    assert.equal(scope.describeStatsScope(DELIVERY, summaries).legacyParent, 'Feature');
+    assert.equal(scope.describeStatsScope(LEGACY, summaries).legacyParent, 'Feature');
+    assert.equal(scope.describeStatsScope(DELIVERY, [summaries[1]]).legacyParent, 'Epic', 'no Legacy summary: the Legacy default');
+    const deliveryRoleTypes = { planning: { id: '6', name: 'Capability', hierarchyLevel: 1 }, parent: { id: '7', name: 'Theme', hierarchyLevel: 2 }, ancestor: null, optionalAncestor: null };
+    const withDelivery = [summaries[0], { ...summaries[1], digest: 'dd', roleTypes: deliveryRoleTypes }];
+    assert.deepEqual({ ...scope.describeStatsScope(LEGACY, withDelivery).deliveryRoles }, { parent: 'Theme', parents: 'Themes', child: 'Capability', children: 'Capabilities' });
+    assert.equal(scope.describeStatsScope(LEGACY, [summaries[0]]).deliveryRoles, null, 'no DELIVERY summary: no head words');
+});
+
 test('unavailable periods are distinct from zero and null points keep their missing marker', () => {
     const periods = scope.classifyPeriods([{ id: 1, name: '2026Q4 S1' }, { id: 2, name: '2027Q1 S1' }, { id: 3, name: '2027Q1 S2' }], ['1', '2'], ['2']);
     assert.deepEqual(periods.map(item => item.state), ['loaded', 'unavailable', 'unavailable']);

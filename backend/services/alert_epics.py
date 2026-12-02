@@ -45,7 +45,8 @@ def fetch_complete_alert_epic_issues(payload, search_request):
     raise AlertEpicScopeTooLarge('Alert Epic search exceeded the page limit')
 
 
-def build_alert_epic_payloads(issues, team_field_id, sprint_field_id=None, *, build_team_value, extract_team_name):
+def build_alert_epic_payloads(issues, team_field_id, sprint_field_id=None, *, build_team_value, extract_team_name,
+                              allocation_field_id=None, allocation_value=None):
     epics = []
     for issue in issues or []:
         fields = issue.get("fields", {}) or {}
@@ -54,7 +55,7 @@ def build_alert_epic_payloads(issues, team_field_id, sprint_field_id=None, *, bu
         team_name = extract_team_name(raw_team) if raw_team is not None else None
         assignee = fields.get("assignee") or {}
         status = fields.get("status") or {}
-        epics.append({
+        entry = {
             "key": issue.get("key"),
             "summary": fields.get("summary"),
             "status": {"name": status.get("name")} if status else None,
@@ -68,7 +69,12 @@ def build_alert_epic_payloads(issues, team_field_id, sprint_field_id=None, *, bu
             "fields": {
                 "customfield_10101": fields.get(sprint_field_id) if sprint_field_id else None
             },
-        })
+        }
+        if allocation_field_id:
+            # DELIVERY tag check: the Initiative's own Component names and Allocation Category value.
+            entry["components"] = [c.get("name") for c in (fields.get("components") or []) if c.get("name")]
+            entry["allocation"] = allocation_value(fields.get(allocation_field_id)) if allocation_value else None
+        epics.append(entry)
     return epics
 
 
@@ -76,8 +82,11 @@ def fetch_epics_for_alert_scope(
     epic_jql, team_field_id, epic_name_field, sprint_field_id, *,
     search_request, parent_name_field_default, build_team_value,
     extract_team_name, complete_alert_scope=False, log_warning_fn=None,
+    allocation_field_id=None, allocation_value=None,
 ):
     fields_list = ['summary', 'status', 'assignee', 'labels', epic_name_field or parent_name_field_default]
+    if allocation_field_id:
+        fields_list += ['components', allocation_field_id]
     if team_field_id and team_field_id not in fields_list:
         fields_list.append(team_field_id)
     if sprint_field_id and sprint_field_id not in fields_list:
@@ -100,6 +109,7 @@ def fetch_epics_for_alert_scope(
         issues, team_field_id, sprint_field_id,
         build_team_value=build_team_value,
         extract_team_name=extract_team_name,
+        allocation_field_id=allocation_field_id, allocation_value=allocation_value,
     )
 
 

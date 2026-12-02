@@ -64,12 +64,19 @@ class TestEpmConfigApi(unittest.TestCase):
                     token_data={'scope': FULL_OAUTH_SCOPE + ' ' + ' '.join(EPM_HOME_READ_SCOPES)}))
         return actors
 
+    def use_actor_site(self, actor):
+        # The configured Jira site follows the acting connection's site (restored by force_db_oauth_mode).
+        with db_engine.session_scope() as db:
+            jira_server.JIRA_URL = db.get(models.AuthConnection, actor.connection_id).site_url
+
     def real_context(self, actor):
+        self.use_actor_site(actor)
         with self.app.test_request_context('/'):
             flask_session['db_oauth_session'] = actor.session_payload
             return jira_server.current_request_auth_context()
 
     def actor_client(self, actor):
+        self.use_actor_site(actor)
         client = self.app.test_client()
         with client.session_transaction() as cookie:
             cookie['db_oauth_session'] = actor.session_payload
@@ -139,6 +146,7 @@ class TestEpmConfigApi(unittest.TestCase):
                 'scope': {'rootGoalKey': f'ROOT-{index}', 'subGoalKeys': [f'GOAL-{index}']},
                 'issueTypes': self.DEFAULT_ISSUE_TYPES, 'projects': {}}, context)
         loaded = [jira_server.get_epm_config(context=context) for context in contexts]
+        self.use_actor_site(actors[0])
         with self.app.test_request_context('/api/epm/projects/rollup/all'):
             flask_session['db_oauth_session'] = actors[0].session_payload
             projects_dependencies = jira_server.build_epm_projects_dependencies()

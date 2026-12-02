@@ -222,14 +222,16 @@ test('Legacy split bar still reports Product and Tech', async ({ page }) => {
     await expect(page.locator('#split .capacity-bar-marker')).toHaveCount(1);
 });
 
-test('alerts: the three parent-hygiene panels are retired for the combined model and kept for Legacy; titles use actual names', async ({ page }) => {
+test('alerts: Backlog and Missing team are retired for the combined model, Missing labels is kept (Department Component/Allocation check), all kept for Legacy; titles use actual names', async ({ page }) => {
     await openHarness(page);
     await page.evaluate(() => window.__oneLane.mount('alerts', { workModel: 'rnd_2027' }));
-    for (const id of ['eng-alert-backlog', 'eng-alert-missing-team', 'eng-alert-missing-labels']) {
+    for (const id of ['eng-alert-backlog', 'eng-alert-missing-team']) {
         await expect(page.locator(`#${id}`)).toHaveCount(0);
     }
+    await expect(page.locator('#eng-alert-missing-labels')).toHaveCount(1);
+    await expect(page.locator('#eng-alert-missing-labels .alert-subtitle')).toContainText('Component or Allocation Category');
     await expect(page.locator('#eng-alert-empty .alert-title')).toContainText('Empty Initiative');
-    await expect(page.locator('.alerts-panel-summary-pill', { hasText: /Backlog|Missing team|Missing labels/i })).toHaveCount(0);
+    await expect(page.locator('.alerts-panel-summary-pill', { hasText: /Backlog|Missing team/i })).toHaveCount(0);
     await expect(page.locator('.alerts-panel-summary-pill', { hasText: 'Empty initiative' })).toHaveCount(1);
 
     await page.evaluate(() => window.__oneLane.mount('alerts', { workModel: undefined }));

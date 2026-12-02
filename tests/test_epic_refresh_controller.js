@@ -268,3 +268,19 @@ test('automatic admission shares slots but has no floor, cooldown, busy, announc
     assert.deepEqual(h.calls.states, []); assert.deepEqual(h.calls.announced, []); assert.deepEqual(h.calls.tracked, []);
     assert.equal((await h.controller.refresh('EPIC-1', { source: 'automatic', shouldApply: () => true })).result === EPIC_REFRESH_RESULT.BLOCKED, false);
 });
+
+test('an unchanged epic that still awaits Stories is applied so its readiness is re-checked', async () => {
+    const h = harness({ loadEpicRefresh: async () => ({ product: okLane([story('S-1')]), tech: okLane([]) }) });
+    h.held.readinessSnapshot = { complete: true, epics: [{ key: 'EPIC-1', missingTeams: [{ id: 't1' }] }] };
+    const out = await h.controller.refresh('EPIC-1');
+    assert.equal(out.result, EPIC_REFRESH_RESULT.UNCHANGED);
+    assert.equal(h.calls.applied.length, 1);
+    assert.equal(h.calls.applied[0].awaitingStories, true);
+});
+
+test('an epic that awaits Stories is not re-checked when every lane failed', async () => {
+    const h = harness({ loadEpicRefresh: async () => ({ product: { status: 'failed' }, tech: { status: 'failed' } }) });
+    h.held.readinessSnapshot = { complete: true, epics: [{ key: 'EPIC-1' }] };
+    await h.controller.refresh('EPIC-1');
+    assert.equal(h.calls.applied.length, 0);
+});

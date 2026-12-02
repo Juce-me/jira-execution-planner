@@ -12,6 +12,7 @@ import StoryRequirementCard from './StoryRequirementCard.jsx';
 import IssueCard from '../issues/IssueCard.jsx';
 import PersonAvatar from '../ui/PersonAvatar.jsx';
 import WorkTypeGlyph from '../issues/WorkTypeGlyph.jsx';
+import RelatedItemsControl from './RelatedItemsControl.jsx';
 import { isCombinedWorkModel, lowerEntityWord } from './engWorkModel.js';
 
 export function EpicBlock({
@@ -50,6 +51,7 @@ export function EpicBlock({
     retryStorySubtasks,
     entityNames,
     InitiativeIcon,
+    relatedNames = null,
 }) {
     // The three transition handles are read here and mapped onto the flat menu and IssueCard props below;
     // the Priority and Project Track write gates are the same flag as Status (statusTransitionEnabled).
@@ -253,6 +255,7 @@ export function EpicBlock({
                     </div>
                     </div>
                     <div className="epic-meta">
+                        {relatedNames && <RelatedItemsControl issueKey={epicGroup.key} lineage={epicInfo?.lineage} names={relatedNames.parent} jiraUrl={jiraUrl} />}
                         {epicStatus && (
                             <EpicHeaderValueReadout
                                 value={epicStatus}
@@ -388,6 +391,7 @@ export function EpicBlock({
                         entityNames={entityNames}
                         isPlanningLeaf={isCombinedWorkModel(entityNames.model) || undefined}
                         InitiativeIcon={InitiativeIcon}
+                        relatedItems={relatedNames?.child || null}
                     />
                 );
             })}

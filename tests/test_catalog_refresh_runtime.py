@@ -1128,6 +1128,34 @@ class CatalogRefreshRuntimeTests(unittest.TestCase):
                     self.assertEqual(row.failure_code, 'auth_required')
                 runtime.shutdown()
 
+    def test_failed_refresh_logs_cause_without_response_body(self):
+        from backend.services.catalog_refresh_runtime import CatalogRefreshRuntime
+
+        context, key_env, _stored = self._install_real_wrapper_auth()
+        with self.factory() as session:
+            config = self.resolve(session, context)
+        runtime = CatalogRefreshRuntime(
+            fetch_sprints=jira_server.fetch_board_sprints, database_url=self.database_url,
+        )
+        with patch.dict(os.environ, {
+            **key_env, 'CONFIG_STORAGE_BACKEND': 'db', 'DATABASE_URL': self.database_url,
+        }, clear=False), patch.object(jira_server, 'JIRA_AUTH_MODE', 'atlassian_oauth'), \
+                patch.object(jira_server, 'JIRA_URL', context.site_url), \
+                patch.object(jira_server.HTTP_SESSION, 'post', side_effect=AssertionError('unexpected refresh')), \
+                patch.object(jira_server.HTTP_SESSION, 'get', return_value=self._http_response(403, {
+                    'detail': 'sensitive body',
+                })), self.assertLogs('backend.services.catalog_refresh_runtime', level='WARNING') as logs:
+            runtime.refresh(
+                context, kind='sprints', config=config, background=False,
+                resolve_config=self.resolve,
+            )
+        runtime.shutdown()
+        text = '\n'.join(logs.output)
+        self.assertIn('kind=sprints', text)
+        self.assertIn('code=jira_unavailable', text)
+        self.assertIn('httpStatus=403', text)
+        self.assertNotIn('sensitive body', text)
+
     def test_real_wrapper_retry_exhaustion_never_publishes_partial_catalog(self):
         from backend.services.catalog_refresh_runtime import (
             CatalogRefreshBudget,

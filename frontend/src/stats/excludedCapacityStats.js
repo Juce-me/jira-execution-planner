@@ -1,4 +1,5 @@
 import { classifyCapacityIssue, projectStamp } from '../capacityClassification.mjs';
+import { collapseRangeLineages, countsOncePerBucket, parentGroupKey } from './statsLineage.js';
 
 function normalizeKey(value) {
     return String(value || '').trim().toUpperCase();
@@ -77,6 +78,17 @@ function taskMatchesSprint(task, sprint) {
             normalized.includes(sprintName) ||
             sprintName.includes(normalized);
     });
+}
+
+const sprintKeyFor = sprint => normalizeId(sprint?.id) || String(sprint?.name || '').trim() || 'unscheduled';
+
+// Legacy <-> DELIVERY lineage (plan EXEC-stats-lineage-migration, D-L5). Per-Sprint views (U1) count each member in its
+// own Sprint and count two members of one lineage in the same `parentGroupKey::sprint` bucket once; range-once views
+// (U2) count one member per range, placed by the earliest selected Sprint it is in. Excluded and Ad Hoc membership
+// stays each leaf's own parent key. Without lineage fields every task counts as before.
+const lineageBucketKey = (task, sprint) => `${parentGroupKey(task, epicKeyFor(task))}::${sprintKeyFor(sprint)}`;
+function sprintBucketCounter(tasks, sprints) {
+    return countsOncePerBucket(tasks, task => sprints.filter(sprint => taskMatchesSprint(task, sprint)).map(sprint => lineageBucketKey(task, sprint)));
 }
 
 function roundMetric(value) {
@@ -399,6 +411,7 @@ export function buildExcludedCapacityTimeSeries(tasks, sprints, options = {}) {
     const rows = [];
     const orderedTeams = Array.from(teamsById.values())
         .sort((a, b) => a.name.localeCompare(b.name));
+    const counts = sprintBucketCounter(tasks, sprints || []);
     (sprints || []).forEach(sprint => {
         orderedTeams.forEach(team => {
             let totalPoints = 0;
@@ -406,7 +419,7 @@ export function buildExcludedCapacityTimeSeries(tasks, sprints, options = {}) {
             (tasks || []).forEach(task => {
                 if (!taskMatchesSprint(task, sprint)) return;
                 const taskTeam = teamFor(task);
-                if (taskTeam.id !== team.id) return;
+                if (taskTeam.id !== team.id || !counts(task, lineageBucketKey(task, sprint))) return;
                 const points = storyPointsFor(task);
                 totalPoints += points;
                 const epicKey = epicKeyFor(task);
@@ -460,7 +473,11 @@ export function buildEffortTypeSplitRows(tasks, selectedSprints, options = {}) {
     });
     const rowsByTeam = new Map(explicitTeams.map(team => [team.id, emptyRow(team)]));
 
-    (tasks || []).forEach(task => {
+    const counted = collapseRangeLineages(tasks || [], (task) => {
+        const index = sprintList.findIndex(sprint => taskMatchesSprint(task, sprint));
+        return index < 0 ? null : index;
+    });
+    counted.forEach(task => {
         if (!sprintList.some(sprint => taskMatchesSprint(task, sprint))) return;
         const team = teamFor(task);
         const row = rowsByTeam.get(team.id) || emptyRow(team);
@@ -565,17 +582,16 @@ function buildEpicTeamModeBuckets(tasks, options = {}) {
     const selectedSprints = Array.isArray(options.sprints) ? options.sprints : [];
     const sprintBuckets = selectedSprints.length ? selectedSprints : [{ id: 'all', name: 'All selected sprints' }];
     const byEpic = new Map();
+    const matchingSprintsFor = task => sprintBuckets.filter(sprint => !selectedSprints.length || taskMatchesSprint(task, sprint));
+    const counts = countsOncePerBucket(tasks, task => matchingSprintsFor(task).map(sprint => lineageBucketKey(task, sprint)));
     (tasks || []).forEach(task => {
-        const epicKey = epicKeyFor(task);
+        const epicKey = parentGroupKey(task, epicKeyFor(task));
         const team = teamFor(task);
         const points = storyPointsFor(task);
-        const matchingSprints = sprintBuckets.filter(sprint => {
-            if (!selectedSprints.length) return true;
-            return taskMatchesSprint(task, sprint);
-        });
-        matchingSprints.forEach(sprint => {
-            const sprintKey = normalizeId(sprint?.id) || String(sprint?.name || '').trim() || 'unscheduled';
+        matchingSprintsFor(task).forEach(sprint => {
+            const sprintKey = sprintKeyFor(sprint);
             const key = `${epicKey}::${sprintKey}`;
+            if (!counts(task, key)) return;
             const entry = byEpic.get(key) || {
                 key,
                 epicKey,
@@ -711,10 +727,11 @@ export function buildEpicTeamCrossShareLineSeries(tasks, sprints, options = {}) 
     });
 
     const totalsByTeamSprint = new Map();
+    const counts = sprintBucketCounter(tasks, selectedSprints);
     (tasks || []).forEach(task => {
         const team = teamFor(task);
         selectedSprints.forEach(sprint => {
-            if (!taskMatchesSprint(task, sprint)) return;
+            if (!taskMatchesSprint(task, sprint) || !counts(task, lineageBucketKey(task, sprint))) return;
             const sprintId = normalizeId(sprint?.id);
             const key = `${team.id}::${sprintId}`;
             totalsByTeamSprint.set(key, (totalsByTeamSprint.get(key) || 0) + storyPointsFor(task));

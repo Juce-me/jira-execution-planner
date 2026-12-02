@@ -215,6 +215,7 @@ const expectedProps = {
         "onboardingPreviewSession",
         "priorityTransitions",
         "projectTrackTransitions",
+        "relatedNames",
         "removeTask",
         "renderEpicShareControl",
         "renderPriorityIcon",

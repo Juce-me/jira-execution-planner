@@ -1,6 +1,7 @@
 import * as React from 'react';
 import TrackedExternalLink from '../components/TrackedExternalLink.jsx';
 import { resolveEntityNames } from '../eng/engWorkModel.js';
+import { lineageFromText } from '../stats/statsLineage.js';
 
 const DEFAULT_VISIBLE_ROWS = 30;
 
@@ -22,6 +23,7 @@ function OpenEpicsChart({
     variant,
     itemWord = 'epics',
     itemName = resolveEntityNames().parent,
+    legacyParentWord = resolveEntityNames().parent,
     initialVisibleCount = DEFAULT_VISIBLE_ROWS,
     loadMoreCount = DEFAULT_VISIBLE_ROWS
 }) {
@@ -110,7 +112,7 @@ function OpenEpicsChart({
                                     </>
                                 )}
                                 <div className="cohort-open-meta">
-                                    {item.projectKey || 'N/A'} · {item.teamName || 'Unknown Team'} · {item.assigneeName || 'Unassigned'}
+                                    {item.projectKey || 'N/A'} · {item.teamName || 'Unknown Team'} · {item.assigneeName || 'Unassigned'}{lineageFromText(item.lineageSourceKeys, legacyParentWord)}
                                 </div>
                             </div>
                             <div className="cohort-open-track">

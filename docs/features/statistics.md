@@ -137,6 +137,24 @@ The dashboard shows:
 
 Open epics are useful for cohort/open-epic displays, but they are excluded from the Avg and Median Lead Time summary cards.
 
+In a promoted workspace with Legacy and DELIVERY configurations, an Epic and an Initiative joined by a native Jira `Relates` link form one **lineage** and count as one piece of work (see [Related Legacy and DELIVERY work](#related-legacy-and-delivery-work)): the lead time runs from the earliest created date across the pair to the DELIVERY item's terminal date, or to today while it is open. If the DELIVERY item is Killed, Incomplete or Postponed while a Legacy member is Done, the pair counts as Done, ending at the latest Legacy Done date.
+
+## Related Legacy and DELIVERY work
+
+A related pair is made in Jira by people; the app never creates or edits the link. Only `Relates` links at matching levels count (Legacy Epic with DELIVERY Initiative for Lead Times and parent grouping; Legacy Story with DELIVERY Epic for the Sprint views), and a project that sits in both configurations is skipped. A Legacy item whose work moved is never counted as closed work while its related DELIVERY item is open.
+
+| View | Counting rule |
+| --- | --- |
+| Lead Times (Created, Closed, Last N) | One row per lineage, shown as the DELIVERY item with ` · from <Legacy key>` (or `from <n> Legacy <Epics>`). Created mode places it by the earliest created date, Closed and Last N by the DELIVERY terminal date. The Project filter matches any member's project; Exclude and Ad Hoc hide the row when any member is excluded or Ad Hoc. |
+| One note under the scope line | `<n> Initiatives include their earlier Legacy history.` for rows on display; `<n> Legacy Epics are related to more than one DELIVERY Initiative and are counted as open until one is kept.` for held-back rows; `Couldn't read the Legacy history of <n> Initiatives.` when a related item could not be read. Each sentence appears only when its count is non-zero. |
+| Held-back rule | A closed Legacy Epic related to several DELIVERY Initiatives merges with none of them and counts as open (open bar, no terminal date) until one Relates link is kept in Jira. |
+| Per-Sprint views (Excluded Capacity trend, Mono vs Cross, Team Cross Share) | Each member counts in its own Sprint, as a rolled-over Story does; two members of one lineage in the same Sprint count once. Mono vs Cross groups Epics by the DELIVERY Initiative. |
+| Range-once views (Effort Split, Project Track Sprint series, Breakdown and column split) | One member per lineage, placed by the earliest in-range member, with its own Story Points (a missing value stays `0 SP`). The closed-parent gate uses the DELIVERY head, so a closed Legacy parent with a live DELIVERY head counts. Project Track Epic mode takes the track and owner from the DELIVERY Initiative; Team mode keeps the counted Story's own parent track. Time in phase is unchanged. |
+
+Related items the viewer cannot read, or whose Jira lookup fails, show nothing and never fail the view. Without a Legacy and a DELIVERY configuration every response and view is unchanged.
+
+The temporary server switch `STATS_LINEAGE_LINKS` (default `true`; `false`, `0`, `no` or `off` disables lineage reads for Catch Up and Statistics) exists only for the pre-release latency comparison and is removed afterwards. After flipping it, restart the server and use Refresh, because the Lead Times cache key ignores the switch. The operator comparison (plan Task 6): sign in locally, force a refresh, and record only wall-clock durations from the browser network panel for `/api/tasks` (one Catch Up Sprint, plus time to first row), one Lead Times range (the cohort route) and one Excluded Capacity range (the stats-source route), three runs with the switch `true` and three with `false`, restarting between. A median more than 15 % above the `false` runs on any route stops the release.
+
 ## Scope and Filtering
 
 Statistics use the currently selected sprint and active team scope.

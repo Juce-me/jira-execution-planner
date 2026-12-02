@@ -503,3 +503,5 @@ When the user corrects your approach, append a one-line rule here before ending 
 - Before running a backend/Chromium overlap pilot, record operator approval and name the driver that holds the shared verification lease through child cleanup.
 
 - Exclude retired GATE-05 (Home project writes) from startup gate checks; do not request a disposable project or probe PASS to reopen it.
+- Never reuse a glyph a row already carries for another control; give a new row control a distinct glyph (the Catch Up related-item control is a delivery truck because the key already has the copy-link icon).
+- A closed Legacy item related to an open DELIVERY item is never closed work: in Lead Times and every Statistics view it continues in the DELIVERY item, and when several DELIVERY items are related it is held back as open until one Relates link is kept.

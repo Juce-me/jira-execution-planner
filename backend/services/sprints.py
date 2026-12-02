@@ -18,10 +18,11 @@ class SprintCatalogFetchError(RuntimeError):
 
     ALLOWED_CODES = frozenset({'jira_unavailable', 'catalog_incomplete'})
 
-    def __init__(self, code):
+    def __init__(self, code, http_status=None):
         if code not in self.ALLOWED_CODES:
             raise ValueError('invalid Sprint catalog failure code')
         self.code = code
+        self.http_status = http_status
         super().__init__(code)
 
 
@@ -257,7 +258,7 @@ def fetch_board_sprints(*, board_id, jira_get, auth_error_class, budget):
         if status_code == 401:
             raise auth_error_class('auth_required', 'Atlassian authentication is required.')
         if status_code != 200:
-            raise SprintCatalogFetchError('jira_unavailable')
+            raise SprintCatalogFetchError('jira_unavailable', http_status=status_code)
         try:
             data = response.json()
         except Exception as exc:

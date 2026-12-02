@@ -54,6 +54,7 @@ class WorkStructureRouteBase(unittest.TestCase):
             'WORK_CONFIGURATIONS_ENABLED': self.flag,
         }, clear=False))
         self.stack.enter_context(patch.object(jira_server, 'JIRA_AUTH_MODE', 'atlassian_oauth'))
+        self.stack.enter_context(patch.object(jira_server, 'JIRA_URL', SITE))
         self.stack.enter_context(patch.object(jira_server, 'SETTINGS_ADMIN_ONLY', True))
         self.factory = db_engine.session_factory(self.database_url)
         with self.factory() as session:

@@ -252,7 +252,9 @@ class DraftRouteTests(ScenarioBase):
     def test_other_users_draft_is_still_not_found(self):
         draft_id = self.create_legacy_draft()
         other = self._client(self._other_connection())
-        response = other.get(f'/api/scenario/drafts/{draft_id}/versions/1')
+        # Authenticated on its own site, so the 404 is the draft ownership check, not a stale-site 401.
+        with patch.object(jira_server, 'JIRA_URL', 'https://two.example.test'):
+            response = other.get(f'/api/scenario/drafts/{draft_id}/versions/1')
         self.assertEqual(response.status_code, 404)
 
     def _other_connection(self):

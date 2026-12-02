@@ -2,7 +2,7 @@
 // Points of different configurations are equivalent; each names its own quarter, model and role words.
 
 import { canonicalQuarter, quarterFromSprintName, quarterInRange } from '../workStructure/configurationContext.js';
-import { isCombinedWorkModel, resolveEntityNames } from '../eng/engWorkModel.js';
+import { WORK_MODEL_LEGACY, isCombinedWorkModel, resolveEntityNames } from '../eng/engWorkModel.js';
 
 // Role words the grouping parent and its child carry, from EntityNames (a model string or null resolves to its defaults).
 export function roleLabels(names) {
@@ -16,6 +16,9 @@ export function describeStatsScope(workContext, summaries) {
     const summary = (Array.isArray(summaries) ? summaries : []).find(item => item?.id === workContext.id) || null;
     const model = summary?.model || null;
     const name = String(summary?.name || '').trim();
+    // Lead Times names a lineage's Legacy sources in the Legacy configuration's parent word, whichever quarter is viewed.
+    const legacy = (Array.isArray(summaries) ? summaries : []).find(item => !isCombinedWorkModel(item?.model)) || null;
+    const delivery = (Array.isArray(summaries) ? summaries : []).find(item => isCombinedWorkModel(item?.model)) || null;
     return {
         quarter: workContext.quarter,
         configurationName: name,
@@ -24,6 +27,9 @@ export function describeStatsScope(workContext, summaries) {
         // The configured parent type id links Lead Times to Jira in the new model; Legacy links by type name.
         parentTypeId: isCombinedWorkModel(model) ? summary?.roleTypes?.parent?.id ?? null : null,
         label: name ? `${workContext.quarter} · ${name}` : workContext.quarter,
+        legacyParent: resolveEntityNames(WORK_MODEL_LEGACY, legacy?.roleTypes ?? null, null, legacy?.digest ?? null).parent,
+        // Collapsed lineage rows are DELIVERY heads; the note names them in that configuration's words.
+        deliveryRoles: delivery ? roleLabels(resolveEntityNames(delivery.model, delivery.roleTypes ?? null, null, delivery.digest ?? null)) : null,
     };
 }
 

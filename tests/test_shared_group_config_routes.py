@@ -30,6 +30,9 @@ class SharedGroupConfigRouteTests(unittest.TestCase):
         env_patcher = self._env_patch()
         env_patcher.start()
         self.addCleanup(env_patcher.stop)
+        site_patcher = patch.object(jira_server, 'JIRA_URL', jira_server.JIRA_URL)
+        site_patcher.start()
+        self.addCleanup(site_patcher.stop)
         self.workspace_id, self.user_id, self.connection_id = self._seed_user('account-1')
         _, self.other_user_id, self.other_connection_id = self._seed_user('account-2')
         self._install_session('session-1', 'account-1', self.connection_id)
@@ -46,6 +49,8 @@ class SharedGroupConfigRouteTests(unittest.TestCase):
 
     def _install_session(self, session_id, account_id, connection_id, *, site_url='https://example.atlassian.net', cloud_id='cloud-1'):
         self.active_connection_id = connection_id
+        # The configured Jira site follows the signed-in connection's site.
+        jira_server.JIRA_URL = site_url
         install_oauth_session(
             self.client,
             session_id=session_id,

@@ -19,7 +19,7 @@
   },
   "dashboard": {
     "path": "frontend/src/dashboard.jsx",
-    "lineCeiling": 7508,
+    "lineCeiling": 7509,
     "hookCeilings": {
       "useState": 122,
       "useEffect": 74,
@@ -15643,7 +15643,7 @@
             "forwarded input workContext"
           ],
           "inventory": {
-            "sourceDigest": "a146f0d847f576c07d47007d2eb662feae2d7c2a04ac7f12e6a9c87d9a74661b",
+            "sourceDigest": "bfa65f9ac23d3be2d73108336dd717e039d759f5e73360968200bb7d994e9fc4",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
@@ -16113,7 +16113,7 @@
           "propCeiling": 12,
           "unresolved": [],
           "inventory": {
-            "sourceDigest": "9e5583eabd5c326c6e0b512099f1fa9690e15ad5ddc1c04328e1e3a34bafea9e",
+            "sourceDigest": "3790e4627e077a5a4471b28fa94bede0959ff903619a039abf5f90316b0ae4be",
             "reviewed": true,
             "memberNames": [
               "activeGroupMissingComponents",
@@ -16445,7 +16445,7 @@
           "propCeiling": 12,
           "unresolved": [],
           "inventory": {
-            "sourceDigest": "9e5583eabd5c326c6e0b512099f1fa9690e15ad5ddc1c04328e1e3a34bafea9e",
+            "sourceDigest": "3790e4627e077a5a4471b28fa94bede0959ff903619a039abf5f90316b0ae4be",
             "reviewed": true,
             "memberNames": [
               "activeGroupMissingComponents",
@@ -16617,6 +16617,8 @@
         {
           "exportName": "useEngAlerts",
           "inputNames": [
+            "activeGroupAllocationTypes",
+            "activeGroupMissingInfoComponents",
             "activeGroupTeamLabels",
             "alertScopeTooLarge",
             "backlogProductEpics",
@@ -16674,6 +16676,8 @@
           ],
           "propNames": [],
           "expandedInputNames": [
+            "activeGroupAllocationTypes",
+            "activeGroupMissingInfoComponents",
             "activeGroupTeamLabels",
             "alertScopeTooLarge",
             "backlogProductEpics",
@@ -16725,11 +16729,11 @@
             "workModel"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 49,
+          "expandedInputCount": 51,
           "returnCount": 21,
           "propCount": 0,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 49,
+          "expandedInputCeiling": 51,
           "returnCeiling": 21,
           "propCeiling": 0,
           "unresolved": [
@@ -16742,7 +16746,7 @@
             "forwarded input burnoutTaskFilter"
           ],
           "inventory": {
-            "sourceDigest": "a0184b9445f6ca3cf859d3bdba0388dee0cbbd98c5e3e2eb2ff861b42239fb73",
+            "sourceDigest": "84f231ecc09940aeba6e6466175159777f1e46d6c423487a0d7543a10fb62caa",
             "reviewed": true,
             "rationale": "Reviewed exact Task 4 immutable closure ledger: priorityOrder aliases PRIORITY_ORDER and is indexed only by task priority names for numeric sorting (fallback 999); member paths name both consolidated item.task and task sort comparators. Spread backlogProductEpics/backlogTechEpics are the existing remote Backlog Epic arrays; readyToCloseEpicsInScope is the existing independently loaded ready-to-close Epic array. Each spread is iterated only as Epic metadata with existing key/status/team predicates. burnoutTaskFilter is converted only by Boolean() to the unchanged focusedFilterActive argument of useEngAlertFilters; no member or callback invocation. All six scope aliases are destructured directly and explicit App helpers remain synchronous predicates, with deferred dismissAlertItem/celebration callbacks staying App-owned. Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext data read by the same consumers.",
             "memberNames": [
@@ -17993,6 +17997,7 @@
             "onboardingPreviewSession",
             "priorityTransitions",
             "projectTrackTransitions",
+            "relatedNames",
             "removeTask",
             "renderEpicShareControl",
             "renderPriorityIcon",
@@ -18106,6 +18111,9 @@
             "projectTrackTransitions.projectTrackResult",
             "projectTrackTransitions.projectTrackSubmitting",
             "projectTrackTransitions.submitProjectTrackChange",
+            "relatedNames",
+            "relatedNames.child",
+            "relatedNames.parent",
             "removeTask",
             "renderEpicShareControl",
             "renderPriorityIcon",
@@ -18134,13 +18142,13 @@
             "toggleStorySubtasks"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 123,
+          "expandedInputCount": 126,
           "returnCount": 0,
-          "propCount": 35,
+          "propCount": 36,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 123,
+          "expandedInputCeiling": 126,
           "returnCeiling": 0,
-          "propCeiling": 35,
+          "propCeiling": 36,
           "unresolved": [
             "bag epicGroup member alias epicInfo",
             "forwarded input epicGroup",
@@ -18149,7 +18157,7 @@
             "bag storySubtasksByKey dynamic deep member"
           ],
           "inventory": {
-            "sourceDigest": "a918bf493a22732ac7de1b15e880058cb8259c5b1ed74f15a4399981c304b8ac",
+            "sourceDigest": "96c0af435b05518b40c4d3dee4cf8d919271a160cc25dd66af64081ff1806e99",
             "reviewed": true,
             "memberNames": [
               "canEditSharedConfiguration",
@@ -18232,7 +18240,7 @@
               "toggleSharedGroupExcludedCapacityEpic",
               "toggleStorySubtasks"
             ],
-            "rationale": "Re-reviewed 2026-11-10: epicInfo aliases epicGroup.epic; status/priority accept existing string-or-name-object forms and assignee exposes displayName/avatarUrl. Rows/tasks remain hierarchy records passed unchanged to StoryRequirementCard/IssueCard. epicRefresh.epicStates is indexed by epicGroup.key; leavingKeys.has uses task.key and refreshEpic remains the existing callback. storySubtasksByKey is indexed by task.key. The retired Planning List props showPlanning, selectedTasks and toggleTaskSelection and selectedTasks[task.key] reads are absent. App passes 34 shared bindings in epicBlockProps plus each row's epicGroup (35 props); the retained renderer invokes them only after initialization. The three transition handles are read through their existing members and mapped onto menu and IssueCard props; Priority and Project Track gates equal statusTransitionEnabled. renderEpicShareControl is invoked only for the row Epic key. No getter, effect or state ownership changes."
+            "rationale": "Re-reviewed 2026-11-10: epicInfo aliases epicGroup.epic; status/priority accept existing string-or-name-object forms and assignee exposes displayName/avatarUrl. Rows/tasks remain hierarchy records passed unchanged to StoryRequirementCard/IssueCard. epicRefresh.epicStates is indexed by epicGroup.key; leavingKeys.has uses task.key and refreshEpic remains the existing callback. storySubtasksByKey is indexed by task.key. The retired Planning List props showPlanning, selectedTasks and toggleTaskSelection and selectedTasks[task.key] reads are absent. App passes 35 shared bindings in epicBlockProps plus each row's epicGroup (36 props); relatedNames (Catch Up related-item labels, null when lineage does not apply) is read as relatedNames.parent for the header slot and forwards relatedNames.child to IssueCard; the retained renderer invokes them only after initialization. The three transition handles are read through their existing members and mapped onto menu and IssueCard props; Priority and Project Track gates equal statusTransitionEnabled. renderEpicShareControl is invoked only for the row Epic key. No getter, effect or state ownership changes."
           },
           "callers": [
             {

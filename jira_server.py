@@ -34,6 +34,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as
 from backend.services.request_performance import measure_task_load, mark_task_cache_hit, submit_with_performance
 from backend.services.jira_batches import JiraBatchIncomplete
 from backend.services import epic_cohort_closed
+from backend.services import stats_lineage as _stats_lineage
 from backend.epm import config as epm_config
 from backend.security.avatar_urls import sanitize_avatar_url
 from backend.frontend_build import frontend_build_missing, frontend_build_stale
@@ -209,6 +210,10 @@ EPIC_COHORT_ENRICH_MAX_ISSUES = int(os.getenv('EPIC_COHORT_ENRICH_MAX_ISSUES', '
 EPIC_COHORT_ENRICH_WORKERS = int(os.getenv('EPIC_COHORT_ENRICH_WORKERS', '4'))
 EPIC_COHORT_ENRICH_TIMEOUT_SECONDS = float(os.getenv('EPIC_COHORT_ENRICH_TIMEOUT_SECONDS', '10'))
 EPIC_COHORT_ADHOC_MAX_EPICS = int(os.getenv('EPIC_COHORT_ADHOC_MAX_EPICS', '200'))
+# Lead Times lineage counterpart reads (plan EXEC-stats-lineage-migration, performance gates).
+LINEAGE_MAX_COUNTERPARTS = 200
+LINEAGE_MAX_PAGES = 6
+LINEAGE_COHORT_FIELDS = ('issuetype', 'issuelinks')
 PROJECT_TRACK_PHASE_MAX_EPICS = int(os.getenv('PROJECT_TRACK_PHASE_MAX_EPICS', '200'))
 PROJECT_TRACK_PHASE_WORKERS = int(os.getenv('PROJECT_TRACK_PHASE_WORKERS', '4'))
 PROJECT_TRACK_PHASE_TIMEOUT_SECONDS = float(os.getenv('PROJECT_TRACK_PHASE_TIMEOUT_SECONDS', '10'))
@@ -533,6 +538,7 @@ def current_request_auth_context():
             context = resolve_db_request_auth_context(
                 db_session_data,
                 required_scopes=ATLASSIAN_SCOPES,
+                configured_jira_url=JIRA_URL,
                 **({'budget': budget} if budget is not None else {}),
             )
             if context.browser_session_id:
@@ -576,6 +582,7 @@ def scenario_draft_request_auth_context():
         return resolve_db_request_auth_context(
             db_session_data,
             required_scopes=ATLASSIAN_SCOPES,
+            configured_jira_url=JIRA_URL,
             **({'budget': budget} if budget is not None else {}),
         )
     return current_request_auth_context()
@@ -2745,7 +2752,7 @@ def classified_department(context, group_id):
     return group, None
 
 
-def build_tasks_cache_key(sprint, group_id, project_filter, team_ids, team_labels, include_team_name, use_template, purpose='dashboard', epic_keys=None, sprint_name='', configuration=None, department=None):
+def build_tasks_cache_key(sprint, group_id, project_filter, team_ids, team_labels, include_team_name, use_template, purpose='dashboard', epic_keys=None, sprint_name='', configuration=None, department=None, lineage=None):
     epic_signature = ','.join(sorted({str(k).strip() for k in (epic_keys or []) if str(k).strip()}))
     label_signature = ','.join(sorted({str(v).strip() for v in (team_labels or []) if str(v).strip()}))
     raw = f"{TASKS_CACHE_SCHEMA_VERSION}::{purpose}::{sprint}::{str(sprint_name or '').strip().casefold()}::{group_id}::{project_filter}::{','.join(team_ids)}::{label_signature}::{include_team_name}::{use_template}::{epic_signature}"
@@ -2754,8 +2761,51 @@ def build_tasks_cache_key(sprint, group_id, project_filter, team_ids, team_label
         raw = f"{raw}::{segment}"
     if department is not None:
         raw += '::' + _allocation.department_allocation_digest(department)
+    if lineage:
+        raw += '::' + lineage
     digest = hashlib.sha1(raw.encode('utf-8')).hexdigest()[:12]
     return f"tasks:{digest}"
+
+
+def stats_lineage_links_enabled():
+    """Temporary ``STATS_LINEAGE_LINKS`` switch (default on) for the lineage latency comparison; removed after it."""
+    return os.getenv('STATS_LINEAGE_LINKS', 'true').strip().lower() not in ('0', 'false', 'no', 'off')
+
+
+def tasks_lineage_scope(work_request, lightweight=False):
+    """``(LineageRoles, side, cache segment)`` when Catch Up shows related items (D-L6), else None.
+
+    Built from the stored entries the request was admitted with; unpromoted requests (no request) and
+    workspaces without both a Legacy and a DELIVERY entry keep their fields, keys and bodies unchanged.
+    """
+    if work_request is None or lightweight or not stats_lineage_links_enabled():
+        return None
+    entries = list(work_request.entries)
+    roles = _stats_lineage.LineageRoles.from_entries(entries)
+    if roles is None:
+        return None
+    side = _stats_lineage.LEGACY if work_request.roles.is_legacy else _stats_lineage.DELIVERY
+    return roles, side, _lineage_cache_segment(entries)
+
+
+def _lineage_cache_segment(entries):
+    """``lineage:<legacy digest>:<delivery digest>``: changes only with what lineage reads."""
+    from backend.services import work_structure as _ws
+    digest = lambda legacy: ','.join(_ws.effective_digest(entries, entry) for entry in entries
+                                     if (entry['model'] == _ws.MODEL_LEGACY) == legacy)
+    return f'lineage:{digest(True)}:{digest(False)}'
+
+
+def catch_up_lineage(issue, lineage, level):
+    """Compact ``lineage`` of one Catch Up issue from its own links, or None; never the raw ``issuelinks``."""
+    roles, side = lineage[0], lineage[1]
+    group = _stats_lineage.issue_lineage_group(issue, level=level, side=side, roles=roles)
+    shape = _stats_lineage.compact_lineage(group, surface='tasks') if group is not None else None
+    if shape and 'summaries' in shape:
+        shape['summaries'].pop(str(issue.get('key')), None)  # the row already carries its own summary
+        if not shape['summaries']:
+            del shape['summaries']
+    return shape
 
 
 def classify_project(project_name, project_key=None, roles=None):
@@ -2835,10 +2885,11 @@ def fetch_sprints_from_jira():
     )
 
 
-def fetch_epic_details_bulk(epic_keys, headers, epic_name_field, roles=None, ancestor_misses=None):
+def fetch_epic_details_bulk(epic_keys, headers, epic_name_field, roles=None, ancestor_misses=None, lineage=None, context=None):
     """Fetch epic details in small batches to avoid per-epic network calls.
 
-    ``ancestor_misses`` (promoted only) collects the keys whose typed parent is not of the ancestor type."""
+    ``ancestor_misses`` (promoted only) collects the keys whose typed parent is not of the ancestor type.
+    ``lineage`` (``(LineageRoles, side)``, promoted only) adds each header's related items, read with ``context``."""
     epic_details = {}
     if not epic_keys:
         return epic_details
@@ -2865,10 +2916,10 @@ def fetch_epic_details_bulk(epic_keys, headers, epic_name_field, roles=None, anc
         jql = f'issueKey in ({",".join(batch_keys)})'
         fields = [value for value in ('summary', 'status', 'priority', 'reporter', 'assignee', 'parent', epic_field, project_track_field, 'updated', 'project', 'components', team_field, allocation_field) if value]
         # Delivery Owner is only requested once an admin has configured a field id (O11).
-        payload = {'jql': jql, 'maxResults': len(batch_keys), 'fields': fields + ([delivery_owner_field] if delivery_owner_field else [])}
+        payload = {'jql': jql, 'maxResults': len(batch_keys), 'fields': fields + ([delivery_owner_field] if delivery_owner_field else []) + (['issuetype', 'issuelinks'] if lineage else [])}
 
         try:
-            resp = jira_search_request(payload)
+            resp = jira_search_request(payload, context=context) if lineage else jira_search_request(payload)
             if resp.status_code != 200:
                 log_warning(f'Epic batch {start}-{start + len(batch_keys)} failed: status={resp.status_code}')
                 continue
@@ -2896,6 +2947,9 @@ def fetch_epic_details_bulk(epic_keys, headers, epic_name_field, roles=None, anc
                     epic_details[key]['deliveryOwner'] = shape_jira_person(fields.get(delivery_owner_field), avatar=True)
                 if allocation_field:
                     epic_details[key]['allocation'] = _allocation.allocation_value(fields.get(allocation_field))
+                related = catch_up_lineage(issue, lineage, 'parent') if lineage else None
+                if related:
+                    epic_details[key]['lineage'] = related
                 # Extract initiative from parent if present
                 parent = fields.get('parent')
                 if parent and parent.get('key'):
@@ -2998,9 +3052,6 @@ def fetch_epics_for_empty_alert(jql, headers, team_field_id, epic_name_field, sp
     epic_jql = derive_epic_jql(remove_team_filter_from_jql(jql), EPIC_EMPTY_TEAM_IDS, roles=roles)
     if roles is None or roles.uses_epic_link:
         epic_jql = add_sprint_label_alternative_to_jql(epic_jql, scope_sprint_label)
-    if roles is not None and not roles.is_legacy:
-        # Initiatives carry no Sprint and an optional Team: discovery is by Team aliases only.
-        scope_team_ids = None
     scope_clause = _group_config_service.build_epic_alert_scope_clause(scope_team_ids, scope_team_labels, normalize_team_ids)
     if scope_clause:
         epic_jql = add_clause_to_jql(epic_jql, scope_clause)
@@ -3016,6 +3067,8 @@ def fetch_epics_for_empty_alert(jql, headers, team_field_id, epic_name_field, sp
         extract_team_name=extract_team_name,
         complete_alert_scope=complete_alert_scope,
         log_warning_fn=log_warning,
+        allocation_field_id=(roles.allocation_field_id or None) if roles is not None and not roles.is_legacy else None,
+        allocation_value=_allocation.allocation_value,
     )
 
 
@@ -3457,6 +3510,7 @@ def fetch_tasks(include_team_name=False):
             return work_error
         roles = work_request.roles if work_request is not None else None
         work_context = work_request.context if work_request is not None else None
+        lineage = tasks_lineage_scope(work_request, lightweight_ready_to_close)
         department = None
         if roles is not None and not roles.is_legacy:
             department, department_error = classified_department(auth_context, request.args.get('groupId'))
@@ -3476,7 +3530,7 @@ def fetch_tasks(include_team_name=False):
         raw_cache_key = build_tasks_cache_key(
             sprint, group_id, project_filter, team_ids, team_label_values,
             include_team_name, use_template, request_purpose, epic_keys_filter, sprint_name=sprint_name,
-            configuration=work_context, department=department,
+            configuration=work_context, department=department, lineage=lineage[2] if lineage else None,
         )
         cache_generation = get_jira_issue_cache_generation()
         measurement_campaign = getattr(g, 'measurement_campaign', None)
@@ -3563,7 +3617,9 @@ def fetch_tasks(include_team_name=False):
         # Only a full new-model Catch Up read reports workTypes (observed names, mismatched links).
         report_work_types = roles is not None and not roles.is_legacy and request_purpose == 'dashboard' and not epic_keys_filter
         ancestor_misses = [] if report_work_types else None
-        scoped_details_fetcher = partial(fetch_epic_details_bulk, roles=roles, ancestor_misses=ancestor_misses) if roles is not None else fetch_epic_details_bulk
+        scoped_details_fetcher = (partial(fetch_epic_details_bulk, roles=roles, ancestor_misses=ancestor_misses,
+                                          **({'lineage': lineage, 'context': auth_context} if lineage else {}))
+                                  if roles is not None else fetch_epic_details_bulk)
         scoped_derive_epic_jql = partial(derive_epic_jql, roles=roles) if roles is not None else derive_epic_jql
         scoped_counts_available = bool(epic_link_field_id) or (roles is not None and not roles.uses_epic_link)
 
@@ -3601,6 +3657,8 @@ def fetch_tasks(include_team_name=False):
             fields_list.append(epic_link_field_id)
         if team_field_id:
             fields_list.append(team_field_id)
+        if lineage:
+            fields_list.append('issuelinks')  # reduced to `fields.lineage` below; never returned raw
         stamps_allocation = (roles is not None and not roles.is_legacy and not lightweight_ready_to_close
                              and request_purpose != 'alerts')  # alerts keep only outcomes
 
@@ -3842,6 +3900,9 @@ def fetch_tasks(include_team_name=False):
                 }
                 if classifications is not None:
                     slim_issue['fields']['projectClassification'] = classifications.get(issue.get('key'), 'none')
+                related = catch_up_lineage(issue, lineage, 'planning') if lineage else None
+                if related:
+                    slim_issue['fields']['lineage'] = related
                 subtask_summary = build_embedded_subtask_summary(fields.get('subtasks'))
                 if subtask_summary.get('total', 0) > 0:
                     slim_issue['fields']['subtaskSummary'] = subtask_summary
@@ -3877,7 +3938,8 @@ def fetch_tasks(include_team_name=False):
             if cache_enabled and is_epic_refresh:
                 evict_scope_entries(TASKS_CACHE, _cache_lock, lambda purpose: build_jira_home_process_cache_key(
                     auth_context, build_tasks_cache_key(sprint, group_id, project_filter, team_ids, team_label_values,
-                                                        include_team_name, use_template, purpose, None, sprint_name=sprint_name, configuration=work_context, department=department)))
+                                                        include_team_name, use_template, purpose, None, sprint_name=sprint_name, configuration=work_context, department=department,
+                                                        lineage=lineage[2] if lineage else None)))
             response = jsonify(data)
             response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
             response.headers['Pragma'] = 'no-cache'
@@ -5551,11 +5613,13 @@ def _cohort_fetch_terminal_date_from_changelog(issue_key, target_status, headers
     return issue_key, resolved, None
 
 
-def _normalize_cohort_issues(all_issues, headers, team_field_id, ad_hoc_key_set, context, warnings, *, today, truncated=False, full_changelog=False):
+def _normalize_cohort_issues(all_issues, headers, team_field_id, ad_hoc_key_set, context, warnings, *, today, truncated=False, full_changelog=False, enrich_limit=None, enrich_reads=None):
     """Enrich terminal dates from the changelog and normalize Jira Epics for the cohort views.
 
     ``truncated`` is the flag accumulated by the caller (page cap); the returned flag is that value OR anything
-    the enrichment sets, so a page-cap truncation is never overwritten.
+    the enrichment sets, so a page-cap truncation is never overwritten.  ``enrich_limit`` replaces the
+    per-call ``EPIC_COHORT_ENRICH_MAX_ISSUES`` cap (lineage counterparts get what the request has left) and
+    ``enrich_reads`` (a one-item list) accumulates the changelog reads this call submits.
     """
     terminal_candidates = []
     for issue in all_issues:
@@ -5569,7 +5633,7 @@ def _normalize_cohort_issues(all_issues, headers, team_field_id, ad_hoc_key_set,
 
     resolved_terminal_dates = {}
     if terminal_candidates:
-        max_targets = max(1, int(EPIC_COHORT_ENRICH_MAX_ISSUES))
+        max_targets = max(1, int(EPIC_COHORT_ENRICH_MAX_ISSUES)) if enrich_limit is None else max(0, int(enrich_limit))
         workers = max(1, int(EPIC_COHORT_ENRICH_WORKERS))
         timeout_budget = max(1.0, float(EPIC_COHORT_ENRICH_TIMEOUT_SECONDS))
         if len(terminal_candidates) > max_targets:
@@ -5585,6 +5649,8 @@ def _normalize_cohort_issues(all_issues, headers, team_field_id, ad_hoc_key_set,
                     continue
                 future = pool.submit(_cohort_fetch_terminal_date_from_changelog, issue_key, status_name, headers, context, full_changelog=full_changelog)
                 future_map[future] = issue_key
+            if enrich_reads is not None:
+                enrich_reads[0] += len(future_map)
             try:
                 for future in as_completed(future_map, timeout=timeout_budget):
                     issue_key, resolved_date, warning = future.result()
@@ -5707,7 +5773,7 @@ def _cohort_leaf_scope_builder(roles, scoped_team_ids, scoped_components, *, uni
     return name, lambda batch: epic_cohort_closed.build_leaf_scope_jql(project_clause, planning, clause_for(batch))
 
 
-def fetch_epic_cohort_data(start_date, end_date, headers, team_field_id, team_ids=None, component_names=None, context=None, ad_hoc_capacity_epics=None, roles=None):
+def fetch_epic_cohort_data(start_date, end_date, headers, team_field_id, team_ids=None, component_names=None, context=None, ad_hoc_capacity_epics=None, roles=None, lineage=None):
     scoped_projects = _cohort_project_scope(roles)
     if not scoped_projects:
         return {
@@ -5746,6 +5812,8 @@ def fetch_epic_cohort_data(start_date, end_date, headers, team_field_id, team_id
     fields = ['summary', 'created', 'status', 'resolutiondate', 'assignee', 'project']
     if team_field_id and team_field_id not in fields:
         fields.append(team_field_id)
+    if lineage is not None:
+        fields.extend(LINEAGE_COHORT_FIELDS)
 
     warnings = []
     all_issues = []
@@ -5765,7 +5833,7 @@ def fetch_epic_cohort_data(start_date, end_date, headers, team_field_id, team_id
             if next_page_token:
                 payload['nextPageToken'] = next_page_token
 
-            response = jira_search_request(payload)
+            response = jira_search_request(payload, **({'context': context} if lineage is not None else {}))
             if response.status_code != 200:
                 return response
             data = response.json() or {}
@@ -5809,8 +5877,10 @@ def fetch_epic_cohort_data(start_date, end_date, headers, team_field_id, team_id
 
     normalized_issues, truncated = _normalize_cohort_issues(
         all_issues, headers, team_field_id, ad_hoc_key_set, context, warnings,
-        today=date.today(), truncated=truncated,
+        today=date.today(), truncated=truncated, enrich_reads=lineage.enrich_reads if lineage is not None else None,
     )
+    if lineage is not None:
+        lineage.collect(all_issues, normalized_issues)
 
     payload = {
         'range': {
@@ -5827,7 +5897,7 @@ def fetch_epic_cohort_data(start_date, end_date, headers, team_field_id, team_id
     return payload, None
 
 
-def fetch_closed_epic_cohort_data(mode, start_date, end_date, headers, team_field_id, team_ids=None, component_names=None, context=None, ad_hoc_capacity_epics=None, roles=None):
+def fetch_closed_epic_cohort_data(mode, start_date, end_date, headers, team_field_id, team_ids=None, component_names=None, context=None, ad_hoc_capacity_epics=None, roles=None, lineage=None):
     """Closed-mode counterpart of fetch_epic_cohort_data; see backend/services/epic_cohort_closed.py."""
     ceiling = epic_cohort_closed.LAST_N_WINDOW
 
@@ -5861,6 +5931,8 @@ def fetch_closed_epic_cohort_data(mode, start_date, end_date, headers, team_fiel
     fields = ['summary', 'created', 'status', 'resolutiondate', 'assignee', 'project']
     if team_field_id and team_field_id not in fields:
         fields.append(team_field_id)
+    if lineage is not None:
+        fields.extend(LINEAGE_COHORT_FIELDS)
 
     def make_pair(batch, since):
         if through_leaves:
@@ -5877,9 +5949,12 @@ def fetch_closed_epic_cohort_data(mode, start_date, end_date, headers, team_fiel
     search_pages = _make_cohort_pager(fields, context, warnings)
 
     def normalize(rows):
-        return _normalize_cohort_issues(
+        issues, truncated = _normalize_cohort_issues(
             rows, headers, team_field_id, ad_hoc_key_set, context, warnings,
-            today=date.today(), full_changelog=True)
+            today=date.today(), full_changelog=True, enrich_reads=lineage.enrich_reads if lineage is not None else None)
+        if lineage is not None:
+            lineage.collect(rows, issues)
+        return issues, truncated
 
     try:
         leaf_capped = False
@@ -6050,14 +6125,19 @@ def build_excluded_capacity_issue_payload(issue, team_field_id, epic_link_field_
     }
 
 
-def excluded_capacity_epic_summary_cache_key(epic_key, context=None, configuration=None):
+def excluded_capacity_epic_summary_cache_key(epic_key, context=None, configuration=None, lineage=None):
     normalized_key = str(epic_key or '').strip().upper()
     segment = work_configuration_cache_segment(configuration)
-    extra = (segment,) if segment else ()
+    extra = ((segment,) if segment else ()) + ((lineage,) if lineage else ())
     if context is not None:
         return build_auth_cache_key(context, 'excluded-capacity-epic-summary', normalized_key, *extra)
     return ('excluded-capacity-epic-summary', 'basic', normalized_key, *extra)
-def fetch_cached_excluded_capacity_epic_summaries(epic_keys, context=None, roles=None, allocation_types=()):
+def fetch_cached_excluded_capacity_epic_summaries(epic_keys, context=None, roles=None, allocation_types=(), lineage=None, refresh=False):
+    """Parent metadata of the stats source by key, cached 1 h.
+
+    ``lineage`` (``(LineageRoles, cache segment)``, promoted only) also reads each parent's links and keeps only its
+    compact ``lineage`` (D-L5); its entries live under the segment, and ``refresh`` then bypasses the cache read.
+    """
     cache_generation = get_jira_issue_cache_generation()
     normalized_keys = []
     original_by_normalized = {}
@@ -6077,16 +6157,21 @@ def fetch_cached_excluded_capacity_epic_summaries(epic_keys, context=None, roles
     # DELIVERY: each Initiative's own Allocation is its class (``allocationClass``).
     delivery = roles is not None and not roles.is_legacy
     allocation_field = roles.allocation_field_id if delivery else ''
+    segment_kwargs = {'lineage': lineage[1]} if lineage is not None else {}
+    fields_list = [field for field in ('summary', project_track_field, 'status', 'assignee', allocation_field) if field]
+    if lineage is not None:
+        fields_list += [field for field in LINEAGE_COHORT_FIELDS if field not in fields_list]
 
     now = time.time()
     summaries_by_normalized = {}
     missing_keys = []
     with _cache_lock:
         for normalized in normalized_keys:
-            cache_key = excluded_capacity_epic_summary_cache_key(normalized, context=context, configuration=configuration)
-            entry = EXCLUDED_CAPACITY_EPIC_SUMMARY_CACHE.get(cache_key)
+            cache_key = excluded_capacity_epic_summary_cache_key(normalized, context=context, configuration=configuration, **segment_kwargs)
+            entry = None if refresh else EXCLUDED_CAPACITY_EPIC_SUMMARY_CACHE.get(cache_key)
             if entry and now - entry.get('timestamp', 0) < EXCLUDED_CAPACITY_EPIC_SUMMARY_CACHE_TTL_SECONDS \
-                    and 'projectTrack' in entry and 'status' in entry and (not allocation_field or 'allocation' in entry):
+                    and 'projectTrack' in entry and 'status' in entry and (not allocation_field or 'allocation' in entry) \
+                    and (lineage is None or 'lineage' in entry):
                 summaries_by_normalized[normalized] = {key: value for key, value in entry.items() if key != 'timestamp'}
             else:
                 missing_keys.append(normalized)
@@ -6095,9 +6180,7 @@ def fetch_cached_excluded_capacity_epic_summaries(epic_keys, context=None, roles
     for index in range(0, len(missing_keys), batch_size):
         batch = missing_keys[index:index + batch_size]
         fetched = {}
-        epic_records = fetch_issues_by_keys(
-            batch, [field for field in ('summary', project_track_field, 'status', 'assignee', allocation_field)
-                    if field], context=context)
+        epic_records = fetch_issues_by_keys(batch, fields_list, context=context)
         for epic in epic_records:
             ef = epic.get('fields') or {}
             key = str(epic.get('key') or '').strip().upper()
@@ -6110,13 +6193,15 @@ def fetch_cached_excluded_capacity_epic_summaries(epic_keys, context=None, roles
                             'status': (ef.get('status') or {}).get('name'), 'assignee': shape_jira_person(assignee)}
             if allocation_field:
                 fetched[key]['allocation'] = _allocation.allocation_value(ef.get(allocation_field))
+            if lineage is not None:
+                fetched[key]['lineage'] = stats_source_lineage(epic, lineage[0], 'parent')  # never the raw links
         unread = {'summary': '', 'projectTrack': None, 'status': None, 'assignee': None,
-                  **({'allocation': None} if allocation_field else {})}
+                  **({'allocation': None} if allocation_field else {}), **({'lineage': None} if lineage else {})}
         with _cache_lock:
             if get_jira_issue_cache_generation() == cache_generation:
                 for normalized in batch:
                     meta = fetched.get(normalized) or dict(unread)
-                    EXCLUDED_CAPACITY_EPIC_SUMMARY_CACHE[excluded_capacity_epic_summary_cache_key(normalized, context=context, configuration=configuration)] = {**meta, 'timestamp': time.time()}
+                    EXCLUDED_CAPACITY_EPIC_SUMMARY_CACHE[excluded_capacity_epic_summary_cache_key(normalized, context=context, configuration=configuration, **segment_kwargs)] = {**meta, 'timestamp': time.time()}
                     summaries_by_normalized[normalized] = meta
             else:
                 summaries_by_normalized.update(fetched)
@@ -6129,6 +6214,41 @@ def fetch_cached_excluded_capacity_epic_summaries(epic_keys, context=None, roles
         summaries = {key: {**summary, 'allocationClass': classes[str(key).strip().upper()]}
                      for key, summary in summaries.items()}
     return summaries
+
+
+def stats_source_lineage_scope(entries):
+    """``(LineageRoles, cache segment)`` when the stats source carries lineage (D-L5), else None (unchanged reads)."""
+    if entries is None or not stats_lineage_links_enabled():
+        return None
+    roles = _stats_lineage.LineageRoles.from_entries(entries)
+    return (roles, _lineage_cache_segment(entries)) if roles is not None else None
+
+
+def stats_source_lineage(issue, roles, level):
+    """Compact lineage of one stats-source item from its own links, the ambiguous marker, or None.
+
+    ``planning`` for a leaf (Legacy Story <-> DELIVERY Epic), ``parent`` for its parent (Legacy Epic <-> DELIVERY
+    Initiative).  A Legacy item related to several DELIVERY items gets ``{state: 'ambiguous', headKeys}``, the
+    Lead Times convention: nothing merges.
+    """
+    side = _lineage_issue_side(issue, roles)
+    if side not in (_stats_lineage.LEGACY, _stats_lineage.DELIVERY):
+        return None
+    group = _stats_lineage.issue_lineage_group(issue, level=level, side=side, roles=roles)
+    if group is None:
+        return None
+    if group['state'] == _stats_lineage.STATE_AMBIGUOUS:
+        return {'state': _stats_lineage.STATE_AMBIGUOUS, 'headKeys': list(group['head_keys'])}
+    return _stats_lineage.compact_lineage(group, surface='stats')
+
+
+def stats_source_lineage_meta(issues_payload, overlap_skipped):
+    """``meta.lineage`` of the stats source; counts are leaf-level (valid = distinct heads, ambiguous = items)."""
+    leaves = [item['fields'].get('lineage') for item in issues_payload if item['fields'].get('lineage')]
+    return {'computed': True, 'leafComputed': True,
+            'valid': len({leaf['headKey'] for leaf in leaves if leaf.get('headKey')}),
+            'ambiguous': sum(1 for leaf in leaves if leaf.get('state') == _stats_lineage.STATE_AMBIGUOUS),
+            'incomplete': 0, 'overlapSkipped': overlap_skipped, 'counterpartPages': 0}
 
 
 def _record_excluded_capacity_timing(timings_ms, key, started):
@@ -6190,7 +6310,12 @@ def _excluded_capacity_stats_source_cache_key(context, sprint_ids, team_ids, jql
     return parts
 
 
-def fetch_excluded_capacity_stats_source(sprint_ids, context=None, team_ids=None, refresh=False, timings_ms=None, roles=None, department=None):
+def fetch_excluded_capacity_stats_source(sprint_ids, context=None, team_ids=None, refresh=False, timings_ms=None, roles=None, department=None, lineage=None):
+    """Planning leaves of the Sprints with their parent metadata.
+
+    ``lineage`` (``stats_source_lineage_scope``) adds ``issuetype``/``issuelinks`` to the same searches and reduces
+    them to ``fields.lineage``/``fields.epicLineage``; no extra Jira call.
+    """
     cache_generation = get_jira_issue_cache_generation()
     field_started = time.perf_counter()
     if roles is not None:
@@ -6226,6 +6351,8 @@ def fetch_excluded_capacity_stats_source(sprint_ids, context=None, team_ids=None
         epic_link_field_id,
         team_field_id,
     )
+    if lineage is not None:
+        fields_list += [field for field in LINEAGE_COHORT_FIELDS if field not in fields_list]
 
     cache_enabled = context is not None and jira_home_partitioned_process_cache_enabled(context)
     cache_key = _excluded_capacity_stats_source_cache_key(
@@ -6288,7 +6415,9 @@ def fetch_excluded_capacity_stats_source(sprint_ids, context=None, team_ids=None
             epic_keys.append(epic_key)
 
     epic_summary_started = time.perf_counter()
-    epic_summary_by_key = fetch_cached_excluded_capacity_epic_summaries(epic_keys, context=context, roles=roles, allocation_types=_allocation.department_allocation_types(department))
+    epic_summary_by_key = fetch_cached_excluded_capacity_epic_summaries(
+        epic_keys, context=context, roles=roles, allocation_types=_allocation.department_allocation_types(department),
+        **({'lineage': lineage, 'refresh': refresh} if lineage is not None else {}))
     _record_excluded_capacity_timing(timings_ms, 'epic_summaries', epic_summary_started)
 
     build_payload_started = time.perf_counter()
@@ -6300,6 +6429,15 @@ def fetch_excluded_capacity_stats_source(sprint_ids, context=None, team_ids=None
         classifications = allocation_stamps(issues_payload, epic_summary_by_key, roles, _allocation.department_allocation_types(department))
         for item in issues_payload:
             item['fields']['projectClassification'] = classifications.get(item['key'], 'none')
+    if lineage is not None:
+        for issue, item in zip(collected_issues, issues_payload):
+            leaf = stats_source_lineage(issue, lineage[0], 'planning')
+            parent = (epic_summary_by_key.get(item['fields']['epicKey']) or {}).get('lineage') \
+                if item['fields']['epicKey'] else None
+            if leaf:
+                item['fields']['lineage'] = leaf
+            if parent:
+                item['fields']['epicLineage'] = copy.deepcopy(parent)
 
     result = {
         'issues': issues_payload,
@@ -6311,6 +6449,9 @@ def fetch_excluded_capacity_stats_source(sprint_ids, context=None, team_ids=None
             'issueLimit': EXCLUDED_CAPACITY_STATS_MAX_ISSUES
         }
     }
+    if lineage is not None:
+        overlap = _stats_lineage.group_lineages(collected_issues, level='planning', roles=lineage[0])['overlap_skipped']
+        result['meta']['lineage'] = stats_source_lineage_meta(issues_payload, overlap)
     _record_excluded_capacity_timing(timings_ms, 'build_payload', build_payload_started)
 
     if cache_enabled:
@@ -6395,6 +6536,7 @@ def get_excluded_capacity_stats_source():
             if department_error is not None:
                 return department_error
         timings_ms = {}
+        lineage = stats_source_lineage_scope(groups[0][0].entries) if groups else None
         if groups is None:
             stats_payload, error_response = fetch_excluded_capacity_stats_source(
                 sprint_ids,
@@ -6405,7 +6547,7 @@ def get_excluded_capacity_stats_source():
             )
         else:
             stats_payload, error_response = None, None
-            all_cached = True
+            all_cached, overlap = True, 0
             for work_request, group_ids in groups:
                 group_timings = {}
                 part, error_response = fetch_excluded_capacity_stats_source(
@@ -6413,9 +6555,11 @@ def get_excluded_capacity_stats_source():
                     team_ids=(team_ids or normalize_team_ids(department.get('teamIds') or []))
                     if not work_request.roles.is_legacy else team_ids, refresh=refresh,
                     timings_ms=group_timings, roles=work_request.roles,
-                    department=department if not work_request.roles.is_legacy else None)
+                    department=department if not work_request.roles.is_legacy else None,
+                    **({'lineage': lineage} if lineage is not None else {}))
                 if error_response is not None:
                     break
+                overlap += (part['meta'].get('lineage') or {}).get('overlapSkipped', 0)
                 all_cached = all_cached and 'cache' in group_timings
                 for name, value in group_timings.items():
                     timings_ms[name] = timings_ms.get(name, 0) + value
@@ -6429,6 +6573,9 @@ def get_excluded_capacity_stats_source():
                 meta['queryPages'] = meta.get('queryPages', 0) + extra.get('queryPages', 0)
             if not all_cached:
                 timings_ms.pop('cache', None)
+            if lineage is not None and error_response is None and stats_payload is not None:
+                # Heads are counted once across the merged eras (a pair split across configurations).
+                stats_payload['meta']['lineage'] = stats_source_lineage_meta(stats_payload['issues'], overlap)
         if error_response is not None:
             return jsonify({
                 'error': 'Failed to fetch excluded-capacity stats source',
@@ -6605,7 +6752,7 @@ def get_burnout_stats():
         return jsonify(payload), status
 
 
-def _cohort_range_fetch(mode, parsed, segments, team_ids, component_names, ad_hoc_epics, auth_context):
+def _cohort_range_fetch(mode, parsed, segments, team_ids, component_names, ad_hoc_epics, auth_context, lineage=None):
     """Run one fetch per configuration segment of a mixed-era range and merge them.
 
     Returns ``(payload, error_response, first_error_code)``; segments whose configuration is incomplete
@@ -6628,11 +6775,12 @@ def _cohort_range_fetch(mode, parsed, segments, team_ids, component_names, ad_ho
         if mode == 'created':
             seg_payload, error_response = fetch_epic_cohort_data(
                 seg_start, seg_end, None, roles.team_field_id, team_ids=team_ids, component_names=component_names,
-                context=auth_context, ad_hoc_capacity_epics=ad_hoc_epics, roles=roles)
+                context=auth_context, ad_hoc_capacity_epics=ad_hoc_epics, roles=roles, lineage=lineage)
         else:
             seg_payload, error_response = fetch_closed_epic_cohort_data(
                 mode, seg_start, seg_end, None, roles.team_field_id, team_ids=team_ids,
-                component_names=component_names, context=auth_context, ad_hoc_capacity_epics=ad_hoc_epics, roles=roles)
+                component_names=component_names, context=auth_context, ad_hoc_capacity_epics=ad_hoc_epics, roles=roles,
+                lineage=lineage)
         if error_response is not None:
             return None, error_response, None
         if merged is None:
@@ -6647,6 +6795,204 @@ def _cohort_range_fetch(mode, parsed, segments, team_ids, component_names, ad_ho
     if unavailable:
         merged['meta']['unavailablePeriods'] = unavailable
     return merged, None, None
+
+
+class CohortLineage:
+    """Request-local lineage state of one Lead Times request (plan EXEC-stats-lineage-migration, D-L2..D-L4).
+
+    ``read`` maps each read parent's key to ``(raw issue, normalized row)``: the raw ``issuelinks`` stay here and
+    never reach the response.  ``enrich_reads`` counts changelog reads so counterparts get the remaining budget.
+    """
+
+    def __init__(self, roles):
+        self.roles = roles
+        self.read = {}
+        self.enrich_reads = [0]
+
+    def collect(self, raw_issues, normalized_rows):
+        by_key = {row['key']: row for row in normalized_rows}
+        for issue in raw_issues:
+            key = str(issue.get('key') or '').strip()
+            if key in by_key:
+                self.read.setdefault(key, (issue, by_key[key]))
+
+
+def cohort_lineage_scope(entries):
+    """``CohortLineage`` for a promoted request with a Legacy and a DELIVERY entry, else None (unchanged reads)."""
+    if entries is None or not stats_lineage_links_enabled():
+        return None
+    roles = _stats_lineage.LineageRoles.from_entries(entries)
+    return CohortLineage(roles) if roles is not None else None
+
+
+def _lineage_issue_side(issue, roles):
+    project = ((issue.get('fields') or {}).get('project') or {}).get('key') or str(issue.get('key') or '').rsplit('-', 1)[0]
+    return roles.side_of(project)
+
+
+def _lineage_aliased(issue, aliases):
+    """``issue`` with link ends of moved counterparts re-keyed to the key Jira returned for their id."""
+    links = (issue.get('fields') or {}).get('issuelinks') or []
+    if not aliases or not links:
+        return issue
+
+    def rekey(link):
+        link = dict(link)
+        for side in ('inwardIssue', 'outwardIssue'):
+            end = link.get(side)
+            if isinstance(end, dict) and end.get('key') in aliases:
+                link[side] = {**end, 'key': aliases[end['key']]}
+        return link
+    return {**issue, 'fields': {**issue['fields'], 'issuelinks': [rekey(link) for link in links]}}
+
+
+def _cohort_lineage_groups(lineage, aliases, row_keys):
+    """``(groups touching a returned row, overlap-skipped count)`` over every parent read so far."""
+    issues = [_lineage_aliased(raw, aliases) for raw, _row in lineage.read.values()]
+    result = _stats_lineage.group_lineages(issues, level='parent', roles=lineage.roles)
+    states = (_stats_lineage.STATE_VALID, _stats_lineage.STATE_AMBIGUOUS, _stats_lineage.STATE_INCOMPLETE)
+    groups = [group for state in states for group in result[state]
+              if any(key in row_keys for key in group['member_keys'])]
+    return groups, result['overlap_skipped']
+
+
+def _read_lineage_counterparts(keys, ids, lineage, search_pages, budget, fields):
+    """Raw counterparts for ``keys`` by bounded ``key in`` batches (MRT031), matched to their links by Jira id.
+
+    A Jira, transport or scope failure leaves the batch's keys unread, which marks their groups incomplete;
+    only ``AuthError`` propagates (the route's 401).  A ``400`` batch (an unreadable or deleted key) is retried
+    once per request as two halves.
+    """
+    projects = sorted(lineage.roles.projects(_stats_lineage.LEGACY) | lineage.roles.projects(_stats_lineage.DELIVERY))
+    project_clause = ', '.join(f'"{_escape_jql_literal(project)}"' for project in projects)
+
+    def pair(batch, _since):
+        keys_clause = ','.join(f'"{_escape_jql_literal(key)}"' for key in batch)
+        return {'read': f'key in ({keys_clause}) AND project in ({project_clause})'}
+
+    try:
+        queue = [list(batch) for batch in epic_cohort_closed.key_batches(keys, pair, fields)]
+    except epic_cohort_closed.EpicCohortScopeError:
+        return {}
+    found = []
+    while queue and budget['pages'] < LINEAGE_MAX_PAGES:
+        batch = queue.pop(0)
+        budget['pages'] += 1
+        try:
+            rows, _stop = search_pages(pair(batch, None)['read'], stop_when=lambda _rows: True)
+        except epic_cohort_closed.EpicCohortSearchError as exc:
+            if getattr(exc.response, 'status_code', None) == 400 and not budget['bisected'] and len(batch) > 1:
+                budget['bisected'] = True
+                middle = len(batch) // 2
+                queue[0:0] = [batch[:middle], batch[middle:]]
+            continue
+        except AuthError:
+            raise
+        except Exception:  # timeout, connection error, open circuit: these keys stay unread
+            continue
+        found.extend(rows)
+    stub_by_id = {str(ids[key]): key for key in keys if ids.get(key)}
+    matched = {}
+    for issue in found:
+        stub_key = stub_by_id.get(str(issue.get('id') or ''))
+        if stub_key is not None:
+            matched[stub_key] = issue
+    return matched
+
+
+def _cohort_lineage_shape(group, lineage, row_keys):
+    """Cohort ``lineage`` object of a valid group whose members were all read, else None."""
+    if any(key not in lineage.read for key in group['member_keys']):
+        return None
+    rows = {key: {**lineage.read[key][1], 'inFetchedSet': key in row_keys} for key in group['member_keys']}
+    if any(is_terminal_epic_status(row.get('status')) and not row.get('terminalDate') for row in rows.values()):
+        return None  # a closed member without its terminal date (enrichment capped or failed) cannot be placed
+    summary = _stats_lineage.lineage_summary(group, rows, today=date.today(), period_of=assign_to_period)
+    shape = _stats_lineage.compact_lineage(group, surface='cohort')
+    if summary is None or shape is None:
+        return None
+    head = lineage.read[group['head_key']][1]
+    return {**shape, **summary, 'head': {name: head.get(name) for name in ('summary', 'team', 'assignee', 'jiraStatus')}}
+
+
+def annotate_cohort_lineage(payload, lineage, *, context, team_field_id, ad_hoc_key_set, full_changelog):
+    """Annotate merged Lead Times rows with their lineage (D-L2/D-L3) and set ``meta.lineage``.
+
+    Counterparts outside the fetched set are read with the explicit ``context`` through a cohort pager, at most
+    two hops, ``LINEAGE_MAX_COUNTERPARTS`` keys and ``LINEAGE_MAX_PAGES`` pages; they are never added as rows.
+    Over a cap or after a failed read the affected groups are incomplete and nothing merges.  ``team_field_id``
+    is the request's Team field; Team is one field for every configuration (``ALWAYS_SHARED_FIELD_NAMES``),
+    so it is also each counterpart's.
+    """
+    rows = payload['issues']
+    row_keys = {row['key'] for row in rows}
+    roles = lineage.roles
+    fields = ['summary', 'created', 'status', 'resolutiondate', 'assignee', 'project']
+    if team_field_id and team_field_id not in fields:
+        fields.append(team_field_id)
+    fields.extend(LINEAGE_COHORT_FIELDS)
+    search_pages = _make_cohort_pager(fields, context, [])
+    aliases, requested, budget = {}, set(), {'pages': 0, 'bisected': False, 'keys': 0}
+    for _hop in range(2):
+        groups, _overlap = _cohort_lineage_groups(lineage, aliases, row_keys)
+        wanted = sorted({key for group in groups if group['state'] != _stats_lineage.STATE_AMBIGUOUS
+                         for key in group['unread_keys'] + group['unread_heads']} - requested)
+        requested.update(wanted)
+        ids = {}
+        for raw, _row in lineage.read.values():
+            side = _lineage_issue_side(raw, roles)
+            if side in (_stats_lineage.LEGACY, _stats_lineage.DELIVERY):
+                for end in _stats_lineage.lineage_links(raw, level='parent', side=side, roles=roles):
+                    if end.id != end.key.upper():  # a stub without its Jira id can never be matched
+                        ids.setdefault(end.key, end.id)
+        take = [key for key in wanted if key in ids][:max(0, LINEAGE_MAX_COUNTERPARTS - budget['keys'])]
+        if not take:
+            break
+        budget['keys'] += len(take)
+        matched = _read_lineage_counterparts(take, ids, lineage, search_pages, budget, fields)
+        fresh = {stub: issue for stub, issue in matched.items()
+                 if str(issue.get('key') or '').strip() and str(issue.get('key')).strip() not in lineage.read}
+        if not fresh:
+            continue
+        try:
+            normalized, _truncated = _normalize_cohort_issues(
+                list(fresh.values()), None, team_field_id, ad_hoc_key_set, context, [], today=date.today(),
+                full_changelog=full_changelog,
+                enrich_limit=max(0, int(EPIC_COHORT_ENRICH_MAX_ISSUES) - lineage.enrich_reads[0]),
+                enrich_reads=lineage.enrich_reads)
+        except AuthError:
+            raise
+        except Exception:  # a changelog transport failure leaves these counterparts unread
+            continue
+        lineage.collect(fresh.values(), normalized)
+        for stub, issue in fresh.items():
+            if str(issue.get('key')).strip() != stub:
+                aliases[stub] = str(issue.get('key')).strip()
+
+    groups, overlap = _cohort_lineage_groups(lineage, aliases, row_keys)
+    counts = {'valid': 0, 'ambiguous': 0, 'incomplete': 0}
+    by_key = {row['key']: row for row in rows}
+    for group in groups:
+        if group['state'] == _stats_lineage.STATE_AMBIGUOUS:
+            counts['ambiguous'] += 1
+            # Operator 2026-12-01 ("hold back"): the group's Legacy rows carry a marker so the client counts a closed
+            # one as open until one related DELIVERY item is kept; nothing merges.
+            marker = {'state': _stats_lineage.STATE_AMBIGUOUS, 'headKeys': list(group['head_keys'])}
+            for key in group['source_keys']:
+                if key in by_key:
+                    by_key[key]['lineage'] = marker
+            continue
+        shape = (_cohort_lineage_shape(group, lineage, row_keys)
+                 if group['state'] == _stats_lineage.STATE_VALID and group['head_read'] else None)
+        if shape is None:
+            counts['incomplete'] += 1
+            continue
+        counts['valid'] += 1
+        for key in group['member_keys']:
+            if key in by_key:
+                by_key[key]['lineage'] = shape
+    payload['meta']['lineage'] = {'computed': True, 'leafComputed': False, **counts, 'overlapSkipped': overlap,
+                                  'counterpartPages': budget['pages']}
 
 
 def get_epic_cohort_stats():
@@ -6681,6 +7027,10 @@ def get_epic_cohort_stats():
             return work_error
         cache_configuration = segments
     roles = work_request.roles if work_request is not None else None
+    admitted = [work_request] if work_request is not None else [
+        item['request'] for item in segments or () if item['request'] is not None]
+    # Lineage roles come from the entries the request was admitted with (no further snapshot read).
+    lineage = cohort_lineage_scope(admitted[0].entries if admitted else None)
     if segments is not None:
         scoped_projects = sorted({key for item in segments if item['request'] is not None
                                   for key in item['request'].roles.project_keys})
@@ -6708,7 +7058,7 @@ def get_epic_cohort_stats():
     try:
         if segments is not None:
             cohort_payload, error_response, unavailable_code = _cohort_range_fetch(
-                mode, parsed, segments, team_ids, component_names, ad_hoc_epics, auth_context)
+                mode, parsed, segments, team_ids, component_names, ad_hoc_epics, auth_context, lineage=lineage)
             if unavailable_code is not None:
                 return work_error_json(WorkConfigError(unavailable_code))
         elif mode == 'created':
@@ -6740,12 +7090,18 @@ def get_epic_cohort_stats():
                 context=auth_context,
                 ad_hoc_capacity_epics=ad_hoc_epics,
                 roles=roles,
+                lineage=lineage,
             )
         if error_response is not None:
             return jsonify({
                 'error': 'Failed to fetch epic cohort stats',
                 'details': error_response.text
             }), error_response.status_code
+        if lineage is not None and cohort_payload is not None:
+            # After the segments merge, so a pair split across configurations is one lineage.
+            annotate_cohort_lineage(cohort_payload, lineage, context=auth_context,
+                                    team_field_id=admitted[0].roles.team_field_id,
+                                    ad_hoc_key_set=set(ad_hoc_epics), full_changelog=mode != 'created')
     except epic_cohort_closed.EpicCohortScopeError:
         return jsonify({'error': 'Component scope too large for Lead Times'}), 400
     except WorkConfigError as error:

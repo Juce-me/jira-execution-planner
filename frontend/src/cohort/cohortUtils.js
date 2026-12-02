@@ -213,7 +213,13 @@ export function filterCohortIssues(issues, filters = {}) {
         if (issueKey && excludedKeys.has(issueKey)) {
             return false;
         }
-        if (projectFilter !== 'all' && String(issue?.projectKey || '') !== projectFilter) {
+        // A collapsed lineage row (statsLineage.js) is hidden when any member is excluded and matches any member's project.
+        const memberKeys = Array.isArray(issue?.lineage?.memberKeys) ? issue.lineage.memberKeys : [];
+        if (memberKeys.some((key) => excludedKeys.has(key))) {
+            return false;
+        }
+        const projects = Array.isArray(issue?.memberProjectKeys) ? issue.memberProjectKeys : [String(issue?.projectKey || '')];
+        if (projectFilter !== 'all' && !projects.includes(projectFilter)) {
             return false;
         }
         if (excludeAdHoc && String(issue?.capacityType || '') === 'ad_hoc') {
@@ -241,11 +247,15 @@ export function aggregateCohortSummary(issues) {
         open: 0,
         inProgress: 0,
         awaitingValidation: 0,
-        resolvedWithDate: 0
+        resolvedWithDate: 0,
+        lineages: 0,
+        heldBack: 0
     };
     source.forEach((issue) => {
         const status = normalizeCohortStatus(issue?.status);
         summary[status] += 1;
+        if (issue?.lineage?.headKey) summary.lineages += 1;
+        if (issue?.lineage?.state === 'ambiguous') summary.heldBack += 1;
         const jiraStatus = normalizeCohortJiraStatus(issue?.jiraStatus || issue?.status);
         if (jiraStatus === 'in progress') {
             summary.inProgress += 1;
@@ -263,8 +273,10 @@ export function aggregateCohortSummary(issues) {
 export function deriveProjectOptions(issues) {
     const source = Array.isArray(issues) ? issues : [];
     const map = new Map();
-    source.forEach((issue) => {
-        const key = String(issue?.projectKey || '').trim();
+    // Lineage members count before the collapse, so a Legacy project stays selectable for its DELIVERY-headed rows.
+    const keys = source.flatMap((issue) => [issue?.projectKey, ...(Array.isArray(issue?.lineage?.members) ? issue.lineage.members.map((item) => item?.projectKey) : [])]);
+    keys.forEach((value) => {
+        const key = String(value || '').trim();
         if (!key || map.has(key)) return;
         map.set(key, { value: key, label: key });
     });
@@ -468,6 +480,9 @@ export function buildCohortGridModel(issues, options = {}) {
     };
 }
 
+// A collapsed lineage row's Legacy sources, for its `· from …` text; nothing for any other row.
+const lineageSources = (issue) => (Array.isArray(issue?.lineage?.sourceKeys) ? { lineageSourceKeys: issue.lineage.sourceKeys } : {});
+
 export function buildOpenEpicsBars(issues, options = {}) {
     const source = Array.isArray(issues) ? issues : [];
     const groupBy = options.groupBy === 'month' ? 'month' : 'quarter';
@@ -499,7 +514,8 @@ export function buildOpenEpicsBars(issues, options = {}) {
                 projectKey: issue?.projectKey || '',
                 teamName: issue?.team?.name || 'Unknown Team',
                 assigneeName: issue?.assignee?.name || 'Unassigned',
-                daysOpen
+                daysOpen,
+                ...lineageSources(issue)
             };
         })
         .sort((a, b) => b.daysOpen - a.daysOpen);
@@ -532,7 +548,8 @@ export function buildCompletedEpicsBars(issues, options = {}) {
             projectKey: issue?.projectKey || '',
             teamName: issue?.team?.name || 'Unknown Team',
             assigneeName: issue?.assignee?.name || 'Unassigned',
-            daysOpen: Math.max(0, Number(issue?.leadTimeDays || 0))
+            daysOpen: Math.max(0, Number(issue?.leadTimeDays || 0)),
+            ...lineageSources(issue)
         }))
         .sort((a, b) => b.daysOpen - a.daysOpen);
     return limit ? rows.slice(0, limit) : rows;

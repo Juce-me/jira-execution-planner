@@ -27,6 +27,9 @@ class SharedCapacityConfigRouteTests(unittest.TestCase):
         environment = self._db_env()
         environment.start()
         self.addCleanup(environment.stop)
+        site_patch = patch.object(jira_server, 'JIRA_URL', 'https://one.example.test')
+        site_patch.start()
+        self.addCleanup(site_patch.stop)
         with self.factory() as session:
             workspace = {'cloud_id': 'cloud-one', 'site_url': 'https://one.example.test'}
             actor = seed_db_actor(session, workspace=workspace, account_identity='admin', roles=('admin',))
@@ -207,7 +210,8 @@ class SharedCapacityConfigRouteTests(unittest.TestCase):
             self.assertEqual(saved.status_code, 200, saved.get_data(as_text=True))
             first = self.client.get('/api/capacity/config')
             peer = self.peer_client.get('/api/capacity/config')
-            isolated = self.isolated_client.get('/api/capacity/config')
+            with patch.object(jira_server, 'JIRA_URL', 'https://two.example.test'):
+                isolated = self.isolated_client.get('/api/capacity/config')
         expected_keys = {'project', 'fieldId', 'fieldName', 'configRevision', 'source', 'requiresResolution', 'mutationEnabled'}
         self.assertEqual(set(first.get_json()), expected_keys)
         self.assertEqual(peer.get_json(), first.get_json())

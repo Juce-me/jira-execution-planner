@@ -138,7 +138,9 @@ function validSchemaChanges(changes, kinds) {
                 && (column.order === undefined || validRevision(column.order))
                 && (column.after === undefined || column.after === null || idList([column.after], 1));
         }
-        if (change.action === 'layout') return hasExactKeys(change, ['action', 'rowKind', 'order', 'hidden'])
+        if (change.action === 'layout') return (hasExactKeys(change, ['action', 'rowKind', 'order', 'hidden'])
+            || hasExactKeys(change, ['action', 'rowKind', 'order', 'hidden', 'widths']) && change.widths && typeof change.widths === 'object' && !Array.isArray(change.widths)
+                && Object.entries(change.widths).every(([id, width]) => idList([id], 254) && Number.isInteger(width) && width >= 80 && width <= 720))
             && kinds.includes(change.rowKind) && idList(change.order, 254) && idList(change.hidden, 254);
         if (change.action === 'reorder') return hasExactKeys(change, ['action', 'rowKind', 'columnIds'])
             && kinds.includes(change.rowKind) && idList(change.columnIds, 240);

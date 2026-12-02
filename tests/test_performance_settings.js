@@ -98,8 +98,14 @@ test('loads list is limited to the selected week, with a revision divider and a 
     assert.equal(html.match(/performance-phase-bar/g).length, 2);
 });
 
-test('weekly view asks for one scope, or says there is nothing to split yet', () => {
-    assert.match(render({ weekly: { scopeType: null, mixedScopes: true, weeks: [] }, samples: [] }), /Choose one Scope/);
+test('weekly view splits mixed Scopes into one series each, or says there is nothing to split yet', () => {
+    const html = render({ weekly: { scopeType: null, mixedScopes: true, weeks: [], splits: [
+        { scopeType: 'allocation', weeks: [week('2026-10-19')] },
+        { scopeType: 'component', weeks: [] },
+    ] }, samples: [] });
+    assert.match(html, /<h3>DELIVERY \(allocation\)<\/h3>/);
+    assert.match(html, /<h3>Legacy \(component\)<\/h3>/);
+    assert.match(html, /No complete Board loads with a phase breakdown/);
     assert.match(render({ weekly: { scopeType: null, mixedScopes: false, weeks: [] }, samples: [] }), /No complete Board loads with a phase breakdown/);
     assert.match(render({ weekly: undefined, samples: [] }), /No complete Board loads with a phase breakdown/);
 });

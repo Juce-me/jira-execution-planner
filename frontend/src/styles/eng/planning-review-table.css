@@ -275,3 +275,9 @@
 /* Assignee and Delivery Owner cells: the shared person mark (#336) beside the name, inside the cell's existing height. */
 .planning-review-person { display: flex; align-items: center; gap: 0.35rem; min-width: 0; }
 .planning-review-person .task-assignee-icon { flex: none; }
+
+/* Column width drag: a strip along the top of the header's right edge. The boundary + hit area starts 4px down, so the
+   strip never covers the + that inserts a column at the same boundary; touch-action keeps a finger drag from scrolling. */
+.planning-review-table thead th .planning-review-resize { position: absolute; top: 0; right: 0; width: 8px; height: 6px; cursor: col-resize; touch-action: none; z-index: 2; }
+.planning-review-table thead th .planning-review-resize:hover { background: linear-gradient(var(--accent), var(--accent)) center top / 100% 2px no-repeat; }
+.planning-review-table .planning-review-sized { overflow: hidden; text-overflow: ellipsis; }

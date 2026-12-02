@@ -22,9 +22,20 @@ export function applyReviewSchemaChanges(columns, changes) {
     return result;
 }
 
+// A stored layout carries widths only when some column is sized, as the server stores it.
+export function layoutEntry({ order, hidden, widths = {} }) {
+    return { order: [...order], hidden: [...hidden], ...(Object.keys(widths).length ? { widths: { ...widths } } : {}) };
+}
+
+// Key order is not meaningful in a stored width map, so compare the entries as sets.
+export function sameWidths(saved = {}, sent = {}) {
+    const entries = widths => Object.entries(widths || {}).sort(([a], [b]) => a.localeCompare(b));
+    return JSON.stringify(entries(saved)) === JSON.stringify(entries(sent));
+}
+
 export function applyReviewLayoutChanges(layouts = {}, changes = []) {
     const result = { ...layouts };
-    for (const change of changes) if (change.action === 'layout') result[change.rowKind] = { order: [...change.order], hidden: [...change.hidden] };
+    for (const change of changes) if (change.action === 'layout') result[change.rowKind] = layoutEntry(change);
     return result;
 }
 
@@ -127,7 +138,7 @@ export function createPlanningSprintReviewController({ backendUrl = '', fetchSch
         for (const change of operation.schemaChanges) {
             if (change.action === 'layout') {
                 const layout = data.layouts?.[change.rowKind];
-                if (JSON.stringify(layout?.order) !== JSON.stringify(change.order) || JSON.stringify(layout?.hidden) !== JSON.stringify(change.hidden)) return false;
+                if (JSON.stringify(layout?.order) !== JSON.stringify(change.order) || JSON.stringify(layout?.hidden) !== JSON.stringify(change.hidden) || !sameWidths(layout?.widths, change.widths)) return false;
             } else if (change.action === 'reorder') {
                 const order = data.columns.filter(column => column.rowKind === change.rowKind && change.columnIds.includes(column.id)).sort((a, b) => a.order - b.order).map(column => column.id);
                 const finalOrder = expected.filter(column => column.rowKind === change.rowKind && change.columnIds.includes(column.id)).sort((a, b) => a.order - b.order).map(column => column.id);
@@ -315,7 +326,7 @@ export function createPlanningSprintReviewController({ backendUrl = '', fetchSch
         const columnAction = state.schemaChanges.some(change => change.action !== 'layout');
         // A first layout save in an inheriting Sprint sends the displayed view's other kinds too; never stored in schemaChanges.
         const injected = layoutKinds.size > 0 && state.savedViewRevision === 0 && state.savedInheritedFrom !== null
-            ? REVIEW_ROLES.filter(rowKind => !layoutKinds.has(rowKind) && state.savedLayouts?.[rowKind]).map(rowKind => ({ action: 'layout', rowKind, order: [...(state.savedLayouts[rowKind].order || [])], hidden: [...(state.savedLayouts[rowKind].hidden || [])] }))
+            ? REVIEW_ROLES.filter(rowKind => !layoutKinds.has(rowKind) && state.savedLayouts?.[rowKind]).map(rowKind => ({ action: 'layout', rowKind, ...layoutEntry({ order: state.savedLayouts[rowKind].order || [], hidden: state.savedLayouts[rowKind].hidden || [], widths: state.savedLayouts[rowKind].widths }) }))
             : [];
         const reviewPayload = { groupId: state.groupId, baseSchemaRevision: state.schemaRevision, baseViewRevision: state.savedViewRevision, schemaChanges: [...state.schemaChanges, ...injected].map(change => toNativeChange(state.workModel, change)), cellChanges: changes.map(({ issueId, rowKind, columnId, value, baseRevision }) => ({ issueId, rowKind: toNativeKind(state.workModel, rowKind), columnId, value, baseRevision })) };
         const inclusionSnapshot = shared() ? { ...inclusion.snapshot(), initializePlan: !state.plan.exists } : null;
@@ -344,7 +355,7 @@ export function createPlanningSprintReviewController({ backendUrl = '', fetchSch
             }
             const layoutConfirmed = state.schemaChanges.filter(change => change.action === 'layout').every(change => {
                 const saved = data.layouts?.[change.rowKind];
-                return JSON.stringify(saved?.order) === JSON.stringify(change.order) && JSON.stringify(saved?.hidden) === JSON.stringify(change.hidden);
+                return JSON.stringify(saved?.order) === JSON.stringify(change.order) && JSON.stringify(saved?.hidden) === JSON.stringify(change.hidden) && sameWidths(saved?.widths, change.widths);
             });
             if (!layoutConfirmed) {
                 emit({ unconfirmed: true, error: 'The server did not confirm your column layout. Your draft is preserved. Refresh and reapply before saving again.' });

@@ -141,6 +141,18 @@ class SprintReviewTests(ReviewFixture, unittest.TestCase):
                 view = result['viewRevision']
                 self.assertEqual(result['layouts'][kind], {'order': ['status', 'accepted', 'storyPoints'], 'hidden': ['accepted']})
 
+    def test_layout_stores_column_widths_and_rejects_out_of_range_ones(self):
+        revision = self.add()['schemaRevision']
+        order = [self.column['id'], 'status', 'storyPoints']
+        widths = {self.column['id']: 240, 'status': 120}
+        result = self.save(schemas=[{'action': 'layout', 'rowKind': 'story', 'order': order, 'hidden': [], 'widths': widths}],
+                           base=revision, view=0)
+        self.assertEqual(result['layouts']['story'], {'order': order, 'hidden': [], 'widths': widths})
+        for invalid in ({self.column['id']: 79}, {'status': 721}, {'status': 120.0}, {'status': True}, {'unknown': 120}):
+            with self.subTest(invalid=invalid), self.assertRaises(review.ReviewError):
+                self.save(schemas=[{'action': 'layout', 'rowKind': 'story', 'order': order, 'hidden': [], 'widths': invalid}],
+                          view=result['viewRevision'])
+
     def test_layout_shared_between_users_and_revision_conflicts(self):
         self.add()
         layout = {'action': 'layout', 'rowKind': 'story', 'order': [self.column['id'], 'status', 'storyPoints'], 'hidden': ['assignee','components','project','capacity']}

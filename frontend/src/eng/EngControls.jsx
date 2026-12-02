@@ -244,7 +244,7 @@ export function SprintControl({
                                         onMouseMove={() => setSprintActiveOptionIndex(optionIndex)}
                                         onClick={() => commitSprintSelectorOption(option, boardScopeControl)}
                                     >
-                                        <span>{option.kind === 'sprint' || (option.kind === 'quarter' && state) ? `${marker} ${option.label}` : option.label}</span>
+                                        <span title={option.label}>{option.kind === 'sprint' || (option.kind === 'quarter' && state) ? `${marker} ${option.label}` : option.label}</span>
                                     </button>
                                 );
                             })
@@ -453,7 +453,7 @@ export function TeamControl({
                                     checked={team.id === 'all' ? isAllTeamsSelected : selectedTeamSet.has(team.id)}
                                     onChange={() => toggleTeamSelection(team.id)}
                                 />
-                                <span>{team.name}</span>
+                                <span title={team.name}>{team.name}</span>
                             </label>
                         ))}
                     </div>

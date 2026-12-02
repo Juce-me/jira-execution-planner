@@ -264,6 +264,8 @@ class LoadPerformanceTests(unittest.TestCase):
         self.assertTrue(mixed['mixedScopes'])
         self.assertEqual([], mixed['weeks'])
         self.assertIsNone(mixed['scopeType'])
+        self.assertEqual(['all_work', 'component'], [split['scopeType'] for split in mixed['splits']])
+        self.assertEqual([1, 1], [len(split['weeks']) for split in mixed['splits']])
 
         failed = phased_board(10000, 1000, 7000, 3000, outcome='error', completeness='partial')
         self.save(failed, now=now - timedelta(hours=1))

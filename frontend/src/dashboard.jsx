@@ -6376,7 +6376,6 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                     {selectedView === 'eng' ? (
                                         <>
                                             {renderSprintControl('compact')}
-                                            {renderGroupControl('compact')}
                                             {renderTeamControl('compact')}
                                             {renderEngModeControl()}
                                         </>

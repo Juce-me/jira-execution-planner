@@ -788,6 +788,33 @@ test('Move left and Move right reorder like dragging and stay disabled at the en
     await expect(columnMenu(page, last).getByRole('button', { name: 'Move right', exact: true })).toBeDisabled();
 });
 
+test('dragging a header edge resizes the column into the layout draft, clamped to 80 to 720 px', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 }); await install(page); await page.getByRole('radio', { name: 'Stories', exact: true }).click();
+    const head = page.getByRole('columnheader', { name: 'Priority', exact: true });
+    const grip = head.locator('.planning-review-resize');
+    const before = (await head.boundingBox()).width;
+    const edge = await grip.boundingBox();
+    await page.mouse.move(edge.x + edge.width / 2, edge.y + 2);
+    await page.mouse.down();
+    await page.mouse.move(edge.x + edge.width / 2 + 60, edge.y + 2, { steps: 4 });
+    await page.mouse.up();
+    expect(Math.round((await head.boundingBox()).width)).toBe(Math.round(before + 60));
+    expect(await page.evaluate(() => window.harness.state().dirty)).toBe(true);
+    const layout = () => page.evaluate(() => window.harness.state().schemaChanges.filter(change => change.action === 'layout' && change.rowKind === 'story').at(-1));
+    expect((await layout()).widths).toEqual({ priority: Math.round(before + 60) });
+    const moved = await grip.boundingBox();
+    await page.mouse.move(moved.x + moved.width / 2, moved.y + 2);
+    await page.mouse.down();
+    await page.mouse.move(moved.x - 600, moved.y + 2, { steps: 4 });
+    await page.mouse.up();
+    expect(Math.round((await head.boundingBox()).width)).toBe(80);
+    expect((await layout()).widths).toEqual({ priority: 80 });
+    await page.getByRole('button', { name: 'Save plan', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Save plan', exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => window.harness.state().dirty)).toBe(false);
+    await expect(head).toHaveAttribute('style', /width: 80px/);
+});
+
 test('Hide column hides an optional column, marks the draft and reports it', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 }); await install(page); await page.getByRole('radio', { name: 'Stories', exact: true }).click();
     await showHiddenColumn(page, 'Component');

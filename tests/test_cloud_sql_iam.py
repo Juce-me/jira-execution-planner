@@ -165,7 +165,7 @@ class CloudSqlIamConfigTests(unittest.TestCase):
 
     def test_requirements_pin_google_auth_and_retain_psycopg(self):
         requirements = (ROOT / "requirements.txt").read_text(encoding="utf8").splitlines()
-        self.assertIn("google-auth==2.56.2", requirements)
+        self.assertIn("google-auth==2.63.2", requirements)
         self.assertIn("psycopg[binary]==3.2.13", requirements)
 
 

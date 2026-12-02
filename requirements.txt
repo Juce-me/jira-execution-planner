@@ -5,7 +5,7 @@ python-dotenv==1.2.4
 openpyxl==3.1.5
 urllib3==2.8.0
 werkzeug==3.1.9
-SQLAlchemy==2.0.44
+SQLAlchemy==2.0.58
 alembic==1.14.0
 psycopg[binary]==3.2.13
 google-auth==2.63.2

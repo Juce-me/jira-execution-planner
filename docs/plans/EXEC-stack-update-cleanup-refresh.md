@@ -1,6 +1,6 @@
 # Stack Update, Clean-up And Refresh Plan
 
-> **Status:** Proposed, awaiting operator approval. Nothing below is executed. Facts verified on 2026-12-02 against base `origin/main` commit `5bd06447` (this plan sits on top of it as one docs commit); re-verify versions, end-of-life dates and the pin locations before each layer. Validated on 2026-12-02 by three independent read-only reviews (facts, rule compliance, execution safety); their accepted findings are folded in.
+> **Status:** Proposed, awaiting operator approval. Nothing below is executed. Facts verified on 2026-12-02 against base `origin/main` commit `912d261e` (merge of #361, the Statistics lineage fix; re-checked on that base: none of the pin, guard, workflow or lockfile files changed, and `AGENTS.md` only gained the Node 20 `make verify` sentence on its line 92; this plan sits on top of it as one docs commit); re-verify versions, end-of-life dates and the pin locations before each layer. Validated on 2026-12-02 by three independent read-only reviews (facts, rule compliance, execution safety); their accepted findings are folded in.
 
 **Goal:** Bring the toolchain and dependencies current in reviewable layers (patch/minor, approved majors, runtimes, clean-up) without changing application behavior.
 

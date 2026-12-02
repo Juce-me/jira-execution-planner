@@ -970,6 +970,28 @@ class StatsSourceLineageTests(StatsSourceLineageBase):
         self.assertEqual(len(summary_calls(search)), 2)
         self.assertEqual(self.by_key(refreshed['data'])['LEG-1']['epicLineage']['headKey'], 'DLV-I1')
 
+    def test_failed_parent_read_is_not_cached_and_is_counted_incomplete(self):
+        class FailsFirstSummaryRead(Recorder):
+            failed = False
+
+            def __call__(self, payload, *args, **kwargs):
+                if payload['jql'].startswith('key in (') and not self.failed:
+                    self.failed = True
+                    self.calls.append((payload, kwargs))
+                    return jira_response(500, {})
+                return super().__call__(payload, *args, **kwargs)
+
+        search = FailsFirstSummaryRead((r'Sprint in \(11\)', STATS_LEGACY_ROWS), (r'cf\[26\] in \(22\)', STATS_DELIVERY_ROWS),
+                                       (r'^key in \("LEG-E', STATS_LEGACY_EPICS), (r'^key in \("DLV-I', DELIVERY_EPICS))
+        first = self.source(search, sprint_ids=('11',))
+        self.assertNotIn('epicLineage', self.by_key(first['data'])['LEG-1'])
+        self.assertGreaterEqual(first['data']['meta']['lineage']['incomplete'], 1, 'an unread parent is incomplete, not standalone')
+        jira_server.EXCLUDED_CAPACITY_STATS_SOURCE_CACHE.clear()  # only the parent-summary cache may remember the failure
+        second = self.source(search, sprint_ids=('11',))
+        self.assertEqual(self.by_key(second['data'])['LEG-1']['epicLineage']['headKey'], 'DLV-I1',
+                         'the failed read is retried on the next request instead of cached as standalone for an hour')
+        self.assertEqual(second['data']['meta']['lineage']['incomplete'], 0)
+
     def test_stats_source_no_extra_jira_calls(self):
         with_links = stats_search()
         self.source(with_links)

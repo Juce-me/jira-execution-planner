@@ -316,6 +316,29 @@ test('collapseRangeLineages keeps one member per head key (ids differ per side),
     assert.equal(lineageModule.collapseRangeLineages(plain, () => 0), plain, 'no lineage: the same array');
 });
 
+test('collapseRangeLineages keeps a Done Legacy member Done when the head is Killed, Incomplete or Postponed', () => {
+    ['Killed', 'Incomplete', 'Postponed'].forEach((headStatus) => {
+        const legacy = statsTask('LEG-1', { lineage: leaf('DLV-1,LEG-1', headStatus), status: 'Done' });
+        const head = statsTask('DLV-1', { lineage: leaf('DLV-1,LEG-1', headStatus), status: headStatus });
+        const rank = { 'LEG-1': 0, 'DLV-1': 1 };
+        const fromLegacy = lineageModule.collapseRangeLineages([legacy, head], task => rank[task.key]);
+        assert.deepEqual(fromLegacy.map(task => [task.key, task.fields.status.name]), [['LEG-1', 'Done']], `${headStatus} head, Legacy picked`);
+        const fromHead = lineageModule.collapseRangeLineages([legacy, head], task => (task.key === 'DLV-1' ? 0 : 1));
+        assert.deepEqual(fromHead.map(task => [task.key, task.fields.status.name]), [['DLV-1', 'Done']], `${headStatus} head, head picked`);
+    });
+    const open = statsTask('LEG-1', { lineage: leaf('DLV-1,LEG-1', 'Killed'), status: 'In Progress' });
+    const killed = statsTask('DLV-1', { lineage: leaf('DLV-1,LEG-1', 'Killed'), status: 'Killed' });
+    assert.equal(lineageModule.collapseRangeLineages([open, killed], () => 0)[0].fields.status.name, 'Killed', 'no Done Legacy member: the head status');
+});
+
+test('countsOncePerBucket dedupes on the Sprint bucket alone, whatever the members\' parents are', () => {
+    const legacy = statsTask('LEG-1', { lineage: leaf('DLV-1,LEG-1') });
+    const head = statsTask('DLV-1', { lineage: leaf('DLV-1,LEG-1,LEG-5') });
+    const counts = lineageModule.countsOncePerBucket([legacy, head], () => ['S::7']);
+    assert.equal(counts(legacy, 'S::7'), false);
+    assert.equal(counts(head, 'S::7'), true);
+});
+
 test('countsOncePerBucket counts two members of one lineage in one bucket once, as the head', () => {
     const legacy = statsTask('LEG-1', { lineage: leaf('DLV-1,LEG-1') });
     const head = statsTask('DLV-1', { lineage: leaf('DLV-1,LEG-1,LEG-5') });

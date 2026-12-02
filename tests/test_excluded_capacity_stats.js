@@ -843,6 +843,31 @@ test('lineage same-Sprint pair lands in one parent-group Sprint bucket and count
     assert.deepEqual(share.series.map(item => [item.seriesId, item.points[0].totalPoints]), [['team-dlv', 5], ['team-leg', 0]]);
 });
 
+test('lineage same-Sprint pair counts once even when the parents are not linked', async () => {
+    const { buildExcludedCapacityTimeSeries, buildEpicTeamCrossShareLineSeries } = await loadModule();
+    const { legacy, head } = lineageFixture({ legacySprint: 201, headSprint: 201 });
+    delete legacy.fields.epicLineage;
+    delete head.fields.epicLineage;
+    const trend = buildExcludedCapacityTimeSeries([legacy, head], [LINEAGE_SPRINTS[1]], {});
+    assert.deepEqual(trend.map(row => [row.teamId, row.totalPoints]), [['team-dlv', 5], ['team-leg', 0]], 'the pair is 5 SP, not 10');
+    const share = buildEpicTeamCrossShareLineSeries([legacy, head], [LINEAGE_SPRINTS[1]], {});
+    assert.deepEqual(share.series.map(item => [item.seriesId, item.points[0].totalPoints]), [['team-dlv', 5], ['team-leg', 0]]);
+});
+
+test('lineage Team Cross Share never shows cross points of a Team that has no counted total', async () => {
+    const { buildEpicTeamCrossShareLineSeries } = await loadModule();
+    const { legacy, head } = lineageFixture({ legacySprint: 201, headSprint: 201 });
+    head.fields.epicKey = '';
+    delete legacy.fields.epicLineage;
+    delete head.fields.epicLineage;
+    const share = buildEpicTeamCrossShareLineSeries([legacy, head], [LINEAGE_SPRINTS[1]], {});
+    share.series.forEach(item => {
+        const point = item.points[0];
+        assert.ok(point.excludedPoints <= point.totalPoints, `${item.seriesId}: cross ${point.excludedPoints} within total ${point.totalPoints}`);
+        assert.ok(point.percent <= 1);
+    });
+});
+
 test('lineage parent grouping joins Legacy and DELIVERY siblings of one Initiative in a Sprint', async () => {
     const { classifyEpicTeamMode, buildEpicTeamModeOverall } = await loadModule();
     const sprint = LINEAGE_SPRINTS[1];

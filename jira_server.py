@@ -6195,16 +6195,21 @@ def fetch_cached_excluded_capacity_epic_summaries(epic_keys, context=None, roles
                 fetched[key]['allocation'] = _allocation.allocation_value(ef.get(allocation_field))
             if lineage is not None:
                 fetched[key]['lineage'] = stats_source_lineage(epic, lineage[0], 'parent')  # never the raw links
+        # With lineage, a parent the read did not return (a failed batch is logged and skipped) is neither cached nor
+        # taken for a standalone item: it is retried on the next request and counted incomplete.
         unread = {'summary': '', 'projectTrack': None, 'status': None, 'assignee': None,
-                  **({'allocation': None} if allocation_field else {}), **({'lineage': None} if lineage else {})}
+                  **({'allocation': None} if allocation_field else {}), **({'lineage': None, 'lineageUnread': True} if lineage else {})}
         with _cache_lock:
             if get_jira_issue_cache_generation() == cache_generation:
                 for normalized in batch:
                     meta = fetched.get(normalized) or dict(unread)
-                    EXCLUDED_CAPACITY_EPIC_SUMMARY_CACHE[excluded_capacity_epic_summary_cache_key(normalized, context=context, configuration=configuration, **segment_kwargs)] = {**meta, 'timestamp': time.time()}
+                    if not (lineage is not None and normalized not in fetched):
+                        EXCLUDED_CAPACITY_EPIC_SUMMARY_CACHE[excluded_capacity_epic_summary_cache_key(normalized, context=context, configuration=configuration, **segment_kwargs)] = {**meta, 'timestamp': time.time()}
                     summaries_by_normalized[normalized] = meta
             else:
                 summaries_by_normalized.update(fetched)
+                if lineage is not None:
+                    summaries_by_normalized.update({normalized: dict(unread) for normalized in batch if normalized not in fetched})
 
     summaries = {original_by_normalized[normalized]: summaries_by_normalized.get(
         normalized, {'summary': '', 'projectTrack': None, 'status': None, 'assignee': None})
@@ -6242,13 +6247,16 @@ def stats_source_lineage(issue, roles, level):
     return _stats_lineage.compact_lineage(group, surface='stats')
 
 
-def stats_source_lineage_meta(issues_payload, overlap_skipped):
-    """``meta.lineage`` of the stats source; counts are leaf-level (valid = distinct heads, ambiguous = items)."""
+def stats_source_lineage_meta(issues_payload, overlap_skipped, incomplete=0):
+    """``meta.lineage`` of the stats source; counts are leaf-level (valid = distinct heads, ambiguous = items).
+
+    ``incomplete`` counts the distinct parents whose read failed (their lineage is unknown, not absent).
+    """
     leaves = [item['fields'].get('lineage') for item in issues_payload if item['fields'].get('lineage')]
     return {'computed': True, 'leafComputed': True,
             'valid': len({leaf['headKey'] for leaf in leaves if leaf.get('headKey')}),
             'ambiguous': sum(1 for leaf in leaves if leaf.get('state') == _stats_lineage.STATE_AMBIGUOUS),
-            'incomplete': 0, 'overlapSkipped': overlap_skipped, 'counterpartPages': 0}
+            'incomplete': incomplete, 'overlapSkipped': overlap_skipped, 'counterpartPages': 0}
 
 
 def _record_excluded_capacity_timing(timings_ms, key, started):
@@ -6449,12 +6457,15 @@ def fetch_excluded_capacity_stats_source(sprint_ids, context=None, team_ids=None
             'issueLimit': EXCLUDED_CAPACITY_STATS_MAX_ISSUES
         }
     }
+    unread_parents = set()
     if lineage is not None:
         overlap = _stats_lineage.group_lineages(collected_issues, level='planning', roles=lineage[0])['overlap_skipped']
-        result['meta']['lineage'] = stats_source_lineage_meta(issues_payload, overlap)
+        unread_parents = {item['fields']['epicKey'] for item in issues_payload if item['fields']['epicKey']
+                          and (epic_summary_by_key.get(item['fields']['epicKey']) or {}).get('lineageUnread')}
+        result['meta']['lineage'] = stats_source_lineage_meta(issues_payload, overlap, len(unread_parents))
     _record_excluded_capacity_timing(timings_ms, 'build_payload', build_payload_started)
 
-    if cache_enabled:
+    if cache_enabled and not unread_parents:  # a result with an unread parent is never held, so the next request retries
         cache_store_started = time.perf_counter()
         with _cache_lock:
             if get_jira_issue_cache_generation() == cache_generation:
@@ -6547,7 +6558,7 @@ def get_excluded_capacity_stats_source():
             )
         else:
             stats_payload, error_response = None, None
-            all_cached, overlap = True, 0
+            all_cached, overlap, unread_total = True, 0, 0
             for work_request, group_ids in groups:
                 group_timings = {}
                 part, error_response = fetch_excluded_capacity_stats_source(
@@ -6560,6 +6571,7 @@ def get_excluded_capacity_stats_source():
                 if error_response is not None:
                     break
                 overlap += (part['meta'].get('lineage') or {}).get('overlapSkipped', 0)
+                unread_total += (part['meta'].get('lineage') or {}).get('incomplete', 0)
                 all_cached = all_cached and 'cache' in group_timings
                 for name, value in group_timings.items():
                     timings_ms[name] = timings_ms.get(name, 0) + value
@@ -6575,7 +6587,7 @@ def get_excluded_capacity_stats_source():
                 timings_ms.pop('cache', None)
             if lineage is not None and error_response is None and stats_payload is not None:
                 # Heads are counted once across the merged eras (a pair split across configurations).
-                stats_payload['meta']['lineage'] = stats_source_lineage_meta(stats_payload['issues'], overlap)
+                stats_payload['meta']['lineage'] = stats_source_lineage_meta(stats_payload['issues'], overlap, unread_total)
         if error_response is not None:
             return jsonify({
                 'error': 'Failed to fetch excluded-capacity stats source',

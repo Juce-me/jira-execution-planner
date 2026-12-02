@@ -122,14 +122,25 @@ export function collapseRangeLineages(tasks, rankOf) {
         const current = picks.get(headKey);
         if (!current || rank < current.rank || (rank === current.rank && isHead && !current.isHead)) picks.set(headKey, { task, rank, isHead });
     });
+    // D-L3 rule 3 (as Lead Times): a Killed, Incomplete or Postponed head with a loaded Done Legacy member is Done.
+    const legacyDone = new Set();
+    source.forEach((task) => {
+        const lineage = validStatsLineage(task?.fields?.lineage);
+        if (lineage && upperKey(task?.key) !== upperKey(lineage.headKey) && normalizeCohortStatus(task?.fields?.status?.name) === 'done') legacyDone.add(upperKey(lineage.headKey));
+    });
+    const countedStatus = (lineage) => {
+        const head = normalizeCohortStatus(lineage.headStatus);
+        return legacyDone.has(upperKey(lineage.headKey)) && (head === 'killed' || head === 'incomplete' || head === 'postponed') ? 'Done' : lineage.headStatus;
+    };
     const out = [];
     source.forEach((task) => {
         const lineage = validStatsLineage(task?.fields?.lineage);
         if (!lineage) { out.push(task); return; }
         const pick = picks.get(upperKey(lineage.headKey));
         if (!pick || pick.task !== task) return;
-        out.push(pick.isHead || !lineage.headStatus ? task
-            : { ...task, fields: { ...task.fields, status: { ...(task.fields.status || {}), name: lineage.headStatus } } });
+        const status = countedStatus(lineage);
+        const unchanged = !status || (pick.isHead && status === lineage.headStatus);
+        out.push(unchanged ? task : { ...task, fields: { ...task.fields, status: { ...(task.fields.status || {}), name: status } } });
     });
     return out;
 }

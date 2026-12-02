@@ -83,10 +83,10 @@ function taskMatchesSprint(task, sprint) {
 const sprintKeyFor = sprint => normalizeId(sprint?.id) || String(sprint?.name || '').trim() || 'unscheduled';
 
 // Legacy <-> DELIVERY lineage (plan EXEC-stats-lineage-migration, D-L5). Per-Sprint views (U1) count each member in its
-// own Sprint and count two members of one lineage in the same `parentGroupKey::sprint` bucket once; range-once views
+// own Sprint and count two members of one lineage in the same Sprint once, whatever their parents; range-once views
 // (U2) count one member per range, placed by the earliest selected Sprint it is in. Excluded and Ad Hoc membership
 // stays each leaf's own parent key. Without lineage fields every task counts as before.
-const lineageBucketKey = (task, sprint) => `${parentGroupKey(task, epicKeyFor(task))}::${sprintKeyFor(sprint)}`;
+const lineageBucketKey = (task, sprint) => sprintKeyFor(sprint);
 function sprintBucketCounter(tasks, sprints) {
     return countsOncePerBucket(tasks, task => sprints.filter(sprint => taskMatchesSprint(task, sprint)).map(sprint => lineageBucketKey(task, sprint)));
 }
@@ -583,7 +583,7 @@ function buildEpicTeamModeBuckets(tasks, options = {}) {
     const sprintBuckets = selectedSprints.length ? selectedSprints : [{ id: 'all', name: 'All selected sprints' }];
     const byEpic = new Map();
     const matchingSprintsFor = task => sprintBuckets.filter(sprint => !selectedSprints.length || taskMatchesSprint(task, sprint));
-    const counts = countsOncePerBucket(tasks, task => matchingSprintsFor(task).map(sprint => lineageBucketKey(task, sprint)));
+    const counts = options.counts || countsOncePerBucket(tasks, task => matchingSprintsFor(task).map(sprint => lineageBucketKey(task, sprint)));
     (tasks || []).forEach(task => {
         const epicKey = parentGroupKey(task, epicKeyFor(task));
         const team = teamFor(task);
@@ -591,7 +591,7 @@ function buildEpicTeamModeBuckets(tasks, options = {}) {
         matchingSprintsFor(task).forEach(sprint => {
             const sprintKey = sprintKeyFor(sprint);
             const key = `${epicKey}::${sprintKey}`;
-            if (!counts(task, key)) return;
+            if (!counts(task, sprintKey)) return;
             const entry = byEpic.get(key) || {
                 key,
                 epicKey,
@@ -740,7 +740,8 @@ export function buildEpicTeamCrossShareLineSeries(tasks, sprints, options = {}) 
 
     const crossByTeamSprint = new Map();
     const scopedTasks = (tasks || []).filter(task => epicKeyFor(task) !== 'NO_EPIC');
-    buildEpicTeamModeBuckets(scopedTasks, { sprints: selectedSprints }).forEach(bucket => {
+    // The same counter as the totals: the pair's counted member is one, so cross points never exceed the Team's total.
+    buildEpicTeamModeBuckets(scopedTasks, { sprints: selectedSprints, counts }).forEach(bucket => {
         if (bucket.teamPoints.size <= 1) return;
         bucket.teamPoints.forEach((points, teamId) => {
             const key = `${teamId}::${bucket.sprintId}`;

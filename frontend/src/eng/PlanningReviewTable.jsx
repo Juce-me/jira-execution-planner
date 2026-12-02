@@ -285,7 +285,7 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
         let width = startWidth;
         handle.setPointerCapture?.(event.pointerId);
         const move = moveEvent => {
-            width = Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, startWidth + moveEvent.clientX - startX));
+            width = Math.round(Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, startWidth + moveEvent.clientX - startX)));
             setResizing({ id: column.id, width });
         };
         const end = () => {
@@ -293,11 +293,17 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
             handle.removeEventListener('pointerup', end);
             handle.removeEventListener('pointercancel', end);
             setResizing(null);
-            if (width !== startWidth) updateLayout(movableIds(), [...hidden], { ...widths, [column.id]: width });
+            if (width !== startWidth && updateLayout(movableIds(), [...hidden], { ...widths, [column.id]: width })) trackedAction('column_resized');
         };
         handle.addEventListener('pointermove', move);
         handle.addEventListener('pointerup', end);
         handle.addEventListener('pointercancel', end);
+    };
+    // Double-click clears this column's saved width, so it falls back to its natural size.
+    const resetWidth = column => {
+        if (!editable || !widths[column.id]) return;
+        const { [column.id]: removed, ...rest } = widths;
+        if (updateLayout(movableIds(), [...hidden], rest)) trackedAction('column_resized');
     };
     const setColumnVisible = (columnId, visible, afterId = null) => {
         const next = new Set(hidden);
@@ -365,7 +371,7 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
             {addContent}
         </ReviewColumnPopover>;
         return <thead><tr><th className="planning-review-selection planning-review-text" aria-label="Select">{corner}</th>{columns.map(column => {
-        const resizer = !['key', 'summary'].includes(column.id) && editable && <span className="planning-review-resize" aria-hidden="true" onPointerDown={event => startResize(column, event)} />;
+        const resizer = !['key', 'summary'].includes(column.id) && editable && <span className="planning-review-resize" aria-hidden="true" onPointerDown={event => startResize(column, event)} onDoubleClick={() => resetWidth(column)} />;
         // The grip sits in a right-hand gutter outside the content box, so headings, values and totals share their alignment edge.
         const grip = !['key', 'summary'].includes(column.id) && <button type="button" className="planning-review-drag" tabIndex={docked ? -1 : undefined} aria-hidden={docked ? true : undefined} draggable={editable} disabled={!editable} aria-label={`Move ${columnName(column, labels)} column`} title="Drag to move column"
             onDragStart={event => { draggedColumn.current = column.id; setDragging(true); event.dataTransfer.setData('text/plain', column.id); event.dataTransfer.effectAllowed = 'move'; }} onDragEnd={() => { draggedColumn.current = null; setDropColumn(null); setDragging(false); }}

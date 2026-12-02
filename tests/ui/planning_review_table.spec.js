@@ -794,18 +794,18 @@ test('dragging a header edge resizes the column into the layout draft, clamped t
     const grip = head.locator('.planning-review-resize');
     const before = (await head.boundingBox()).width;
     const edge = await grip.boundingBox();
-    await page.mouse.move(edge.x + edge.width / 2, edge.y + 2);
+    await page.mouse.move(edge.x + edge.width / 2, edge.y + 24);
     await page.mouse.down();
-    await page.mouse.move(edge.x + edge.width / 2 + 60, edge.y + 2, { steps: 4 });
+    await page.mouse.move(edge.x + edge.width / 2 + 60, edge.y + 24, { steps: 4 });
     await page.mouse.up();
     expect(Math.round((await head.boundingBox()).width)).toBe(Math.round(before + 60));
     expect(await page.evaluate(() => window.harness.state().dirty)).toBe(true);
     const layout = () => page.evaluate(() => window.harness.state().schemaChanges.filter(change => change.action === 'layout' && change.rowKind === 'story').at(-1));
     expect((await layout()).widths).toEqual({ priority: Math.round(before + 60) });
     const moved = await grip.boundingBox();
-    await page.mouse.move(moved.x + moved.width / 2, moved.y + 2);
+    await page.mouse.move(moved.x + moved.width / 2, moved.y + 24);
     await page.mouse.down();
-    await page.mouse.move(moved.x - 600, moved.y + 2, { steps: 4 });
+    await page.mouse.move(moved.x - 600, moved.y + 24, { steps: 4 });
     await page.mouse.up();
     expect(Math.round((await head.boundingBox()).width)).toBe(80);
     expect((await layout()).widths).toEqual({ priority: 80 });
@@ -813,6 +813,52 @@ test('dragging a header edge resizes the column into the layout draft, clamped t
     await expect(page.getByRole('button', { name: 'Save plan', exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => window.harness.state().dirty)).toBe(false);
     await expect(head).toHaveAttribute('style', /width: 80px/);
+    expect(await page.evaluate(() => window.harness.actions())).toContain('column_resized');
+});
+
+test('double-clicking the resize handle clears that column width and keeps the others', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 }); await install(page); await page.getByRole('radio', { name: 'Stories', exact: true }).click();
+    const widthsOf = () => page.evaluate(() => window.harness.state().schemaChanges.filter(change => change.action === 'layout' && change.rowKind === 'story').at(-1)?.widths);
+    const resize = async (name, dx) => {
+        const edge = await page.getByRole('columnheader', { name, exact: true }).locator('.planning-review-resize').boundingBox();
+        const x = edge.x + edge.width / 2, y = edge.y + 24;
+        await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx, y, { steps: 3 }); await page.mouse.up();
+    };
+    await resize('Priority', 40); await resize('Status', 30);
+    const head = page.getByRole('columnheader', { name: 'Priority', exact: true });
+    const natural = (await head.boundingBox()).width;
+    expect(Object.keys(await widthsOf()).sort()).toEqual(['priority', 'status']);
+    await head.locator('.planning-review-resize').dblclick({ position: { x: 2, y: 3 } });
+    expect(Object.keys(await widthsOf())).toEqual(['status']);
+    expect((await head.boundingBox()).width).toBeLessThan(natural);
+    await expect(head).not.toHaveAttribute('style', /width/);
+    expect(await page.evaluate(() => window.harness.actions())).toContain('column_resized');
+});
+
+test('the resize handle spans the whole header edge, shows on header hover, and yields only to the + dot at its top', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 }); await install(page); await page.getByRole('radio', { name: 'Stories', exact: true }).click();
+    const head = page.getByRole('columnheader', { name: 'Priority', exact: true });
+    const grip = head.locator('.planning-review-resize');
+    const cell = await head.boundingBox(), edge = await grip.boundingBox();
+    expect(Math.abs(edge.height - cell.height)).toBeLessThanOrEqual(1);
+    expect(Math.round(edge.x + edge.width)).toBe(Math.round(cell.x + cell.width));
+    expect(await grip.evaluate(node => getComputedStyle(node).cursor)).toBe('col-resize');
+    await page.mouse.move(cell.x + cell.width - 1, cell.y + cell.height / 2, { steps: 2 });
+    await expect(page.locator('.planning-review-boundary-hit')).toBeVisible();
+    const hitAt = y => page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.planning-review-boundary-hit'), { x: cell.x + cell.width - 1, y });
+    const resizeAt = y => page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.planning-review-resize'), { x: cell.x + cell.width - 1, y });
+    expect(await hitAt(cell.y - 4)).toBe(true); expect(await hitAt(cell.y + 4)).toBe(true);
+    for (const offset of [12, 20, 26, cell.height - 3]) { expect(await hitAt(cell.y + offset), `+ at ${offset}`).toBe(false); expect(await resizeAt(cell.y + offset), `resize at ${offset}`).toBe(true); }
+});
+
+test('a fractional pointer drag stores an integer width the server accepts', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 }); await install(page); await page.getByRole('radio', { name: 'Stories', exact: true }).click();
+    const head = page.getByRole('columnheader', { name: 'Priority', exact: true });
+    const edge = await head.locator('.planning-review-resize').boundingBox();
+    const x = edge.x + edge.width / 2, y = edge.y + 24;
+    await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 40.5, y, { steps: 3 }); await page.mouse.up();
+    const widths = await page.evaluate(() => window.harness.state().schemaChanges.filter(change => change.action === 'layout' && change.rowKind === 'story').at(-1).widths);
+    expect(Number.isInteger(widths.priority)).toBe(true);
 });
 
 test('Hide column hides an optional column, marks the draft and reports it', async ({ page }) => {
@@ -1292,13 +1338,13 @@ for (const mode of ['Epics', 'Stories']) test(`a boundary + appears within 5px o
         await moveToBoundary(page, boundary, 3);
         await expect(overlay(page), note).toBeVisible();
         const hit = await overlayHit(page).boundingBox();
-        expect(Math.abs(hit.width - 16), note).toBeLessThan(0.5); expect(Math.abs(hit.height - 24), note).toBeLessThan(0.5);
+        expect(Math.abs(hit.width - 16), note).toBeLessThan(0.5); expect(Math.abs(hit.height - 16), note).toBeLessThan(0.5);
         expect(Math.abs(hit.x + hit.width / 2 - boundary.right), note).toBeLessThan(1);
         // The glyph itself sits inside the dot, which sits inside the hit area.
         const glyph = await overlayHit(page).evaluate(node => { const dot = node.querySelector('.planning-review-boundary-dot'), range = document.createRange(); range.selectNodeContents(dot); const text = range.getBoundingClientRect(), box = dot.getBoundingClientRect(); return { text: dot.textContent, inside: text.left >= box.left - 0.5 && text.right <= box.right + 0.5 && text.top >= box.top - 2 && text.bottom <= box.bottom + 2, aria: dot.getAttribute('aria-hidden') }; });
         expect(glyph, note).toEqual({ text: '+', inside: true, aria: 'true' });
         for (const side of [-4, 4]) {
-            const hitTarget = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.planning-review-boundary-hit'), { x: boundary.right + side, y: boundary.top + 16 });
+            const hitTarget = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.planning-review-boundary-hit'), { x: boundary.right + side, y: boundary.top + 2 });
             expect(hitTarget, `${note} ${side}`).toBe(true);
         }
         // The left cell marks itself and gives up its chevron while the + owns the edge.
@@ -1391,7 +1437,7 @@ test('the boundary + works on the docked header', async ({ page }) => {
     const target = (await liveBoundaries(page)).find(item => item.id === 'priority');
     await moveToBoundary(page, target, 2); await expect(overlay(page)).toBeVisible();
     const hit = await overlayHit(page).boundingBox();
-    expect(Math.abs(hit.y + 12 - (target.top + 16))).toBeLessThan(1);
+    expect(Math.abs(hit.y + 8 - target.top)).toBeLessThan(1);
     await overlayHit(page).click();
     const popup = addDialog(page); await expect(popup).toBeVisible();
     expect(await popup.evaluate(node => { const r = node.getBoundingClientRect(); return node.contains(document.elementFromPoint(r.left + 12, r.top + 12)); })).toBe(true);
@@ -1699,9 +1745,9 @@ test('custom Planning cell hover underlines without moving its field',async({pag
 test('boundary feedback paints only the visible dot without moving the placement hit region',async({page},testInfo)=>{
     await page.setViewportSize({width:2400,height:900});await install(page);await page.getByRole('radio',{name:'Stories',exact:true}).click();
     const target=(await liveBoundaries(page)).find(item=>item.id==='status');
-    await page.mouse.move(target.right+1,target.top+1);await expect(overlay(page)).toBeVisible();
+    await page.mouse.move(target.right+1,target.top+12);await expect(overlay(page)).toBeVisible();
     const hit=overlayHit(page),dot=hit.locator('.planning-review-boundary-dot');
-    expect(await page.evaluate(({x,y})=>Boolean(document.elementFromPoint(x,y)?.closest('.planning-review-boundary-hit')),{x:target.right+1,y:target.top+1})).toBe(false);
+    expect(await page.evaluate(({x,y})=>Boolean(document.elementFromPoint(x,y)?.closest('.planning-review-boundary-hit')),{x:target.right+1,y:target.top+12})).toBe(false);
     const rest={hit:await measure(hit),dot:await measure(dot)};
     await hit.evaluate(node=>{node.__pointerEvents=[];for(const name of ['pointerenter','pointermove'])node.addEventListener(name,event=>node.__pointerEvents.push({x:event.clientX,y:event.clientY,targetInside:node.contains(event.target)}));});
     const hitBox=await hit.boundingBox();await page.mouse.move(hitBox.x+hitBox.width/2,hitBox.y+hitBox.height/2,{steps:2});

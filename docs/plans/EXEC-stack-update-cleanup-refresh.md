@@ -138,7 +138,7 @@ Run on the exact proposed head; record the command and result. Node per the tabl
 
 ### Layer a: patch and minor within current majors (one PR, commits per package group)
 
-Allowed files: `package.json`, `package-lock.json`, `requirements.txt`, and this plan with its status table. Expected behavior: no user-visible change, identical `/api/test` and preflight output, request count unchanged, dist differences limited to what the bumped packages explain.
+Allowed files: `package.json`, `package-lock.json`, `requirements.txt`, `tests/test_cloud_sql_iam.py` (it asserts the exact `google-auth` and `psycopg[binary]` pins; found by the first full gate, which failed two tests there), and this plan with its status table. Expected behavior: no user-visible change, identical `/api/test` and preflight output, request count unchanged, dist differences limited to what the bumped packages explain.
 
 - A1: read each package's release notes for the layer-a rows; record behaviors that touch this repo in this plan. Verify: the plan lists, per package, the note read and the verdict.
 - A1 result (read 2026-12-02 from the upstream release pages; esbuild and React notes verbatim from the changelog and GitHub releases, Playwright 1.60 only as a summary):

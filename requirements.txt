@@ -7,7 +7,7 @@ urllib3==2.8.0
 werkzeug==3.1.9
 SQLAlchemy==2.0.58
 alembic==1.20.1
-psycopg[binary]==3.2.13
+psycopg[binary]==3.3.9
 google-auth==2.63.2
 cryptography==50.0.2
 gunicorn==23.0.0

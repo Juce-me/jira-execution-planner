@@ -205,6 +205,12 @@
             margin-top: 0;
         }
 
+        /* One divider between the Department editor's sections; nested subsections elsewhere are unchanged. */
+        .group-editor > .group-projects-subsection + .group-projects-subsection {
+            border-top: 1px solid var(--border);
+            padding-top: 0.6rem;
+        }
+
         @media (hover: hover) {
             .group-modal-tab:hover:where(:not(:disabled)):where(:not([aria-disabled="true"])) {
                 color: var(--text-primary);

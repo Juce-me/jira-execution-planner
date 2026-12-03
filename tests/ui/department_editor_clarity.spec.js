@@ -163,3 +163,148 @@ test.describe('Department editor fit', () => {
         }
     });
 });
+
+// Task 2 styles. No editor section renders an `is-wrapping` chip until Tasks 4 and 5, so these cases
+// inject chip and section markup into the mounted editor and assert the stylesheet alone; the real
+// chips are asserted in the section tasks.
+const LONG_VALUE = 'Component-'.repeat(12);
+
+async function injectLongChips(page) {
+    await page.evaluate((value) => {
+        const editor = document.querySelector('.group-editor');
+        const list = document.createElement('div');
+        list.className = 'selected-teams-list';
+        list.setAttribute('data-test-wrapping-chips', '');
+        for (let index = 0; index < 2; index += 1) {
+            const chip = document.createElement('span');
+            chip.className = 'selected-team-chip is-wrapping';
+            const name = document.createElement('span');
+            name.className = 'team-name';
+            name.textContent = value;
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'remove-btn';
+            remove.textContent = 'x';
+            chip.append(name, remove);
+            list.append(chip);
+        }
+        editor.append(list);
+    }, LONG_VALUE);
+}
+
+test.describe('Department editor styles', () => {
+    test('wrapping chip wraps a 120-character value inside the editor with the shared radius', async ({ context }) => {
+        expect(LONG_VALUE).toHaveLength(120);
+        for (const viewport of VIEWPORTS) {
+            const page = await context.newPage();
+            await openHarness(page, viewport);
+            await injectLongChips(page);
+            const chips = await page.$$eval('[data-test-wrapping-chips] .selected-team-chip', (nodes) => nodes.map((chip) => {
+                const name = chip.querySelector('.team-name');
+                const editor = chip.closest('.group-editor').getBoundingClientRect();
+                const box = chip.getBoundingClientRect();
+                const style = getComputedStyle(chip);
+                return {
+                    clipped: name.scrollWidth > name.clientWidth,
+                    nameWhiteSpace: getComputedStyle(name).whiteSpace,
+                    nameOverflowWrap: getComputedStyle(name).overflowWrap,
+                    chipWhiteSpace: style.whiteSpace,
+                    chipRight: box.right,
+                    editorRight: editor.right,
+                    nameHeight: name.getBoundingClientRect().height,
+                    radius: style.borderTopLeftRadius,
+                };
+            }));
+            expect(chips).toHaveLength(2);
+            for (const chip of chips) {
+                expect(chip.clipped, 'team-name scrollWidth fits clientWidth').toBe(false);
+                expect(chip.nameWhiteSpace).toBe('normal');
+                expect(chip.nameOverflowWrap).toBe('anywhere');
+                expect(chip.chipWhiteSpace).toBe('normal');
+                expect(chip.chipRight).toBeLessThanOrEqual(chip.editorRight);
+                expect(chip.nameHeight, 'the value wraps onto more than one line').toBeGreaterThan(20);
+                expect(parseFloat(chip.radius), 'rounded rectangle, not a 999px pill').toBeLessThan(20);
+            }
+            const metrics = await paneMetrics(page);
+            expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+            await page.close();
+        }
+    });
+
+    test('plain selected-team-chip keeps the single-line pill', async ({ context }) => {
+        const page = await context.newPage();
+        await openHarness(page, VIEWPORTS[0]);
+        await injectLongChips(page);
+        const plain = await page.evaluate(() => {
+            const chip = document.querySelector('[data-test-wrapping-chips] .selected-team-chip');
+            chip.classList.remove('is-wrapping');
+            const name = chip.querySelector('.team-name');
+            return { nameWhiteSpace: getComputedStyle(name).whiteSpace, radius: getComputedStyle(chip).borderTopLeftRadius };
+        });
+        expect(plain.nameWhiteSpace).toBe('nowrap');
+        expect(plain.radius).toBe('999px');
+        await page.close();
+    });
+
+    test('editor divider separates only sections that are direct children of the editor', async ({ context }) => {
+        const page = await context.newPage();
+        await openHarness(page, VIEWPORTS[0]);
+        const borders = await page.evaluate(() => {
+            const editor = document.querySelector('.group-editor');
+            const make = (name) => {
+                const section = document.createElement('div');
+                section.className = 'group-projects-subsection';
+                section.setAttribute('data-test-section', name);
+                section.textContent = name;
+                return section;
+            };
+            const nestedHost = document.createElement('div');
+            nestedHost.append(make('nested-a'), make('nested-b'));
+            editor.append(make('first'), make('second'), make('third'), nestedHost);
+            const top = (name) => getComputedStyle(document.querySelector(`[data-test-section="${name}"]`)).borderTopWidth;
+            return { first: top('first'), second: top('second'), third: top('third'), nestedB: top('nested-b') };
+        });
+        expect(borders.first).toBe('0px');
+        expect(borders.second).toBe('1px');
+        expect(borders.third).toBe('1px');
+        expect(borders.nestedB, 'a subsection nested in another wrapper is not divided').toBe('0px');
+        await page.close();
+    });
+
+    test('the visibility row drops the 44px minimum only inside the Department editor', async ({ context }) => {
+        for (const viewport of VIEWPORTS) {
+            const page = await context.newPage();
+            await openHarness(page, viewport);
+            const heights = await page.evaluate(() => {
+                const inEditor = document.querySelector('.group-editor .group-visible-control');
+                // The same shared control where it keeps its minimum: a bare page and the Board
+                // composer harness, whose wrapper is a plain `div.group-editor`.
+                const make = (host) => {
+                    const label = document.createElement('label');
+                    label.className = 'group-visible-control';
+                    label.innerHTML = '<input type="checkbox"><span>Shared control</span>';
+                    host.append(label);
+                    return label;
+                };
+                const bare = make(document.body);
+                const divEditor = document.createElement('div');
+                divEditor.className = 'group-editor';
+                document.body.append(divEditor);
+                const boardComposerLike = make(divEditor);
+                return {
+                    inEditorTag: inEditor.closest('.group-editor').tagName,
+                    inEditor: inEditor.getBoundingClientRect().height,
+                    inEditorMin: getComputedStyle(inEditor).minHeight,
+                    bareMin: getComputedStyle(bare).minHeight,
+                    boardComposerLikeMin: getComputedStyle(boardComposerLike).minHeight,
+                };
+            });
+            expect(heights.inEditorTag).toBe('FIELDSET');
+            expect(heights.inEditor).toBeLessThan(44);
+            expect(heights.inEditorMin).toBe('0px');
+            expect(heights.bareMin).toBe('44px');
+            expect(heights.boardComposerLikeMin).toBe('44px');
+            await page.close();
+        }
+    });
+});

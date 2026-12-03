@@ -17,6 +17,11 @@
             white-space: nowrap;
         }
 
+        /* The Department editor's own visibility row drops the 44px minimum; every other consumer keeps it. */
+        fieldset.group-editor .group-visible-control {
+            min-height: 0;
+        }
+
         .group-visible-helper {
             display: block;
             margin-top: 0.1rem;
@@ -256,6 +261,18 @@
 
         .selected-team-chip .team-name {
             white-space: nowrap;
+        }
+
+        /* Long Component, Allocation and Jira key values wrap inside the editor instead of clipping. */
+        .selected-team-chip.is-wrapping {
+            white-space: normal;
+            max-width: 100%;
+            border-radius: var(--radius);
+        }
+
+        .selected-team-chip.is-wrapping .team-name {
+            white-space: normal;
+            overflow-wrap: anywhere;
         }
 
         .selected-team-chip .remove-btn {

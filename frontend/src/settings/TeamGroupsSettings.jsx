@@ -297,9 +297,11 @@ export default function TeamGroupsSettings(props) {
                                                                 }}
                                                                 disabled={groupVisibilitySaving || !hasGroupScope}
                                                             >{isDefault ? '♥' : '♡'}</button>
-                                                            {!hasGroupScope && (
+                                                            {!hasGroupScope ? (
                                                                 <span className="group-modal-meta">Add Teams, Components or Allocation values first</span>
-                                                            )}
+                                                            ) : groupVisibilitySaving ? (
+                                                                <span className="group-modal-meta">Saving your favorite…</span>
+                                                            ) : null}
                                                             </>
                                                         )}
                                                         {isActive && nameConflict && (
@@ -441,7 +443,7 @@ export default function TeamGroupsSettings(props) {
                                                                 const teamName = resolveTeamName(teamId);
                                                                 const isLast = index === activeTeamIds.length - 1;
                                                                 return (
-                                                                    <div key={teamId} className="selected-team-chip">
+                                                                    <div key={teamId} className="selected-team-chip is-wrapping">
                                                                         <span className="team-name">{teamName}</span>
                                                                         {availableTeams.find(team => team.id === teamId)?.sameNameInSprint && <span className="group-modal-meta"> (not in selected Sprint)</span>}
                                                                         <button
@@ -465,17 +467,20 @@ export default function TeamGroupsSettings(props) {
                                                     )}
                                                     {activeTeamIds.length >= MAX_GROUP_TEAMS ? (
                                                         <div className="group-field-helper">{MAX_GROUP_TEAMS} of {MAX_GROUP_TEAMS} Teams selected.</div>
-                                                    ) : availableTeams.length === 0 && !loadingTeams ? (
-                                                        <div className="team-selector-empty">
-                                                            No Teams available. Load tasks first or use Refresh teams above.
-                                                        </div>
                                                     ) : (
+                                                        <>
+                                                        {availableTeams.length === 0 && !loadingTeams && (
+                                                            <div className="team-selector-empty">
+                                                                No Teams available. Load tasks first or use Refresh teams above.
+                                                            </div>
+                                                        )}
                                                         <div className="team-search-wrapper">
                                                             <input
                                                                 data-onboarding-target="configuration-team-add"
                                                                 type="text"
                                                                 className="team-search-input"
                                                                 placeholder="Search teams to add..."
+                                                                disabled={availableTeams.length === 0 && !loadingTeams}
                                                                 value={activeTeamQuery}
                                                                 onChange={(event) => handleTeamSearchChange(activeGroupDraft.id, event.target.value)}
                                                                 onFocus={() => handleTeamSearchFocus(activeGroupDraft.id)}
@@ -523,6 +528,7 @@ export default function TeamGroupsSettings(props) {
                                                                 </div>
                                                             )}
                                                         </div>
+                                                        </>
                                                     )}
                                                 </div>
                                                 <div className="group-projects-subsection" data-first-run-guide-target="components" tabIndex={-1}>

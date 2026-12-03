@@ -288,7 +288,7 @@ test('work-structure API: GET envelope, POST body and structured failures', asyn
 
 test('scoped catalog requests name the stored entry; flat reads stay selector-free', async () => {
     const { fetchBoardStatuses } = await import('../frontend/src/api/boardConfigApi.js');
-    const { searchComponents } = await import('../frontend/src/api/jiraCatalogApi.js');
+    const { searchComponents, searchEpics } = await import('../frontend/src/api/jiraCatalogApi.js');
     const urls = [];
     const original = globalThis.fetch;
     globalThis.fetch = async (url) => { urls.push(String(url)); return new Response(JSON.stringify({ statuses: [], components: [] }), { status: 200 }); };
@@ -297,9 +297,13 @@ test('scoped catalog requests name the stored entry; flat reads stay selector-fr
         await fetchBoardStatuses('http://b', { configurationId: 'delivery', configurationRevision: 4, quarter: '2027Q1' });
         await searchComponents('http://b', { query: 'a' });
         await searchComponents('http://b', { query: 'a', configurationId: 'delivery', configurationRevision: 4 });
+        await searchEpics('http://b', { query: 'a' });
+        await searchEpics('http://b', { query: 'a', configurationId: 'delivery', configurationRevision: 4, quarter: '2027Q1' });
     } finally {
         globalThis.fetch = original;
     }
+    assert.ok(!urls[4].includes('configurationId'));
+    assert.match(urls[5], /configurationId=delivery&configurationRevision=4&quarter=2027Q1/);
     assert.equal(urls[0], 'http://b/api/board-config/statuses');
     assert.equal(urls[1], 'http://b/api/board-config/statuses?configurationId=delivery&configurationRevision=4&quarter=2027Q1');
     assert.ok(!urls[2].includes('configurationId'));

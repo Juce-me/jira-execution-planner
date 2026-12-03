@@ -1318,6 +1318,13 @@ export function useTeamGroupSelectionEffect({
     }, [showGroupManage, groupDraft, activeGroupDraftId, firstRunConfigurationActive, firstRunConfigurationTargetGroupId]);
 }
 
+// A promoted workspace answers epic search with configuration_required unless the request names its configuration.
+const epicSearchScope = (workCatalogScope) => (workCatalogScope?.configurationId ? {
+    configurationId: workCatalogScope.configurationId,
+    configurationRevision: workCatalogScope.configurationRevision,
+    quarter: workCatalogScope.quarter || '',
+} : {});
+
 export function useTeamGroupSearchEffects({
     BACKEND_URL,
     adHocEpicSearchIndex,
@@ -1403,7 +1410,7 @@ export function useTeamGroupSearchEffects({
         const timeoutId = window.setTimeout(async () => {
             setExcludedEpicSearchLoading(true);
             try {
-                const response = await requestEpicSearch(BACKEND_URL, { query, signal: controller.signal });
+                const response = await requestEpicSearch(BACKEND_URL, { query, signal: controller.signal, ...epicSearchScope(workCatalogScope) });
                 if (!response.ok) throw new Error(`Excluded epics search error ${response.status}`);
                 const data = await response.json();
                 setExcludedEpicSearchResults(data.epics || []);
@@ -1423,7 +1430,7 @@ export function useTeamGroupSearchEffects({
             window.clearTimeout(timeoutId);
             controller.abort();
         };
-    }, [showGroupManage, groupManageTab, excludedEpicSearchQuery]);
+    }, [showGroupManage, groupManageTab, excludedEpicSearchQuery, catalogScopeKey(workCatalogScope)]);
 
     useEffect(() => {
         const query = adHocEpicSearchQuery.trim();
@@ -1437,7 +1444,7 @@ export function useTeamGroupSearchEffects({
         const timeoutId = window.setTimeout(async () => {
             setAdHocEpicSearchLoading(true);
             try {
-                const response = await requestEpicSearch(BACKEND_URL, { query, signal: controller.signal });
+                const response = await requestEpicSearch(BACKEND_URL, { query, signal: controller.signal, ...epicSearchScope(workCatalogScope) });
                 if (!response.ok) throw new Error(`Ad Hoc epics search error ${response.status}`);
                 const data = await response.json();
                 setAdHocEpicSearchResults(data.epics || []);
@@ -1457,7 +1464,7 @@ export function useTeamGroupSearchEffects({
             window.clearTimeout(timeoutId);
             controller.abort();
         };
-    }, [showGroupManage, groupManageTab, adHocEpicSearchQuery]);
+    }, [showGroupManage, groupManageTab, adHocEpicSearchQuery, catalogScopeKey(workCatalogScope)]);
 
     React.useEffect(() => {
         const maxIndex = filteredComponentSearchResults.length - 1;

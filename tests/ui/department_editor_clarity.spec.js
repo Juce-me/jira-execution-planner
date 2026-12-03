@@ -457,6 +457,73 @@ test.describe('Department editor sections', () => {
         }
     });
 
+    test('a 120-character Team name wraps inside the editor and keeps its remove button inside the pane', async ({ context }) => {
+        const longName = 'Team-'.repeat(24);
+        expect(longName).toHaveLength(120);
+        const department = fixture.referenceDepartment({ teamIds: [longName, 'team-01'] });
+        const groups = [department, ...fixture.referenceDepartments().slice(1)];
+        for (const viewport of VIEWPORTS) {
+            const page = await context.newPage();
+            await openHarness(page, viewport, {
+                activeGroupDraft: department, filteredGroupDrafts: groups, groupDraft: { groups, defaultGroupId: '' },
+            });
+            const geometry = await page.locator('fieldset.group-editor > .team-selector .selected-team-chip').evaluateAll((chips) => {
+                const editor = chips[0].closest('.group-editor').getBoundingClientRect();
+                return chips.map((chip) => {
+                    const box = chip.getBoundingClientRect();
+                    const remove = chip.querySelector('.remove-btn').getBoundingClientRect();
+                    const name = chip.querySelector('.team-name');
+                    return {
+                        wrapping: chip.classList.contains('is-wrapping'),
+                        inside: box.left >= editor.left && box.right <= editor.right,
+                        removeInside: remove.width > 0 && remove.left >= editor.left && remove.right <= editor.right,
+                        clipped: name.scrollWidth > name.clientWidth,
+                    };
+                });
+            });
+            expect(geometry).toHaveLength(2);
+            geometry.forEach((chip) => expect(chip).toEqual({ wrapping: true, inside: true, removeInside: true, clipped: false }));
+            const metrics = await paneMetrics(page);
+            expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+            await page.close();
+        }
+    });
+
+    test('with an empty Team catalog the search stays visible but disabled beside its notice', async ({ context }) => {
+        const page = await context.newPage();
+        await openHarness(page, VIEWPORTS[1], { availableTeams: [] });
+        const teams = page.locator('fieldset.group-editor > .team-selector');
+        await expect(teams.getByText('No Teams available. Load tasks first or use Refresh teams above.')).toBeVisible();
+        await expect(teams.locator('input.team-search-input')).toBeVisible();
+        await expect(teams.locator('input.team-search-input')).toBeDisabled();
+        await page.close();
+        const ready = await context.newPage();
+        await openHarness(ready, VIEWPORTS[1]);
+        await expect(ready.locator('fieldset.group-editor > .team-selector input.team-search-input')).toBeEnabled();
+        await ready.close();
+    });
+
+    test('while favorite preferences save, each disabled heart shows its reason inside its row', async ({ context }) => {
+        for (const viewport of VIEWPORTS) {
+            const page = await context.newPage();
+            await openHarness(page, viewport, { groupVisibilitySaving: true });
+            const rows = await page.locator('.group-list-item', { has: page.locator('.group-list-star') }).evaluateAll((nodes) => nodes.map((node) => {
+                const reason = node.querySelector(':scope > .group-modal-meta');
+                const rowBox = node.getBoundingClientRect();
+                const box = reason ? reason.getBoundingClientRect() : null;
+                return {
+                    heartDisabled: node.querySelector('.group-list-star').disabled,
+                    text: reason ? reason.textContent : null,
+                    inside: box ? box.left >= rowBox.left && box.right <= rowBox.right && box.bottom <= rowBox.bottom : false,
+                    clipped: reason ? reason.scrollWidth > reason.clientWidth : true,
+                };
+            }));
+            expect(rows.length).toBeGreaterThan(0);
+            rows.forEach((row) => expect(row).toEqual({ heartDisabled: true, text: 'Saving your favorite…', inside: true, clipped: false }));
+            await page.close();
+        }
+    });
+
     test('Sprint-gated and loading states show visible text, never title only, without horizontal scroll', async ({ context }) => {
         for (const viewport of VIEWPORTS) {
             const page = await context.newPage();

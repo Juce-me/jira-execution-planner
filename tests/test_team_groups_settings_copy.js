@@ -43,6 +43,9 @@ function visibleText(markup) {
 
 const count = (haystack, needle) => haystack.split(needle).length - 1;
 
+// Chips are counted above the Components section, which owns the chips after it: Team chips wrap like theirs.
+const teamChipCount = (markup) => count(markup.slice(0, markup.indexOf('data-first-run-guide-target="components"')), 'class="selected-team-chip is-wrapping"');
+
 test('the regrouped sections drop the Advanced disclosure, the Configure board block and the title-only hints', async () => {
     const markup = await render();
     assert.doesNotMatch(markup, /<details/);
@@ -95,7 +98,7 @@ test('the Teams section names its purpose, count, search list and every selected
     assert.ok(text.includes('Teams 8 of 12'));
     assert.ok(text.includes('Teams whose Jira work belongs to this Department. Maximum 12.'));
     assert.ok(text.includes('Search list: 12 Teams, cached 2 minutes ago. Teams already used by another Department are not offered.'));
-    assert.equal(count(markup, 'class="selected-team-chip"'), 8, 'every selected Team shows as a chip');
+    assert.equal(teamChipCount(markup), 8, 'every selected Team shows as a chip');
     assert.equal(count(markup, 'data-first-run-guide-target="teams"'), 1);
     assert.equal(count(markup, 'data-onboarding-target="configuration-team-add"'), 1);
     assert.equal(count(markup, 'data-first-run-guide-allow'), 0, 'the guide allow flag is only set while the first-run guide is active');
@@ -168,7 +171,7 @@ test('exactly 12 Teams replace the search input with the cap sentence and hide n
     assert.ok(text.includes('12 of 12 Teams selected.'));
     assert.doesNotMatch(markup, /placeholder="Search teams to add\.\.\."/);
     assert.equal(count(markup, 'data-onboarding-target="configuration-team-add"'), 0);
-    assert.equal(count(markup, 'class="selected-team-chip"'), 12);
+    assert.equal(teamChipCount(markup), 12);
     assert.ok(!text.includes('Limit reached'));
 });
 

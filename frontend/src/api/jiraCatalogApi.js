@@ -139,10 +139,15 @@ export const searchComponents = (backendUrl, { query, signal, configurationId = 
     });
 };
 
-export const searchEpics = (backendUrl, { query, signal }) => {
+export const searchEpics = (backendUrl, { query, signal, configurationId = '', configurationRevision = null, quarter = '' }) => {
     const params = new URLSearchParams();
     params.set('query', query);
     params.set('limit', '15');
+    if (configurationId) {
+        params.set('configurationId', String(configurationId));
+        params.set('configurationRevision', String(configurationRevision ?? ''));
+        if (quarter) params.set('quarter', String(quarter));
+    }
     return apiFetch(`${backendUrl}/api/epics/search?${params.toString()}`, {
         method: 'GET',
         headers: { 'Content-Type': 'application/json' },

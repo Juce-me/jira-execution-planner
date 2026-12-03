@@ -845,6 +845,8 @@ test('Jira catalog API module owns Jira catalog request endpoint construction', 
     const teamGroupHookSource = readSource(path.join(frontendSrcPath, 'settings', 'useTeamGroupSettings.js'));
     assert.ok(dashboardSource.includes('useTeamGroupSettings'), 'Expected dashboard to call the Team Groups hook that imports the Jira catalog wrappers');
     assert.ok(teamGroupHookSource.includes("from '../api/jiraCatalogApi.js'"), 'Expected the Team Groups hook to import Jira catalog API wrappers');
+    assert.equal(teamGroupHookSource.split('...epicSearchScope(workCatalogScope)').length - 1, 2,
+        'Expected both the Ad Hoc and Excluded epic searches to send the configuration scope a promoted workspace requires');
 });
 
 test('auth API module owns current-user connection endpoint construction', () => {

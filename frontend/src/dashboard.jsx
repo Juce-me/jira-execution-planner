@@ -1105,8 +1105,6 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 setGroupImportText,
                 showGroupImport,
                 setShowGroupImport,
-                showGroupAdvanced,
-                setShowGroupAdvanced,
                 setTeamNameInputs,
                 setTeamSearchQuery,
                 teamSearchOpen,
@@ -1235,6 +1233,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 teamCatalogCanRefresh,
                 activeTeamQuery,
                 activeTeamResultsLimited,
+                activeTeamResultCount,
+                sprintGated,
                 activeTeamAvailabilityKey,
                 activeTeamIndex,
                 getLabelSearchResults,
@@ -1821,7 +1821,6 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 setGroupDraftError('');
                 setGroupImportText('');
                 setShowGroupImport(false);
-                setShowGroupAdvanced(false);
                 setGroupSearchQuery('');
                 setTeamSearchQuery({});
                 setTeamSearchOpen({});
@@ -2324,7 +2323,6 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 setProjectSearchOpen,
                 setProjectSearchQuery,
                 setSettingsSaveError,
-                setShowGroupAdvanced,
                 setShowGroupDiscardConfirm,
                 setShowGroupImport,
                 setShowGroupListMobile,
@@ -4972,12 +4970,12 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 // A confirmed Planning priority edit moves its Story to where a reload would place it, unless an open editor holds the order.
                 if (meta?.reorder && !deferReorder(issueKey)) reorderLanesFor(issueKey);
                 if (meta?.reveal) { if (meta.phase === 'optimistic') noteEditStart(issueKey); else if (meta.phase === 'confirmed') noteConfirmed(issueKey); }
-                invalidateEngIssueFieldSources({ field: fieldName });
+                if (meta?.phase !== 'optimistic' && meta?.phase !== 'rejected') invalidateEngIssueFieldSources({ field: fieldName });
                 applyLocalSubtaskField(issueKey, fieldName, fieldValue, meta?.expected);
             }, [applyLocalSubtaskField, strictBoard, storyReadiness.applyIssueField, deferReorder, reorderLanesFor, noteEditStart, noteConfirmed]);
             const strictBoardMutationProps = strictEngBoardMutationProps({ active: boardScopeRequested, scopeType: strictBoardData.scope?.type, coordinator: strictBoard.mutationCoordinator, refresh: refreshAfterStrictBoardMutation, sourceSurface: statusTransitionSourceSurface, loadLegacy: refreshLegacyBoardTasks, retrySubtasks: retryStorySubtasks });
             const issueFieldEdits = useEngIssueFieldEdits({ backendUrl: BACKEND_URL, issueEditState: issueEditStateRef.current, getContextKey: () => `${authMode}|${jiraUrl}|${authResumeStagedRevision}|${workContextKey}`,
-                onAuthRecoveryRequired: () => trackAppError('auth', 'session_recovery', 'reauth'), onActiveEditorChange: editor => holdEditor('fields', editor?.issueKey), onAction: (workflowAction, editor, result) => trackIssueFieldEditAction(workflowAction, { fieldName: editor.field === 'deliveryOwner' ? 'delivery_owner' : editor.field === 'storyPoints' ? 'story_points' : editor.field, issueKind: editor.issueKind, sourceSurface: editor.sourceSurface, result }), onConfirm: edit => strictBoardMutationProps.onFieldConfirmed(edit, applyLocalEngIssueField) });
+                onAuthRecoveryRequired: () => trackAppError('auth', 'session_recovery', 'reauth'), onActiveEditorChange: editor => holdEditor('fields', editor?.issueKey), onAction: (workflowAction, editor, result) => trackIssueFieldEditAction(workflowAction, { fieldName: editor.field === 'deliveryOwner' ? 'delivery_owner' : editor.field === 'storyPoints' ? 'story_points' : editor.field, issueKind: editor.issueKind, sourceSurface: editor.sourceSurface, result }), onConfirm: edit => strictBoardMutationProps.onFieldConfirmed(edit, applyLocalEngIssueField), onOptimistic: edit => edit.field === 'storyPoints' && edit.sourceSurface === 'planning' && (applyLocalEngIssueField(edit.issueKey, 'customfield_10004', edit.value, { phase: 'optimistic' }), true), onRevert: edit => edit.field === 'storyPoints' && edit.sourceSurface === 'planning' && applyLocalEngIssueField(edit.issueKey, 'customfield_10004', edit.value, { phase: 'rejected' }) });
             const issueFieldEditsEnabled = authMode === 'atlassian_oauth' && statusTransitionEnabled; React.useEffect(() => { issueFieldEdits.contextChanged(); }, [selectedSprint, activeGroupId, statusTransitionSourceSurface, issueFieldEditsEnabled]);
             const engMutationScopeKey = buildMutationScopeKey({ boardScopeType: strictBoardData.scope?.type, boardScopeSprintId: strictBoardData.scope?.sprintId, selectedSprint, activeGroupId, sourceSurface: statusTransitionSourceSurface });
             mutationScopeRef.current = engMutationScopeKey;
@@ -6205,7 +6203,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                             updateCapacityRequest={(issueKey, payload, options) =>
                                 updateCapacity(BACKEND_URL, issueKey, payload, options)}
                             onInteractionChange={value => { if (capacityInteractionRef.current === Boolean(value)) return; capacityInteractionRef.current = Boolean(value); notifyPlanningInteraction(previous => previous + 1); }}
-                            onCapacitySaved={handleCapacitySaved}
+                            onCapacitySaved={handleCapacitySaved} onCapacityPending={handleCapacitySaved} onCapacityRevert={handleCapacitySaved}
                             onAnalyticsAction={trackPlanningCapacityAction}
                             resolveTeamColor={resolveTeamColor}
                             getTeamCapacityMeta={getTeamCapacityMeta}
@@ -6310,8 +6308,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                                 openGroupManage(configurationTourRequested ? 'teams' : preferredSettingsTab);
                                             }}
                                             disabled={groupsLoading}
-                                            title="Manage team groups"
-                                            aria-label="Manage team groups"
+                                            title="Manage Departments"
+                                            aria-label="Manage Departments"
                                             type="button"
                                             data-onboarding-target="settings-launcher"
                                         >
@@ -7334,13 +7332,14 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                 )}
                                 {DEPARTMENT_SETTINGS_TAB_IDS.has(groupManageTab) && (
                                 <DepartmentsSettingsTab
-                                    workModel={workModel}
+                                    entityNames={entityNames}
                                     savedWorkConfigurations={workConfig.baseline}
                                     setGroupDraft={setGroupDraft}
                                     BACKEND_URL={BACKEND_URL}
                                     activeGroupDraft={activeGroupDraft}
                                     activeTeamIndex={activeTeamIndex}
                                     activeTeamQuery={activeTeamQuery}
+                                    activeTeamResultCount={activeTeamResultCount}
                                     activeTeamResultsLimited={activeTeamResultsLimited}
                                     adHocEpicChipLastRef={adHocEpicChipLastRef}
                                     adHocEpicSearchIndex={adHocEpicSearchIndex}
@@ -7415,6 +7414,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                     labelsTabEnabled={labelsTabEnabled}
                                     loadingTeams={loadingTeams}
                                     personalGroupPreferencesEnabled={personalGroupPreferencesEnabled}
+                                    promoted={workBootstrap.promoted || workConfig.promoted}
+                                    bundleLoading={workConfig.active && workConfig.baseline == null && (workConfig.loadState === 'idle' || workConfig.loadState === 'loading')}
                                     removeGroupAdHocCapacityEpic={removeGroupAdHocCapacityEpic}
                                     removeGroupDraft={removeGroupDraft}
                                     removeGroupExcludedCapacityEpic={removeGroupExcludedCapacityEpic}
@@ -7440,12 +7441,11 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                     setLabelSearchIndex={setLabelSearchIndex}
                                     setLabelSearchOpen={setLabelSearchOpen}
                                     setLabelSearchQuery={setLabelSearchQuery}
-                                    setShowGroupAdvanced={setShowGroupAdvanced}
                                     setShowGroupImport={setShowGroupImport}
                                     setShowGroupListMobile={setShowGroupListMobile}
-                                    showGroupAdvanced={showGroupAdvanced}
                                     showGroupImport={showGroupImport}
                                     showGroupListMobile={showGroupListMobile}
+                                    sprintGated={sprintGated}
                                     teamCacheLabel={teamCacheLabel}
                                     teamCatalogCanRefresh={teamCatalogCanRefresh}
                                     teamCatalogReady={teamCatalogReady}

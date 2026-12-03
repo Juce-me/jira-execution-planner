@@ -1216,11 +1216,11 @@ async function expectSingleLauncherTransition(page, moduleId, activate) {
 }
 
 async function completeConfigurationModule(page, inputPath, { screenshot = false } = {}) {
-    const settingsLauncher = page.getByRole('button', { name: 'Manage team groups' });
+    const settingsLauncher = page.getByRole('button', { name: 'Manage Departments' });
     await expectSingleLauncherTransition(page, 'configuration', () => activateLauncher(settingsLauncher, inputPath));
     await expect(page.locator('[data-onboarding-module="configuration"]')).toBeVisible();
     await expect(page.locator('.group-modal > .group-modal-tabs > .group-modal-tab.active')).toHaveText('Departments');
-    await expect(page.getByRole('tab', { name: 'Team groups' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: 'Department setup' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('[data-onboarding-target="configuration-team-add"]')).toBeVisible();
     if (screenshot) await captureSettledOnboardingScreenshot(page, 'context-configuration.png');
     await page.getByRole('button', { name: 'Next' }).click();
@@ -1524,7 +1524,7 @@ test('production contextual module keeps Configuration incomplete across close a
         completedOnboardingModules: ['catch-up'],
     });
 
-    const settingsLauncher = page.getByRole('button', { name: 'Manage team groups' });
+    const settingsLauncher = page.getByRole('button', { name: 'Manage Departments' });
     await expectSingleLauncherTransition(page, 'configuration', () => settingsLauncher.click());
     await expect(page.locator('[data-onboarding-module="configuration"]')).toBeVisible();
     await page.locator('[data-first-run-settings-cancel]').click();
@@ -1567,7 +1567,7 @@ test('production Settings replay waits for reset success before returning to Cat
         deferOnboardingReset: true,
     });
 
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     await expect(page.locator('.group-modal')).toBeVisible();
     await page.getByRole('button', { name: 'Run onboarding again' }).click();
     await expect.poll(() => fieldCalls(calls, '/api/me/onboarding', 'POST').map(call => call.body)).toEqual([
@@ -1590,7 +1590,7 @@ test('production failed Settings replay leaves Settings and completed state unch
         failOnboardingReset: true,
     });
 
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     await expect(page.locator('.group-modal')).toBeVisible();
     await page.getByRole('button', { name: 'Run onboarding again' }).click();
     await expect.poll(() => fieldCalls(calls, '/api/me/onboarding', 'POST').map(call => call.body)).toEqual([
@@ -1749,7 +1749,7 @@ test('production Configuration contextual module defers to dirty Settings state'
     await installProductionOnboardingFixture(page, {
         completedOnboardingModules: ['catch-up'],
     });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     await expect(page.locator('[data-onboarding-module="configuration"]')).toBeVisible();
 
     const departmentName = page.getByRole('textbox', { name: 'Department name' });
@@ -1765,7 +1765,7 @@ test('production Configuration contextual module defers to Settings while it is 
         deferGroupSave: true,
         completedOnboardingModules: ['catch-up'],
     });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     await expect(page.locator('[data-onboarding-module="configuration"]')).toBeVisible();
 
     const departmentName = page.getByRole('textbox', { name: 'Department name' });
@@ -1783,11 +1783,11 @@ test('contextual Configuration routes editable unconfigured workspaces to the re
         completedOnboardingModules: ['catch-up'],
     });
 
-    const settingsLauncher = page.getByRole('button', { name: 'Manage team groups' });
+    const settingsLauncher = page.getByRole('button', { name: 'Manage Departments' });
     await settingsLauncher.click();
     await expect(page.locator('[data-onboarding-module="configuration"]')).toBeVisible();
     await expect(page.locator('.group-modal > .group-modal-tabs > .group-modal-tab.active')).toHaveText('Departments');
-    await expect(page.getByRole('tab', { name: 'Team groups' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: 'Department setup' })).toHaveAttribute('aria-selected', 'true');
     const teamTarget = page.locator('[data-onboarding-target="configuration-team-add"]');
     await expect(teamTarget).toBeVisible();
     await expect(teamTarget).toBeFocused();

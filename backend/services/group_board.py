@@ -116,7 +116,7 @@ def normalize_group_board(raw):
         group would fail the very next read.
       - errors: list[str]. Non-empty means the board is unsavable. Messages
         do not name the owning group - callers (group_config.py) prefix
-        `Group "{name}" ...` the way the rest of that module's messages do.
+        `Department "{name}" ...` the way the rest of that module's messages do.
       - warnings: list[str]. Same naming convention; never blocks a save.
     """
     errors = []

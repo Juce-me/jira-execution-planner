@@ -127,7 +127,7 @@ async function start(page, options) {
 test('a configured old Team ID warns when the selected Sprint has its same-name replacement', async ({ page }) => {
     await start(page, { rekeyedTeam: true });
     await expect.poll(() => page.locator('.sprint-dropdown-toggle').first().textContent()).toContain('2027Q1');
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     const warning = dialog.getByRole('status').filter({ hasText: 'Platform Team: this Team ID was not seen' });
     await expect(warning).toBeVisible();
@@ -178,7 +178,7 @@ test('a held stale revision recovers once and never loops on the configuration r
 test('a Project config Save that bumps the revision admits the Sprint without a page reload', async ({ page }) => {
     const state = await start(page);
     await expect.poll(() => work(state).filter(call => call.params.sprint === '45459').length).toBeGreaterThan(0);
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Admin' }).click();
     await dialog.getByRole('tab', { name: 'Project config' }).click();

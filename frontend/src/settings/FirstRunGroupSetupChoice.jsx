@@ -63,7 +63,7 @@ export default function FirstRunGroupSetupChoice({ groups = [], value, onChange,
             <div className="department-first-run-modal department-first-run-choice">
                 <div className="department-first-run-heading">
                     <div id="first-run-add-department-title" className="department-first-run-title">Add a Department</div>
-                    <div className="department-first-run-subtitle">Choose how to prepare the Department before opening Team Groups.</div>
+                    <div className="department-first-run-subtitle">Choose how to prepare the Department before opening Departments.</div>
                 </div>
                 <label className="department-first-run-choice-option">
                     <input type="radio" name="first-run-setup-mode" checked={value.mode === 'create'} onChange={() => update({ mode: 'create', sourceGroupId: null })} />
@@ -90,7 +90,7 @@ export default function FirstRunGroupSetupChoice({ groups = [], value, onChange,
                 {validation && <div className="group-modal-warning" role="alert" tabIndex={-1} ref={validationRef}>{validation}</div>}
                 <div className="department-first-run-actions">
                     <button className="secondary compact" type="button" onClick={onBack}>Back</button>
-                    <button className="compact" type="button" onClick={submit}>Continue to Team Groups</button>
+                    <button className="compact" type="button" onClick={submit}>Continue to Departments</button>
                 </div>
             </div>
         </div>

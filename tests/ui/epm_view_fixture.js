@@ -329,7 +329,7 @@ async function expectConfigBootstrapHoldsJiraWork(page, paths) {
 }
 
 async function openConnectionsSettings(page) {
-    await page.getByRole('button', { name: /manage team groups/i }).click();
+    await page.getByRole('button', { name: /manage departments/i }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Connections' }).click();
     await dialog.locator('.user-connections-settings').waitFor({ state: 'visible' });

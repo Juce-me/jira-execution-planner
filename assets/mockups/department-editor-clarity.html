@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Department editor regroup - mockup</title>
+<!-- Synthetic data only. Real class names and the repository stylesheet, linked as the quarterly
+     work-structure mockup links it. The three rules in the mockup-only block below are the only
+     styling that does not exist in the repository yet; each names the plan task that ships it. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Crimson+Pro:wght@300;400;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="../../frontend/src/styles/dashboard.css">
+<style>
+/* ---- MOCKUP ONLY: not in the repository yet ---- */
+
+/* Plan Task 2: the wrapping chip modifier on the existing .selected-team-chip. */
+.selected-team-chip.is-wrapping { white-space: normal; max-width: 100%; border-radius: var(--radius); }
+.selected-team-chip.is-wrapping .team-name { white-space: normal; overflow-wrap: anywhere; }
+
+/* Plan Task 2: one editor-scoped divider between sections. */
+.group-editor > .group-projects-subsection + .group-projects-subsection { border-top: 1px solid var(--border); padding-top: 0.6rem; }
+
+/* Plan Task 2: the editor drops the 44px minimum of the shared visibility control. */
+.group-editor .group-visible-control { min-height: 0; }
+
+[hidden] { display: none !important; }
+
+/* Mockup page furniture: the live app mounts the modal in a fixed backdrop; the page shows it inline. */
+body { padding: 1rem; }
+.group-modal { margin: 0 auto; }
+.mock-note { width: min(980px, 94vw); margin: 0.8rem auto 0; font-size: 0.78rem; color: var(--text-secondary); line-height: 1.45; }
+.mock-note code { font-family: 'IBM Plex Mono', monospace; font-size: 0.72rem; }
+/* The disabled Labels reason sits beside the tablist (a sibling, never a child). */
+.mock-tabrow { display: flex; align-items: center; justify-content: space-between; background: #faf8f4; border-bottom: 1px solid var(--border); padding-right: 0.9rem; flex-shrink: 0; }
+.mock-tabrow > .group-modal-tabs { border-bottom: 0; background: none; }
+.mock-list-reason { grid-column: 1 / -1; margin-top: -0.2rem; }
+</style>
+</head>
+<body>
+<div class="group-modal" data-mockup>
+  <div class="group-modal-header">
+    <div class="group-modal-title-wrap">
+      <div>
+        <div class="group-modal-title">Dashboard Settings</div>
+        <div class="group-modal-subtitle">Configure data sources and field mapping so planning metrics are calculated correctly.</div>
+      </div>
+    </div>
+  </div>
+  <div class="group-modal-tabs">
+    <button class="group-modal-tab active" type="button">Departments</button>
+    <button class="group-modal-tab" type="button">EPM</button>
+  </div>
+  <div class="group-modal-content">
+    <div id="department-settings-teams-panel" role="tabpanel">
+      <div class="mock-tabrow">
+        <div class="group-modal-tabs epm-settings-tabs" role="tablist" aria-label="Departments settings sections">
+          <button class="group-modal-tab active" role="tab" aria-selected="true" type="button">Department setup</button>
+          <button class="group-modal-tab" role="tab" aria-selected="false" type="button" disabled>Department labels</button>
+          <button class="group-modal-tab" role="tab" aria-selected="false" type="button">Boards</button>
+        </div>
+        <span class="group-modal-meta">Save a Department first</span>
+      </div>
+
+      <div class="group-modal-body group-modal-split">
+        <fieldset class="group-pane group-pane-left team-catalog-edit-lock">
+          <div class="group-pane-header">
+            <div class="group-pane-header-row">
+              <div class="group-pane-title">Departments</div>
+              <button class="secondary compact group-add-button" type="button">+ Add Department</button>
+            </div>
+            <div class="group-pane-search">
+              <input type="text" class="group-filter-input" placeholder="Search Departments or Teams..." aria-label="Search Departments or Teams">
+            </div>
+            <div class="group-pane-count">4 Departments</div>
+          </div>
+          <div class="group-pane-list">
+            <div class="group-list-item active">
+              <input class="group-list-name-input" value="Northwind" placeholder="Department name" aria-label="Department name">
+              <div class="group-list-line group-list-meta-line"><span class="group-list-dot">·</span><span class="group-list-meta">8 teams</span></div>
+              <button type="button" class="group-list-star" aria-pressed="false" aria-label="Set Northwind as your favorite Department">♡</button>
+            </div>
+            <div class="group-list-item">
+              <button class="group-list-select" type="button"><span class="group-list-name">Contoso</span></button>
+              <div class="group-list-line group-list-meta-line"><span class="group-list-dot">·</span><span class="group-list-meta">2 teams</span></div>
+              <button type="button" class="group-list-star" aria-pressed="true" aria-label="Contoso is your favorite Department">♥</button>
+            </div>
+            <div class="group-list-item">
+              <button class="group-list-select" type="button"><span class="group-list-name">Fabrikam</span></button>
+              <div class="group-list-line group-list-meta-line"><span class="group-list-dot">·</span><span class="group-list-meta">1 team</span></div>
+              <button type="button" class="group-list-star" aria-pressed="false" aria-label="Set Fabrikam as your favorite Department">♡</button>
+            </div>
+            <div class="group-list-item">
+              <button class="group-list-select" type="button"><span class="group-list-name">New Department</span></button>
+              <div class="group-list-line group-list-meta-line"><span class="group-list-dot">·</span><span class="group-list-meta">0 teams</span></div>
+              <button type="button" class="group-list-star" aria-pressed="false" aria-label="Set New Department as your favorite Department" disabled>♡</button>
+              <span class="group-modal-meta mock-list-reason">Add Teams, Components or Allocation values first</span>
+            </div>
+          </div>
+        </fieldset>
+
+        <div class="group-pane group-pane-right">
+          <fieldset class="group-editor team-catalog-edit-lock">
+
+            <!-- 1. Department -->
+            <div class="group-projects-subsection">
+              <div class="team-selector-label">Department</div>
+              <div class="group-preference-row">
+                <label class="group-visible-control">
+                  <input type="checkbox" checked>
+                  <span>Show in Department selector</span>
+                </label>
+                <span class="group-visible-helper">Only affects your own Department menu.</span>
+              </div>
+              <div class="group-editor-actions">
+                <button class="secondary compact" type="button">Duplicate</button>
+                <span class="group-field-helper">Creates a new Department with a copy of these settings.</span>
+              </div>
+            </div>
+
+            <!-- 2. Teams -->
+            <div class="group-projects-subsection team-selector" data-first-run-guide-target="teams">
+              <div class="team-selector-label">Teams (8 of 12)</div>
+              <div class="group-field-helper">Teams whose Jira work belongs to this Department. Maximum 12.</div>
+              <div class="group-pane-tools">
+                <button class="secondary compact" type="button">Refresh teams</button>
+                <span class="group-modal-meta">Search list: 12 Teams, cached 2 minutes ago. Teams already used by another Department are not offered.</span>
+              </div>
+              <div class="selected-teams-list">
+                <div class="selected-team-chip"><span class="team-name">Aurora</span><button class="remove-btn" type="button" title="Remove team">×</button></div>
+                <div class="selected-team-chip"><span class="team-name">Borealis</span><button class="remove-btn" type="button" title="Remove team">×</button></div>
+                <div class="selected-team-chip"><span class="team-name">Cascade</span><button class="remove-btn" type="button" title="Remove team">×</button></div>
+                <div class="selected-team-chip"><span class="team-name">Delta</span><button class="remove-btn" type="button" title="Remove team">×</button></div>
+                <div class="selected-team-chip"><span class="team-name">Ember</span><button class="remove-btn" type="button" title="Remove team">×</button></div>
+                <div class="selected-team-chip"><span class="team-name">Fjord</span><button class="remove-btn" type="button" title="Remove team">×</button></div>
+                <div class="selected-team-chip"><span class="team-name">Glacier</span><button class="remove-btn" type="button" title="Remove team">×</button></div>
+                <div class="selected-team-chip"><span class="team-name">Harbor</span><button class="remove-btn" type="button" title="Remove team">×</button></div>
+              </div>
+              <div class="team-search-wrapper">
+                <input type="text" class="team-search-input" placeholder="Search Teams to add..." aria-label="Search Teams to add">
+              </div>
+            </div>
+
+            <!-- 3. Components -->
+            <div class="group-projects-subsection" data-first-run-guide-target="components">
+              <div class="team-selector-label">Components</div>
+              <div class="group-field-helper">Jira Components that scope this Department's Epics: Missing Information, Lead Times, and the Legacy Board (Boards tab).</div>
+              <div class="selected-teams-list">
+                <div class="selected-team-chip is-wrapping"><span class="team-name">Payments</span><button class="remove-btn" type="button" title="Remove Payments">×</button></div>
+                <div class="selected-team-chip is-wrapping"><span class="team-name">Checkout</span><button class="remove-btn" type="button" title="Remove Checkout">×</button></div>
+                <div class="selected-team-chip is-wrapping"><span class="team-name">Identity</span><button class="remove-btn" type="button" title="Remove Identity">×</button></div>
+                <div class="selected-team-chip is-wrapping"><span class="team-name">Reporting</span><button class="remove-btn" type="button" title="Remove Reporting">×</button></div>
+                <div class="selected-team-chip is-wrapping" data-long-chip hidden><span class="team-name">Customer-facing payments reconciliation and settlement platform covering card, wallet and bank-transfer flows end to end</span><button class="remove-btn" type="button" title="Remove long Component">×</button></div>
+              </div>
+              <div class="team-search-wrapper">
+                <input type="text" class="team-search-input" placeholder="Search Components..." aria-label="Search Components">
+              </div>
+            </div>
+
+            <!-- 4. DELIVERY Allocation -->
+            <div class="group-projects-subsection" data-allocation-types>
+              <div class="team-selector-label">DELIVERY Allocation</div>
+              <div class="group-field-helper">Initiative Allocation values defining this Department's DELIVERY Board, each Product or Tech; unmapped is No Allocation.</div>
+              <div class="settings-two-col-grid">
+                <div class="group-projects-subsection" data-allocation-type="product">
+                  <div class="team-selector-label">Product</div>
+                  <div class="selected-teams-list">
+                    <div class="selected-team-chip is-wrapping product-chip"><span class="team-name"><strong>Platform renewal</strong></span><button class="remove-btn" type="button" title="Remove value">×</button></div>
+                    <div class="selected-team-chip is-wrapping product-chip" data-long-chip hidden><span class="team-name"><strong>Platform renewal programme covering the legacy ledger, settlement engine, reconciliation tooling and EU regional reports</strong></span><button class="remove-btn" type="button" title="Remove value">×</button></div>
+                  </div>
+                </div>
+                <div class="group-projects-subsection" data-allocation-type="tech">
+                  <div class="team-selector-label">Tech</div>
+                  <div class="selected-teams-list">
+                    <div class="selected-team-chip is-wrapping tech-chip"><span class="team-name"><strong>Operations</strong></span><button class="remove-btn" type="button" title="Remove value">×</button></div>
+                  </div>
+                </div>
+              </div>
+              <div class="team-search-wrapper">
+                <input type="text" class="team-search-input" placeholder="Type to search Allocation values" aria-label="Search Allocation values">
+              </div>
+            </div>
+
+            <!-- 5. Ad Hoc capacity -->
+            <div class="group-projects-subsection">
+              <div class="team-selector-label">Ad Hoc capacity</div>
+              <div class="group-field-helper">Epics whose work is extra or urgent client needs, tracked as its own category inside capacity. Keys from the other era stay listed.</div>
+              <div class="selected-teams-list">
+                <div class="selected-team-chip is-wrapping"><span class="team-name">DEMO-101</span><button class="remove-btn" type="button" title="Remove DEMO-101">×</button></div>
+                <div class="selected-team-chip is-wrapping"><span class="team-name">DEMO-102</span><button class="remove-btn" type="button" title="Remove DEMO-102">×</button></div>
+                <div class="selected-team-chip is-wrapping"><span class="team-name">DEMO-103</span><button class="remove-btn" type="button" title="Remove DEMO-103">×</button></div>
+                <div class="selected-team-chip is-wrapping"><span class="team-name">DEMO-104</span><button class="remove-btn" type="button" title="Remove DEMO-104">×</button></div>
+                <div class="selected-team-chip is-wrapping"><span class="team-name">DEMO-105</span><button class="remove-btn" type="button" title="Remove DEMO-105">×</button></div>
+                <div class="selected-team-chip is-wrapping"><span class="team-name">DEMO-106</span><button class="remove-btn" type="button" title="Remove DEMO-106">×</button></div>
+                <div class="selected-team-chip is-wrapping"><span class="team-name">DEMO-107</span><button class="remove-btn" type="button" title="Remove DEMO-107">×</button></div>
+              </div>
+              <div class="team-search-wrapper">
+                <input type="text" class="team-search-input" placeholder="Search Epics by key or summary..." aria-label="Search Epics for Ad Hoc capacity">
+              </div>
+            </div>
+
+            <!-- 6. Excluded capacity -->
+            <div class="group-projects-subsection">
+              <div class="team-selector-label">Excluded capacity</div>
+              <div class="group-field-helper">Epics whose work is not counted in a Team's capacity: mandatory quarter activities, operations and management. Keys from the other era stay listed.</div>
+              <div class="selected-teams-list">
+                <div class="selected-team-chip is-wrapping"><span class="team-name">DEMO-201</span><button class="remove-btn" type="button" title="Remove DEMO-201">×</button></div>
+                <div class="selected-team-chip is-wrapping"><span class="team-name">DEMO-202</span><button class="remove-btn" type="button" title="Remove DEMO-202">×</button></div>
+                <div class="selected-team-chip is-wrapping"><span class="team-name">DEMO-203</span><button class="remove-btn" type="button" title="Remove DEMO-203">×</button></div>
+                <div class="selected-team-chip is-wrapping"><span class="team-name">DEMO-204</span><button class="remove-btn" type="button" title="Remove DEMO-204">×</button></div>
+                <div class="selected-team-chip is-wrapping"><span class="team-name">DEMO-205</span><button class="remove-btn" type="button" title="Remove DEMO-205">×</button></div>
+              </div>
+              <div class="team-search-wrapper">
+                <input type="text" class="team-search-input" placeholder="Search Epics by key or summary..." aria-label="Search Epics for Excluded capacity">
+              </div>
+            </div>
+
+            <!-- 7. Data -->
+            <div class="group-projects-subsection">
+              <div class="team-selector-label">Data</div>
+              <div class="group-editor-actions">
+                <button class="secondary compact" type="button">Export JSON</button>
+                <span class="group-field-helper">Downloads this Department's saved settings.</span>
+              </div>
+              <div class="group-editor-actions">
+                <button class="secondary compact" type="button">Import JSON</button>
+                <span class="group-field-helper">Replaces only this Department's settings draft; Save to persist.</span>
+              </div>
+            </div>
+
+            <!-- 8. Delete Department -->
+            <div class="group-projects-subsection">
+              <div class="group-danger-zone">
+                <div>
+                  <div class="group-danger-title">Danger zone</div>
+                  <div class="group-field-helper">Delete applies on Save. A Department added later that receives the same internal id reattaches this one's Sprint review data; archiving its review columns avoids that.</div>
+                </div>
+                <button class="secondary compact danger" type="button">Delete Department</button>
+              </div>
+            </div>
+
+          </fieldset>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="group-modal-footer">
+    <div class="group-modal-button-row"><button class="secondary compact lift-hover" type="button">Cancel</button></div>
+    <div class="group-modal-button-row"><button class="compact" type="button">Save</button></div>
+  </div>
+</div>
+
+<p class="mock-note">Mockup of the regrouped Department editor (plan <code>EXEC-department-editor-layout-copy-clarity</code>, Task 0). Real class names and <code>frontend/src/styles/dashboard.css</code>; synthetic data only (8 of 12 Teams, 4 Components, one Product and one Tech Allocation value, 7 Ad Hoc and 5 Excluded keys, personal preferences on, Sprint-gating off, workspace promoted). The disabled Department labels tab shows its reason here to check width; in the app that reason appears only while no Department is saved. Open with <code>#long-chip</code> to add a 120-character Component and Allocation value that wrap.</p>
+<script>
+if (location.hash === '#long-chip') document.querySelectorAll('[data-long-chip]').forEach(function (node) { node.hidden = false; });
+</script>
+</body>
+</html>

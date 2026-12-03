@@ -162,7 +162,7 @@ async function installSettingsFixture(page, {
 
 async function openAccessTab(page) {
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Admin', exact: true }).click();
     await dialog.getByRole('tab', { name: 'Access' }).click();
@@ -195,7 +195,7 @@ test('collaborative settings hide Access and never load the user directory for a
         userIsToolAdmin: false,
     });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Admin', exact: true }).click();
 
@@ -226,7 +226,7 @@ for (const permissionCase of [
             omitEpmPermission: permissionCase.omitEpmPermission,
         });
         await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-        await page.getByRole('button', { name: 'Manage team groups' }).click();
+        await page.getByRole('button', { name: 'Manage Departments' }).click();
         const dialog = page.getByRole('dialog').first();
         const epmTab = dialog.getByRole('button', { name: 'EPM', exact: true });
         if (permissionCase.visible) {
@@ -254,7 +254,7 @@ async function openSettings(page) {
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
     await configResponse;
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     return page.getByRole('dialog').first();
 }
 
@@ -294,7 +294,7 @@ test('administrator editing stays denied while the config is loading and is gran
     const configGate = new Promise((resolve) => { release = resolve; });
     await installSettingsFixture(page, { permissions: { settingsAdminOnly: true, userCanEditSettings: true }, configGate });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    const gear = page.getByRole('button', { name: 'Manage team groups' });
+    const gear = page.getByRole('button', { name: 'Manage Departments' });
     await gear.click();
     const dialog = page.getByRole('dialog').first();
     await expect(dialog.getByRole('button', { name: 'Admin', exact: true })).toHaveCount(0);
@@ -312,11 +312,11 @@ test('the post-save config refresh revokes administrator editing when the grant 
     const dialog = await openSettings(page);
     await expect(dialog.getByRole('button', { name: 'Admin', exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
-    await dialog.getByPlaceholder('Group name').fill('Renamed Department');
+    await dialog.getByPlaceholder('Department name').fill('Renamed Department');
     await dialog.getByRole('button', { name: /^Save$/ }).click();
     await expect.poll(() => calls.filter(call => call.method === 'POST' && call.pathname === '/api/groups-config').length).toBe(1);
     await expect(dialog).toHaveCount(0);
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const reopened = page.getByRole('dialog').first();
     await expect(reopened.getByRole('button', { name: 'Departments', exact: true })).toBeVisible();
     await expect(reopened.getByRole('button', { name: 'Admin', exact: true })).toHaveCount(0);
@@ -331,7 +331,7 @@ test('a valid non-admin still saves shared Department groups and private EPM set
     const dialog = await openSettings(page);
     await expect(dialog.getByRole('button', { name: 'Admin', exact: true })).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
-    await dialog.getByPlaceholder('Group name').fill('Renamed Department');
+    await dialog.getByPlaceholder('Department name').fill('Renamed Department');
     await dialog.getByRole('button', { name: 'EPM', exact: true }).click();
     await dialog.getByRole('tab', { name: 'Scope' }).click();
     await dialog.locator('[data-epm-scope-field="labelPrefix"]').fill('rnd_project_core_');

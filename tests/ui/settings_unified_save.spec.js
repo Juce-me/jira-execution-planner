@@ -310,7 +310,7 @@ async function mockConfigSettings(page, {
             if (conflict) {
                 return json({
                     error: 'group_config_conflict',
-                    message: 'Team groups were changed by another user.',
+                    message: 'Departments were changed by another user.',
                     current: conflict,
                 }, 409);
             }
@@ -515,13 +515,13 @@ async function editEveryDepartmentFieldAndSave(page, calls, stateName) {
     const dialog = page.getByRole('dialog').first();
     const save = dialog.getByRole('button', { name: /^Save$/ });
 
-    await dialog.getByRole('tab', { name: 'Group labels' }).click();
+    await dialog.getByRole('tab', { name: 'Department labels' }).click();
     const removeLabel = dialog.getByTitle('Remove label');
     await expect(removeLabel).toBeEnabled();
     await removeLabel.click();
 
-    await dialog.getByRole('tab', { name: 'Team groups' }).click();
-    const name = dialog.getByPlaceholder('Group name');
+    await dialog.getByRole('tab', { name: 'Department setup' }).click();
+    const name = dialog.getByPlaceholder('Department name');
     await expect(name).toBeEnabled();
     await name.fill(`Platform ${stateName}`);
     await expect(save).toBeEnabled();
@@ -535,7 +535,7 @@ async function editEveryDepartmentFieldAndSave(page, calls, stateName) {
     await removeComponent.click();
     await removeExclusion.click();
     await removeTeam.click();
-    await expect(dialog.locator('.selected-team-chip')).toHaveCount(0);
+    await expect(dialog.locator('.team-selector .selected-team-chip')).toHaveCount(0);
     await expect(save).toBeEnabled();
 
     await save.click();
@@ -582,7 +582,7 @@ for (const catalogState of ['unknown', 'refreshing', 'error', 'validated empty']
 
         const calls = await mockConfigSettings(page, options);
         await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-        await page.getByRole('button', { name: 'Manage team groups' }).click();
+        await page.getByRole('button', { name: 'Manage Departments' }).click();
         if (catalogState === 'unknown') {
             await expect.poll(() => calls.filter(call => call.pathname === '/api/sprints').length).toBe(1);
         } else {
@@ -602,12 +602,12 @@ test('catalog failure leaves unrelated dirty sections saveable', async ({ page }
     });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     const save = dialog.getByRole('button', { name: /^Save$/ });
 
     await expect.poll(() => calls.filter(call => call.method === 'GET' && call.pathname === '/api/teams').length).toBe(1);
-    await dialog.getByPlaceholder('Group name').fill('Platform Core');
+    await dialog.getByPlaceholder('Department name').fill('Platform Core');
     await expect(save).toBeEnabled();
     await expect(save).not.toHaveAttribute('title', 'Team cache is loading');
     await dialog.screenshot({ path: `${screenshotDir}/team-catalog-failure-dirty-save.png`, animations: 'disabled' });
@@ -626,13 +626,13 @@ test('team membership: empty is ready and does not refill', async ({ page }) => 
         teamsResponse: { body: dbTeamEnvelope({ teams: [] }) },
     });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await expect.poll(() => calls.filter(call => call.pathname === '/api/teams').length).toBe(1);
     await expect(dialog.getByText('Loading teams...')).toHaveCount(0);
     await dialog.getByPlaceholder('Search teams to add...').fill('Data');
     await expect(dialog.getByRole('button', { name: 'Data Team' })).toBeDisabled();
-    await expect(dialog.getByRole('button', { name: 'Data Team' })).toHaveAttribute('title', 'Not in the selected sprint');
+    await expect(dialog.getByText('Teams not in the selected Sprint are listed but cannot be added.')).toBeVisible();
     await page.waitForTimeout(250);
     expect(calls.filter(call => call.pathname === '/api/teams')).toHaveLength(1);
     expect(calls.filter(call => call.method === 'POST' && call.pathname === '/api/team-catalog')).toHaveLength(0);
@@ -682,14 +682,14 @@ test('team membership: source lifecycle masks reopen A to B to A and ignores lat
         ],
     });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     let dialog = page.getByRole('dialog').first();
     await expect.poll(() => calls.filter(call => call.pathname === '/api/teams').length).toBe(1);
     await dialog.getByPlaceholder('Search teams to add...').fill('Alpha');
     await expect(dialog.getByRole('button', { name: 'Alpha Team' })).toBeEnabled();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
 
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     dialog = page.getByRole('dialog').first();
     await expect.poll(() => calls.filter(call => call.pathname === '/api/teams').length).toBe(2);
     await dialog.getByPlaceholder('Search teams to add...').fill('Alpha');
@@ -699,7 +699,7 @@ test('team membership: source lifecycle masks reopen A to B to A and ignores lat
     const sprintSelector = page.locator('.sprint-dropdown.header-filter-dropdown').first();
     await sprintSelector.locator('.sprint-dropdown-toggle').click();
     await page.getByRole('option', { name: '2026Q2 Sprint 43', exact: true }).click();
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     dialog = page.getByRole('dialog').first();
     await expect.poll(() => calls.filter(call => call.pathname === '/api/teams').length).toBe(3);
     await dialog.getByPlaceholder('Search teams to add...').fill('Beta');
@@ -708,7 +708,7 @@ test('team membership: source lifecycle masks reopen A to B to A and ignores lat
 
     await sprintSelector.locator('.sprint-dropdown-toggle').click();
     await page.getByRole('option', { name: '2026Q2 Sprint 42', exact: true }).click();
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     dialog = page.getByRole('dialog').first();
     await expect.poll(() => calls.filter(call => call.pathname === '/api/teams').length).toBe(4);
     await dialog.getByPlaceholder('Search teams to add...').fill('Alpha');
@@ -735,12 +735,12 @@ test('team membership: failed directory does not block membership', async ({ pag
         },
     });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await expect.poll(() => calls.filter(call => call.pathname === '/api/teams').length).toBe(1);
     await dialog.getByPlaceholder('Search teams to add...').fill('Data');
     await expect(dialog.getByRole('button', { name: 'Data Team' })).toBeEnabled();
-    await expect(dialog.getByPlaceholder('Group name')).toBeEnabled();
+    await expect(dialog.getByPlaceholder('Department name')).toBeEnabled();
 });
 
 test('team membership: DB refresh commits without client POST', async ({ page }) => {
@@ -753,7 +753,7 @@ test('team membership: DB refresh commits without client POST', async ({ page })
         ],
     });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await expect.poll(() => calls.filter(call => call.pathname === '/api/teams').length).toBe(1);
     // Settle bootstrap API results before measuring the unrelated Team-refresh quiet window.
@@ -775,7 +775,7 @@ test('developer artifact: legacy Team response retains directory save', async ({
         refreshedTeams: [{ id: 'team-data', name: 'Data Team' }],
     });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     await expect.poll(() => calls.filter(call => call.method === 'POST' && call.pathname === '/api/team-catalog').length).toBe(1);
     expect(calls.find(call => call.method === 'POST' && call.pathname === '/api/team-catalog').body.catalog['team-data'].name).toBe('Data Team');
 });
@@ -791,7 +791,7 @@ test('team membership: competing attempt reads are bounded', async ({ page }) =>
         teamsResponsePlan: Array.from({ length: 6 }, () => ({ body: pending })),
     });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await expect(dialog.getByText('Team refresh is taking longer than expected. Retry.')).toBeVisible({ timeout: 10000 });
     const teamCalls = calls.filter(call => call.pathname === '/api/teams');
@@ -819,7 +819,7 @@ test('team membership: manual refresh does not reuse a held ordinary read', asyn
         ],
     });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await expect.poll(() => calls.filter(call => call.pathname === '/api/teams').length).toBe(1);
     const refresh = dialog.getByRole('button', { name: 'Refresh teams' });
@@ -841,7 +841,7 @@ test('team membership: 401 locks the document', async ({ page }) => {
         },
     });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     await expect.poll(() => calls.filter(call => call.pathname === '/api/teams').length).toBe(1);
     const authDialog = page.getByRole('alertdialog');
     await expect(authDialog).toBeVisible();
@@ -876,14 +876,14 @@ test('unavailable Team rejects pointer and keyboard but remains removable', asyn
     });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     const search = dialog.getByPlaceholder('Search teams to add...');
     await expect.poll(() => calls.filter(call => call.pathname === '/api/teams').length).toBe(1);
     await search.fill('Archived');
     const unavailable = dialog.getByRole('button', { name: 'Archived Team' });
     await expect(unavailable).toBeDisabled();
-    await expect(unavailable).toHaveAttribute('title', 'Not in the selected sprint');
+    await expect(dialog.getByText('Teams not in the selected Sprint are listed but cannot be added.')).toBeVisible();
     await unavailable.click({ force: true });
     await search.press('Enter');
     await expect(dialog.locator('.selected-team-chip', { hasText: 'Archived Team' })).toHaveCount(0);
@@ -905,13 +905,13 @@ test('catalog refresh preserves revision conflict drafts', async ({ page }) => {
         teamsLoadGate,
     });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await makeBoardDraftDirty(page, dialog, 'Local Column');
     const save = dialog.getByRole('button', { name: /^Save$/ });
     await expect(save).toBeEnabled();
     await save.click();
-    await expect(dialog.getByText('Team groups changed while you were editing.')).toBeVisible();
+    await expect(dialog.getByText('Departments changed while you were editing.')).toBeVisible();
     teamsLoadGate.resolve();
     await expect(dialog.locator('.board-column-name').first()).toHaveValue('Local Column');
     expect(groupsPosts(calls)).toHaveLength(1);
@@ -923,7 +923,7 @@ test('catalog refresh preserves revision conflict drafts', async ({ page }) => {
 test('unrelated save gates remain enforced', async ({ page }) => {
     const calls = await mockConfigSettings(page, { sourceBundle: true });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     const save = dialog.getByRole('button', { name: /^Save$/ });
     await expect(save).toBeDisabled();
@@ -942,20 +942,20 @@ test('stale cache load after cancel and reopen cannot commit the retired modal r
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
     await expect.poll(() => calls.filter(call => call.method === 'GET' && call.pathname === '/api/team-catalog').length).toBe(1);
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await expect.poll(() => calls.filter(call => call.method === 'GET' && call.pathname === '/api/team-catalog').length).toBe(2);
 
     await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     await expect.poll(() => calls.filter(call => call.method === 'GET' && call.pathname === '/api/team-catalog').length).toBe(3);
-    await expect(dialog).toContainText('Teams: Cached');
+    await expect(dialog).toContainText(/Search list: \d+ Teams?, cached /);
 
     teamCatalogLoadGate.resolve();
     await page.waitForTimeout(100);
     expect(calls.filter(call => call.method === 'GET' && call.pathname === '/api/teams')).toHaveLength(2);
     expect(calls.filter(call => call.method === 'POST' && call.pathname === '/api/team-catalog')).toHaveLength(2);
-    await expect(dialog.getByPlaceholder('Group name')).toBeEnabled();
+    await expect(dialog.getByPlaceholder('Department name')).toBeEnabled();
 });
 
 test('workspace conflict preserves later drafts and Keep mine rebases onto the server revision', async ({ page }) => {
@@ -977,7 +977,7 @@ test('workspace conflict preserves later drafts and Keep mine rebases onto the s
     });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await expect.poll(() => calls.filter(call => call.pathname === '/api/teams').length).toBeGreaterThanOrEqual(1);
     const catalogReadsBeforeSave = {
@@ -1038,7 +1038,7 @@ test('Use latest replaces workspace drafts without touching a dirty private EPM 
     });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await makeTwoWorkspaceSectionsDirty(dialog);
     await dialog.getByRole('button', { name: 'EPM' }).click();
@@ -1103,7 +1103,7 @@ test('fallback completion recomputes aggregate Save eligibility from accepted re
     });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Admin' }).click();
     await dialog.getByRole('tab', { name: 'Jira source' }).click();
@@ -1172,7 +1172,7 @@ for (const workspaceResult of [
         });
 
         await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-        await page.getByRole('button', { name: 'Manage team groups' }).click();
+        await page.getByRole('button', { name: 'Manage Departments' }).click();
         const dialog = page.getByRole('dialog').first();
         await makeTwoWorkspaceSectionsDirty(dialog);
         await dialog.getByRole('button', { name: /^Save$/ }).click();
@@ -1212,7 +1212,7 @@ test('a delayed EPM load cannot overwrite a draft edited after the request start
     });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'EPM' }).click();
     await dialog.getByRole('tab', { name: 'Scope' }).click();
@@ -1240,7 +1240,7 @@ test('a delayed failing EPM load cannot reset a draft edited after the request s
     });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'EPM' }).click();
     await dialog.getByRole('tab', { name: 'Scope' }).click();
@@ -1262,7 +1262,7 @@ test('a delayed EPM save advances only the submitted baseline and preserves a ne
         sourceBundle: true, epmSaveGate });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'EPM' }).click();
     await dialog.getByRole('tab', { name: 'Scope' }).click();
@@ -1299,7 +1299,7 @@ test('workspace auth expiry preserves the draft, Cancel confirmation, and safe r
     });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Admin' }).click();
     await dialog.getByRole('tab', { name: 'Jira source' }).click();
@@ -1333,7 +1333,7 @@ test('a 409 keeps the dirty board draft instead of overwriting it, and says so',
         sourceBundle: true, conflictCurrents: [conflictingServerConfig()] });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await makeBoardDraftDirty(page, dialog, 'Local Column');
 
@@ -1356,7 +1356,7 @@ test('a 409 keeps the dirty board draft instead of overwriting it, and says so',
     const banner = dialog.locator('.group-modal-validation');
     const lines = banner.locator(':scope > div:not(.group-modal-button-row)');
     await expect(lines).toHaveCount(2);
-    await expect(lines.nth(0)).toHaveText('• Team groups changed while you were editing. Your board layout is unsaved.');
+    await expect(lines.nth(0)).toHaveText('• Departments changed while you were editing. Your board layout is unsaved.');
     await expect(lines.nth(1)).toHaveText('• Nothing else was saved.');
     await expect(banner.getByRole('button', { name: 'Keep mine' })).toBeVisible();
     await expect(banner.getByRole('button', { name: 'Discard mine' })).toBeVisible();
@@ -1382,7 +1382,7 @@ test('Keep mine re-POSTs the local board rebased onto the server revision', asyn
         sourceBundle: true, conflictCurrents: [conflictingServerConfig()] });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await makeBoardDraftDirty(page, dialog, 'Local Column');
 
@@ -1410,7 +1410,7 @@ test('a second conflict rebases again rather than replaying a revision the serve
         sourceBundle: true, conflictCurrents: [conflictingServerConfig(), second] });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await makeBoardDraftDirty(page, dialog, 'Local Column');
 
@@ -1434,7 +1434,7 @@ test('a non-409 save failure keeps the existing error path, with no conflict ban
         sourceBundle: true, failGroupsSaveOnce: { status: 500, body: { error: 'Server exploded' } } });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await makeBoardDraftDirty(page, dialog, 'Local Column');
 
@@ -1444,11 +1444,11 @@ test('a non-409 save failure keeps the existing error path, with no conflict ban
     expect((await failedResponse).status()).toBe(500);
     await page.waitForTimeout(300);
 
-    // Today's behaviour, unchanged: the error text in the Team groups pane, no exits to choose
+    // Today's behaviour, unchanged: the error text in the Department setup pane, no exits to choose
     // between, modal open, draft intact.
     await expect(dialog.locator('.group-modal-validation')).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: 'Keep mine' })).toHaveCount(0);
-    await dialog.getByRole('tab', { name: 'Team groups' }).click();
+    await dialog.getByRole('tab', { name: 'Department setup' }).click();
     await expect(dialog.locator('.group-modal-warning')).toContainText('Server exploded');
     await expect(dialog).toBeVisible();
 });
@@ -1458,7 +1458,7 @@ test('Discard mine applies the server config and clears the dirty state', async 
         sourceBundle: true, conflictCurrents: [conflictingServerConfig()] });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await makeBoardDraftDirty(page, dialog, 'Local Column');
 
@@ -1485,7 +1485,7 @@ test('the conflict banner names the sections that committed before the rejected 
     });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
 
     // Capacity is section 4 of the twelve, committed by its own endpoint before the groups POST.
@@ -1502,7 +1502,7 @@ test('the conflict banner names the sections that committed before the rejected 
     await expect(banner).toContainText('Capacity');
     await expect(banner).toContainText('already saved');
     // The rejected half is named too, or "saved" reads as if everything went through.
-    await expect(banner).toContainText('Team groups changed while you were editing.');
+    await expect(banner).toContainText('Departments changed while you were editing.');
     // The claim is checked against the wire, not just against its own label list.
     expect(calls.filter(call => call.method === 'POST' && call.pathname === '/api/capacity/config')).toHaveLength(1);
     expect(groupsPosts(calls)).toHaveLength(1);
@@ -1518,7 +1518,7 @@ test('the conflict banner names EPM settings as pending instead of claiming grou
         sourceBundle: true, conflictCurrents: [conflictingServerConfig()] });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await makeBoardDraftDirty(page, dialog, 'Local Column');
 
@@ -1547,7 +1547,7 @@ test('the conflict headline names what changed instead of a board the user never
         sourceBundle: true, groupsConfig, conflictCurrents: [conflictingServerConfig()] });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
 
     // Dirty teamIds only — every other conflict test in this file dirties the board too.
@@ -1556,7 +1556,7 @@ test('the conflict headline names what changed instead of a board the user never
 
     const banner = dialog.locator('.group-modal-validation');
     const lines = banner.locator(':scope > div:not(.group-modal-button-row)');
-    await expect(lines.nth(0)).toHaveText('• Team groups changed while you were editing. Your changes are unsaved.');
+    await expect(lines.nth(0)).toHaveText('• Departments changed while you were editing. Your changes are unsaved.');
     await expect(banner).not.toContainText('board layout');
 });
 
@@ -1570,7 +1570,7 @@ test('a plain Save while a conflict is open 409s again and the banner returns wi
         sourceBundle: true, conflictCurrents: [conflictingServerConfig(), second] });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await makeBoardDraftDirty(page, dialog, 'Local Column');
 
@@ -1602,11 +1602,11 @@ test('the unified save persists every dirty section together, group board includ
     });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
 
     // Departments: the group itself and its board, both inside the one groups payload.
-    await dialog.getByPlaceholder('Group name').fill('Platform Core');
+    await dialog.getByPlaceholder('Department name').fill('Platform Core');
     await makeBoardDraftDirty(page, dialog, 'Local Column');
 
     await dialog.getByRole('button', { name: 'Admin' }).click();
@@ -1682,10 +1682,10 @@ test('the unified save posts administrator sections in the documented order with
     });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
 
-    await dialog.getByPlaceholder('Group name').fill('Platform Core');
+    await dialog.getByPlaceholder('Department name').fill('Platform Core');
 
     await dialog.getByRole('button', { name: 'Admin' }).click();
     await dialog.getByRole('tab', { name: 'Scope projects' }).click();
@@ -1778,10 +1778,10 @@ test('the unified save posts all eleven administrator sections in the documented
     });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
 
-    await dialog.getByPlaceholder('Group name').fill('Platform Core');
+    await dialog.getByPlaceholder('Department name').fill('Platform Core');
 
     await dialog.getByRole('button', { name: 'Admin' }).click();
     await dialog.getByRole('tab', { name: 'Scope projects' }).click();
@@ -1883,7 +1883,7 @@ test('startup without sharedConfig resolves all OAuth sections once and Settings
     expect([...mountPaths, ...modalPaths].map(reads)).toEqual(Array(10).fill(1));
     expect(calls.filter(call => call.method !== 'GET' && call.pathname !== '/api/auth/csrf' && call.pathname !== '/api/auth/refresh')).toEqual([]);
 
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     await expect(page.getByRole('dialog').first()).toBeVisible();
     await expect.poll(() => modalPaths.map(reads)).toEqual(modalPaths.map(() => 1));
     await page.waitForTimeout(500);
@@ -1898,10 +1898,10 @@ test('settings save persists dirty department and EPM sections together', async 
     const calls = await mockConfigSettings(page, { sourceBundle: true });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
 
-    await dialog.getByPlaceholder('Group name').fill('Platform Core');
+    await dialog.getByPlaceholder('Department name').fill('Platform Core');
     await dialog.getByRole('button', { name: 'EPM' }).click();
     await dialog.getByRole('tab', { name: 'Scope' }).click();
     await dialog.locator('[data-epm-scope-field="labelPrefix"]').fill('rnd_project_core_');
@@ -1937,7 +1937,7 @@ test('unverified saved Capacity mapping is re-attested without changing the sele
     });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Admin' }).click();
     await dialog.getByRole('tab', { name: 'Capacity' }).click();
@@ -1972,7 +1972,7 @@ test('OAuth fallback bootstrap re-attests a Capacity mapping at the initial DB r
     });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Admin' }).click();
     await dialog.getByRole('tab', { name: 'Capacity' }).click();
@@ -2016,7 +2016,7 @@ test('Capacity config conflict can keep the draft and retry on the server revisi
     });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Admin' }).click();
     await dialog.getByRole('tab', { name: 'Capacity' }).click();
@@ -2047,7 +2047,7 @@ test('EPM save auth expiry preserves the private draft and exposes safe recovery
     });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'EPM' }).click();
     await dialog.getByRole('tab', { name: 'Scope' }).click();
@@ -2077,9 +2077,9 @@ test('connection recovery auth expiry preserves the visible group draft and bloc
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('button', { name: 'Retry connection' })).toBeVisible();
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.locator('.group-modal');
-    const groupName = dialog.getByPlaceholder('Group name');
+    const groupName = dialog.getByPlaceholder('Department name');
     await groupName.fill('Private draft name');
     await expect(dialog.locator('.group-modal-dirty')).toBeVisible();
 
@@ -2105,7 +2105,7 @@ test('admin_required stays in targeted settings recovery and preserves the draft
     });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Admin' }).click();
     await dialog.getByRole('tab', { name: 'Jira source' }).click();
@@ -2133,7 +2133,7 @@ test('private EPM conflicts preserve the draft without opening workspace conflic
     });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'EPM' }).click();
     await dialog.getByRole('tab', { name: 'Scope' }).click();
@@ -2161,7 +2161,7 @@ test('EPM settings load auth expiry preserves the bootstrapped private baseline'
     });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'EPM' }).click();
     await expect(page.getByRole('alertdialog').getByRole('link', { name: 'Sign in again' })).toHaveAttribute('href', '/login?reason=session_expired');
@@ -2179,7 +2179,7 @@ test('connection retry auth expiry preserves the bootstrapped private EPM baseli
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('button', { name: 'Retry connection' })).toBeVisible();
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.locator('.group-modal');
     await dialog.getByRole('button', { name: 'EPM' }).click();
     await dialog.getByRole('tab', { name: 'Scope' }).click();
@@ -2207,7 +2207,7 @@ test('the mapping pickers search the whole field catalog, not the capacity proje
     });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
 
     await dialog.getByRole('button', { name: 'Admin' }).click();
@@ -2228,7 +2228,7 @@ test('a truncated field search says so instead of silently dropping matches', as
         sourceBundle: true, deliveryOwnerFieldConfig: { fieldId: '', fieldName: '' } });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
 
     await dialog.getByRole('button', { name: 'Admin' }).click();
@@ -2248,7 +2248,7 @@ test('a field search past the cap names how many matches it is hiding', async ({
         sourceBundle: true, extraFields, deliveryOwnerFieldConfig: { fieldId: '', fieldName: '' } });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
 
     await dialog.getByRole('button', { name: 'Admin' }).click();
@@ -2283,7 +2283,7 @@ test('Field mapping tab renders Delivery Owner Field as a fifth entry styled lik
     await mockConfigSettings(page, { sourceBundle: true });
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
 
     await dialog.getByRole('button', { name: 'Admin' }).click();
@@ -2359,24 +2359,24 @@ test('discarding an empty Department draft preserves selection when Settings reo
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    const gear = page.getByRole('button', { name: 'Manage team groups' }).first();
+    const gear = page.getByRole('button', { name: 'Manage Departments' }).first();
     await gear.click();
     const dialog = page.locator('.group-modal');
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
-    await dialog.getByRole('tab', { name: 'Team groups', exact: true }).click();
+    await dialog.getByRole('tab', { name: 'Department setup', exact: true }).click();
     const departmentName = dialog.getByRole('textbox', { name: 'Department name', exact: true });
     await expect(departmentName).toHaveValue('B');
-    await dialog.getByRole('button', { name: 'Delete group', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Delete Department', exact: true }).click();
     await expect(departmentName).toHaveValue('A');
-    await dialog.getByRole('button', { name: 'Delete group', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Delete Department', exact: true }).click();
     await expect(dialog.locator('.group-list-item')).toHaveCount(0);
-    await expect(dialog.getByText('No groups match this search.', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('No Departments match this search.', { exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await page.getByRole('button', { name: 'Discard', exact: true }).click();
     await expect(dialog).toBeHidden();
     await gear.click();
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
-    await dialog.getByRole('tab', { name: 'Team groups', exact: true }).click();
+    await dialog.getByRole('tab', { name: 'Department setup', exact: true }).click();
     await expect(departmentName).toHaveValue('A');
     expect(calls.filter(call => call.method === 'POST' && call.pathname === '/api/groups-config')).toHaveLength(0);
     expect(errors).toEqual([]);
@@ -2389,7 +2389,7 @@ test('dom parity capture: every Settings tab, then an edited tab', async ({ page
     await page.clock.setFixedTime(new Date('2026-09-02T09:00:00Z'));
     await mockConfigSettings(page, { sourceBundle: true, performanceAdminAvailable: true });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await expect(dialog).toBeVisible();
     const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -2397,7 +2397,7 @@ test('dom parity capture: every Settings tab, then an edited tab', async ({ page
     await expect(topTabs).toHaveText(['Admin', 'Departments', 'Connections', 'EPM']);
     const expectedSubTabs = {
         Admin: ['Scope projects', 'Jira source', 'Field mapping', 'Capacity', 'Priority weights', 'Access', 'Performance'],
-        Departments: ['Team groups', 'Group labels', 'Boards'],
+        Departments: ['Department setup', 'Department labels', 'Boards'],
         Connections: [],
         EPM: ['Scope', 'Projects'],
     };
@@ -2426,8 +2426,8 @@ test('dom parity capture: every Settings tab, then an edited tab', async ({ page
     // An edited tab: the dirty badge and the enabled Save button are what the ST1 isDirty hooks drive.
     // The top-level order is Admin, Departments, Connections, EPM; the loop above left the last sub-tab selected.
     await topTabs.filter({ hasText: 'Departments' }).click();
-    await dialog.getByRole('tab', { name: 'Team groups' }).click();
-    await dialog.getByPlaceholder('Group name').fill('Parity Group');
+    await dialog.getByRole('tab', { name: 'Department setup' }).click();
+    await dialog.getByPlaceholder('Department name').fill('Parity Group');
     await expect(dialog.getByText('Unsaved changes')).toBeVisible();
     await captureDomParity(page, 'settings-edited-departments', '[role="dialog"]');
 });
@@ -2441,7 +2441,7 @@ const platformBoard = (post) => post.body.groups.find(group => group.id === 'pla
 test('a flag-only edit counts as a dirty board and saves with every column unchanged', async ({ page }) => {
     const calls = await mockConfigSettings(page, { sourceBundle: true, persistGroups: true });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     const save = dialog.getByRole('button', { name: /^Save$/ });
     await openBoardsTab(page, dialog);
@@ -2460,7 +2460,7 @@ test('a flag-only edit counts as a dirty board and saves with every column uncha
     expect(posted.columns).toEqual(fixture.referenceBoard().columns);
     // Saved: the section clears and Save disables again; the modal reopens on the saved value.
     await expect(dialog).toHaveCount(0);
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     await openBoardsTab(page, page.getByRole('dialog').first());
     await expect(inheritCheckbox(page.getByRole('dialog').first())).toBeChecked();
     await expect(page.getByRole('dialog').first().getByRole('button', { name: /^Save$/ })).toBeDisabled();
@@ -2469,7 +2469,7 @@ test('a flag-only edit counts as a dirty board and saves with every column uncha
 test('closing with an unsaved flag asks to discard, and reopening shows the saved value', async ({ page }) => {
     await mockConfigSettings(page, { sourceBundle: true });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     let dialog = page.getByRole('dialog').first();
     await openBoardsTab(page, dialog);
     await inheritCheckbox(dialog).check();
@@ -2481,7 +2481,7 @@ test('closing with an unsaved flag asks to discard, and reopening shows the save
     await page.getByRole('button', { name: 'Discard', exact: true }).click();
     await expect(dialog).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     dialog = page.getByRole('dialog').first();
     await openBoardsTab(page, dialog);
     await expect(inheritCheckbox(dialog)).not.toBeChecked();
@@ -2491,7 +2491,7 @@ test('closing with an unsaved flag asks to discard, and reopening shows the save
 test('Keep mine re-POSTs the local flag onto the server revision', async ({ page }) => {
     const calls = await mockConfigSettings(page, { sourceBundle: true, conflictCurrents: [conflictingServerConfig()] });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await openBoardsTab(page, dialog);
     await inheritCheckbox(dialog).check();
@@ -2508,7 +2508,7 @@ test('Keep mine re-POSTs the local flag onto the server revision', async ({ page
 test('Discard mine adopts the server config, so the flag is absent and the checkbox unchecked', async ({ page }) => {
     await mockConfigSettings(page, { sourceBundle: true, conflictCurrents: [conflictingServerConfig()] });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await openBoardsTab(page, dialog);
     await inheritCheckbox(dialog).check();
@@ -2526,14 +2526,14 @@ test('a user without admin rights can toggle, save and reload the flag while the
         sourceBundle: true, persistGroups: true, settingsAdminOnly: true, userCanEditSettings: false,
     });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     let dialog = page.getByRole('dialog').first();
     await expect(dialog.getByRole('button', { name: 'Admin' })).toHaveCount(0);
 
     // The checkbox exists only in the Boards tab.
-    await dialog.getByRole('tab', { name: 'Team groups' }).click();
+    await dialog.getByRole('tab', { name: 'Department setup' }).click();
     await expect(inheritCheckbox(dialog)).toHaveCount(0);
-    await dialog.getByRole('tab', { name: 'Group labels' }).click();
+    await dialog.getByRole('tab', { name: 'Department labels' }).click();
     await expect(inheritCheckbox(dialog)).toHaveCount(0);
 
     await openBoardsTab(page, dialog);
@@ -2545,7 +2545,7 @@ test('a user without admin rights can toggle, save and reload the flag while the
     await expect(dialog).toHaveCount(0);
 
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     dialog = page.getByRole('dialog').first();
     await openBoardsTab(page, dialog);
     await expect(inheritCheckbox(dialog)).toBeChecked();

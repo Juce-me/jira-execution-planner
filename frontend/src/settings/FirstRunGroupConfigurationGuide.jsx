@@ -224,7 +224,7 @@ export const validateFirstRunPendingGroup = (groups = [], pendingGroupId = null)
     const hasTeam = (group.teamIds || []).some(teamId => String(teamId || '').trim());
     const hasComponent = (group.missingInfoComponents || []).some(component => String(component || '').trim());
     if (!hasTeam && !hasComponent && !(group.allocationTypes || []).length) {
-        return { ok: false, step: 'teams', error: 'Add at least one team, component or Allocation before saving.' };
+        return { ok: false, step: 'teams', error: 'Add at least one Team, Component or Allocation before saving.' };
     }
     return { ok: true, step: null, error: '' };
 };
@@ -240,7 +240,7 @@ const COPY = {
     },
     components: {
         title: 'Choose Jira Components (optional)',
-        body: 'Component is a Jira issue field, usually set on an Epic. Configured Components broaden Missing Information and Lead Times.',
+        // No static body: the purpose sentence names the configured parent noun (see `body` below).
     },
     favorite: {
         title: 'Set your favorite Department',
@@ -267,6 +267,7 @@ export default function FirstRunGroupConfigurationGuide({
     busy = false,
     error = '',
     interactionReady = true,
+    entityNames,
 }) {
     const coachmarkRef = React.useRef(null);
     const [placement, setPlacement] = React.useState({ top: 12, left: 12 });
@@ -399,6 +400,10 @@ export default function FirstRunGroupConfigurationGuide({
     }, [descriptionId, interactionReady, step]);
 
     const copy = COPY[step] || COPY.name;
+    // The Components purpose sentence of the Department editor, with the configured parent noun.
+    const body = step === 'components'
+        ? `Jira Components that scope this Department's ${entityNames.parentPlural}: Missing Information, Lead Times, and the Legacy Board (Boards tab).`
+        : copy.body;
     const continueLabel = step === 'teams' && !(group?.teamIds || []).length
         ? 'Continue without teams'
         : (step === 'components' && !(group?.missingInfoComponents || []).length
@@ -419,7 +424,7 @@ export default function FirstRunGroupConfigurationGuide({
         >
             <div className="first-run-configuration-progress">Step {stepIndex + 1} of {FIRST_RUN_CONFIGURATION_GUIDE_STEPS.length}</div>
             <div className="first-run-configuration-title">{copy.title}</div>
-            <div id={descriptionId} className="first-run-configuration-body">{copy.body}</div>
+            <div id={descriptionId} className="first-run-configuration-body">{body}</div>
             {visibleError && <div className="first-run-configuration-error" role="alert">{visibleError}</div>}
             {recoveryVisible ? (
                 <div className="first-run-configuration-actions">

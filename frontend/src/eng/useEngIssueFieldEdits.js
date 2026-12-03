@@ -286,6 +286,12 @@ export function createEngIssueFieldEditController(options = {}) {
         };
         submissions.add(frozen);
         addPending(editor.issueKey, token);
+        // The shown value moves at once; a definite refusal or a cancel before dispatch hands the base back (`onRevert`).
+        // An unknown outcome keeps it until Check Jira settles it, and a scope change drops it with the scope's own reload.
+        // While the write is open every read lays the value back on top (`holdPendingValue`); the hold ends when the write settles.
+        if (runtimeOptions.onOptimistic?.({ ...editor, value }) === true) frozen.hold = editState?.holdPendingValue?.(editor.issueKey, editor.field, value);
+        const revert = currentValue => runtimeOptions.onRevert?.({ ...editor, value: currentValue });
+        const release = () => { if (!frozen.hold) return; editState?.releasePendingValue?.(frozen.hold); frozen.hold = null; };
         if (isCurrentEditor(editor.id)) publish({ status: 'queued', outcome: null, errorCode: '', errorMessage: '' });
         try {
             const response = await enqueueMutation([editor.issueKey], async () => {
@@ -303,6 +309,7 @@ export function createEngIssueFieldEditController(options = {}) {
             }, { signal: frozen.controller.signal, shouldStart: () => canDispatch(frozen) });
             if (getContextKey() !== frozen.contextKey || isAuthLocked()) return null;
             frozen.editState?.confirmMutation?.(frozen.mutation, response?.value, { mappingRevision: response?.mappingRevision ?? metadata.mappingRevision });
+            release();
             unknownSubmissions.delete(unknownSubmissionKey(editor));
             runtimeOptions.onConfirm?.({ ...editor, value: response?.value, response, frozenContext: frozen.contextKey });
             runtimeOptions.onAction?.('result', editor, response?.result === 'unchanged' ? 'unchanged' : 'success');
@@ -315,12 +322,15 @@ export function createEngIssueFieldEditController(options = {}) {
                 return null;
             }
             if (error?.name === 'AbortError' && !frozen.dispatched) {
+                revert(metadata.currentValue);
                 if (isAuthLocked()) enterAuthRequired();
                 return null;
             }
             const code = error?.code || (frozen.dispatched ? 'write_outcome_unknown' : 'jira_issue_field_failed');
             const unknown = frozen.dispatched && (code === 'write_outcome_unknown' || !KNOWN_REJECTION_CODES.has(code));
+            if (!unknown) revert(code === 'stale_issue' && Object.prototype.hasOwnProperty.call(error, 'currentValue') ? error.currentValue : metadata.currentValue);
             if (unknown) {
+                frozen.keepHold = true; // Check Jira (or an auth change) settles the value and ends the hold
                 frozen.editState?.markUnknown?.(frozen.mutation);
                 unknownSubmissions.set(unknownSubmissionKey(editor), frozen);
                 runtimeOptions.onUnknown?.({ issueKey: editor.issueKey, field: editor.field, frozenContext: frozen.contextKey });
@@ -345,6 +355,7 @@ export function createEngIssueFieldEditController(options = {}) {
             }
             return null;
         } finally {
+            if (!frozen.keepHold) release();
             submissions.delete(frozen);
             removePending(editor.issueKey, token);
         }
@@ -375,6 +386,7 @@ export function createEngIssueFieldEditController(options = {}) {
             return observed;
         }
         frozen.editState?.confirmMutation?.(frozen.mutation, observed.currentValue, { mappingRevision: observed.mappingRevision });
+        frozen.editState?.releasePendingValue?.(frozen.hold);
         runtimeOptions.onConfirm?.({ ...frozen.editor, value: observed.currentValue, response: { updated: observed.baseUpdated }, observed: true, frozenContext: frozen.contextKey });
         unknownSubmissions.delete(unknownSubmissionKey(frozen.editor));
         publish({ outcome: { status: 'observed', value: observed.currentValue }, status: 'ready', metadata: observed, errorCode: '', errorMessage: '' });
@@ -388,6 +400,7 @@ export function createEngIssueFieldEditController(options = {}) {
             if (!submission.dispatched) submission.controller.abort();
         });
         if (authChanged) {
+            unknownSubmissions.forEach(frozen => frozen.editState?.releasePendingValue?.(frozen.hold));
             unknownSubmissions.clear();
             peopleCache.clear();
             peopleSearchCache.clear();

@@ -231,6 +231,12 @@
             font-size: 0.68rem;
         }
 
+        /* A disabled heart's visible reason sits on its own row under the Department name. */
+        .group-list-item > .group-modal-meta {
+            grid-column: 1 / -1;
+            margin-top: -0.2rem;
+        }
+
         .first-run-preference-status {
             display: inline-flex;
             min-height: 44px;

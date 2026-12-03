@@ -324,7 +324,7 @@ async function mockFirstRunDashboard(page, options = {}) {
                 if (plannedConflict) {
                     return json({
                         error: 'group_config_conflict',
-                        message: 'Team groups were changed by another user.',
+                        message: 'Departments were changed by another user.',
                         current: plannedConflict,
                     }, 409);
                 }
@@ -509,7 +509,7 @@ async function openFirstRunCreateDepartment(page) {
     await picker.getByRole('button', { name: 'Add Department' }).click();
     const choice = page.getByRole('dialog', { name: 'Add a Department' });
     await choice.getByRole('radio', { name: 'Create clean Department' }).check();
-    await choice.getByRole('button', { name: 'Continue to Team Groups' }).click();
+    await choice.getByRole('button', { name: 'Continue to Departments' }).click();
 }
 
 async function openFirstRunDuplicateDepartment(page, sourceGroupId) {
@@ -518,7 +518,7 @@ async function openFirstRunDuplicateDepartment(page, sourceGroupId) {
     const choice = page.getByRole('dialog', { name: 'Add a Department' });
     await choice.getByRole('radio', { name: 'Duplicate existing Department' }).check();
     await choice.getByRole('combobox', { name: 'Department to duplicate' }).selectOption(sourceGroupId);
-    await choice.getByRole('button', { name: 'Continue to Team Groups' }).click();
+    await choice.getByRole('button', { name: 'Continue to Departments' }).click();
 }
 
 async function finishFirstRunConfigurationGuide(page) {
@@ -541,11 +541,11 @@ async function finishFirstRunConfigurationGuideWithTeamRepair(page) {
     await expect(guide).toContainText('Choose Jira Components');
     const continueWithoutComponents = guide.getByRole('button', { name: 'Continue without components', exact: true });
     if (await continueWithoutComponents.count()) {
-        await dialog.getByPlaceholder('Search components...').fill('backend');
-        const result = dialog.locator('.component-search-result-item', { hasText: 'Backend' });
+        await dialog.getByPlaceholder('Search Components to add...').fill('backend');
+        const result = dialog.locator('.team-search-result-item', { hasText: 'Backend' });
         await expect(result).toBeVisible();
         await result.click();
-        await expect(dialog.locator('.component-chip', { hasText: 'Backend' })).toBeVisible();
+        await expect(dialog.locator('.selected-team-chip', { hasText: 'Backend' })).toBeVisible();
     }
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -605,7 +605,7 @@ test('Task 9 writes settled Department and Settings onboarding screenshots', asy
     let settings = page.locator('.group-modal');
     let guide = settings.locator('.first-run-configuration-guide');
     await expect(guide).toContainText('Name your Department');
-    await expect(settings.getByPlaceholder('Group name')).toHaveCount(1);
+    await expect(settings.getByPlaceholder('Department name')).toHaveCount(1);
     await captureSettledOnboardingScreenshot(page, 'first-run-guide-name-desktop.png');
 
     const existingPreferences = defaultGroupPreferences({
@@ -618,13 +618,13 @@ test('Task 9 writes settled Department and Settings onboarding screenshots', asy
         effectiveVisibleGroupIds: ['platform', 'growth', 'mobile', 'data'],
     });
     await resetDashboard({ groupsConfig: fourGroups, preferences: existingPreferences });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     settings = page.locator('.group-modal');
     await settings.locator('.group-list-item', { hasText: 'Growth' }).click();
     await settings.locator('.group-list-item.active').getByRole('button', { name: 'Set Growth as your favorite Department' }).click();
     await expect(settings.locator('.group-list-item.active').getByRole('button', { name: 'Growth is your favorite Department' })).toHaveAttribute('aria-pressed', 'true');
     await expect(settings.getByRole('checkbox', { name: 'Show in Department selector' })).toBeDisabled();
-    await expect(settings.locator('.group-visible-helper')).toHaveCount(1);
+    await expect(settings.locator('.group-visible-helper')).toHaveCount(2);
     await expect(settings.locator('.group-visible-favorite-helper')).toHaveText('Favorite Departments are always shown.');
     await captureSettledOnboardingScreenshot(page, 'first-run-preferences-desktop.png');
 
@@ -688,12 +688,12 @@ test('normal users can edit shared Departments without admin or EPM permission',
     });
 
     await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.locator('.group-modal');
     await expect.poll(() => calls.filter(call => call.pathname === '/api/teams').length).toBe(1);
     await expect(dialog.getByRole('button', { name: 'Admin', exact: true })).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: 'EPM', exact: true })).toHaveCount(0);
-    await dialog.getByPlaceholder('Group name').fill('Platform Core');
+    await dialog.getByPlaceholder('Department name').fill('Platform Core');
     await dialog.getByRole('button', { name: 'Save' }).click();
 
     await expect.poll(() => calls.filter(call => call.method === 'POST' && call.pathname === '/api/groups-config').length).toBe(1);
@@ -758,7 +758,7 @@ test('first-run search threshold keeps Add Department available for small and em
                 await expect(firstOption.locator('.department-first-run-option-main.eligible')).toHaveCSS('grid-column-start', '2');
                 await firstOption.getByText('Department 1', { exact: true }).click();
                 await expect(firstOption.getByRole('radio')).toBeChecked();
-                await secondOption.getByText('1 team', { exact: true }).click();
+                await secondOption.getByText('1 Team', { exact: true }).click();
                 await expect(secondOption.getByRole('radio')).toBeChecked();
             }
         } else {
@@ -831,7 +831,7 @@ test('Add Department stages create clean and duplicate existing choices without 
     await expect(createChoice).toBeChecked();
     await expect(createChoice).toBeFocused();
     await page.keyboard.press('Shift+Tab');
-    await expect(choice.getByRole('button', { name: 'Continue to Team Groups' })).toBeFocused();
+    await expect(choice.getByRole('button', { name: 'Continue to Departments' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(createChoice).toBeFocused();
     await expect(choice.getByRole('radio', { name: 'Duplicate existing Department' })).toBeEnabled();
@@ -840,8 +840,8 @@ test('Add Department stages create clean and duplicate existing choices without 
     await expect(choice.getByRole('combobox', { name: 'Department to duplicate' })).toBeVisible();
     await expect(choice.getByRole('checkbox', { name: 'Remove existing teams' })).not.toBeChecked();
     await expect(choice.getByRole('checkbox', { name: 'Remove existing components' })).not.toBeChecked();
-    await expect(choice.getByRole('button', { name: 'Continue to Team Groups' })).toBeEnabled();
-    await choice.getByRole('button', { name: 'Continue to Team Groups' }).click();
+    await expect(choice.getByRole('button', { name: 'Continue to Departments' })).toBeEnabled();
+    await choice.getByRole('button', { name: 'Continue to Departments' }).click();
     await expect(choice.getByRole('alert')).toHaveText('Choose a Department to duplicate.');
     await expect(choice.getByRole('alert')).toBeFocused();
     await choice.getByRole('combobox', { name: 'Department to duplicate' }).selectOption('platform');
@@ -887,9 +887,9 @@ test('create clean Department ignores the empty-search query when staging its dr
     await picker.getByRole('searchbox', { name: 'Search Departments' }).fill('Secret raw query');
     await picker.getByRole('button', { name: 'Add Department' }).click();
     const choice = page.getByRole('dialog', { name: 'Add a Department' });
-    await choice.getByRole('button', { name: 'Continue to Team Groups' }).click();
+    await choice.getByRole('button', { name: 'Continue to Departments' }).click();
 
-    const nameInput = page.locator('.group-modal').getByPlaceholder('Group name');
+    const nameInput = page.locator('.group-modal').getByPlaceholder('Department name');
     await expect(nameInput).toHaveValue('New Department');
     await expect(nameInput).toBeFocused();
     expect(calls.filter(call => call.method === 'POST' && ['/api/groups-config', '/api/groups-preferences', '/api/me/onboarding'].includes(call.pathname))).toHaveLength(0);
@@ -921,20 +921,20 @@ test('duplicate existing Department stages one cleaned copy and preserves its so
     await choice.getByRole('combobox', { name: 'Department to duplicate' }).selectOption('source');
     await choice.getByRole('checkbox', { name: 'Remove existing teams' }).check();
     await choice.getByRole('checkbox', { name: 'Remove existing components' }).check();
-    await choice.getByRole('button', { name: 'Continue to Team Groups' }).click();
+    await choice.getByRole('button', { name: 'Continue to Departments' }).click();
 
     const settings = page.locator('.group-modal');
-    await expect(settings.getByPlaceholder('Group name')).toHaveValue('Source Copy');
-    await expect(settings.getByPlaceholder('Group name')).toBeFocused();
+    await expect(settings.getByPlaceholder('Department name')).toHaveValue('Source Copy');
+    await expect(settings.getByPlaceholder('Department name')).toBeFocused();
     await expect(settings.locator('.group-list-item')).toHaveCount(2);
-    await expect(settings.locator('.group-list-item:has(input[placeholder="Group name"])')).toHaveCount(1);
-    await expect(settings.getByText('Teams 0/12')).toBeVisible();
-    await expect(settings.getByText('Add Teams for Team-scoped Jira work, or use Components below.')).toBeVisible();
+    await expect(settings.locator('.group-list-item:has(input[placeholder="Department name"])')).toHaveCount(1);
+    await expect(settings.getByText('Teams 0 of 12')).toBeVisible();
+    await expect(settings.getByText("Add Teams or Components to scope this Department's work")).toBeVisible();
     await expect(settings.getByPlaceholder('Search teams to add...')).toBeVisible();
     await expect(settings.getByText('Backend', { exact: true })).toHaveCount(0);
     const sourceRow = settings.locator('.group-list-item', { hasText: 'Source', hasNotText: 'Source Copy' });
     await expect(sourceRow).toHaveCount(1);
-    await expect(sourceRow).toContainText('1 team');
+    await expect(sourceRow).toContainText('1 Team');
     await expect(sourceRow.locator('.group-list-select')).toHaveText('Source');
     await expect(sourceRow.locator('.group-list-select')).toBeDisabled();
     expect(calls.filter(call => call.method === 'POST' && ['/api/groups-config', '/api/groups-preferences', '/api/me/onboarding'].includes(call.pathname))).toHaveLength(0);
@@ -960,8 +960,8 @@ test('Configure and use opens the exact ineligible Department without saving', a
     await picker.getByRole('button', { name: 'Configure and use Empty' }).click();
     const settings = page.locator('.group-modal');
     await expect(settings).toBeVisible();
-    await expect(settings.getByPlaceholder('Group name')).toHaveValue('Empty');
-    await expect(settings.getByPlaceholder('Group name')).toBeFocused();
+    await expect(settings.getByPlaceholder('Department name')).toHaveValue('Empty');
+    await expect(settings.getByPlaceholder('Department name')).toBeFocused();
     expect(calls.filter(call => call.method === 'POST' && ['/api/groups-config', '/api/groups-preferences', '/api/me/onboarding'].includes(call.pathname))).toHaveLength(0);
 });
 
@@ -1008,7 +1008,7 @@ test('first-run department selection blocks group-scoped task loads until prefer
     await expect(dialog).toContainText('Next: dashboard');
     await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled();
     await expect(dialog.getByRole('radio', { name: /Empty/ })).toBeDisabled();
-    await expect(page.getByText('Add at least one team, component or Allocation before choosing this Department')).toBeVisible();
+    await expect(page.getByText('Add at least one Team, Component or Allocation before choosing this Department')).toBeVisible();
     await captureDomParity(page, 'first-run-selection', '[role="dialog"]');
     await dialog.getByRole('radio', { name: /Platform/ }).check();
     await expect(dialog.getByRole('radio', { name: /Platform/ })).toBeChecked();
@@ -1196,7 +1196,7 @@ test('existing users do not auto-start and can replay without changing dashboard
     const teams = page.locator('[data-onboarding-target="teams"][data-onboarding-surface="main"]');
     await expect(sprint).toContainText('2026Q2 Sprint 42');
     const scopeBefore = await Promise.all([sprint.innerText(), teams.innerText()]);
-    const settingsOpener = page.getByRole('button', { name: 'Manage team groups' });
+    const settingsOpener = page.getByRole('button', { name: 'Manage Departments' });
     await settingsOpener.click();
     await page.getByRole('button', { name: 'Run onboarding again' }).click();
 
@@ -1213,7 +1213,7 @@ test('existing users do not auto-start and can replay without changing dashboard
     expect(await settingsOpener.evaluate((node) => node.isConnected)).toBe(true);
 });
 
-test('replay is disabled while Team groups settings are dirty', async ({ page }) => {
+test('replay is disabled while Department setup settings are dirty', async ({ page }) => {
     await mockFirstRunDashboard(page, {
         preferences: defaultGroupPreferences({
             customized: true,
@@ -1226,11 +1226,11 @@ test('replay is disabled while Team groups settings are dirty', async ({ page })
         }),
     });
     await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const settings = page.locator('.group-modal');
     await expect(settings.getByRole('button', { name: 'Run onboarding again' })).toBeEnabled();
     await settings.locator('.group-list-item', { hasText: 'Growth' }).click();
-    await settings.getByPlaceholder('Group name').fill('Growth updated');
+    await settings.getByPlaceholder('Department name').fill('Growth updated');
     await expect(settings.getByRole('button', { name: 'Run onboarding again' })).toBeDisabled();
 });
 
@@ -1247,22 +1247,22 @@ test('first-run Add Department opens the anchored configuration guide and Cancel
     const guide = settingsDialog.locator('.first-run-configuration-guide');
     await expect(guide).toBeVisible();
     await expect(guide).toContainText('Name your Department');
-    await expect(settingsDialog.getByPlaceholder('Group name')).toBeFocused();
+    await expect(settingsDialog.getByPlaceholder('Department name')).toBeFocused();
     await expect(settingsDialog.locator('[role="tab"][inert]')).toHaveCount(3);
-    await expect(settingsDialog.getByText('Easiest way to get started: duplicate an existing group, then adjust its teams.')).toBeVisible();
+    await expect(settingsDialog.getByText('Easiest way to get started: duplicate an existing Department, then adjust its Teams.')).toBeVisible();
     await expect(settingsDialog.getByRole('button', { name: /favorite group/ })).toHaveCount(0);
     await expect(settingsDialog.getByRole('checkbox', { name: 'Show in Department selector' })).toHaveCount(0);
     await expect(settingsDialog.getByRole('button', { name: 'Run onboarding again' })).toHaveCount(0);
     await captureDomParity(page, 'first-run-guide', '.group-modal');
     await expect(firstRunDialog).toHaveCount(0);
-    const canonicalNameInput = settingsDialog.getByPlaceholder('Group name');
+    const canonicalNameInput = settingsDialog.getByPlaceholder('Department name');
     await canonicalNameInput.fill('Temporary rename');
     await canonicalNameInput.press('Escape');
     await expect(canonicalNameInput).toHaveValue('New Department');
     await settingsDialog.locator('.group-list-item', { hasText: 'Growth' }).click({ position: { x: 4, y: 4 } });
     await expect(canonicalNameInput).toHaveValue('New Department');
 
-    const backgroundButton = page.locator('button[aria-label="Manage team groups"]');
+    const backgroundButton = page.locator('button[aria-label="Manage Departments"]');
     const footerCancel = settingsDialog.locator('[data-first-run-settings-cancel]');
     await expect(backgroundButton).toHaveAttribute('tabindex', '-1');
     await footerCancel.focus();
@@ -1328,7 +1328,7 @@ test('first-run Add Department keeps the guide and canonical name keyboard-safe 
 
     const settingsDialog = page.locator('.group-modal');
     const guide = settingsDialog.locator('.first-run-configuration-guide');
-    const nameInput = settingsDialog.getByPlaceholder('Group name');
+    const nameInput = settingsDialog.getByPlaceholder('Department name');
     const cancelButton = guide.getByRole('button', { name: 'Cancel' });
 
     await expect(settingsDialog).toBeVisible();
@@ -1364,8 +1364,8 @@ test('first-run Add Department keeps the guide and canonical name keyboard-safe 
     await page.keyboard.press('Enter');
     await guide.getByRole('button', { name: 'Continue without teams', exact: true }).click();
     await expectGuideTargetGeometry(settingsDialog.locator('[data-first-run-guide-target="components"]'), guide);
-    await settingsDialog.getByPlaceholder('Search components...').fill('backend');
-    await settingsDialog.locator('.component-search-result-item', { hasText: 'Backend' }).click();
+    await settingsDialog.getByPlaceholder('Search Components to add...').fill('backend');
+    await settingsDialog.locator('.team-search-result-item', { hasText: 'Backend' }).click();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     const favoriteStatus = settingsDialog.locator('[data-first-run-guide-target="favorite"]');
     await expect(favoriteStatus).toHaveCount(1);
@@ -1376,7 +1376,7 @@ test('first-run Add Department keeps the guide and canonical name keyboard-safe 
     await expectGuideTargetGeometry(visibilityStatus, guide);
     await expect(visibilityStatus).toHaveAttribute('role', 'status');
     await expect(visibilityStatus).toHaveAccessibleName('Show in Department selector, checked. Favorite Departments are always shown');
-    await expect(settingsDialog.getByPlaceholder('Group name')).toHaveCount(1);
+    await expect(settingsDialog.getByPlaceholder('Department name')).toHaveCount(1);
     await guide.getByRole('button', { name: 'Done', exact: true }).click();
 
     expect(calls.filter(call => call.pathname === '/api/tasks-with-team-name')).toHaveLength(0);
@@ -1436,10 +1436,11 @@ test('first-run preferences favorite reuses the active row slot and keeps the ed
     await page.keyboard.press('Shift+Tab');
     await expect(favoriteTarget).toBeFocused();
 
-    const preference = editor.locator(':scope > .group-preference-row');
-    const actions = editor.locator(':scope > .group-editor-actions');
+    const departmentSection = editor.locator(':scope > .group-projects-subsection').first();
+    const preference = departmentSection.locator(':scope > .group-preference-row');
+    const actions = departmentSection.locator(':scope > .group-editor-actions');
     await expect(editor.locator(':scope > .group-editor-header')).toHaveCount(0);
-    await expect(editor.locator(':scope > .group-preference-row + .group-editor-actions')).toHaveCount(1);
+    await expect(departmentSection.locator(':scope > .group-preference-row + .group-editor-actions')).toHaveCount(1);
     const duplicateButton = actions.locator('button', { hasText: 'Duplicate' });
     await expect(duplicateButton).toHaveCount(1);
     await expect(duplicateButton).toHaveAttribute('type', 'button');
@@ -1476,16 +1477,16 @@ test('first-run no-groups configuration recovers from validation, saves a team g
     await openFirstRunCreateDepartment(page);
 
     const settingsDialog = page.locator('.group-modal');
-    await expect(settingsDialog.getByText('Easiest way to get started: duplicate an existing group, then adjust its teams.')).toBeVisible();
-    await expect(settingsDialog.getByPlaceholder('Group name')).toHaveValue('New Department');
+    await expect(settingsDialog.getByText('Easiest way to get started: duplicate an existing Department, then adjust its Teams.')).toBeVisible();
+    await expect(settingsDialog.getByPlaceholder('Department name')).toHaveValue('New Department');
     await expect(settingsDialog.locator('.group-modal-validation')).toHaveCount(0);
 
     const guide = settingsDialog.locator('.first-run-configuration-guide');
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(settingsDialog.getByPlaceholder('Search teams to add...')).toBeVisible();
     await guide.getByRole('button', { name: 'Continue without teams', exact: true }).click();
-    await settingsDialog.getByPlaceholder('Search components...').fill('backend');
-    await settingsDialog.locator('.component-search-result-item', { hasText: 'Backend' }).click();
+    await settingsDialog.getByPlaceholder('Search Components to add...').fill('backend');
+    await settingsDialog.locator('.team-search-result-item', { hasText: 'Backend' }).click();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await guide.getByRole('button', { name: 'Done', exact: true }).click();
@@ -1630,12 +1631,12 @@ test('first-run configuration blocks Save until Done and Cancel restores exact p
     expect(calls.filter(call => call.method === 'POST' && call.pathname === '/api/groups-config')).toHaveLength(0);
 
     await openFirstRunCreateDepartment(page);
-    await expect(settingsDialog.getByPlaceholder('Group name')).toHaveValue('New Department');
+    await expect(settingsDialog.getByPlaceholder('Department name')).toHaveValue('New Department');
     await settingsDialog.locator('.first-run-configuration-guide').getByRole('button', { name: 'Continue', exact: true }).click();
     const guide = settingsDialog.locator('.first-run-configuration-guide');
     await guide.getByRole('button', { name: 'Continue without teams', exact: true }).click();
-    await settingsDialog.getByPlaceholder('Search components...').fill('backend');
-    await settingsDialog.locator('.component-search-result-item', { hasText: 'Backend' }).click();
+    await settingsDialog.getByPlaceholder('Search Components to add...').fill('backend');
+    await settingsDialog.locator('.team-search-result-item', { hasText: 'Backend' }).click();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await guide.getByRole('button', { name: 'Done', exact: true }).click();
@@ -1670,16 +1671,16 @@ test('component-only first-run saves without Team membership', async ({ page }) 
     const picker = page.getByRole('dialog', { name: 'Choose your Department' });
     const componentOnlyOption = picker.locator('.department-first-run-option', { hasText: 'Components Only' });
     await expect(componentOnlyOption.getByRole('radio')).toBeEnabled();
-    await expect(componentOnlyOption).toContainText('0 teams · 1 component');
+    await expect(componentOnlyOption).toContainText('0 Teams · 1 Component');
     await openFirstRunDuplicateDepartment(page, 'platform');
     const settingsDialog = page.locator('.group-modal');
     const guide = settingsDialog.locator('.first-run-configuration-guide');
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     expect(calls.filter(call => call.pathname === '/api/teams')).toHaveLength(0);
-    await settingsDialog.locator('.selected-team-chip button.remove-btn').click();
-    await expect(settingsDialog.locator('.selected-team-chip')).toHaveCount(0);
+    await settingsDialog.locator('.team-selector .selected-team-chip button.remove-btn').click();
+    await expect(settingsDialog.locator('.team-selector .selected-team-chip')).toHaveCount(0);
     await guide.getByRole('button', { name: 'Continue without teams', exact: true }).click();
-    await expect(settingsDialog.locator('.component-chip', { hasText: 'Backend' })).toBeVisible();
+    await expect(settingsDialog.locator('.selected-team-chip', { hasText: 'Backend' })).toBeVisible();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await guide.getByRole('button', { name: 'Done', exact: true }).click();
@@ -1709,8 +1710,8 @@ test('first-run preference pending recovery survives Done and retries only the p
     const guide = settingsDialog.locator('.first-run-configuration-guide');
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await guide.getByRole('button', { name: 'Continue without teams', exact: true }).click();
-    await settingsDialog.getByPlaceholder('Search components...').fill('backend');
-    await settingsDialog.locator('.component-search-result-item', { hasText: 'Backend' }).click();
+    await settingsDialog.getByPlaceholder('Search Components to add...').fill('backend');
+    await settingsDialog.locator('.team-search-result-item', { hasText: 'Backend' }).click();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await guide.getByRole('button', { name: 'Done', exact: true }).click();
@@ -1810,7 +1811,7 @@ test('first-run group and EPM commits survive preference failure Return with pri
 
     await chooser.getByRole('radio', { name: /Platform Copy/ }).check();
     await chooser.getByRole('button', { name: 'Continue' }).click();
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const reopened = page.locator('.group-modal');
     await reopened.getByRole('button', { name: 'EPM' }).click();
     await reopened.getByRole('tab', { name: 'Scope' }).click();
@@ -1923,10 +1924,10 @@ test('first-run configuration keeps the editor open for a 409 choice and Discard
     await openFirstRunDuplicateDepartment(page, 'platform');
 
     const settingsDialog = page.locator('.group-modal');
-    await settingsDialog.getByPlaceholder('Group name').fill('Platform updated');
+    await settingsDialog.getByPlaceholder('Department name').fill('Platform updated');
     await finishFirstRunConfigurationGuide(page);
     await settingsDialog.getByRole('button', { name: 'Save' }).click();
-    await expect(settingsDialog.locator('.group-modal-validation')).toContainText('Team groups changed while you were editing.');
+    await expect(settingsDialog.locator('.group-modal-validation')).toContainText('Departments changed while you were editing.');
     await expect(settingsDialog).toBeVisible();
     await expect(page.getByRole('dialog', { name: 'Choose your Department' })).toHaveCount(0);
 
@@ -2005,7 +2006,7 @@ test('first-run postcommit group conflict Retry rebases mine and completes priva
     await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
     await openFirstRunDuplicateDepartment(page, 'platform');
     const dialog = page.locator('.group-modal');
-    await dialog.getByPlaceholder('Group name').fill('Platform mine');
+    await dialog.getByPlaceholder('Department name').fill('Platform mine');
     await finishFirstRunConfigurationGuide(page);
     await dialog.getByRole('button', { name: 'Admin' }).click();
     await dialog.getByRole('tab', { name: 'Capacity' }).click();
@@ -2170,7 +2171,7 @@ test('first-run group commit followed by EPM failure Return preserves groups and
     await expect(chooser.getByText('Platform Copy', { exact: true })).toBeVisible();
     await chooser.getByRole('radio', { name: /Platform Copy/ }).check();
     await chooser.getByRole('button', { name: 'Continue' }).click();
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     await page.locator('.group-modal').getByRole('button', { name: 'EPM' }).click();
     await page.locator('.group-modal').getByRole('tab', { name: 'Scope' }).click();
     await expect(page.locator('.group-modal').locator('[data-epm-scope-field="labelPrefix"]')).toHaveValue('rnd_base_*');
@@ -2238,7 +2239,7 @@ test('first-run admin commit followed by group failure Return keeps admin and dr
     await expect(chooser.getByText('Platform Copy', { exact: true })).toHaveCount(0);
     await chooser.getByRole('radio', { name: /Platform/ }).first().check();
     await chooser.getByRole('button', { name: 'Continue' }).click();
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const reopened = page.locator('.group-modal');
     await reopened.getByRole('button', { name: 'Admin' }).click();
     await reopened.getByRole('tab', { name: 'Capacity' }).click();
@@ -2375,7 +2376,7 @@ test('first-run Return preserves committed projects and restores every uncommitt
     await expect(chooser.getByRole('radio', { checked: true })).toHaveCount(0);
     await chooser.getByRole('radio', { name: /Platform/ }).first().check();
     await chooser.getByRole('button', { name: 'Continue' }).click();
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const reopened = page.locator('.group-modal');
     await reopened.getByRole('button', { name: 'Admin' }).click();
     await reopened.getByRole('tab', { name: 'Scope projects' }).click();
@@ -2580,7 +2581,7 @@ test('personal favorite star is separate from shared default and temporary group
     });
 
     await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.locator('.group-modal');
     const editor = dialog.locator('.group-editor');
     const rowExpectations = [
@@ -2664,14 +2665,15 @@ test('personal favorite star is separate from shared default and temporary group
     await rows.nth(3).click();
     await expect(dialog.locator('.group-list-item.active .group-list-star')).toHaveAccessibleName('Components is your favorite Department');
     await expect(dialog.getByRole('checkbox', { name: 'Show in Department selector' })).toBeDisabled();
-    await expect(dialog.locator('.group-visible-helper')).toHaveCount(1);
+    await expect(dialog.locator('.group-visible-helper')).toHaveCount(2);
     await expect(dialog.locator('.group-visible-favorite-helper')).toHaveText('Favorite Departments are always shown.');
     await expect(dialog.getByText('Controls whether this Department appears in the dashboard Department menu.')).toHaveCount(0);
 
-    const preference = editor.locator(':scope > .group-preference-row');
-    const actions = editor.locator(':scope > .group-editor-actions');
+    const departmentSection = editor.locator(':scope > .group-projects-subsection').first();
+    const preference = departmentSection.locator(':scope > .group-preference-row');
+    const actions = departmentSection.locator(':scope > .group-editor-actions');
     await expect(editor.locator(':scope > .group-editor-header')).toHaveCount(0);
-    await expect(editor.locator(':scope > .group-preference-row + .group-editor-actions')).toHaveCount(1);
+    await expect(departmentSection.locator(':scope > .group-preference-row + .group-editor-actions')).toHaveCount(1);
     await expect(actions.getByRole('button', { name: 'Duplicate', exact: true })).toHaveCount(1);
     await expectTextBearingGeometry(preference.locator('.group-visible-control > span'), editor);
     const helperGeometry = await expectTextBearingGeometry(preference.locator('.group-visible-favorite-helper'), editor);
@@ -2697,8 +2699,8 @@ test('personal favorite star is separate from shared default and temporary group
     await page.locator('.group-dropdown-option', { hasText: 'Platform' }).click();
     expect(calls.filter(call => call.method === 'POST' && call.pathname === '/api/groups-preferences')).toHaveLength(1);
 
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
-    await expect(dialog.locator('.group-list-item', { hasText: 'Components' }).locator('.group-list-star'))
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
+    await expect(dialog.locator('.group-list-item', { hasText: /^Components/ }).locator('.group-list-star'))
         .toHaveAccessibleName('Components is your favorite Department');
 });
 
@@ -2774,7 +2776,7 @@ test('personal favorite save preserves its draft and exposes only safe auth reco
     });
 
     await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.locator('.group-modal');
     await dialog.locator('.group-list-item', { hasText: 'Growth' }).getByRole('button', { name: 'Set Growth as your favorite Department' }).click();
     await dialog.getByRole('button', { name: 'Save' }).click();
@@ -2813,10 +2815,10 @@ test('partial shared save failure retries only the personal favorite', async ({ 
     });
 
     await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.locator('.group-modal');
     await dialog.locator('.group-list-item', { hasText: 'Growth' }).click();
-    await dialog.getByPlaceholder('Group name').fill('Growth updated');
+    await dialog.getByPlaceholder('Department name').fill('Growth updated');
     await dialog.locator('.group-list-item.active').getByRole('button', { name: 'Set Growth updated as your favorite Department' }).click();
     await dialog.getByRole('button', { name: 'Save' }).click();
 
@@ -2970,14 +2972,14 @@ test('department group editor keeps save visible when selected group content ove
     });
 
     await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
 
     const dialog = page.locator('.group-modal');
     await expect(dialog.locator('.group-modal-tab.active', { hasText: 'Departments' })).toBeVisible();
-    await expect(dialog.getByRole('tab', { name: 'Team groups' })).toHaveAttribute('aria-selected', 'true');
+    await expect(dialog.getByRole('tab', { name: 'Department setup' })).toHaveAttribute('aria-selected', 'true');
 
     const saveButton = dialog.getByRole('button', { name: 'Save' });
-    await dialog.getByPlaceholder('Group name').fill('Bidswitch updated');
+    await dialog.getByPlaceholder('Department name').fill('Bidswitch updated');
     await expect(dialog.getByText(/Unsaved changes/)).toBeVisible();
     await expect(saveButton).toBeEnabled();
 
@@ -3031,20 +3033,20 @@ test('department group editor saves an added Ad Hoc capacity epic while preservi
     });
 
     await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
 
     const dialog = page.locator('.group-modal');
-    await expect(dialog.getByRole('tab', { name: 'Team groups' })).toHaveAttribute('aria-selected', 'true');
+    await expect(dialog.getByRole('tab', { name: 'Department setup' })).toHaveAttribute('aria-selected', 'true');
 
-    const adHocSelector = dialog.locator('.component-selector', {
-        has: page.getByText('Epics for Ad Hoc capacity', { exact: true }),
+    const adHocSelector = dialog.locator('fieldset.group-editor > .group-projects-subsection', {
+        has: page.getByText('Ad Hoc capacity', { exact: true }),
     });
-    await adHocSelector.locator('.component-search-input').fill('adhoc');
-    const adHocResult = adHocSelector.locator('.component-search-result-item', { hasText: 'PROD-ADHOC' });
+    await adHocSelector.locator('.team-search-input').fill('adhoc');
+    const adHocResult = adHocSelector.locator('.team-search-result-item', { hasText: 'PROD-ADHOC' });
     await expect(adHocResult).toBeVisible();
     await adHocResult.click();
 
-    await expect(adHocSelector.locator('.component-name', { hasText: 'PROD-ADHOC' })).toBeVisible();
+    await expect(adHocSelector.locator('.team-name', { hasText: 'PROD-ADHOC' })).toBeVisible();
 
     const saveButton = dialog.getByRole('button', { name: 'Save' });
     await expect(saveButton).toBeEnabled();
@@ -3070,20 +3072,20 @@ test('department group editor blocks save when an epic is both excluded and Ad H
     });
 
     await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
 
     const dialog = page.locator('.group-modal');
-    await expect(dialog.getByRole('tab', { name: 'Team groups' })).toHaveAttribute('aria-selected', 'true');
+    await expect(dialog.getByRole('tab', { name: 'Department setup' })).toHaveAttribute('aria-selected', 'true');
 
-    const adHocSelector = dialog.locator('.component-selector', {
-        has: page.getByText('Epics for Ad Hoc capacity', { exact: true }),
+    const adHocSelector = dialog.locator('fieldset.group-editor > .group-projects-subsection', {
+        has: page.getByText('Ad Hoc capacity', { exact: true }),
     });
-    await adHocSelector.locator('.component-search-input').fill('prod-excluded');
-    const adHocResult = adHocSelector.locator('.component-search-result-item', { hasText: 'PROD-EXCLUDED' });
+    await adHocSelector.locator('.team-search-input').fill('prod-excluded');
+    const adHocResult = adHocSelector.locator('.team-search-result-item', { hasText: 'PROD-EXCLUDED' });
     await expect(adHocResult).toBeVisible();
     await adHocResult.click();
 
-    await expect(adHocSelector.locator('.component-name', { hasText: 'PROD-EXCLUDED' })).toBeVisible();
+    await expect(adHocSelector.locator('.team-name', { hasText: 'PROD-EXCLUDED' })).toBeVisible();
 
     const validation = dialog.locator('.group-modal-validation');
     await expect(validation).toContainText('cannot be both excluded capacity and Ad Hoc');
@@ -3151,9 +3153,9 @@ async function openAliasLabelsPane(page, options = {}) {
         ...(options.mock || {}),
     });
     await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.locator('.group-modal');
-    await dialog.getByRole('tab', { name: 'Group labels' }).click();
+    await dialog.getByRole('tab', { name: 'Department labels' }).click();
     const pane = dialog.locator('.group-editor-pane');
     await expect(pane.locator('.group-pane-title', { hasText: 'Team labels' })).toBeVisible();
     await expect(pane.locator('.team-selector-label', { hasText: 'Team A' })).toBeVisible();
@@ -3299,7 +3301,7 @@ test('Team labels removing the last alias drops the Team entry and Team removal 
     await teamB.getByRole('button', { name: 'Remove label_team_b from Team B' }).click();
     await expect(teamB.getByRole('textbox', { name: 'Search Jira labels for Team B' })).toBeVisible();
 
-    await dialog.getByRole('tab', { name: 'Team groups' }).click();
+    await dialog.getByRole('tab', { name: 'Department setup' }).click();
     await dialog.locator('.selected-team-chip', { hasText: 'Team A' }).getByTitle('Remove team').click();
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect.poll(() => groupsPostBodies(calls).length).toBe(1);
@@ -3328,8 +3330,8 @@ test('Team labels Cancel restores the baseline aliases without a request and Dep
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await dialog.locator('.group-confirm').getByRole('button', { name: 'Discard' }).click();
     await expect(dialog).toHaveCount(0);
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
-    await dialog.getByRole('tab', { name: 'Group labels' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
+    await dialog.getByRole('tab', { name: 'Department labels' }).click();
     await dialog.locator('.group-list-item', { hasText: 'Platform' }).click();
     expect(await aliasChipTexts(aliasRow(pane, 'Team A'))).toEqual(['label_team_a']);
     expect(groupsPostBodies(calls.slice(baseline))).toEqual([]);
@@ -3346,7 +3348,7 @@ test('Team labels conflict Keep mine re-posts the full local alias arrays and Di
     await addAliasBySearch(teamA, 'Team A', 'label_team_a_o', 'label_team_a_old');
     await dialog.getByRole('button', { name: 'Save' }).click();
     const validation = dialog.locator('.group-modal-validation');
-    await expect(validation).toContainText('Team groups changed while you were editing.');
+    await expect(validation).toContainText('Departments changed while you were editing.');
     expect(await aliasChipTexts(teamA)).toEqual(['label_team_a', 'label_team_a_old']);
     expect(groupsPostBodies(calls)).toHaveLength(1);
 
@@ -3385,8 +3387,7 @@ test('Team labels Settings JSON export writes version 2 alias arrays for the sel
     const { dialog } = await openAliasLabelsPane(page, {
         teamLabels: { 'team-a': 'label_team_a' },
     });
-    await dialog.getByRole('tab', { name: 'Team groups' }).click();
-    await dialog.locator('summary', { hasText: 'Advanced' }).click();
+    await dialog.getByRole('tab', { name: 'Department setup' }).click();
     const downloadPromise = page.waitForEvent('download', { timeout: 5000 });
     await dialog.getByRole('button', { name: 'Export JSON' }).click();
     const download = await downloadPromise;
@@ -3401,8 +3402,7 @@ test('Team labels Settings JSON import accepts scalars and arrays and rejects in
     const { calls, dialog, pane } = await openAliasLabelsPane(page, {
         teamLabels: { 'team-a': ['label_team_a'] },
     });
-    await dialog.getByRole('tab', { name: 'Team groups' }).click();
-    await dialog.locator('summary', { hasText: 'Advanced' }).click();
+    await dialog.getByRole('tab', { name: 'Department setup' }).click();
 
     const openImport = async () => {
         const importButton = dialog.getByRole('button', { name: 'Import JSON' });
@@ -3416,6 +3416,7 @@ test('Team labels Settings JSON import accepts scalars and arrays and rejects in
     ];
     for (const teamLabels of invalidImports) {
         const textarea = await openImport();
+        await expect(dialog.getByText("Replaces only this Department's settings draft; Save to persist.")).toBeVisible();
         const text = JSON.stringify({
             version: 2,
             group: { id: 'other', name: 'Other', teamIds: ['team-a'], teamLabels },
@@ -3428,11 +3429,11 @@ test('Team labels Settings JSON import accepts scalars and arrays and rejects in
         await expect(textarea).toHaveValue(text);
         await expect(dialog.locator('.group-modal-dirty')).toHaveCount(0);
     }
-    await dialog.getByRole('tab', { name: 'Group labels' }).click();
+    await dialog.getByRole('tab', { name: 'Department labels' }).click();
     expect(await aliasChipTexts(aliasRow(pane, 'Team A'))).toEqual(['label_team_a']);
 
     // A version-1 scalar import becomes arrays in the selected group only, keeping its id and name.
-    await dialog.getByRole('tab', { name: 'Team groups' }).click();
+    await dialog.getByRole('tab', { name: 'Department setup' }).click();
     const textarea = await openImport();
     await textarea.fill(JSON.stringify({
         version: 1,
@@ -3440,7 +3441,7 @@ test('Team labels Settings JSON import accepts scalars and arrays and rejects in
     }));
     await dialog.getByRole('button', { name: 'Apply Import' }).click();
     await expect(dialog.locator('.group-modal-dirty')).toContainText('Unsaved changes');
-    await dialog.getByRole('tab', { name: 'Group labels' }).click();
+    await dialog.getByRole('tab', { name: 'Department labels' }).click();
     expect(await aliasChipTexts(aliasRow(pane, 'Team A'))).toEqual(['label_team_a_old']);
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect.poll(() => groupsPostBodies(calls).length).toBe(1);

@@ -62,7 +62,7 @@ function Harness() {
                                     <path d="M19 3v4h-4" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
                                 </svg>
                             </IconButton>
-                            <button className="header-icon-button group-gear-button" title="Manage team groups" aria-label="Manage team groups" type="button">
+                            <button className="header-icon-button group-gear-button" title="Manage Departments" aria-label="Manage Departments" type="button">
                                 <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                                     <path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6z" stroke="currentColor" strokeWidth="1.6"/>
                                 </svg>

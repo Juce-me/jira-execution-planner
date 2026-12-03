@@ -746,3 +746,76 @@ test('readiness-only Epic summary and own Team reconcile without changing child 
     assert.equal(teamChanged.epics[0].team.id, 'own-team');
     assert.equal(applyStoryReadinessIssueField(snapshot, 'DEMO-2', 'team', null), snapshot);
 });
+
+function optimisticController(updateField, { context = () => 'site-a|auth-1|scope-a', current = 8, enqueueMutation = async (_keys, run) => run() } = {}) {
+    const { createEngIssueFieldEditController } = loadControllerSync();
+    const events = [];
+    const controller = createEngIssueFieldEditController({
+        backendUrl: '/root', getContextKey: context,
+        issueEditState: {
+            beginMutation: () => ({}), confirmMutation: () => { events.push(['confirm']); return true; }, markUnknown() {},
+            holdPendingValue: (key, field, value) => { events.push(['hold', key, field, value]); return { key }; },
+            releasePendingValue: () => events.push(['release']),
+        },
+        fetchEditableField: async () => metadata({ field: 'storyPoints', currentValue: current }),
+        searchUsers: async () => ({ options: [] }), updateField, enqueueMutation,
+        onOptimistic: edit => { events.push(['optimistic', edit.issueKey, edit.field, edit.value]); return true; },
+        onRevert: edit => events.push(['revert', edit.issueKey, edit.field, edit.value]),
+        onConfirm: edit => events.push(['onConfirm', edit.value]),
+    });
+    return { controller, events };
+}
+let loadedController;
+function loadControllerSync() { return loadedController; }
+
+test('a Story Points submit shows its value at once and keeps it through the confirmation', async () => {
+    loadedController = await loadController();
+    const write = deferred();
+    const { controller, events } = optimisticController(() => write.promise);
+    await controller.openEditor({ issueKey: 'DEMO-1', field: 'storyPoints', sourceSurface: 'planning' });
+    const saving = controller.submit(2);
+    assert.deepEqual(events, [['optimistic', 'DEMO-1', 'storyPoints', 2], ['hold', 'DEMO-1', 'storyPoints', 2]], 'applied and held before the write settles');
+    write.resolve({ result: 'updated', value: 2, mappingRevision: 'map-1' });
+    await saving;
+    assert.deepEqual(events.map(event => event[0]), ['optimistic', 'hold', 'confirm', 'release', 'onConfirm']);
+});
+
+test('a rejected Story Points write reverts to the value read when the editor opened', async () => {
+    loadedController = await loadController();
+    const { controller, events } = optimisticController(async () => { throw Object.assign(new Error('rejected'), { code: 'jira_field_rejected' }); });
+    await controller.openEditor({ issueKey: 'DEMO-1', field: 'storyPoints', sourceSurface: 'planning' });
+    await controller.submit(2);
+    assert.deepEqual(events, [['optimistic', 'DEMO-1', 'storyPoints', 2], ['hold', 'DEMO-1', 'storyPoints', 2], ['revert', 'DEMO-1', 'storyPoints', 8], ['release']]);
+});
+
+test('a stale Story Points write reverts to the value Jira now holds', async () => {
+    loadedController = await loadController();
+    const { controller, events } = optimisticController(async () => { throw Object.assign(new Error('stale'), { code: 'stale_issue', currentValue: 5, baseUpdated: 'base-2', mappingRevision: 'map-1' }); });
+    await controller.openEditor({ issueKey: 'DEMO-1', field: 'storyPoints', sourceSurface: 'planning' });
+    await controller.submit(2);
+    assert.deepEqual(events, [['optimistic', 'DEMO-1', 'storyPoints', 2], ['hold', 'DEMO-1', 'storyPoints', 2], ['revert', 'DEMO-1', 'storyPoints', 5], ['release']]);
+});
+
+test('an unknown Story Points outcome keeps the shown value until Check Jira settles it', async () => {
+    loadedController = await loadController();
+    const { controller, events } = optimisticController(async () => { throw Object.assign(new Error('lost'), { code: 'write_outcome_unknown' }); });
+    await controller.openEditor({ issueKey: 'DEMO-1', field: 'storyPoints', sourceSurface: 'planning' });
+    await controller.submit(2);
+    assert.deepEqual(events, [['optimistic', 'DEMO-1', 'storyPoints', 2], ['hold', 'DEMO-1', 'storyPoints', 2]], 'still held: Check Jira releases it');
+});
+
+test('a Story Points submit cancelled before dispatch reverts, and a scope change drops the revert with the scope', async () => {
+    loadedController = await loadController();
+    const aborted = optimisticController(async () => { throw new Error('never dispatched'); }, {
+        enqueueMutation: async () => { throw Object.assign(new Error('aborted'), { name: 'AbortError' }); },
+    });
+    await aborted.controller.openEditor({ issueKey: 'DEMO-1', field: 'storyPoints', sourceSurface: 'planning' });
+    await aborted.controller.submit(2);
+    assert.deepEqual(aborted.events, [['optimistic', 'DEMO-1', 'storyPoints', 2], ['hold', 'DEMO-1', 'storyPoints', 2], ['revert', 'DEMO-1', 'storyPoints', 8], ['release']]);
+
+    let context = 'site-a|auth-1|scope-a';
+    const moved = optimisticController(async () => { context = 'site-a|auth-1|scope-b'; throw Object.assign(new Error('rejected'), { code: 'jira_field_rejected' }); }, { context: () => context });
+    await moved.controller.openEditor({ issueKey: 'DEMO-1', field: 'storyPoints', sourceSurface: 'planning' });
+    await moved.controller.submit(2);
+    assert.deepEqual(moved.events, [['optimistic', 'DEMO-1', 'storyPoints', 2], ['hold', 'DEMO-1', 'storyPoints', 2], ['release']], 'the new scope loaded its own values');
+});

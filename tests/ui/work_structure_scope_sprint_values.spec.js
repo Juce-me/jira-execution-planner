@@ -127,7 +127,7 @@ async function mockApp(page, { sprintValuesStatus = 200, values = VALUES, promot
 
 async function openScope(page) {
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Admin' }).click();
     await dialog.getByRole('tab', { name: 'Project config' }).click();

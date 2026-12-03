@@ -148,9 +148,9 @@ export function useGroupVisibilityPreferences({
         if (!useBackendPreferences) return '';
         const favorite = (groupDraft?.groups || []).find(group => group.id === favoriteGroupDraftId);
         if (!favoriteGroupDraftId || !visibleGroupDraftIds.includes(favoriteGroupDraftId)) {
-            return 'Choose one visible group as your favorite.';
+            return 'Choose one visible Department as your favorite.';
         }
-        return hasGroupScope(favorite) ? '' : 'Configure teams, components or Allocation before setting this group as your favorite.';
+        return hasGroupScope(favorite) ? '' : 'Configure Teams, Components or Allocation before setting this Department as your favorite.';
     }, [favoriteGroupDraftId, groupDraft?.groups, useBackendPreferences, visibleGroupDraftIds]);
 
     const selectFirstRunFavoriteGroup = React.useCallback((groupId) => {
@@ -199,7 +199,7 @@ export function useGroupVisibilityPreferences({
                 || nextPreferences.activeGroupId !== selectedGroupId
                 || !snapshotHasScope
             ) {
-                throw new Error('Saved group scope could not be verified. Please retry.');
+                throw new Error('Saved Department scope could not be verified. Please retry.');
             }
             applyPreferenceGroupsSnapshot?.({ ...snapshot, preferences: nextPreferences });
             setGroupPreferences(nextPreferences);

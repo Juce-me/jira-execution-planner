@@ -11,6 +11,7 @@ export default function DepartmentsSettingsTab({
     activeGroupDraft,
     activeTeamIndex,
     activeTeamQuery,
+    activeTeamResultCount,
     activeTeamResultsLimited,
     adHocEpicChipLastRef,
     adHocEpicSearchIndex,
@@ -26,6 +27,7 @@ export default function DepartmentsSettingsTab({
     advanceFirstRunConfigurationGuide,
     availableTeams,
     backFirstRunConfigurationGuide,
+    bundleLoading,
     cancelFirstRunConfiguration,
     closeTeamLabelSearch,
     componentSearchIndex,
@@ -33,6 +35,7 @@ export default function DepartmentsSettingsTab({
     componentSearchOpen,
     componentSearchQuery,
     duplicateGroupDraft,
+    entityNames,
     epicsByStatus,
     excludedEpicChipLastRef,
     excludedEpicSearchIndex,
@@ -85,6 +88,7 @@ export default function DepartmentsSettingsTab({
     labelsTabEnabled,
     loadingTeams,
     personalGroupPreferencesEnabled,
+    promoted,
     removeGroupAdHocCapacityEpic,
     removeGroupDraft,
     removeGroupExcludedCapacityEpic,
@@ -111,12 +115,11 @@ export default function DepartmentsSettingsTab({
     setLabelSearchIndex,
     setLabelSearchOpen,
     setLabelSearchQuery,
-    setShowGroupAdvanced,
     setShowGroupImport,
     setShowGroupListMobile,
-    showGroupAdvanced,
     showGroupImport,
     showGroupListMobile,
+    sprintGated,
     teamCacheLabel,
     teamCatalogCanRefresh,
     teamCatalogReady,
@@ -130,7 +133,6 @@ export default function DepartmentsSettingsTab({
     updateGroupDraftName,
     visibleGroupDraftIds,
     workCatalogScope,
-    workModel,
 }) {
     // Group Board composer props (Boards tab, GroupBoardsTab.jsx). The Save gate validates
     // groupDraft directly (see groupConfigValidationErrors above); GroupBoardSettings reports
@@ -152,6 +154,7 @@ export default function DepartmentsSettingsTab({
     const random = Math.random;
     return (
         <>
+        <div className="work-config-tabbar">
         <div
             className="group-modal-tabs epm-settings-tabs"
             role="tablist"
@@ -166,7 +169,7 @@ export default function DepartmentsSettingsTab({
                 aria-controls="department-settings-teams-panel"
                 id="department-settings-teams-tab"
                 type="button"
-            >Team groups</button>
+            >Department setup</button>
             <button
                 className={`group-modal-tab ${groupManageTab === 'labels' ? 'active' : ''}`}
                 onClick={() => selectDepartmentSettingsTab('labels')}
@@ -176,8 +179,8 @@ export default function DepartmentsSettingsTab({
                 id="department-settings-labels-tab"
                 type="button"
                 disabled={!labelsTabEnabled}
-                title={labelsTabEnabled ? '' : 'Save at least one group first'}
-            >Group labels</button>
+                aria-describedby={labelsTabEnabled ? undefined : 'department-labels-reason'}
+            >Department labels</button>
             <button
                 className={`group-modal-tab ${groupManageTab === 'boards' ? 'active' : ''}`}
                 onClick={() => selectDepartmentSettingsTab('boards')}
@@ -187,6 +190,14 @@ export default function DepartmentsSettingsTab({
                 id="department-settings-boards-tab"
                 type="button"
             >Boards</button>
+        </div>
+        {!labelsTabEnabled && (
+            <span
+                className="group-modal-meta"
+                id="department-labels-reason"
+                style={{ alignSelf: 'center', flexShrink: 0, padding: '0 0.9rem', whiteSpace: 'nowrap' }}
+            >Save a Department first</span>
+        )}
         </div>
         {groupManageTab === 'teams' && (
         <div
@@ -199,7 +210,7 @@ export default function DepartmentsSettingsTab({
                 BACKEND_URL,
                 savedWorkConfigurations,
                 setGroupDraft,
-                workModel,
+                entityNames,
                 groupManageTab,
                 showGroupListMobile,
                 setShowGroupListMobile,
@@ -225,6 +236,8 @@ export default function DepartmentsSettingsTab({
                 updateGroupDraftName,
                 toggleDefaultGroupDraft,
                 personalGroupPreferencesEnabled,
+                promoted,
+                bundleLoading,
                 favoriteGroupDraftId,
                 setFavoriteGroupDraft,
                 duplicateGroupDraft,
@@ -238,6 +251,8 @@ export default function DepartmentsSettingsTab({
                 handleTeamSearchBlur,
                 handleTeamSearchKeyDown,
                 activeTeamResultsLimited,
+                activeTeamResultCount,
+                sprintGated,
                 teamSearchInputRefs,
                 teamSearchOpen,
                 activeTeamIndex,
@@ -279,8 +294,6 @@ export default function DepartmentsSettingsTab({
                 addGroupAdHocCapacityEpic,
                 removeGroupAdHocCapacityEpic,
                 adHocEpicChipLastRef,
-                showGroupAdvanced,
-                setShowGroupAdvanced,
                 showGroupImport,
                 setShowGroupImport,
                 exportGroupsConfig,
@@ -288,13 +301,13 @@ export default function DepartmentsSettingsTab({
                 setGroupImportText,
                 importGroupsConfig,
                 removeGroupDraft,
-                selectDepartmentSettingsTab,
                 firstRunConfigurationActive,
             }}
         />
         {firstRunConfigurationGuideVisible && (
             <FirstRunGroupConfigurationGuide
                 step={firstRunConfigurationSession.guideStep}
+                entityNames={entityNames}
                 group={activeGroupDraft}
                 groups={groupDraft?.groups || []}
                 onBack={backFirstRunConfigurationGuide}
@@ -320,8 +333,8 @@ export default function DepartmentsSettingsTab({
         <div className="group-modal-body group-modal-split">
             <div className="group-pane group-list-pane">
                 <div className="group-pane-header">
-                    <div className="group-pane-title">Groups</div>
-                    <div className="group-pane-subtitle">Choose a team group to map Jira labels per team.</div>
+                    <div className="group-pane-title">Departments</div>
+                    <div className="group-pane-subtitle">Choose a Department to map Jira labels per Team.</div>
                 </div>
                 <div className="group-pane-list">
                     {(filteredGroupDrafts || []).map((group) => {
@@ -338,9 +351,9 @@ export default function DepartmentsSettingsTab({
                                 type="button"
                             >
                                 <div className="group-list-line">
-                                    <span className="group-list-name">{group.name || 'Untitled group'}</span>
+                                    <span className="group-list-name">{group.name || 'Untitled Department'}</span>
                                     <span className="group-list-dot">·</span>
-                                    <span className="group-list-meta">{teamCount} team{teamCount !== 1 ? 's' : ''}</span>
+                                    <span className="group-list-meta">{teamCount} {teamCount !== 1 ? 'Teams' : 'Team'}</span>
                                 </div>
                             </button>
                         );
@@ -353,9 +366,9 @@ export default function DepartmentsSettingsTab({
                     <div className="group-pane-subtitle">Map up to three Jira Epic labels per Team; any of them matches the Team. Use labels only this Team applies.</div>
                 </div>
                 {!activeGroupDraft ? (
-                    <div className="group-pane-empty">Select a group to edit its team label mappings.</div>
+                    <div className="group-pane-empty">Select a Department to edit its Team label mappings.</div>
                 ) : (activeGroupDraft.teamIds || []).length === 0 ? (
-                    <div className="group-pane-empty">Add teams in Team groups first, then return here to map labels.</div>
+                    <div className="group-pane-empty">Add Teams in Department setup first, then return here to map labels.</div>
                 ) : (
                     <div className="group-pane-list">
                         {(activeGroupDraft.teamIds || []).map((teamId) => {

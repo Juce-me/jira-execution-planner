@@ -216,8 +216,8 @@ On first launch (or when the workspace has no saved administrator configuration)
 4. **Capacity** (used by the Planning module)
    - Select **Capacity Project**
    - Select **Capacity Field** (numeric team capacity field)
-5. **Team groups**
-   - Create at least one group and choose which teams it contains
+5. **Department setup**
+   - Create at least one Department and choose which Teams it contains
 6. Click **Save** to persist the workspace configuration in the database.
 
 Runtime configuration and derived catalogs use workspace DB storage. Explicit developer JSON import/export remains available for controlled artifact workflows; existing JSON files are never an automatic runtime fallback or a serving profile.

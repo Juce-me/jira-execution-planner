@@ -1336,7 +1336,7 @@ test('selector blocked state: All work requires Department membership', async ({
     );
 });
 
-test('selector blocked state: Component setup opens Department Team groups', async ({ page }) => {
+test('selector blocked state: Component setup opens Department setup', async ({ page }) => {
     await openBoard(page, {
         strictBoard: true,
         sourceBundle: true,
@@ -1355,10 +1355,10 @@ test('selector blocked state: Component setup opens Department Team groups', asy
     const dialog = page.getByRole('dialog').first();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Departments', exact: true })).toHaveClass(/active/);
-    await expect(dialog.getByRole('tab', { name: 'Team groups', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(dialog.getByRole('tab', { name: 'Department setup', exact: true })).toHaveAttribute('aria-selected', 'true');
 });
 
-test('selector blocked state: zero Departments action opens Department Team groups', async ({ page }) => {
+test('selector blocked state: zero Departments action opens Department setup', async ({ page }) => {
     await openBoard(page, { strictBoard: true, sourceBundle: true, groups: [] });
     await page.getByRole('button', { name: /^Select (?:scope|sprint)$/ }).first().click();
     await page.getByRole('option', { name: 'Component', exact: true }).click();
@@ -1367,7 +1367,7 @@ test('selector blocked state: zero Departments action opens Department Team grou
     const dialog = page.getByRole('dialog').first();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Departments', exact: true })).toHaveClass(/active/);
-    await expect(dialog.getByRole('tab', { name: 'Team groups', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(dialog.getByRole('tab', { name: 'Department setup', exact: true })).toHaveAttribute('aria-selected', 'true');
 });
 
 test('selector compact surface: remount closes stale panel and preserves geometry and hit testing', async ({ page }) => {
@@ -1668,7 +1668,7 @@ for (const draftCase of [
     test(`unsaved Jira source ${draftCase.name} does not revoke persisted strict scope authority`, async ({ page }) => {
         await openBoard(page, { strictBoard: true, sourceBundle: true,
             selectedProjects: draftCase.selectedProjects, savedBoardId: draftCase.savedBoardId });
-        await page.getByRole('button', { name: 'Manage team groups' }).click();
+        await page.getByRole('button', { name: 'Manage Departments' }).click();
         const dialog = page.getByRole('dialog').first();
         await dialog.getByRole('button', { name: 'Admin' }).click();
         await draftCase.edit(dialog);
@@ -1708,7 +1708,7 @@ for (const draftCase of [
         const requests = [];
         await openBoard(page, { strictBoard: true, sourceBundle: true, requests,
             selectedProjects: [], savedBoardId: '' });
-        await page.getByRole('button', { name: 'Manage team groups' }).click();
+        await page.getByRole('button', { name: 'Manage Departments' }).click();
         const dialog = page.getByRole('dialog').first();
         await dialog.getByRole('button', { name: 'Admin' }).click();
         await dialog.getByRole('tab', { name: draftCase.tab }).click();
@@ -2736,7 +2736,7 @@ test('selector scheduling: group revision retires old generation', async ({ page
         await page.getByRole('option', { name: 'Component', exact: true }).click();
         await expect.poll(() => requests.filter(path => path.includes('scope=component')).length).toBe(1);
 
-        await page.getByRole('button', { name: 'Manage team groups', exact: true }).click();
+        await page.getByRole('button', { name: 'Manage Departments', exact: true }).click();
         const dialog = page.getByRole('dialog').first();
         await dialog.getByRole('tab', { name: 'Boards', exact: true }).click();
         await dialog.locator('.board-column-name').first().fill('Backlog');
@@ -2806,10 +2806,10 @@ for (const postSaveConfigRead of [
             await expect.poll(() => requests.filter(path => path.includes('scope=component')).length).toBe(1);
             const ordinaryCountAtSelection = requests.filter(path => path === '/api/tasks-with-team-name').length;
 
-            await page.getByRole('button', { name: 'Manage team groups', exact: true }).click();
+            await page.getByRole('button', { name: 'Manage Departments', exact: true }).click();
             const dialog = page.getByRole('dialog').first();
             if (postSaveConfigRead.status === 200) {
-                await dialog.getByRole('tab', { name: 'Team groups', exact: true }).click();
+                await dialog.getByRole('tab', { name: 'Department setup', exact: true }).click();
                 await dialog.getByRole('button', { name: 'Second', exact: true }).click();
                 const visibility = dialog.getByRole('checkbox', { name: 'Show in Department selector', exact: true });
                 await expect(visibility).toBeChecked();
@@ -2913,7 +2913,7 @@ test('selector scheduling: workspace combined save waits for config acceptance',
         await expect.poll(() => performanceLoads.filter(load => load.scopeType === 'component').length).toBe(1);
         const ordinaryCountAtSelection = requests.filter(path => path === '/api/tasks-with-team-name').length;
 
-        await page.getByRole('button', { name: 'Manage team groups', exact: true }).click();
+        await page.getByRole('button', { name: 'Manage Departments', exact: true }).click();
         const dialog = page.getByRole('dialog').first();
         await dialog.getByRole('button', { name: 'Admin', exact: true }).click();
         await dialog.getByRole('tab', { name: 'Scope projects', exact: true }).click();
@@ -3010,7 +3010,7 @@ for (const preferenceConfigRead of [
             await expect.poll(() => performanceLoads.filter(load => load.scopeType === 'component').length).toBe(1);
             const ordinaryCountAtSelection = requests.filter(path => path === '/api/tasks-with-team-name').length;
 
-            await page.getByRole('button', { name: 'Manage team groups', exact: true }).click();
+            await page.getByRole('button', { name: 'Manage Departments', exact: true }).click();
             const dialog = page.getByRole('dialog').first();
             await dialog.getByRole('button', { name: 'Second', exact: true }).click();
             const visibility = dialog.getByRole('checkbox', { name: 'Show in Department selector', exact: true });
@@ -3224,7 +3224,7 @@ test('selector scheduling: Retry waits for an in-flight Department save before r
 
     try {
         await triggerConnectionOutage(page);
-        await page.getByRole('button', { name: 'Manage team groups', exact: true }).click();
+        await page.getByRole('button', { name: 'Manage Departments', exact: true }).click();
         const dialog = page.getByRole('dialog').first();
         await dialog.getByRole('tab', { name: 'Boards', exact: true }).click();
         await dialog.locator('.board-column-name').first().fill('Pending save backlog');
@@ -3297,11 +3297,11 @@ test('selector scheduling: revoked configuration blocks and repaired configurati
     await expect(page.locator('.eng-board .ecard[data-epic-key="STRICT-BEFORE"]')).toBeVisible();
     expect(requests.filter(path => path.includes('scope=component'))).toHaveLength(1);
 
-    await page.getByRole('button', { name: 'Manage team groups', exact: true }).click();
+    await page.getByRole('button', { name: 'Manage Departments', exact: true }).click();
     let dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
-    await dialog.getByRole('tab', { name: 'Team groups', exact: true }).click();
-    await dialog.locator('.component-chip', { hasText: 'Platform' }).getByRole('button').click();
+    await dialog.getByRole('tab', { name: 'Department setup', exact: true }).click();
+    await dialog.locator('.selected-team-chip', { hasText: 'Platform' }).getByRole('button').click();
     await dialog.getByRole('button', { name: /^Save$/ }).click();
 
     await expect(page.getByRole('status', { name: 'Board scope status', exact: true })).toContainText(
@@ -3312,9 +3312,9 @@ test('selector scheduling: revoked configuration blocks and repaired configurati
 
     await page.getByRole('button', { name: 'Add Components', exact: true }).click();
     dialog = page.getByRole('dialog').first();
-    const search = dialog.getByPlaceholder('Search components...');
+    const search = dialog.getByPlaceholder('Search Components to add...');
     await search.fill('Platform');
-    await dialog.locator('.component-search-result-item', { hasText: 'Platform' }).click();
+    await dialog.locator('.team-search-result-item', { hasText: 'Platform' }).click();
     await dialog.getByRole('button', { name: /^Save$/ }).click();
 
     await expect.poll(() => requests.filter(path => path.includes('scope=component')).length).toBe(2);
@@ -6171,7 +6171,7 @@ for (const delayedFrame of ['complete', 'start', 'index', 'progress', 'column', 
                 await page.getByRole('button',{name:/^Select (?:scope|sprint)$/}).first().click();
                 await page.getByRole('option',{name:'Component',exact:true}).click();
             }else{
-                await page.getByRole('button',{name:'Manage team groups',exact:true}).click();
+                await page.getByRole('button',{name:'Manage Departments',exact:true}).click();
                 const dialog=page.getByRole('dialog').first();await dialog.getByRole('tab',{name:'Boards',exact:true}).click();
                 await dialog.locator('.board-column-name').first().fill('Synthetic accepted configuration');
                 await dialog.getByRole('button',{name:/^Save$/}).click();

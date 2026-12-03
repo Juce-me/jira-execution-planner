@@ -3,7 +3,7 @@
 In authenticated workspace-database mode, first run has four phases:
 
 1. Choose an eligible existing Department, or choose **Add Department** to create, duplicate, or repair one.
-2. Configure the draft in the real Settings → Departments → Team Groups editor.
+2. Configure the draft in the real Settings → Departments → Department setup editor.
 3. Complete a verified **Save and continue**.
 4. Start the onboarding module for the screen the user is currently using, when that module is still incomplete and the dashboard is on a desktop-sized viewport.
 
@@ -13,13 +13,13 @@ The configuration guide and dashboard tour never run together. Completed users a
 
 First-time users must select one Department with at least one configured Team. This is the **Mandatory Department selection**: choosing an eligible existing Department is explicit, followed by **Continue**, and the stage has no Skip action.
 
-**Add Department** opens the choice between a clean Department and a source-explicit duplicate. An existing Department without Teams offers **Configure and use {Department}** instead. Create, duplicate, and repair prepare the edited Department as the user's pending favorite and visible Department, then open the Team Groups editor; they do not write preferences while the user is still choosing.
+**Add Department** opens the choice between a clean Department and a source-explicit duplicate. An existing Department without Teams offers **Configure and use {Department}** instead. Create, duplicate, and repair prepare the edited Department as the user's pending favorite and visible Department, then open the Department setup editor; they do not write preferences while the user is still choosing.
 
 JSON, file, and environment configuration modes keep their shared-default behavior. Those modes and Basic-auth mode do not automatically run or replay the tour and do not write onboarding state. The personal selection and tour flow is available only with Atlassian OAuth and workspace-database Department configuration.
 
 ## Phase 2: guided configuration
 
-The guide points at the real Settings controls for Department name, Teams, optional Components, favorite, and visibility. The Department name is edited only in the left list; compact and mobile layouts expose it through the **Groups** drawer. At least one Team is required. Components can be skipped with **Continue without components**.
+The guide points at the real Settings controls for Department name, Teams, optional Components, favorite, and visibility. The Department name is edited only in the left list; a narrow window exposes it through the **Departments** button. At least one Team is required. Components can be skipped with **Continue without components**.
 
 Cancelling before any shared save restores the captured Settings draft and returns to the chooser. Once a shared section has been saved, the guide stays in recovery so committed shared work is not presented as cancelled or rolled back.
 

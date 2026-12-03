@@ -251,7 +251,7 @@ test('settings modal shell and tab bodies are extracted while dashboard keeps se
         extractDestructuredProps(jiraFieldSettingsSource).filter((name) => !OPTIONAL_PROJECT_CONFIG_PROPS.includes(name)),
         'Expected JiraFieldSettings passed props to match received props exactly'
     );
-    ['activeGroupDraft', 'teamSearchOpen', 'activeTeamQuery', 'removeTeamFromGroup', 'showGroupAdvanced', 'groupImportText'].forEach((propName) => {
+    ['activeGroupDraft', 'teamSearchOpen', 'activeTeamQuery', 'removeTeamFromGroup', 'showGroupImport', 'groupImportText'].forEach((propName) => {
         assert.ok(teamGroupsSettingsCallSource.includes(`${propName},`), `Expected dashboard to pass ${propName} into TeamGroupsSettings`);
         assert.ok(teamGroupsSettingsSource.includes(`${propName},`), `Expected TeamGroupsSettings to receive ${propName}`);
     });
@@ -260,7 +260,7 @@ test('settings modal shell and tab bodies are extracted while dashboard keeps se
         assert.ok(adminSettingsContainerCallSource.includes(`${propName}={${propName}}`), `Expected dashboard to pass ${propName} into AdminSettingsContainer`);
         assert.ok(jiraFieldSettingsSource.includes(`${propName},`), `Expected JiraFieldSettings to receive ${propName}`);
     });
-    assert.ok(teamGroupsSettingsSource.includes('className="selected-team-chip"'), 'Expected selected team chip markup in TeamGroupsSettings');
+    assert.ok(teamGroupsSettingsSource.includes('className="selected-team-chip is-wrapping"'), 'Expected selected team chip markup in TeamGroupsSettings');
     assert.ok(teamGroupsSettingsSource.includes('removeTeamFromGroup(activeGroupDraft.id, teamId)'), 'Expected selected team remove behavior in TeamGroupsSettings');
     assert.ok(teamGroupsSettingsSource.includes('teamSearchOpen[activeGroupDraft.id] && activeTeamQuery.trim()'), 'Expected team search result gating in TeamGroupsSettings');
     assert.ok(jiraFieldSettingsSource.includes('className="selected-team-chip"'), 'Expected selected Jira source chips in JiraFieldSettings');

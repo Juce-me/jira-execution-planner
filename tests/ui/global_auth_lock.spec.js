@@ -363,7 +363,7 @@ test('Home access denial retains targeted semantics without locking', async ({ p
 
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
     await expect(page.getByRole('radio', { name: 'EPM' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const settings = page.getByRole('dialog').first();
     await settings.getByRole('button', { name: 'Connections', exact: true }).click();
     await expect(settings.getByText('No access')).toBeVisible();
@@ -1029,7 +1029,7 @@ test('blocked storage getters preserve the gate and use sanitized same-tab recov
     }));
 
     await page.goto(appBaseUrl, { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('button', { name: 'Manage team groups' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Manage Departments' })).toBeVisible();
     await expect.poll(() => analyticsCalls).toBeGreaterThan(0);
     await blockNextStorageReads();
     armAuth401 = true;
@@ -1054,7 +1054,7 @@ test('blocked storage getters preserve the gate and use sanitized same-tab recov
     await context.addCookies([{ name: 'jep_auth', value: 'shared', url: appBaseUrl }]);
     authenticated = true;
     await page.goto(appBaseUrl, { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('button', { name: 'Manage team groups' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Manage Departments' })).toBeVisible();
     // The ENG header renders before /api/config resolves since #196 (11c18401); wait for the config route to finish.
     await expect.poll(() => configFulfilled).toBe(2);
     expect(configCalls).toBe(2);

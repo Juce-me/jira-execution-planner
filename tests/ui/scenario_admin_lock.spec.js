@@ -138,7 +138,7 @@ test('an admin unlocks Scenario from the Access tab footer Save; a non-admin the
     const admin = await adminContext.newPage();
     await open(admin, { editor: true, workspace });
     await expect(modeControl(admin).getByRole('radio', { name: 'Scenario' })).toBeVisible();
-    await admin.getByRole('button', { name: 'Manage team groups' }).click();
+    await admin.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = admin.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Admin' }).click();
     await dialog.getByRole('tab', { name: 'Access' }).click();

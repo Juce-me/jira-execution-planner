@@ -4,8 +4,8 @@
 // would produce a board nobody designed. This module owns what the conflict banner says and what
 // the "Keep mine" exit re-POSTs; the modal keeps the draft and asks.
 
-export const GROUP_CONFIG_CONFLICT_MESSAGE = 'Team groups changed while you were editing. Your board layout is unsaved.';
-const GROUP_CONFIG_CONFLICT_MESSAGE_GENERIC = 'Team groups changed while you were editing. Your changes are unsaved.';
+export const GROUP_CONFIG_CONFLICT_MESSAGE = 'Departments changed while you were editing. Your board layout is unsaved.';
+const GROUP_CONFIG_CONFLICT_MESSAGE_GENERIC = 'Departments changed while you were editing. Your changes are unsaved.';
 
 // The trigger is any dirty group draft, not only a dirty board (the groups POST only runs when the
 // draft is already dirty, so narrowing the trigger to `board` would have kept destroying teamIds and
@@ -48,7 +48,7 @@ export const committedSectionLabels = (committed = {}) => SECTION_LABELS
 // Named here so "nothing else was saved" never gets said while one of these is still dirty.
 const PENDING_SECTION_LABELS = [
     ['epm', 'EPM settings'],
-    ['groupVisibility', 'group visibility preferences']
+    ['groupVisibility', 'Department visibility preferences']
 ];
 
 export const pendingSectionLabels = (pending = {}) => PENDING_SECTION_LABELS
@@ -62,7 +62,7 @@ export const groupConfigConflictMessages = (conflict, { isBoardDraftDirty = fals
     return [
         groupConfigConflictHeadline(isBoardDraftDirty),
         saved.length
-            ? `These sections were already saved: ${saved.join(', ')}. Team groups and boards were not saved.${stillPending.length ? ` ${stillPending.join(' and ')} ${stillPending.length > 1 ? 'are' : 'is'} also unsaved.` : ''}`
+            ? `These sections were already saved: ${saved.join(', ')}. Departments and boards were not saved.${stillPending.length ? ` ${stillPending.join(' and ')} ${stillPending.length > 1 ? 'are' : 'is'} also unsaved.` : ''}`
             : (stillPending.length
                 ? `${stillPending.join(' and ')} ${stillPending.length > 1 ? 'are' : 'is'} also unsaved.`
                 : 'Nothing else was saved.')

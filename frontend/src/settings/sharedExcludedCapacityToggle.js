@@ -65,7 +65,7 @@ export async function saveSharedExcludedCapacityToggle({
             const errorPayload = await response.json().catch(() => ({}));
             if (response.status === 409 && errorPayload.current) {
                 applySavedGroupsConfig(errorPayload.current);
-                setGroupDraftError('Department groups were changed by another user. Reloaded latest group configuration; retry the excluded-capacity change.');
+                setGroupDraftError('Departments were changed by another user. Reloaded the latest Department configuration; retry the excluded-capacity change.');
             } else {
                 const errorMessage = errorPayload.message || (errorPayload.errors || []).join(' ') || errorPayload.error || `Save failed (${response.status})`;
                 setGroupDraftError(errorMessage);

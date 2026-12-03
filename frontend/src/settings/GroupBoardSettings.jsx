@@ -81,7 +81,7 @@ function boardWheelPixelDelta(event, element) {
 // unset board is an admin action away, a refused Jira read is a permissions answer, and an empty
 // project status set is a Jira-side data problem — different next steps.
 const CATALOG_MESSAGES = {
-    no_board_configured: () => 'No Jira board is configured yet, so this group has no statuses to compose. '
+    no_board_configured: () => 'No Jira board is configured yet, so this Department has no statuses to compose. '
         + 'Set the board in Settings → Admin first. Any columns saved earlier are shown below and are left untouched.',
     board_statuses_forbidden: (message) => `Jira would not return this board's project statuses (${message}). `
         + 'That is a permission answer, not an outage. The saved columns below are untouched; '
@@ -1078,7 +1078,7 @@ export default function GroupBoardSettings(props) {
                 </div>
                 {!columns.length && (
                     <span className="group-modal-meta">
-                        This group has no board configured. Add a column to compose one.
+                        This Department has no board configured. Add a column to compose one.
                     </span>
                 )}
             </div>

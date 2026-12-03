@@ -70,7 +70,6 @@ export function useTeamGroupSettings({
     const [groupsConfigConflict, setGroupsConfigConflict] = useState(null);
     const [groupImportText, setGroupImportText] = useState('');
     const [showGroupImport, setShowGroupImport] = useState(false);
-    const [showGroupAdvanced, setShowGroupAdvanced] = useState(false);
     const [teamNameInputs, setTeamNameInputs] = useState([]);
     const [teamSearchQuery, setTeamSearchQuery] = useState({});
     const [teamSearchOpen, setTeamSearchOpen] = useState({});
@@ -202,7 +201,7 @@ export function useTeamGroupSettings({
             if (reportServerConnectionError(err, { bootstrapPart: 'groups' })) {
                 setGroupsError('');
             } else {
-                setGroupsError(err.message || 'Failed to load groups config.');
+                setGroupsError(err.message || 'Failed to load Departments.');
             }
             return false;
         } finally {
@@ -275,10 +274,10 @@ export function useTeamGroupSettings({
         let nextId = '';
         handleGroupDraftChange(prev => {
             const existingIds = new Set((prev.groups || []).map(group => group.id));
-            nextId = buildGroupId('New Group', existingIds);
+            nextId = buildGroupId('New Department', existingIds);
             const nextGroup = {
                 id: nextId,
-                name: 'New Group',
+                name: 'New Department',
                 teamIds: [],
                 missingInfoComponents: [],
                 allocationTypes: [],
@@ -311,7 +310,7 @@ export function useTeamGroupSettings({
             const source = (prev.groups || []).find(group => group.id === groupId);
             if (!source) return prev;
             const existingIds = new Set((prev.groups || []).map(group => group.id));
-            const nextName = `${source.name || 'Group'} Copy`;
+            const nextName = `${source.name || 'Department'} Copy`;
             nextId = buildGroupId(nextName, existingIds);
             const nextGroup = {
                 ...structuredClone(source),
@@ -840,7 +839,7 @@ export function useTeamGroupSettings({
         try {
             const selectedGroupId = String(activeGroupDraftId || '').trim();
             if (!selectedGroupId) {
-                throw new Error('Select a group before exporting.');
+                throw new Error('Select a Department before exporting.');
             }
             const response = await requestGroupsConfig(BACKEND_URL);
             if (!response.ok) {
@@ -849,7 +848,7 @@ export function useTeamGroupSettings({
             const source = normalizeGroupsConfig(await response.json());
             const selectedGroup = source.groups.find(group => group.id === selectedGroupId);
             if (!selectedGroup) {
-                throw new Error('Save the selected group before exporting.');
+                throw new Error('Save the selected Department before exporting.');
             }
             const payload = {
                 version: GROUPS_CONFIG_VERSION,
@@ -869,7 +868,7 @@ export function useTeamGroupSettings({
                 URL.revokeObjectURL(objectUrl);
             }
         } catch (err) {
-            setGroupDraftError(err.message || 'Failed to export groups configuration.');
+            setGroupDraftError(err.message || 'Failed to export Department settings.');
         }
     };
 
@@ -879,7 +878,7 @@ export function useTeamGroupSettings({
             const selectedGroupId = String(activeGroupDraftId || '').trim();
             const selectedGroup = (groupDraft?.groups || []).find(group => group.id === selectedGroupId);
             if (!selectedGroup) {
-                throw new Error('Select a group before importing.');
+                throw new Error('Select a Department before importing.');
             }
             const parsed = JSON.parse(groupImportText);
             let importedGroup = parsed?.group;
@@ -890,7 +889,7 @@ export function useTeamGroupSettings({
                 }
             }
             if (!importedGroup || typeof importedGroup !== 'object') {
-                throw new Error('Imported JSON must contain one group or a group matching the selected group.');
+                throw new Error('Imported JSON must contain one Department or a Department matching the selected Department.');
             }
             const allocationError = validateAllocationTypes(importedGroup.allocationTypes).error;
             if (allocationError) throw new Error(allocationError);
@@ -903,7 +902,7 @@ export function useTeamGroupSettings({
                 groups: [importedGroup],
             });
             if (!normalized.groups.length) {
-                throw new Error('Imported config has no valid group.');
+                throw new Error('Imported config has no valid Department.');
             }
             const importedSettings = normalized.groups[0];
             handleGroupDraftChange(prev => ({
@@ -936,6 +935,7 @@ export function useTeamGroupSettings({
         });
         return directory;
     }, [teamCatalogState, teamNameInputs]);
+    const sprintGated = !isCombinedWorkModel(workModel);
     const availableTeams = React.useMemo(() => buildTeamAvailability({
         directory: teamNameDirectory,
         sprintTeams: teamMembershipState.snapshot,
@@ -943,7 +943,7 @@ export function useTeamGroupSettings({
         membershipReady: teamMembershipState.status === 'ready'
             || teamMembershipState.validated === true,
         generation: teamMembershipState.generation,
-        sprintGated: !isCombinedWorkModel(workModel),
+        sprintGated,
     }), [teamNameDirectory, teamMembershipState, configuredTeamIds, workModel]);
     const teamNameLookup = React.useMemo(() => Object.fromEntries(
         availableTeams.filter(team => team.name && team.name !== team.id).map(team => [team.id, team.name])
@@ -977,14 +977,13 @@ export function useTeamGroupSettings({
         return teamCatalogState?.meta || {};
     }, [teamCatalogState]);
 
+    // The cache clause of the Teams search-list sentence ("Search list: N Teams, <label>."); the count and the
+    // sentence frame belong to TeamGroupsSettings.
     const teamCacheLabel = React.useMemo(() => {
         const stamp = teamCacheMeta?.updatedAt ? new Date(teamCacheMeta.updatedAt) : null;
         const formatted = stamp && !Number.isNaN(stamp.getTime()) ? stamp.toLocaleString() : '';
-        if (!formatted) {
-            return `Teams: Not cached • ${availableTeams.length} available`;
-        }
-        return `Teams: Cached • ${availableTeams.length} available • Updated ${formatted}`;
-    }, [teamCacheMeta, availableTeams]);
+        return formatted ? `cached ${formatted}` : 'not cached';
+    }, [teamCacheMeta]);
     const teamCatalogCanRefresh = Boolean(selectedSprintInfo);
 
     const activeTeamQuery = activeGroupDraft ? (teamSearchQuery[activeGroupDraft.id] || '') : '';
@@ -993,6 +992,7 @@ export function useTeamGroupSettings({
         return getGroupTeamSearchResults(activeGroupDraft, activeTeamQuery);
     }, [activeGroupDraft, activeTeamQuery, availableTeams, groupDraft]);
     const activeTeamResultsLimited = activeTeamResults.slice(0, 10);
+    const activeTeamResultCount = activeTeamResults.length;
     const activeTeamAvailabilityKey = activeTeamResultsLimited
         .map(team => `${team.id}:${team.canAdd ? '1' : '0'}`)
         .join('|');
@@ -1153,8 +1153,6 @@ export function useTeamGroupSettings({
         setGroupImportText,
         showGroupImport,
         setShowGroupImport,
-        showGroupAdvanced,
-        setShowGroupAdvanced,
         setTeamNameInputs,
         setTeamSearchQuery,
         teamSearchOpen,
@@ -1283,6 +1281,8 @@ export function useTeamGroupSettings({
         teamCatalogCanRefresh,
         activeTeamQuery,
         activeTeamResultsLimited,
+        activeTeamResultCount,
+        sprintGated,
         activeTeamAvailabilityKey,
         activeTeamIndex,
         getLabelSearchResults,
@@ -1317,6 +1317,13 @@ export function useTeamGroupSelectionEffect({
         }
     }, [showGroupManage, groupDraft, activeGroupDraftId, firstRunConfigurationActive, firstRunConfigurationTargetGroupId]);
 }
+
+// A promoted workspace answers epic search with configuration_required unless the request names its configuration.
+const epicSearchScope = (workCatalogScope) => (workCatalogScope?.configurationId ? {
+    configurationId: workCatalogScope.configurationId,
+    configurationRevision: workCatalogScope.configurationRevision,
+    quarter: workCatalogScope.quarter || '',
+} : {});
 
 export function useTeamGroupSearchEffects({
     BACKEND_URL,
@@ -1403,7 +1410,7 @@ export function useTeamGroupSearchEffects({
         const timeoutId = window.setTimeout(async () => {
             setExcludedEpicSearchLoading(true);
             try {
-                const response = await requestEpicSearch(BACKEND_URL, { query, signal: controller.signal });
+                const response = await requestEpicSearch(BACKEND_URL, { query, signal: controller.signal, ...epicSearchScope(workCatalogScope) });
                 if (!response.ok) throw new Error(`Excluded epics search error ${response.status}`);
                 const data = await response.json();
                 setExcludedEpicSearchResults(data.epics || []);
@@ -1423,7 +1430,7 @@ export function useTeamGroupSearchEffects({
             window.clearTimeout(timeoutId);
             controller.abort();
         };
-    }, [showGroupManage, groupManageTab, excludedEpicSearchQuery]);
+    }, [showGroupManage, groupManageTab, excludedEpicSearchQuery, catalogScopeKey(workCatalogScope)]);
 
     useEffect(() => {
         const query = adHocEpicSearchQuery.trim();
@@ -1437,7 +1444,7 @@ export function useTeamGroupSearchEffects({
         const timeoutId = window.setTimeout(async () => {
             setAdHocEpicSearchLoading(true);
             try {
-                const response = await requestEpicSearch(BACKEND_URL, { query, signal: controller.signal });
+                const response = await requestEpicSearch(BACKEND_URL, { query, signal: controller.signal, ...epicSearchScope(workCatalogScope) });
                 if (!response.ok) throw new Error(`Ad Hoc epics search error ${response.status}`);
                 const data = await response.json();
                 setAdHocEpicSearchResults(data.epics || []);
@@ -1457,7 +1464,7 @@ export function useTeamGroupSearchEffects({
             window.clearTimeout(timeoutId);
             controller.abort();
         };
-    }, [showGroupManage, groupManageTab, adHocEpicSearchQuery]);
+    }, [showGroupManage, groupManageTab, adHocEpicSearchQuery, catalogScopeKey(workCatalogScope)]);
 
     React.useEffect(() => {
         const maxIndex = filteredComponentSearchResults.length - 1;

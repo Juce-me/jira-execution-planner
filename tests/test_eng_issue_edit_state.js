@@ -489,3 +489,34 @@ test('reorderSettledSnapshot re-sorts only the Product and Tech lanes that hold 
     assert.equal(next.loadedProductTasks, snapshot.loadedProductTasks, 'unsorted source lanes are not reordered');
     assert.equal(reorderSettledSnapshot(null, 'DEMO-A', new Map(), PRIORITY_ORDER), null);
 });
+
+test('a pending Story Points value survives every read, including one that starts after it, until released', async () => {
+    const { createEngIssueEditState } = await loadState();
+    const edits = createEngIssueEditState();
+    const hold = edits.holdPendingValue('demo-1', 'storyPoints', 2);
+    const earlyRead = edits.beginRead();
+    const lateRead = edits.beginRead();
+    assert.equal(edits.reconcileIssues([story('DEMO-1', 8), story('DEMO-2', 4)], earlyRead)[0].fields.customfield_10004, 2);
+    assert.equal(edits.reconcileIssues([story('DEMO-1', 8), story('DEMO-2', 4)], lateRead)[1].fields.customfield_10004, 4, 'other issues are untouched');
+    assert.equal(edits.overlayPlanningIssues([story('DEMO-1', 8)])[0].fields.customfield_10004, 2, 'the overlay of sorted lists and refreshes holds it too');
+    edits.finishRead(earlyRead);
+    edits.finishRead(lateRead);
+    edits.releasePendingValue(hold);
+    const afterRelease = edits.beginRead();
+    assert.equal(edits.reconcileIssues([story('DEMO-1', 8)], afterRelease)[0].fields.customfield_10004, 8);
+    assert.equal(edits.overlayPlanningIssues([story('DEMO-1', 8)])[0].fields.customfield_10004, 8);
+    edits.finishRead(afterRelease);
+});
+
+test('a second hold on the same issue and field replaces the first, and a stale release leaves it', async () => {
+    const { createEngIssueEditState } = await loadState();
+    const edits = createEngIssueEditState();
+    const first = edits.holdPendingValue('DEMO-1', 'storyPoints', 2);
+    const second = edits.holdPendingValue('DEMO-1', 'storyPoints', 3);
+    edits.releasePendingValue(first);
+    const read = edits.beginRead();
+    assert.equal(edits.reconcileIssues([story('DEMO-1', 8)], read)[0].fields.customfield_10004, 3);
+    edits.releasePendingValue(second);
+    assert.equal(edits.reconcileIssues([story('DEMO-1', 8)], read)[0].fields.customfield_10004, 8);
+    edits.finishRead(read);
+});

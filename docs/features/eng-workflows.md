@@ -18,9 +18,9 @@ A clean draft, duplicate, or explicitly repaired Department becomes the pending 
 
 ## Configure the Department
 
-The guide uses Settings → Departments → Team Groups rather than a second, simplified form.
+The guide uses Settings → Departments → Department setup rather than a second, simplified form.
 
-1. Edit the Department name in the left Department list. There is no second name field in the right editor. On compact or mobile layouts, open the **Groups** drawer to reach the list.
+1. Edit the Department name in the left Department list. There is no second name field in the right editor. In a narrow window, use the **Departments** button to open the list.
 2. Add at least one Team or Jira Component. Either scope makes the Department eligible to complete first run; Teams determine the Department's main Jira scope.
 3. Add Jira Components if they are useful, or choose **Continue without components** when a Team already provides the required scope. Component is a Jira issue field, commonly set at Epic level. Components broaden the **Missing Information** and **Lead Times** queries through configured-Team **or** Component matching. In Legacy Board, the cross-sprint **Component** choice shows only Epics with an exact Component match, while **All work** unions those Epics with Team-derived parents. DELIVERY has a separate Department **Allocation** list: select each value and classify it as Product or Tech. Its **Allocation** Board scope matches those values on Initiatives and admits their eligible Epic children. Component matching is never applied to Stories and does not make Stories appear in the main Product/Tech hierarchy.
 4. Review the filled favorite star. It is your one private startup Department, not a shared workspace default.
@@ -55,7 +55,7 @@ The Teams selector loads saved Team names after configuration bootstrap, indepen
 
 ### Team labels (aliases)
 
-Each Team in a Department's **Group labels** tab (**Team labels** pane) may have one to three Jira Epic-label aliases instead of a single label. Any of a Team's configured aliases discovers and classifies the same Epics — this lets an old label stay in place while a new one is adopted, without losing history. Order is preserved for display and export but does not affect matching, and an Epic carrying more than one of a Team's aliases still counts as one match for that Team (one alert group, one Story requirement).
+Each Team in a Department's **Department labels** tab (**Team labels** pane) may have one to three Jira Epic-label aliases instead of a single label. Any of a Team's configured aliases discovers and classifies the same Epics — this lets an old label stay in place while a new one is adopted, without losing history. Order is preserved for display and export but does not affect matching, and an Epic carrying more than one of a Team's aliases still counts as one match for that Team (one alert group, one Story requirement).
 
 The Team labels pane reads: "Map up to three Jira Epic labels per Team; any of them matches the Team. Use labels only this Team applies." That last sentence is the only guard against a broad alias — a label another Team also uses pulls that Team's Epics into this Team's alerts too; there is no automated usage checker.
 

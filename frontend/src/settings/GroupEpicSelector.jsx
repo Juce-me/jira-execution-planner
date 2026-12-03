@@ -2,6 +2,9 @@ import * as React from 'react';
 
 export default function GroupEpicSelector({
     label,
+    helper = '',
+    placeholder = 'Search by key or summary...',
+    noResultsText = 'No results found',
     selectedEpics = [],
     searchQuery = '',
     onSearchChange,
@@ -19,13 +22,14 @@ export default function GroupEpicSelector({
 }) {
     const selected = Array.isArray(selectedEpics) ? selectedEpics : [];
     return (
-        <div className="component-selector">
-            <label className="component-selector-label">{label}</label>
-            {selected.length > 0 && (
-                <div className="selected-components-list">
+        <div className="group-projects-subsection">
+            <div className="team-selector-label">{label}</div>
+            {helper ? <div className="group-field-helper">{helper}</div> : null}
+            {selected.length > 0 ? (
+                <div className="selected-teams-list">
                     {selected.map((epicKey, index) => (
-                        <div key={epicKey} className="component-chip">
-                            <span className="component-name">{epicKey}</span>
+                        <div key={epicKey} className="selected-team-chip is-wrapping">
+                            <span className="team-name">{epicKey}</span>
                             <button
                                 className="remove-btn"
                                 onClick={() => onRemoveEpic(epicKey)}
@@ -36,12 +40,12 @@ export default function GroupEpicSelector({
                         </div>
                     ))}
                 </div>
-            )}
-            <div className="component-search-wrapper">
+            ) : null}
+            <div className="team-search-wrapper">
                 <input
                     type="text"
-                    className="component-search-input"
-                    placeholder="Search epics by key or summary..."
+                    className="team-search-input"
+                    placeholder={placeholder}
                     value={searchQuery}
                     onChange={(event) => onSearchChange(event.target.value)}
                     onFocus={onSearchFocus}
@@ -50,22 +54,22 @@ export default function GroupEpicSelector({
                     ref={searchInputRef}
                 />
                 {searchOpen && searchQuery.trim() && (
-                    <div className="component-search-results">
+                    <div className="team-search-results">
                         {searchLoading ? (
-                            <div className="component-search-result-item is-empty">Searching...</div>
+                            <div className="team-search-result-item is-empty">Searching...</div>
                         ) : searchResults.length === 0 ? (
-                            <div className="component-search-result-item is-empty">No epics found</div>
+                            <div className="team-search-result-item is-empty">{noResultsText}</div>
                         ) : searchResults.map((epic, index) => (
                             <div
                                 key={epic.key}
-                                className={`component-search-result-item ${index === searchIndex ? 'active' : ''}`}
+                                className={`team-search-result-item ${index === searchIndex ? 'active' : ''}`}
                                 onMouseDown={(event) => {
                                     event.preventDefault();
                                     onAddEpic(epic.key);
                                 }}
                             >
                                 <span>{epic.key}</span>
-                                {epic.summary ? <span className="component-result-meta"> · {epic.summary}</span> : null}
+                                {epic.summary ? <span className="group-modal-meta"> · {epic.summary}</span> : null}
                             </div>
                         ))}
                     </div>

@@ -476,7 +476,7 @@ test('typed goals and scope failures in Settings show useful copy and never the 
         },
     });
     await page.goto(`${appBaseUrl}/`, { waitUntil: 'networkidle' });
-    await page.getByRole('button', { name: /manage team groups/i }).click();
+    await page.getByRole('button', { name: /manage departments/i }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'EPM' }).click();
     await dialog.getByRole('tab', { name: 'Scope' }).click();
@@ -583,7 +583,7 @@ test('Retry-After is parsed and capped in the Settings goals copy and schedules 
             : null),
     });
     await page.goto(`${appBaseUrl}/`, { waitUntil: 'networkidle' });
-    await page.getByRole('button', { name: /manage team groups/i }).click();
+    await page.getByRole('button', { name: /manage departments/i }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'EPM' }).click();
     await dialog.getByRole('tab', { name: 'Scope' }).click();

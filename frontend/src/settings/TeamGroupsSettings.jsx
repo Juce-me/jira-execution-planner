@@ -1,15 +1,58 @@
 import * as React from 'react';
 import AllocationTypeSelector from './AllocationTypeSelector.jsx';
 import GroupEpicSelector from './GroupEpicSelector.jsx';
-import { formatGroupBoardSummary, groupHasScope } from './groupConfigUtils.js';
-import { workEntityNames } from '../eng/engWorkModel.js';
+import { groupHasScope } from './groupConfigUtils.js';
+
+const MAX_GROUP_TEAMS = 12;
+
+// Refresh plus the sentences that say what the Team search list holds and why it may be unavailable. It renders in
+// the Teams section while a Department is open and at the top of the pane while none is, so Refresh stays reachable.
+function TeamsToolsLine({
+    availableTeamCount,
+    teamCacheLabel,
+    sprintGated,
+    loadingTeams,
+    teamCatalogReady,
+    teamCatalogCanRefresh,
+    fetchAllTeamsFromJira,
+    firstRunConfigurationActive,
+}) {
+    const stateText = loadingTeams
+        ? 'Loading teams...'
+        : (!teamCatalogCanRefresh
+            ? 'Waiting for Sprint data...'
+            : (!teamCatalogReady ? 'Refresh teams to add teams.' : ''));
+    return (
+        <>
+            <div className="group-pane-tools">
+                <button
+                    className="secondary compact"
+                    data-first-run-guide-allow={firstRunConfigurationActive ? 'teams' : undefined}
+                    onClick={fetchAllTeamsFromJira}
+                    type="button"
+                    aria-label="Refresh teams"
+                    disabled={!teamCatalogCanRefresh}
+                >
+                    {loadingTeams ? 'Refreshing...' : 'Refresh teams'}
+                </button>
+                <span className="group-modal-meta">
+                    Search list: {availableTeamCount} Team{availableTeamCount === 1 ? '' : 's'}, {teamCacheLabel}. Teams already used by another Department are not offered.
+                </span>
+            </div>
+            {sprintGated && (
+                <div className="group-modal-meta">Teams not in the selected Sprint are listed but cannot be added.</div>
+            )}
+            {stateText && <div className="group-modal-meta">{stateText}</div>}
+        </>
+    );
+}
 
 export default function TeamGroupsSettings(props) {
     const {
         BACKEND_URL,
         savedWorkConfigurations,
         setGroupDraft,
-        workModel,
+        entityNames,
         groupManageTab,
         showGroupListMobile,
         setShowGroupListMobile,
@@ -35,6 +78,8 @@ export default function TeamGroupsSettings(props) {
         updateGroupDraftName,
         toggleDefaultGroupDraft,
         personalGroupPreferencesEnabled,
+        promoted,
+        bundleLoading,
         favoriteGroupDraftId,
         setFavoriteGroupDraft,
         duplicateGroupDraft,
@@ -48,6 +93,8 @@ export default function TeamGroupsSettings(props) {
         handleTeamSearchBlur,
         handleTeamSearchKeyDown,
         activeTeamResultsLimited,
+        activeTeamResultCount,
+        sprintGated,
         teamSearchInputRefs,
         teamSearchOpen,
         activeTeamIndex,
@@ -89,8 +136,6 @@ export default function TeamGroupsSettings(props) {
         addGroupAdHocCapacityEpic,
         removeGroupAdHocCapacityEpic,
         adHocEpicChipLastRef,
-        showGroupAdvanced,
-        setShowGroupAdvanced,
         showGroupImport,
         setShowGroupImport,
         exportGroupsConfig,
@@ -98,11 +143,10 @@ export default function TeamGroupsSettings(props) {
         setGroupImportText,
         importGroupsConfig,
         removeGroupDraft,
-        selectDepartmentSettingsTab,
         firstRunConfigurationActive,
     } = props;
-    // The new model's Excluded/Ad Hoc keys are Initiative keys (the grouping parent); Legacy keeps Epics.
-    const parentPlural = workEntityNames(workModel).parentPlural;
+    // The configured parent type name: the new model's Components, Excluded and Ad Hoc lists speak of Initiatives, Legacy of Epics.
+    const parentPlural = entityNames.parentPlural;
 
     const hasDuplicableGroup = (groupDraft?.groups || []).some(group => String(group?.id || '').trim());
     const nameFocusValueRef = React.useRef(new Map());
@@ -111,6 +155,10 @@ export default function TeamGroupsSettings(props) {
         personalGroupPreferencesEnabled ? favoriteGroupDraftId : groupDraft?.defaultGroupId
     ) === activeGroupDraft.id);
     const visibilityDescriptionIds = activeGroupIsFavorite ? favoriteVisibilityHelperId : undefined;
+    // Allocation values alone also scope a Department, so the empty Teams text names them wherever that section is in view.
+    const showAllocationSection = promoted === true || (activeGroupDraft?.allocationTypes || []).length > 0;
+    const activeTeamIds = activeGroupDraft?.teamIds || [];
+    const teamMembershipWaiting = sprintGated && activeTeamResultsLimited.some(team => !team.canAdd && team.availableInSprint == null);
 
     return (
         <>
@@ -122,23 +170,23 @@ export default function TeamGroupsSettings(props) {
                                     >
                                         <div className="group-pane-header">
                                             <div className="group-pane-header-row">
-                                                <div className="group-pane-title">Groups</div>
+                                                <div className="group-pane-title">Departments</div>
                                                 <button className="secondary compact group-add-button" onClick={addGroupDraftRow} type="button" disabled={firstRunConfigurationActive}>
-                                                    + Add group
+                                                    + Add Department
                                                 </button>
                                             </div>
                                             <div className="group-pane-search">
                                                 <input
                                                     type="text"
                                                     className="group-filter-input"
-                                                    placeholder="Search groups or teams..."
+                                                    placeholder="Search Departments or Teams..."
                                                     value={groupSearchQuery}
                                                     onChange={(event) => setGroupSearchQuery(event.target.value)}
                                                     disabled={firstRunConfigurationActive}
                                                 />
                                             </div>
                                             <div className="group-pane-count">
-                                                {filteredGroupDrafts.length} group{filteredGroupDrafts.length !== 1 ? 's' : ''}
+                                                {filteredGroupDrafts.length} Department{filteredGroupDrafts.length !== 1 ? 's' : ''}
                                             </div>
                                             <button
                                                 className="group-pane-mobile-close"
@@ -151,7 +199,7 @@ export default function TeamGroupsSettings(props) {
                                         </div>
                                         <div className="group-pane-list">
                                             {filteredGroupDrafts.length === 0 ? (
-                                                <div className="group-pane-empty">No groups match this search.</div>
+                                                <div className="group-pane-empty">No Departments match this search.</div>
                                             ) : filteredGroupDrafts.map(group => {
                                                 const teamCount = (group.teamIds || []).filter(teamId => String(teamId || '').trim()).length;
                                                 const hasGroupScope = groupHasScope(group);
@@ -179,7 +227,7 @@ export default function TeamGroupsSettings(props) {
                                                                 className="group-list-name-input"
                                                                 data-first-run-guide-target="name"
                                                                 value={group.name || ''}
-                                                                placeholder="Group name"
+                                                                placeholder="Department name"
                                                                 aria-label="Department name"
                                                                 aria-invalid={nameConflict || undefined}
                                                                 aria-describedby={nameConflict ? `group-name-error-${group.id}` : undefined}
@@ -218,12 +266,12 @@ export default function TeamGroupsSettings(props) {
                                                                 type="button"
                                                                 disabled={firstRunConfigurationActive}
                                                             >
-                                                                <span className="group-list-name">{group.name || 'Untitled group'}</span>
+                                                                <span className="group-list-name">{group.name || 'Untitled Department'}</span>
                                                             </button>
                                                         )}
                                                         <div className="group-list-line group-list-meta-line">
                                                             <span className="group-list-dot">·</span>
-                                                            <span className="group-list-meta">{teamCount} team{teamCount !== 1 ? 's' : ''}</span>
+                                                            <span className="group-list-meta">{teamCount} {teamCount !== 1 ? 'Teams' : 'Team'}</span>
                                                         </div>
                                                         {firstRunConfigurationActive && isActive ? (
                                                             <span
@@ -234,6 +282,7 @@ export default function TeamGroupsSettings(props) {
                                                                 aria-label="Favorite Department, selected pending save"
                                                             >♥</span>
                                                         ) : (
+                                                            <>
                                                             <button
                                                                 type="button"
                                                                 className="group-list-star"
@@ -248,6 +297,12 @@ export default function TeamGroupsSettings(props) {
                                                                 }}
                                                                 disabled={groupVisibilitySaving || !hasGroupScope}
                                                             >{isDefault ? '♥' : '♡'}</button>
+                                                            {!hasGroupScope ? (
+                                                                <span className="group-modal-meta">Add Teams, Components or Allocation values first</span>
+                                                            ) : groupVisibilitySaving ? (
+                                                                <span className="group-modal-meta">Saving your favorite…</span>
+                                                            ) : null}
+                                                            </>
                                                         )}
                                                         {isActive && nameConflict && (
                                                             <span id={`group-name-error-${group.id}`} className="group-list-name-error" role="alert">
@@ -266,17 +321,17 @@ export default function TeamGroupsSettings(props) {
                                                 onClick={() => setShowGroupListMobile(true)}
                                                 type="button"
                                             >
-                                                Groups
+                                                Departments
                                             </button>
                                             <div className="group-pane-mobile-title">
-                                                {activeGroupDraft ? (activeGroupDraft.name || 'Untitled group') : 'No group selected'}
+                                                {activeGroupDraft ? (activeGroupDraft.name || 'Untitled Department') : 'No Department selected'}
                                             </div>
                                         </div>
                                         {firstRunConfigurationActive && (
                                             <div className="group-modal-meta">
                                                 {hasDuplicableGroup
-                                                    ? 'Easiest way to get started: duplicate an existing group, then adjust its teams.'
-                                                    : 'Create a Department group, add its teams, then save and choose it as your starting group.'}
+                                                    ? 'Easiest way to get started: duplicate an existing Department, then adjust its Teams.'
+                                                    : 'Create a Department, add its Teams, then save and choose it as your starting Department.'}
                                             </div>
                                         )}
                                         {groupsError && (
@@ -292,101 +347,103 @@ export default function TeamGroupsSettings(props) {
                                                 {groupDraftError}
                                             </div>
                                         )}
-                                        <div className="group-pane-tools">
-                                            <button
-                                                className="secondary compact"
-                                                data-first-run-guide-allow={firstRunConfigurationActive ? 'teams' : undefined}
-                                                onClick={fetchAllTeamsFromJira}
-                                                type="button"
-                                                aria-label="Refresh teams"
-                                                disabled={!teamCatalogCanRefresh}
-                                            >
-                                                {loadingTeams ? 'Refreshing...' : 'Refresh teams'}
-                                            </button>
-                                            <span className="group-modal-meta">{teamCacheLabel}</span>
-                                            <span className="group-modal-helper" title="Team list is scoped to the currently selected sprint.">
-                                                Scoped to sprint
-                                            </span>
-                                        </div>
-                                        {(loadingTeams || !teamCatalogReady) && (
-                                            <div className="group-modal-meta">
-                                                {loadingTeams
-                                                    ? 'Loading teams...'
-                                                    : (teamCatalogCanRefresh ? 'Refresh teams to add teams.' : 'Waiting for sprint data...')}
-                                            </div>
+                                        {!activeGroupDraft && (
+                                            <TeamsToolsLine
+                                                availableTeamCount={availableTeams.length}
+                                                teamCacheLabel={teamCacheLabel}
+                                                sprintGated={sprintGated}
+                                                loadingTeams={loadingTeams}
+                                                teamCatalogReady={teamCatalogReady}
+                                                teamCatalogCanRefresh={teamCatalogCanRefresh}
+                                                fetchAllTeamsFromJira={fetchAllTeamsFromJira}
+                                                firstRunConfigurationActive={firstRunConfigurationActive}
+                                            />
                                         )}
                                         {(groupDraft?.groups || []).length === 0 && (
-                                            <div className="group-pane-empty">No groups yet. Click "Add group" to create one.</div>
+                                            <div className="group-pane-empty">No Departments yet. Click "Add Department" to create one.</div>
                                         )}
                                         {activeGroupDraft ? (
                                             <fieldset
                                                 className="group-editor team-catalog-edit-lock"
                                                 aria-busy={loadingTeams}
                                             >
-                                                <div className="group-preference-row">
-                                                    {firstRunConfigurationActive ? (
-                                                        <div
-                                                            className="first-run-preference-status"
-                                                            data-first-run-guide-target="visibility"
-                                                            tabIndex={0}
-                                                            role="status"
-                                                            aria-label="Show in Department selector, checked. Favorite Departments are always shown"
+                                                <div className="group-projects-subsection">
+                                                    <div className="team-selector-label">Department</div>
+                                                    <div className="group-preference-row">
+                                                        {firstRunConfigurationActive ? (
+                                                            <div
+                                                                className="first-run-preference-status"
+                                                                data-first-run-guide-target="visibility"
+                                                                tabIndex={0}
+                                                                role="status"
+                                                                aria-label="Show in Department selector, checked. Favorite Departments are always shown"
+                                                            >
+                                                                Shown in Department selector
+                                                            </div>
+                                                        ) : (
+                                                            <label className="group-visible-control">
+                                                                <input
+                                                                    type="checkbox"
+                                                                    checked={isGroupVisibleInControls(activeGroupDraft.id)}
+                                                                    aria-describedby={visibilityDescriptionIds}
+                                                                    disabled={groupVisibilitySaving || activeGroupIsFavorite}
+                                                                    onChange={() => toggleGroupVisibleInControls(activeGroupDraft.id)}
+                                                                />
+                                                                <span>Show in Department selector</span>
+                                                            </label>
+                                                        )}
+                                                        {personalGroupPreferencesEnabled && (
+                                                            <span className="group-visible-helper">Only affects your own Department menu.</span>
+                                                        )}
+                                                        {(firstRunConfigurationActive || activeGroupIsFavorite) && (
+                                                            <span id={favoriteVisibilityHelperId} className="group-visible-helper group-visible-favorite-helper">
+                                                                Favorite Departments are always shown.
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <div className="group-editor-actions">
+                                                        <button
+                                                            className="secondary compact"
+                                                            onClick={() => duplicateGroupDraft(activeGroupDraft.id)}
+                                                            type="button"
                                                         >
-                                                            Shown in Department selector
-                                                        </div>
-                                                    ) : (
-                                                        <label className="group-visible-control">
-                                                            <input
-                                                                type="checkbox"
-                                                                checked={isGroupVisibleInControls(activeGroupDraft.id)}
-                                                                aria-describedby={visibilityDescriptionIds}
-                                                                disabled={groupVisibilitySaving || activeGroupIsFavorite}
-                                                                onChange={() => toggleGroupVisibleInControls(activeGroupDraft.id)}
-                                                            />
-                                                            <span>Show in Department selector</span>
-                                                        </label>
-                                                    )}
-                                                    {(firstRunConfigurationActive || activeGroupIsFavorite) && (
-                                                        <span id={favoriteVisibilityHelperId} className="group-visible-helper group-visible-favorite-helper">
-                                                            Favorite Departments are always shown.
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                <div className="group-editor-actions">
-                                                    <button
-                                                        className="secondary compact"
-                                                        onClick={() => duplicateGroupDraft(activeGroupDraft.id)}
-                                                        type="button"
-                                                    >
-                                                        Duplicate
-                                                    </button>
+                                                            Duplicate
+                                                        </button>
+                                                        <span className="group-field-helper">Creates a new Department with a copy of these settings.</span>
+                                                    </div>
                                                 </div>
                                                 <div
-                                                    className="team-selector"
+                                                    className="group-projects-subsection team-selector"
                                                     data-first-run-guide-target="teams"
-                                                    data-onboarding-configuration-team-count={(activeGroupDraft.teamIds || []).length}
+                                                    data-onboarding-configuration-team-count={activeTeamIds.length}
                                                     data-onboarding-configuration-team-catalog-unavailable={availableTeams.length === 0 && !loadingTeams ? 'true' : 'false'}
                                                     tabIndex={-1}
                                                 >
-                                                    <div className="team-selector-header">
-                                                        <div className="team-selector-label">
-                                                            Teams {(activeGroupDraft.teamIds || []).length}/12
-                                                        </div>
-                                                        {(activeGroupDraft.teamIds || []).length >= 12 && (
-                                                            <div className="team-selector-limit">Limit reached (12 max)</div>
-                                                        )}
+                                                    <div className="team-selector-label">
+                                                        Teams {activeTeamIds.length} of {MAX_GROUP_TEAMS}
                                                     </div>
-                                                    {(activeGroupDraft.teamIds || []).length === 0 ? (
+                                                    <div className="group-field-helper">Teams whose Jira work belongs to this Department. Maximum {MAX_GROUP_TEAMS}.</div>
+                                                    <TeamsToolsLine
+                                                        availableTeamCount={availableTeams.length}
+                                                        teamCacheLabel={teamCacheLabel}
+                                                        sprintGated={sprintGated}
+                                                        loadingTeams={loadingTeams}
+                                                        teamCatalogReady={teamCatalogReady}
+                                                        teamCatalogCanRefresh={teamCatalogCanRefresh}
+                                                        fetchAllTeamsFromJira={fetchAllTeamsFromJira}
+                                                        firstRunConfigurationActive={firstRunConfigurationActive}
+                                                    />
+                                                    {activeTeamIds.length === 0 ? (
                                                         <div className="team-selector-empty">
-                                                            Add Teams for Team-scoped Jira work, or use Components below.
+                                                            Add Teams or Components to scope this Department's work{showAllocationSection ? ' or DELIVERY Allocation values' : ''}
                                                         </div>
                                                     ) : (
-                                                        <div className="selected-teams-list is-capped">
-                                                            {(activeGroupDraft.teamIds || []).map((teamId, index) => {
+                                                        <div className="selected-teams-list">
+                                                            {activeTeamIds.map((teamId, index) => {
                                                                 const teamName = resolveTeamName(teamId);
-                                                                const isLast = index === (activeGroupDraft.teamIds || []).length - 1;
+                                                                const isLast = index === activeTeamIds.length - 1;
                                                                 return (
-                                                                    <div key={teamId} className="selected-team-chip">
+                                                                    <div key={teamId} className="selected-team-chip is-wrapping">
                                                                         <span className="team-name">{teamName}</span>
                                                                         {availableTeams.find(team => team.id === teamId)?.sameNameInSprint && <span className="group-modal-meta"> (not in selected Sprint)</span>}
                                                                         <button
@@ -403,22 +460,27 @@ export default function TeamGroupsSettings(props) {
                                                             })}
                                                         </div>
                                                     )}
-                                                    {(activeGroupDraft.teamIds || []).some(teamId => availableTeams.find(team => team.id === teamId)?.sameNameInSprint) && (
+                                                    {activeTeamIds.some(teamId => availableTeams.find(team => team.id === teamId)?.sameNameInSprint) && (
                                                         <div className="group-modal-warning" role="status">
-                                                            {availableTeams.filter(team => (activeGroupDraft.teamIds || []).includes(team.id) && team.sameNameInSprint).map(team => team.name).join(', ')}: this Team ID was not seen in the selected Sprint, but another ID with the same name was. Keep both IDs if this group needs work from both periods.
+                                                            {availableTeams.filter(team => activeTeamIds.includes(team.id) && team.sameNameInSprint).map(team => team.name).join(', ')}: this Team ID was not seen in the selected Sprint, but another ID with the same name was. Keep both IDs if this Department needs work from both periods.
                                                         </div>
                                                     )}
-                                                    {availableTeams.length === 0 && !loadingTeams ? (
-                                                        <div className="team-selector-empty">
-                                                            No teams available. Load tasks first or refresh teams above.
-                                                        </div>
-                                                    ) : (activeGroupDraft.teamIds || []).length < 12 && (
+                                                    {activeTeamIds.length >= MAX_GROUP_TEAMS ? (
+                                                        <div className="group-field-helper">{MAX_GROUP_TEAMS} of {MAX_GROUP_TEAMS} Teams selected.</div>
+                                                    ) : (
+                                                        <>
+                                                        {availableTeams.length === 0 && !loadingTeams && (
+                                                            <div className="team-selector-empty">
+                                                                No Teams available. Load tasks first or use Refresh teams above.
+                                                            </div>
+                                                        )}
                                                         <div className="team-search-wrapper">
                                                             <input
                                                                 data-onboarding-target="configuration-team-add"
                                                                 type="text"
                                                                 className="team-search-input"
                                                                 placeholder="Search teams to add..."
+                                                                disabled={availableTeams.length === 0 && !loadingTeams}
                                                                 value={activeTeamQuery}
                                                                 onChange={(event) => handleTeamSearchChange(activeGroupDraft.id, event.target.value)}
                                                                 onFocus={() => handleTeamSearchFocus(activeGroupDraft.id)}
@@ -428,25 +490,36 @@ export default function TeamGroupsSettings(props) {
                                                             />
                                                             {teamSearchOpen[activeGroupDraft.id] && activeTeamQuery.trim() && (
                                                                 <div
-                                                                    className={`team-search-results ${(activeGroupDraft.teamIds || []).length >= 12 ? 'disabled' : ''}`}
+                                                                    className="team-search-results"
                                                                     onMouseDown={(event) => event.preventDefault()}
                                                                 >
                                                                     {activeTeamResultsLimited.length === 0 ? (
                                                                         <div className="team-search-result-item is-empty">
-                                                                            No teams found
+                                                                            No Teams found, or already used by another Department.
                                                                         </div>
-                                                                    ) : activeTeamResultsLimited.map((team, index) => (
-                                                                        <button
-                                                                            key={team.id}
-                                                                            type="button"
-                                                                            className={`team-search-result-item ${index === activeTeamIndex ? 'active' : ''}`}
-                                                                            onClick={() => addTeamToGroup(activeGroupDraft.id, team.id)}
-                                                                            disabled={!team.canAdd}
-                                                                            title={team.availableInSprint === false ? 'Not in the selected sprint' : undefined}
-                                                                        >
-                                                                            {team.name}
-                                                                        </button>
-                                                                    ))}
+                                                                    ) : (
+                                                                        <>
+                                                                            {activeTeamResultsLimited.map((team, index) => (
+                                                                                <button
+                                                                                    key={team.id}
+                                                                                    type="button"
+                                                                                    className={`team-search-result-item ${index === activeTeamIndex ? 'active' : ''}`}
+                                                                                    onClick={() => addTeamToGroup(activeGroupDraft.id, team.id)}
+                                                                                    disabled={!team.canAdd}
+                                                                                >
+                                                                                    {team.name}
+                                                                                </button>
+                                                                            ))}
+                                                                            {teamMembershipWaiting && (
+                                                                                <div className="team-search-result-item is-empty">Wait for team membership to load</div>
+                                                                            )}
+                                                                            {activeTeamResultCount > activeTeamResultsLimited.length && (
+                                                                                <div className="team-search-more">
+                                                                                    Showing {activeTeamResultsLimited.length} of {activeTeamResultCount}, keep typing to narrow.
+                                                                                </div>
+                                                                            )}
+                                                                        </>
+                                                                    )}
                                                                 </div>
                                                             )}
                                                             {teamSearchFeedback[activeGroupDraft.id] && (
@@ -455,17 +528,19 @@ export default function TeamGroupsSettings(props) {
                                                                 </div>
                                                             )}
                                                         </div>
+                                                        </>
                                                     )}
                                                 </div>
-                                                <AllocationTypeSelector key={activeGroupDraft.id} backendUrl={BACKEND_URL} group={activeGroupDraft} savedWorkConfigurations={savedWorkConfigurations} setGroupDraft={setGroupDraft} />
-                                                <div className="component-selector" data-first-run-guide-target="components" tabIndex={-1}>
-                                                    <label className="component-selector-label">Legacy Components for Missing Information and Lead Times</label>
-                                                    <div className="group-modal-meta">Component is a Jira issue field, usually set on an Epic.</div>
-                                                    {(activeGroupDraft?.missingInfoComponents || []).length > 0 && (
-                                                        <div className="selected-components-list">
+                                                <div className="group-projects-subsection" data-first-run-guide-target="components" tabIndex={-1}>
+                                                    <div className="team-selector-label">Components</div>
+                                                    <div className="group-field-helper">
+                                                        Jira Components that scope this Department's {parentPlural}: Missing Information, Lead Times, and the Legacy Board (Boards tab).
+                                                    </div>
+                                                    {(activeGroupDraft?.missingInfoComponents || []).length > 0 ? (
+                                                        <div className="selected-teams-list">
                                                             {activeGroupDraft.missingInfoComponents.map(comp => (
-                                                                <div key={comp} className="component-chip">
-                                                                    <span className="component-name">{comp}</span>
+                                                                <div key={comp} className="selected-team-chip is-wrapping">
+                                                                    <span className="team-name">{comp}</span>
                                                                     <button
                                                                         className="remove-btn"
                                                                         onClick={() => removeGroupMissingInfoComponent(activeGroupDraft.id, comp)}
@@ -475,12 +550,16 @@ export default function TeamGroupsSettings(props) {
                                                                 </div>
                                                             ))}
                                                         </div>
+                                                    ) : (
+                                                        <div className="team-selector-empty">
+                                                            No Components: Missing Information and Lead Times use Teams only, and the Legacy Board's Component scope is unavailable.
+                                                        </div>
                                                     )}
-                                                    <div className="component-search-wrapper">
+                                                    <div className="team-search-wrapper">
                                                         <input
                                                             type="text"
-                                                            className="component-search-input"
-                                                            placeholder="Search components..."
+                                                            className="team-search-input"
+                                                            placeholder="Search Components to add..."
                                                             value={componentSearchQuery}
                                                             onChange={(e) => {
                                                                 setComponentSearchQuery(e.target.value);
@@ -491,15 +570,15 @@ export default function TeamGroupsSettings(props) {
                                                             onKeyDown={handleComponentSearchKeyDown}
                                                         />
                                                         {componentSearchOpen && componentSearchQuery.trim() && (
-                                                            <div className="component-search-results">
+                                                            <div className="team-search-results">
                                                                 {componentSearchLoading ? (
-                                                                    <div className="component-search-result-item is-empty">Searching...</div>
+                                                                    <div className="team-search-result-item is-empty">Searching...</div>
                                                                 ) : filteredComponentSearchResults.length === 0 ? (
-                                                                    <div className="component-search-result-item is-empty">No components found</div>
+                                                                    <div className="team-search-result-item is-empty">No Components found</div>
                                                                 ) : filteredComponentSearchResults.map((comp, index) => (
                                                                     <div
                                                                         key={comp.id || comp.name}
-                                                                        className={`component-search-result-item ${index === componentSearchIndex ? 'active' : ''}`}
+                                                                        className={`team-search-result-item ${index === componentSearchIndex ? 'active' : ''}`}
                                                                         onMouseDown={(e) => {
                                                                             e.preventDefault();
                                                                             addGroupMissingInfoComponent(activeGroupDraft.id, comp.name);
@@ -512,25 +591,14 @@ export default function TeamGroupsSettings(props) {
                                                         )}
                                                     </div>
                                                 </div>
+                                                {showAllocationSection && (
+                                                    <AllocationTypeSelector key={activeGroupDraft.id} backendUrl={BACKEND_URL} group={activeGroupDraft} savedWorkConfigurations={savedWorkConfigurations} setGroupDraft={setGroupDraft} bundleLoading={bundleLoading === true} />
+                                                )}
                                                 <GroupEpicSelector
-                                                    label={`${parentPlural} for excluded capacity`}
-                                                    selectedEpics={activeGroupDraft?.excludedCapacityEpics || []}
-                                                    searchQuery={excludedEpicSearchQuery}
-                                                    onSearchChange={handleExcludedEpicSearchChange}
-                                                    onSearchFocus={handleExcludedEpicSearchFocus}
-                                                    onSearchBlur={handleExcludedEpicSearchBlur}
-                                                    onSearchKeyDown={handleExcludedEpicSearchKeyDown}
-                                                    searchInputRef={excludedEpicSearchInputRef}
-                                                    searchOpen={excludedEpicSearchOpen}
-                                                    searchLoading={excludedEpicSearchLoading}
-                                                    searchResults={filteredExcludedEpicSearchResults}
-                                                    searchIndex={excludedEpicSearchIndex}
-                                                    onAddEpic={(epicKey) => addGroupExcludedCapacityEpic(activeGroupDraft.id, epicKey)}
-                                                    onRemoveEpic={(epicKey) => removeGroupExcludedCapacityEpic(activeGroupDraft.id, epicKey)}
-                                                    chipLastRef={excludedEpicChipLastRef}
-                                                />
-                                                <GroupEpicSelector
-                                                    label={`${parentPlural} for Ad Hoc capacity`}
+                                                    label="Ad Hoc capacity"
+                                                    helper={`${parentPlural} whose work is extra or urgent client needs, tracked as its own category inside capacity. Keys from the other era stay listed.`}
+                                                    placeholder={`Search ${parentPlural} by key or summary...`}
+                                                    noResultsText={`No ${parentPlural} found`}
                                                     selectedEpics={activeGroupDraft?.adHocCapacityEpics || []}
                                                     searchQuery={adHocEpicSearchQuery}
                                                     onSearchChange={handleAdHocEpicSearchChange}
@@ -546,84 +614,77 @@ export default function TeamGroupsSettings(props) {
                                                     onRemoveEpic={(epicKey) => removeGroupAdHocCapacityEpic(activeGroupDraft.id, epicKey)}
                                                     chipLastRef={adHocEpicChipLastRef}
                                                 />
-                                                <div className="component-selector">
-                                                    <span className="component-selector-label">Board</span>
-                                                    <div className="group-projects-subsection">
-                                                        <span className="group-modal-meta">
-                                                            {formatGroupBoardSummary(activeGroupDraft?.board)}
-                                                        </span>
-                                                        <div>
-                                                            <button
-                                                                className="secondary compact"
-                                                                onClick={() => selectDepartmentSettingsTab('boards')}
-                                                                type="button"
-                                                            >
-                                                                Configure board →
-                                                            </button>
-                                                        </div>
+                                                <GroupEpicSelector
+                                                    label="Excluded capacity"
+                                                    helper={`${parentPlural} whose work is not counted in a Team's capacity: mandatory quarter activities, operations and management. Keys from the other era stay listed.`}
+                                                    placeholder={`Search ${parentPlural} by key or summary...`}
+                                                    noResultsText={`No ${parentPlural} found`}
+                                                    selectedEpics={activeGroupDraft?.excludedCapacityEpics || []}
+                                                    searchQuery={excludedEpicSearchQuery}
+                                                    onSearchChange={handleExcludedEpicSearchChange}
+                                                    onSearchFocus={handleExcludedEpicSearchFocus}
+                                                    onSearchBlur={handleExcludedEpicSearchBlur}
+                                                    onSearchKeyDown={handleExcludedEpicSearchKeyDown}
+                                                    searchInputRef={excludedEpicSearchInputRef}
+                                                    searchOpen={excludedEpicSearchOpen}
+                                                    searchLoading={excludedEpicSearchLoading}
+                                                    searchResults={filteredExcludedEpicSearchResults}
+                                                    searchIndex={excludedEpicSearchIndex}
+                                                    onAddEpic={(epicKey) => addGroupExcludedCapacityEpic(activeGroupDraft.id, epicKey)}
+                                                    onRemoveEpic={(epicKey) => removeGroupExcludedCapacityEpic(activeGroupDraft.id, epicKey)}
+                                                    chipLastRef={excludedEpicChipLastRef}
+                                                />
+                                                <div className="group-projects-subsection">
+                                                    <div className="team-selector-label">Data</div>
+                                                    <div className="group-editor-actions">
+                                                        <button className="secondary compact" onClick={exportGroupsConfig} type="button">
+                                                            Export JSON
+                                                        </button>
+                                                        <span className="group-field-helper">Downloads this Department's saved settings.</span>
                                                     </div>
+                                                    <div className="group-editor-actions">
+                                                        <button
+                                                            className="secondary compact"
+                                                            onClick={() => setShowGroupImport(true)}
+                                                            type="button"
+                                                        >
+                                                            Import JSON
+                                                        </button>
+                                                        <span className="group-field-helper">Replaces only this Department's settings draft; Save to persist.</span>
+                                                    </div>
+                                                    {showGroupImport && (
+                                                        <>
+                                                            <textarea
+                                                                value={groupImportText}
+                                                                onChange={(event) => setGroupImportText(event.target.value)}
+                                                                placeholder='{"version":1,"group":{...}}'
+                                                            />
+                                                            <div>
+                                                                <button className="secondary compact" onClick={importGroupsConfig} type="button">
+                                                                    Apply Import
+                                                                </button>
+                                                            </div>
+                                                        </>
+                                                    )}
                                                 </div>
-                                                <details className="group-advanced" open={showGroupAdvanced}>
-                                                    <summary onClick={(event) => {
-                                                        event.preventDefault();
-                                                        setShowGroupAdvanced(prev => {
-                                                            const next = !prev;
-                                                            if (!next) {
-                                                                setShowGroupImport(false);
-                                                            }
-                                                            return next;
-                                                        });
-                                                    }}>
-                                                        Advanced
-                                                    </summary>
-                                                    <div className="group-advanced-body">
-                                                        <div className="group-advanced-row">
-                                                            <button className="secondary compact" onClick={exportGroupsConfig} type="button">
-                                                                Export JSON
-                                                            </button>
+                                                <div className="group-projects-subsection">
+                                                    <div className="group-danger-zone">
+                                                        <div>
+                                                            <div className="group-danger-title">Danger zone</div>
+                                                            <div className="group-field-helper">Delete applies when you Save. A Department added later that receives the same internal id reattaches this one's Sprint review data; archiving its review columns avoids that.</div>
                                                         </div>
-                                                        <div className="group-advanced-row">
-                                                            <button
-                                                                className="secondary compact"
-                                                                onClick={() => {
-                                                                    setShowGroupAdvanced(true);
-                                                                    setShowGroupImport(true);
-                                                                }}
-                                                                type="button"
-                                                            >
-                                                                Import JSON
-                                                            </button>
-                                                            <span className="group-modal-meta">Replaces only the selected group settings draft; Save to persist.</span>
-                                                        </div>
-                                                        {showGroupImport && (
-                                                            <>
-                                                                <textarea
-                                                                    value={groupImportText}
-                                                                    onChange={(event) => setGroupImportText(event.target.value)}
-                                                                    placeholder='{"version":1,"group":{...}}'
-                                                                />
-                                                                <div className="group-advanced-row">
-                                                                    <button className="secondary compact" onClick={importGroupsConfig} type="button">
-                                                                        Apply Import
-                                                                    </button>
-                                                                </div>
-                                                            </>
-                                                        )}
+                                                        <button
+                                                            className="secondary compact danger"
+                                                            onClick={() => removeGroupDraft(activeGroupDraft.id)}
+                                                            type="button"
+                                                        >
+                                                            Delete Department
+                                                        </button>
                                                     </div>
-                                                </details>
-                                                <div className="group-danger-zone">
-                                                    <div className="group-danger-title">Danger zone</div>
-                                                    <button
-                                                        className="secondary compact danger"
-                                                        onClick={() => removeGroupDraft(activeGroupDraft.id)}
-                                                        type="button"
-                                                    >
-                                                        Delete group
-                                                    </button>
                                                 </div>
                                             </fieldset>
                                         ) : (
-                                            <div className="group-pane-empty">Select a group to edit, or add a new one.</div>
+                                            <div className="group-pane-empty">Select a Department to edit, or add a new one.</div>
                                         )}
                                     </div>
                                 </div>

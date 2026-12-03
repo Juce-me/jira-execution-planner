@@ -3,7 +3,7 @@ const path = require('path');
 const { test, expect } = require('@playwright/test');
 const { installDashboardShell } = require('./epm_view_fixture');
 
-// The Boards sub-tab and the Team groups "Configure board" pointer, mounted for real (unlike
+// The Boards sub-tab, mounted for real (unlike
 // tests/ui/group_board_composer.spec.js, which renders the composer through a standalone harness
 // because nothing mounted it yet). This spec exercises the real dashboard.jsx: the tab wiring,
 // the Save gate (an empty column blocks Save, a Min/Max breach does not), and the round trip of
@@ -177,7 +177,7 @@ async function openBoardsTab(page, dialog) {
 test('a newly added column goes before Done and can move left after save and reload', async ({ page }) => {
     const calls = await mockConfigSettings(page);
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     let dialog = page.getByRole('dialog').first();
     await openBoardsTab(page, dialog);
     await dialog.getByRole('button', { name: '+ Add column', exact: true }).click();
@@ -208,7 +208,7 @@ test('a newly added column goes before Done and can move left after save and rel
     expect(save.body.groups.find(group => group.id === 'northwind').board.columns.map(column => column.name))
         .toEqual(['To do', 'Analysis', 'Ready to start', 'Accepted in Q', 'External block', 'Review', 'In progress', 'Done']);
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     dialog = page.getByRole('dialog').first();
     await openBoardsTab(page, dialog);
     await expect.poll(names).toEqual([
@@ -224,7 +224,7 @@ test('a newly added column goes before Done and can move left after save and rel
 test('Boards is a leaf tab under Departments, distinct from the top-level tab bar', async ({ page }) => {
     await mockConfigSettings(page);
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
 
     const boardsTab = dialog.getByRole('tab', { name: 'Boards' });
@@ -239,9 +239,12 @@ test('Boards is a leaf tab under Departments, distinct from the top-level tab ba
 test('selecting a group in the Boards tab scopes the composer, and switching groups switches its columns', async ({ page }) => {
     await mockConfigSettings(page);
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await openBoardsTab(page, dialog);
+
+    await expect(dialog.locator('.group-pane-left .group-pane-title')).toHaveText('Departments');
+    await expect(dialog.getByPlaceholder('Search Departments...')).toBeVisible();
 
     // Northwind (the default active group) has the 7-column reference board.
     await expect(dialog.locator('.board-column')).toHaveCount(7);
@@ -249,49 +252,28 @@ test('selecting a group in the Boards tab scopes the composer, and switching gro
     await dialog.locator('.group-pane-list .group-list-item', { hasText: 'Southridge' }).click();
     // Southridge has no board: zero columns, and the composer's own empty-board message.
     await expect(dialog.locator('.board-column')).toHaveCount(0);
-    await expect(dialog.getByText('This group has no board configured. Add a column to compose one.')).toBeVisible();
+    await expect(dialog.getByText('This Department has no board configured. Add a column to compose one.')).toBeVisible();
 
     await dialog.locator('.group-pane-list .group-list-item', { hasText: 'Northwind' }).click();
     await expect(dialog.locator('.board-column')).toHaveCount(7);
 });
 
-test('the Configure board line in Team groups summarizes and navigates, holding no controls', async ({ page }) => {
+test('a group with no board configured renders honestly in the Boards tab', async ({ page }) => {
     await mockConfigSettings(page);
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
-    const dialog = page.getByRole('dialog').first();
-
-    // Northwind is already active (defaultGroupId), so Team groups opens on it.
-    const boardSection = dialog.locator('.component-selector-label', { hasText: /^Board$/ }).locator('xpath=..');
-    await expect(boardSection.locator('.group-modal-meta')).toHaveText('7 columns');
-    // Only the one navigation button — no inputs, no selects, no other buttons.
-    await expect(boardSection.locator('button')).toHaveCount(1);
-    await expect(boardSection.locator('input, select, textarea')).toHaveCount(0);
-
-    await boardSection.getByRole('button', { name: 'Configure board →' }).click();
-    await expect(dialog.locator('#department-settings-boards-panel')).toBeVisible();
-    await expect(dialog.locator('.board-column')).toHaveCount(7);
-});
-
-test('a group with no board configured renders honestly in Team groups and in the Boards tab', async ({ page }) => {
-    await mockConfigSettings(page);
-    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
 
     await dialog.locator('.group-pane-list .group-list-item', { hasText: 'Southridge' }).click();
-    const boardSection = dialog.locator('.component-selector-label', { hasText: /^Board$/ }).locator('xpath=..');
-    await expect(boardSection.locator('.group-modal-meta')).toHaveText('No board configured');
-
     await openBoardsTab(page, dialog);
     await expect(dialog.locator('.board-column')).toHaveCount(0);
-    await expect(dialog.getByText('This group has no board configured. Add a column to compose one.')).toBeVisible();
+    await expect(dialog.getByText('This Department has no board configured. Add a column to compose one.')).toBeVisible();
 });
 
 test('an empty column blocks Save with the validation banner; a Min/Max breach does not', async ({ page }) => {
     await mockConfigSettings(page);
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await openBoardsTab(page, dialog);
 
@@ -327,7 +309,7 @@ test('an empty column blocks Save with the validation banner; a Min/Max breach d
 test('a min above its max is a schema error that blocks Save, distinct from a Min/Max breach', async ({ page }) => {
     await mockConfigSettings(page);
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await openBoardsTab(page, dialog);
 
@@ -353,7 +335,7 @@ test('editing columns round-trips through POST /api/groups-config and survives a
     groupsConfig.groups[0].board.doneEpicRetentionDays = 90;
     const calls = await mockConfigSettings(page, { groupsConfig });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     let dialog = page.getByRole('dialog').first();
     await openBoardsTab(page, dialog);
 
@@ -370,7 +352,7 @@ test('editing columns round-trips through POST /api/groups-config and survives a
 
     // Survives a reload: the next GET returns the same saved shape, and the composer reflects it.
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     dialog = page.getByRole('dialog').first();
     await openBoardsTab(page, dialog);
     await expect(dialog.locator('.board-column').first().locator('.board-column-name')).toHaveValue('Backlog');
@@ -379,12 +361,11 @@ test('editing columns round-trips through POST /api/groups-config and survives a
 test('Export JSON downloads only the selected saved group instead of the unsaved draft', async ({ page }) => {
     const calls = await mockConfigSettings(page);
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
 
     await dialog.locator('.group-pane-list .group-list-item', { hasText: 'Southridge' }).click();
     await dialog.getByRole('textbox', { name: 'Department name' }).fill('Unsaved draft name');
-    await dialog.locator('summary', { hasText: 'Advanced' }).click();
     const initialGetCount = calls.filter(call => call.method === 'GET' && call.pathname === '/api/groups-config').length;
     const downloadPromise = page.waitForEvent('download', { timeout: 5000 });
     await dialog.getByRole('button', { name: 'Export JSON' }).click();
@@ -412,12 +393,11 @@ test('Export JSON downloads only the selected saved group instead of the unsaved
 test('Import JSON updates only a newly created selected group and preserves sibling groups', async ({ page }) => {
     const calls = await mockConfigSettings(page);
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     let dialog = page.getByRole('dialog').first();
 
-    await dialog.getByRole('button', { name: '+ Add group' }).click();
-    await expect(dialog.getByRole('textbox', { name: 'Department name' })).toHaveValue('New Group');
-    await dialog.locator('summary', { hasText: 'Advanced' }).click();
+    await dialog.getByRole('button', { name: '+ Add Department' }).click();
+    await expect(dialog.getByRole('textbox', { name: 'Department name' })).toHaveValue('New Department');
     await dialog.getByRole('button', { name: 'Import JSON' }).click();
     await dialog.locator('textarea').fill(JSON.stringify({
         version: 1,
@@ -439,7 +419,7 @@ test('Import JSON updates only a newly created selected group and preserves sibl
     await expect(dialog.locator('.group-pane-list .group-list-item')).toHaveCount(3);
     await expect(dialog.locator('.group-pane-list .group-list-item', { hasText: 'Northwind' })).toBeVisible();
     await expect(dialog.locator('.group-pane-list .group-list-item', { hasText: 'Southridge' })).toBeVisible();
-    await expect(dialog.getByRole('textbox', { name: 'Department name' })).toHaveValue('New Group');
+    await expect(dialog.getByRole('textbox', { name: 'Department name' })).toHaveValue('New Department');
     await expect(dialog.getByRole('button', { name: /^Save$/ })).toBeEnabled();
     await dialog.getByRole('button', { name: /^Save$/ }).click();
     await expect(dialog).toHaveCount(0);
@@ -473,8 +453,8 @@ test('Import JSON updates only a newly created selected group and preserves sibl
                 teamLabels: {},
             },
             {
-                id: 'new-group',
-                name: 'New Group',
+                id: 'new-department',
+                name: 'New Department',
                 teamIds: ['team-c'],
                 missingInfoComponents: ['Needs refinement'],
                 allocationTypes: [],
@@ -487,16 +467,16 @@ test('Import JSON updates only a newly created selected group and preserves sibl
     });
 
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     dialog = page.getByRole('dialog').first();
     await expect(dialog.locator('.group-pane-list .group-list-item')).toHaveCount(3);
-    await expect(dialog.locator('.group-pane-list .group-list-item', { hasText: 'New Group' })).toBeVisible();
+    await expect(dialog.locator('.group-pane-list .group-list-item', { hasText: 'New Department' })).toBeVisible();
 });
 
 test('deleting every column preserves an explicit empty board and blocks Save', async ({ page }) => {
     const calls = await mockConfigSettings(page);
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await openBoardsTab(page, dialog);
 
@@ -512,7 +492,7 @@ test('deleting every column preserves an explicit empty board and blocks Save', 
 test('reference configuration screenshot with element-level text-clip assertions', async ({ page }) => {
     await mockConfigSettings(page);
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await openBoardsTab(page, dialog);
     await expect(dialog.locator('.board-column')).toHaveCount(7);
@@ -538,13 +518,13 @@ test('the Boards split uses the real 30/70 panes, and the composer pane scrolls 
     await page.setViewportSize({ width: 1280, height: 480 });
     await mockConfigSettings(page);
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await openBoardsTab(page, dialog);
     await expect(dialog.locator('.board-column')).toHaveCount(7);
     await page.waitForTimeout(300);
 
-    // The 30/70 split Team groups uses (.group-pane-left / .group-pane-right), not an accidental
+    // The 30/70 split Department setup uses (.group-pane-left / .group-pane-right), not an accidental
     // near-even split from two classes with no stylesheet rule.
     const leftPane = dialog.locator('.group-pane-left');
     const rightPane = dialog.locator('.group-pane-right');
@@ -571,7 +551,7 @@ test('overflowing Board columns expose controls and route wheel input by scroll 
     await page.setViewportSize({ width: 1280, height: 480 });
     await mockConfigSettings(page);
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await openBoardsTab(page, dialog);
     await expect(dialog.locator('.board-column')).toHaveCount(7);
@@ -809,10 +789,9 @@ malformedImportedColumnShapes.forEach(([label, columnShape]) => {
     test(`a malformed imported board (${label}) shows a validation message instead of crashing the app`, async ({ page }) => {
         await mockConfigSettings(page);
         await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-        await page.getByRole('button', { name: 'Manage team groups' }).click();
+        await page.getByRole('button', { name: 'Manage Departments' }).click();
         const dialog = page.getByRole('dialog').first();
 
-        await dialog.locator('summary', { hasText: 'Advanced' }).click();
         await dialog.getByRole('button', { name: 'Import JSON' }).click();
         const malformed = JSON.stringify({
             groups: [{ id: 'x', name: 'Imported group', board: { columns: [columnShape] } }],
@@ -838,10 +817,9 @@ test('a non-string status entry in an imported column shows the board instead of
 
     await mockConfigSettings(page);
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
 
-    await dialog.locator('summary', { hasText: 'Advanced' }).click();
     await dialog.getByRole('button', { name: 'Import JSON' }).click();
     const malformed = JSON.stringify({
         group: { id: 'x', name: 'Imported group', board: { columns: [{ name: 'A', statuses: [{}] }] } },
@@ -878,7 +856,7 @@ function flaggedGroupsConfig() {
 test('the colour flag follows the selected Department: switching groups isolates it and a no-board Department shows it disabled', async ({ page }) => {
     await mockConfigSettings(page, { groupsConfig: flaggedGroupsConfig() });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await openBoardsTab(page, dialog);
     await expect(inheritCheckbox(dialog)).toBeChecked();
@@ -897,14 +875,11 @@ test('the colour flag follows the selected Department: switching groups isolates
 test('Export JSON carries the flag for the selected Department only', async ({ page }) => {
     await mockConfigSettings(page, { groupsConfig: flaggedGroupsConfig() });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
 
     const exportGroup = async (name, filename) => {
         await selectDepartment(dialog, name);
-        if (await dialog.getByRole('button', { name: 'Export JSON' }).isHidden()) {
-            await dialog.locator('summary', { hasText: 'Advanced' }).click();
-        }
         const download = page.waitForEvent('download', { timeout: 5000 });
         await dialog.getByRole('button', { name: 'Export JSON' }).click();
         const file = await download;
@@ -920,14 +895,11 @@ test('Export JSON carries the flag for the selected Department only', async ({ p
 test('Import JSON replaces only the selected Department board, flag included, and leaves siblings alone', async ({ page }) => {
     await mockConfigSettings(page, { groupsConfig: flaggedGroupsConfig() });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     const importInto = async (name, group) => {
-        await dialog.getByRole('tab', { name: 'Team groups' }).click();
+        await dialog.getByRole('tab', { name: 'Department setup' }).click();
         await selectDepartment(dialog, name);
-        if (await dialog.getByRole('button', { name: 'Import JSON' }).isHidden()) {
-            await dialog.locator('summary', { hasText: 'Advanced' }).click();
-        }
         await dialog.getByRole('button', { name: 'Import JSON' }).click();
         await dialog.locator('textarea').fill(JSON.stringify({ version: 1, group }));
         await dialog.getByRole('button', { name: 'Apply Import' }).click();

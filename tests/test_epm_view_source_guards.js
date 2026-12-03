@@ -490,7 +490,7 @@ test('context settings actions live after refresh, outside wrapping view filters
     const filtersEnd = dashboardSource.indexOf('</header>', filtersStart);
     const filtersSource = dashboardSource.slice(filtersStart, filtersEnd);
 
-    assert.ok(actionsSource.indexOf('className="refresh-icon"') < actionsSource.indexOf('Manage team groups'));
+    assert.ok(actionsSource.indexOf('className="refresh-icon"') < actionsSource.indexOf('Manage Departments'));
     assert.ok(actionsSource.indexOf('className="refresh-icon"') < actionsSource.indexOf('Open EPM settings'));
     assert.ok(actionsSource.includes('groupsLoading'));
     assert.ok(actionsSource.includes('canEditEpmConfiguration'));

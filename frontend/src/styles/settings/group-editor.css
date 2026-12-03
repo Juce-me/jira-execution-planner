@@ -17,6 +17,11 @@
             white-space: nowrap;
         }
 
+        /* The Department editor's own visibility row drops the 44px minimum; every other consumer keeps it. */
+        fieldset.group-editor .group-visible-control {
+            min-height: 0;
+        }
+
         .group-visible-helper {
             display: block;
             margin-top: 0.1rem;
@@ -40,37 +45,7 @@
             line-height: 1;
         }
 
-        .group-advanced {
-            border-top: 1px dashed var(--border);
-            padding-top: 0.6rem;
-        }
-
-        .group-advanced summary {
-            cursor: pointer;
-            font-size: 0.7rem;
-            color: var(--text-secondary);
-            font-family: 'IBM Plex Mono', monospace;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-        }
-
-        .group-advanced-body {
-            display: flex;
-            flex-direction: column;
-            gap: 0.5rem;
-            margin-top: 0.5rem;
-        }
-
-        .group-advanced-row {
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            flex-wrap: wrap;
-        }
-
         .group-danger-zone {
-            border-top: 1px solid var(--border);
-            padding-top: 0.6rem;
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -117,19 +92,6 @@
             display: flex;
             flex-direction: column;
             gap: 0.5rem;
-        }
-
-        .team-selector-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 0.5rem;
-        }
-
-        .team-selector-limit {
-            font-size: 0.6rem;
-            color: #b42318;
-            font-family: 'IBM Plex Mono', monospace;
         }
 
         .team-selector-label {
@@ -186,11 +148,6 @@
             box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
         }
 
-        .team-search-results.disabled {
-            pointer-events: none;
-            opacity: 0.6;
-        }
-
         .team-search-result-item {
             padding: 0.4rem 0.6rem;
             font-size: 0.7rem;
@@ -237,12 +194,6 @@
             gap: 0.4rem;
         }
 
-        .selected-teams-list.is-capped {
-            max-height: 4.4rem;
-            overflow-y: auto;
-            padding-right: 0.2rem;
-        }
-
         .selected-team-chip {
             display: inline-flex;
             align-items: center;
@@ -256,6 +207,18 @@
 
         .selected-team-chip .team-name {
             white-space: nowrap;
+        }
+
+        /* Long Component, Allocation and Jira key values wrap inside the editor instead of clipping. */
+        .selected-team-chip.is-wrapping {
+            white-space: normal;
+            max-width: 100%;
+            border-radius: var(--radius);
+        }
+
+        .selected-team-chip.is-wrapping .team-name {
+            white-space: normal;
+            overflow-wrap: anywhere;
         }
 
         .selected-team-chip .remove-btn {
@@ -377,65 +340,6 @@
             align-items: center;
         }
 
-
-        .component-search-wrapper {
-            position: relative;
-        }
-
-        .component-search-input {
-            width: 100%;
-            padding: 0.4rem 0.6rem;
-            border: 1px solid var(--border);
-            border-radius: 6px;
-            font-family: 'IBM Plex Mono', monospace;
-            font-size: 0.7rem;
-            background: #fff;
-        }
-
-        .component-search-input::placeholder {
-            color: var(--text-secondary);
-            opacity: 0.6;
-        }
-
-        .component-search-input:focus {
-            outline: none;
-            border-color: var(--accent);
-        }
-
-        .component-search-results {
-            position: absolute;
-            top: calc(100% + 2px);
-            left: 0;
-            right: 0;
-            max-height: 200px;
-            overflow-y: auto;
-            background: #fff;
-            border: 1px solid var(--border);
-            border-radius: 6px;
-            z-index: 10;
-            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
-        }
-
-        .component-search-result-item {
-            padding: 0.4rem 0.6rem;
-            font-size: 0.7rem;
-            cursor: pointer;
-            border-bottom: 1px solid #f0f0f0;
-        }
-
-
-        .component-search-result-item.active {
-            background: rgba(212, 56, 13, 0.12);
-        }
-
-        .component-search-result-item.is-empty {
-            color: var(--text-secondary);
-            cursor: default;
-        }
-
-        .component-search-result-item:last-child {
-            border-bottom: none;
-        }
 
         .component-result-meta {
             color: var(--text-secondary);
@@ -642,11 +546,6 @@
 
             .component-chip .remove-btn:hover:where(:not(:disabled)):where(:not([aria-disabled="true"])) {
                 background-image: radial-gradient(circle closest-side, #f7f5f0 100%, transparent 100%);
-                box-shadow: none;
-            }
-
-            .component-search-result-item:where(:not(.is-empty, .active)):hover:where(:not(:disabled)):where(:not([aria-disabled="true"])) {
-                background: #f8f9fa;
                 box-shadow: none;
             }
 

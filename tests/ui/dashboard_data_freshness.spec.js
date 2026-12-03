@@ -890,7 +890,7 @@ test('Task9 status records scope checks, keeps running copy and explicit Refresh
     const sinceAuth = ctx.calls.length;
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('jep:auth-session-refresh'))); await settle(page);
     await expect(status).toHaveCount(0); expect(ctx.calls.length).toBe(sinceAuth);
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     await expect(page.locator('.group-modal-backdrop')).toBeVisible();
     const since = ctx.calls.length; await lifecycle.returnAfter(13 * 60000); await settle(page);
     await expect(status).toHaveText('Updates pending'); expect(counts(ctx.calls.slice(since), []).primary).toBe(0); await task9Screenshot(page, 'status-pending-settings');

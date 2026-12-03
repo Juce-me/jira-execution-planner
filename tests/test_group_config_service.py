@@ -50,7 +50,7 @@ class TestGroupConfigService(unittest.TestCase):
             with self.subTest(invalid=invalid):
                 _, errors, _ = validate({'allocationTypes': invalid})
                 self.assertTrue(errors)
-                self.assertTrue(all(error.startswith('Group "Department" allocationTypes') for error in errors))
+                self.assertTrue(all(error.startswith('Department "Department" allocationTypes') for error in errors))
 
     def test_parse_groups_config_env_returns_json_or_none(self):
         self.assertEqual(group_config.parse_groups_config_env('{"groups": []}'), {'groups': []})
@@ -129,7 +129,7 @@ class TestGroupConfigService(unittest.TestCase):
 
     def test_validate_groups_config_prefixes_board_error_with_group_name(self):
         # The propagation loop at group_config.py that turns group_board's
-        # bare error strings into `Group "{name}" ...`-prefixed entries in
+        # bare error strings into `Department "{name}" ...`-prefixed entries in
         # `errors` is the wiring that makes the whole board grammar
         # enforceable through validate_groups_config (and therefore through
         # POST /api/groups-config). Assert the exact, fully-prefixed
@@ -152,7 +152,7 @@ class TestGroupConfigService(unittest.TestCase):
             normalize_group_board_fn=group_board.normalize_group_board,
         )
 
-        self.assertEqual(errors, ['Group "Group 1" board must have at least 1 column.'])
+        self.assertEqual(errors, ['Department "Group 1" board must have at least 1 column.'])
         self.assertEqual(warnings, [])
 
     def test_validate_groups_config_prefixes_inherit_flag_warning_and_omits_the_key(self):
@@ -188,7 +188,7 @@ class TestGroupConfigService(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(
             warnings,
-            ['Group "Group 1" board.inheritColumnColours must be true or false; treating it as off.'],
+            ['Department "Group 1" board.inheritColumnColours must be true or false; treating it as off.'],
         )
         self.assertNotIn('inheritColumnColours', normalized['groups'][0]['board'])
 
@@ -227,7 +227,7 @@ class TestGroupConfigService(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(
             warnings,
-            ['Group "Group 1" board column "To do" has an unknown colour; using the default colour instead.'],
+            ['Department "Group 1" board column "To do" has an unknown colour; using the default colour instead.'],
         )
         self.assertEqual(
             normalized['groups'][0]['board']['columns'][0]['colour'],
@@ -300,9 +300,22 @@ class TestGroupConfigService(unittest.TestCase):
         )
 
         self.assertEqual(normalized['groups'][0]['id'], 'group-1')
-        self.assertIn('Duplicate group id "GROUP-1".', errors)
-        self.assertIn('Duplicate group name "Group".', errors)
-        self.assertIn('defaultGroupId must reference an existing group.', errors)
+        self.assertIn('Duplicate Department id "GROUP-1".', errors)
+        self.assertIn('Duplicate Department name "Group".', errors)
+        self.assertIn('defaultGroupId must reference an existing Department.', errors)
+
+    def test_validate_groups_config_names_the_department_in_team_count_errors(self):
+        _normalized, errors, _warnings = group_config.validate_groups_config(
+            {'groups': [{'id': 'empty', 'name': 'Empty', 'teamIds': []}]},
+            groups_config_version=1,
+            groups_max_teams=12,
+            normalize_team_ids_fn=_normalize_team_ids,
+            normalize_epic_keys_fn=_normalize_epic_keys,
+            normalize_group_team_labels_fn=lambda _raw, _ids: ({}, []),
+            normalize_group_board_fn=group_board.normalize_group_board,
+        )
+
+        self.assertEqual(errors, ['Department "Empty" must include at least one Team.'])
 
     def test_build_default_groups_config_uses_jql_team_ids_and_warnings(self):
         config, warnings = group_config.build_default_groups_config(
@@ -383,7 +396,7 @@ class TestGroupConfigService(unittest.TestCase):
             normalize_group_board_fn=group_board.normalize_group_board,
         )
 
-        self.assertEqual(errors, ['Group "Group 1" Team "team-a" has duplicate Jira labels.'])
+        self.assertEqual(errors, ['Department "Group 1" Team "team-a" has duplicate Jira labels.'])
         for error in errors:
             self.assertNotIn('label_a', error)
             self.assertNotIn('label_b', error)

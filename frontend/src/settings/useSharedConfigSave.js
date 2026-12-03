@@ -348,7 +348,7 @@ export function useSharedConfigSave({
         const pendingSections = { admin: savingAdminSettings, groups: sharedGroupsChanged, epm: false, preference: false };
         if (!groupDraft) {
             void recoverCatalogsAfterRejectedBoardSave();
-            return buildSettingsSaveOutcome({ pendingSections, pendingAdminSections: adminSectionsToSave, error: 'Group settings are unavailable.' });
+            return buildSettingsSaveOutcome({ pendingSections, pendingAdminSections: adminSectionsToSave, error: 'Department settings are unavailable.' });
         }
         if (groupConfigValidationErrors.length > 0) {
             setGroupDraftError(groupConfigValidationErrors[0]);
@@ -676,8 +676,8 @@ export function useSharedConfigSave({
                     });
                 }
             }
-            setGroupDraftError(err.message || 'Failed to save groups.');
-            setSettingsSaveError(err.message || 'Failed to save groups.');
+            setGroupDraftError(err.message || 'Failed to save Departments.');
+            setSettingsSaveError(err.message || 'Failed to save Departments.');
             if (err?.status !== 409 && !suppressRepeatedAdminAnalytics) {
                 trackSettingsAction(analyticsSection, 'save_result', { result: 'failure' });
             }
@@ -687,7 +687,7 @@ export function useSharedConfigSave({
                 pendingSections: remainingSections,
                 committedAdminSections,
                 pendingAdminSections,
-                error: err.message || 'Failed to save groups.',
+                error: err.message || 'Failed to save Departments.',
             });
         } finally {
             clearSaveReadFence();

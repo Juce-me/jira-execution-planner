@@ -19,15 +19,68 @@ test('Department picker catalog source uses saved DELIVERY Initiative metadata',
     assert.equal(savedAllocationSource({ configurations: [{ model: 'rnd_2027', fields: {} }] }), null);
 });
 
-test('Department picker renders only its Department classification and preserves selected values without a field', () => {
+const element = (props) => React.createElement(Selector, { backendUrl: 'http://example.test', setGroupDraft() {}, promoted: true, ...props });
+const ADMIN_SENTENCE = 'Ask an administrator to save the DELIVERY Allocation field in Project config → Field mapping to list its values.';
+const SOURCE_SENTENCE = 'Initiative Allocation values defining this Department&#x27;s DELIVERY Board, each Product or Tech; unmapped is No Allocation.';
+
+test('Department picker renders only its Department classification', () => {
     const group = { id: 'g1', allocationTypes: [{ value: 'Growth', type: 'tech' }] };
-    const markup = renderToStaticMarkup(React.createElement(Selector, { group, savedWorkConfigurations: saved, backendUrl: 'http://example.test', setGroupDraft() {} }));
+    const markup = renderToStaticMarkup(element({ group, savedWorkConfigurations: saved }));
     assert.match(markup, /DELIVERY Allocation/);
     assert.match(markup, /Remove tech value Growth/);
     assert.doesNotMatch(markup, /Dormant/);
-    assert.match(markup, /No Allocation/);
-    const missing = renderToStaticMarkup(React.createElement(Selector, { group, savedWorkConfigurations: null, setGroupDraft() {} }));
-    assert.match(missing, /Ask an administrator to save/);
-    assert.match(missing, /disabled=""[^>]*>Add Allocation value/);
+    assert.ok(markup.includes(SOURCE_SENTENCE));
+});
+
+test('with a saved source the search input is always visible, with no reveal button and no autoFocus', () => {
+    const markup = renderToStaticMarkup(element({ group: { id: 'g1', allocationTypes: [] }, savedWorkConfigurations: saved }));
+    assert.match(markup, /<input[^>]*placeholder="Type to search Allocation values"/);
+    assert.match(markup, /<input[^>]*aria-label="Search Allocation values"/);
+    assert.doesNotMatch(markup, /Add Allocation value/);
+    assert.doesNotMatch(markup, /autofocus/i);
+    assert.doesNotMatch(markup, /<input[^>]*disabled/);
+    assert.ok(!markup.includes('Ask an administrator'));
+    assert.match(markup, /No Product values: none of this Department(?:'|&#x27;)s values count as Product\./);
+    assert.match(markup, /No Tech values\./);
+});
+
+test('Product and Tech lists sit side by side in the shared two-column grid with wrapping chips', () => {
+    const group = { id: 'g1', allocationTypes: [{ value: 'Growth', type: 'tech' }, { value: 'Renewal', type: 'product' }] };
+    const markup = renderToStaticMarkup(element({ group, savedWorkConfigurations: saved }));
+    const grid = markup.indexOf('class="settings-two-col-grid"');
+    assert.ok(grid >= 0, 'grid renders');
+    const product = markup.indexOf('data-allocation-type="product"');
+    const tech = markup.indexOf('data-allocation-type="tech"');
+    assert.ok(grid < product && product < tech, 'both lists render inside the grid, Product first');
+    assert.match(markup, /class="selected-team-chip is-wrapping product-chip"/);
+    assert.match(markup, /class="selected-team-chip is-wrapping tech-chip"/);
+});
+
+test('promoted without a saved field shows the administrator sentence, no input, and saved values stay removable', () => {
+    const group = { id: 'g1', allocationTypes: [{ value: 'Growth', type: 'tech' }] };
+    const missing = renderToStaticMarkup(element({ group, savedWorkConfigurations: null }));
+    assert.ok(missing.includes(ADMIN_SENTENCE));
+    assert.doesNotMatch(missing, /<input/);
+    assert.doesNotMatch(missing, /Add Allocation value/);
     assert.match(missing, /Remove tech value Growth/);
+});
+
+test('while the saved bundle is loading the section and values render and only the administrator sentence is held back', () => {
+    const group = { id: 'g1', allocationTypes: [{ value: 'Growth', type: 'tech' }] };
+    const loading = renderToStaticMarkup(element({ group, savedWorkConfigurations: null, bundleLoading: true }));
+    assert.match(loading, /DELIVERY Allocation/);
+    assert.match(loading, /Remove tech value Growth/);
+    assert.ok(!loading.includes('Ask an administrator'));
+    assert.doesNotMatch(loading, /<input/);
+});
+
+test('exactly 200 values replace the input with the cap sentence and hide no chip', () => {
+    const allocationTypes = Array.from({ length: 200 }, (_, index) => ({ value: `Value ${index}`, type: index % 2 ? 'tech' : 'product' }));
+    const markup = renderToStaticMarkup(element({ group: { id: 'g1', allocationTypes }, savedWorkConfigurations: saved }));
+    assert.ok(markup.includes('200 of 200 values selected.'));
+    assert.doesNotMatch(markup, /<input/);
+    assert.equal((markup.match(/class="selected-team-chip /g) || []).length, 200);
+    const under = renderToStaticMarkup(element({ group: { id: 'g1', allocationTypes: allocationTypes.slice(0, 199) }, savedWorkConfigurations: saved }));
+    assert.match(under, /<input/);
+    assert.ok(!under.includes('200 of 200'));
 });

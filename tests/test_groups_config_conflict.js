@@ -35,7 +35,7 @@ test('the conflict banner states the conflict and which sections already committ
     const messages = groupConfigConflictMessages({ current: {}, savedSections: ['Capacity', 'Issue types'] }, { isBoardDraftDirty: true });
     assert.equal(messages[0], GROUP_CONFIG_CONFLICT_MESSAGE);
     assert.match(messages[1], /already saved: Capacity, Issue types/);
-    assert.match(messages[1], /not saved/);
+    assert.match(messages[1], /Departments and boards were not saved/);
 });
 
 test('the partial-save banner names saved sections and pending EPM and visibility sections', () => {
@@ -45,7 +45,7 @@ test('the partial-save banner names saved sections and pending EPM and visibilit
         { pending: { epm: true, groupVisibility: true } },
     );
     assert.match(messages[1], /already saved: Capacity/);
-    assert.match(messages[1], /EPM settings and group visibility preferences are also unsaved/);
+    assert.match(messages[1], /EPM settings and Department visibility preferences are also unsaved/);
 });
 
 test('the conflict banner is explicit when nothing else was saved', () => {
@@ -68,8 +68,8 @@ test('there is no banner without a conflict', () => {
 test('pendingSectionLabels names only the sections that are dirty and were skipped by the rejection', () => {
     const { pendingSectionLabels } = loadGroupsConfigConflict();
     assert.deepEqual(pendingSectionLabels({ epm: true }), ['EPM settings']);
-    assert.deepEqual(pendingSectionLabels({ groupVisibility: true }), ['group visibility preferences']);
-    assert.deepEqual(pendingSectionLabels({ epm: true, groupVisibility: true }), ['EPM settings', 'group visibility preferences']);
+    assert.deepEqual(pendingSectionLabels({ groupVisibility: true }), ['Department visibility preferences']);
+    assert.deepEqual(pendingSectionLabels({ epm: true, groupVisibility: true }), ['EPM settings', 'Department visibility preferences']);
     assert.deepEqual(pendingSectionLabels({}), []);
     assert.deepEqual(pendingSectionLabels(), []);
 });
@@ -85,7 +85,7 @@ test('the no-sections banner names EPM as pending instead of claiming groups wer
 test('the no-sections banner names both pending sections together, plural', () => {
     const { groupConfigConflictMessages } = loadGroupsConfigConflict();
     const messages = groupConfigConflictMessages({ current: {}, savedSections: [] }, { pending: { epm: true, groupVisibility: true } });
-    assert.equal(messages[1], 'EPM settings and group visibility preferences are also unsaved.');
+    assert.equal(messages[1], 'EPM settings and Department visibility preferences are also unsaved.');
 });
 
 // Fix 2: the mandated "Your board layout is unsaved." sentence was written for the board-only
@@ -95,7 +95,7 @@ test('groupConfigConflictHeadline says board layout only when the board draft is
     const { GROUP_CONFIG_CONFLICT_MESSAGE, groupConfigConflictHeadline } = loadGroupsConfigConflict();
     assert.equal(groupConfigConflictHeadline(true), GROUP_CONFIG_CONFLICT_MESSAGE);
     assert.match(groupConfigConflictHeadline(true), /board layout/);
-    assert.equal(groupConfigConflictHeadline(false), 'Team groups changed while you were editing. Your changes are unsaved.');
+    assert.equal(groupConfigConflictHeadline(false), 'Departments changed while you were editing. Your changes are unsaved.');
     assert.doesNotMatch(groupConfigConflictHeadline(false), /board layout/);
 });
 

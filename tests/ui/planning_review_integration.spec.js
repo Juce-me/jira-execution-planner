@@ -813,7 +813,7 @@ for (const passive of [true, false]) test(`table status chips retain shared pres
     await installPlanningFixture(page, {});
     await page.route(/\/api\/eng\/sprints\/[^/?]+\/review(?:\?.*)?$/, route => json(route, {schemaRevision:0,columns:[],capabilities:{canRead:false,canSave:false}}));
     await openPlanning(page, { expectStories: false });
-    if (passive) await page.getByRole('button', { name: /manage team groups/i }).click();
+    if (passive) await page.getByRole('button', { name: /manage departments/i }).click();
     const chip = page.locator('.planning-review-status .task-status').first();
     await expect(chip).toBeVisible();
     expect(await chip.evaluate(node => node.getBoundingClientRect().height)).toBeLessThan(30);
@@ -953,7 +953,7 @@ for (const passive of [true,false]) for(const width of [1280]) test(`summaries t
     await openPlanning(page, { expectStories: false });
     const cell=page.locator('tbody .planning-review-summary').first();
     if(passive) {
-        await page.getByRole('button',{name:/manage team groups/i}).click();
+        await page.getByRole('button',{name:/manage departments/i}).click();
         await expect(page.getByRole('dialog').first()).toBeVisible();
         await expect(cell).toHaveText(summary);
     } else await expect(cell.getByRole('button',{name:'Edit summary for PLAN-EPIC',exact:true})).toHaveText(summary);
@@ -1740,7 +1740,7 @@ test('a Settings Save that changes the active group while the review is dirty pr
     const { state } = await inheritedViewFixture(page);
     await openPlanning(page, { expectStories: false });
     await page.getByRole('button', { name: '+ Add column', exact: true }).click(); await page.getByLabel('Column name', { exact: true }).fill('Local column'); await page.getByRole('button', { name: 'Add column', exact: true }).click();
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const settings = page.locator('.group-modal');
     await settings.locator('.group-list-item', { hasText: 'Beta Department' }).click();
     await settings.locator('.group-list-item.active').getByRole('button', { name: 'Set Beta Department as your favorite Department' }).click();
@@ -1761,59 +1761,59 @@ test('a Settings Save that changes the active group while the review is dirty pr
     expect(state.patches).toHaveLength(0);
 });
 
-// AC 14 (UI half). The id reuse itself (add "New Group", rename, delete, add again from the default flow gives `new-group`
+// AC 14 (UI half). The id reuse itself (add "New Department", rename, delete, add again from the default flow gives `new-department`
 // again) is pinned in node by tests/test_planning_sprint_review.js on buildGroupId; this drives the catalog through the
 // same states and proves the review reads and writes follow the group id, not its name or a visibility preference.
 test('a re-created group id reattaches its review columns and values, and hiding the group from the selector does not stop reads or writes', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const base = { version: 1, source: 'workspace_db', defaultGroupId: 'group-alpha', configRevision: 1 };
     const alpha = { id: 'group-alpha', name: 'Alpha Department', teamIds: ['team-alpha'], labels: ['alpha_label'], excludedCapacityEpics: [] };
-    const slot = name => ({ id: 'new-group', name, teamIds: ['team-alpha'], labels: ['alpha_label'], excludedCapacityEpics: [] });
+    const slot = name => ({ id: 'new-department', name, teamIds: ['team-alpha'], labels: ['alpha_label'], excludedCapacityEpics: [] });
     const preferences = (visibleGroupIds, effective) => ({ onboardingRequired: false, onboardingDone: true, completedOnboardingModules: ['catch-up', 'configuration', 'planning', 'board', 'statistics'], customized: visibleGroupIds.length > 0, visibleGroupIds, effectiveVisibleGroupIds: effective, activeGroupId: 'group-alpha' });
-    let catalog = { ...base, groups: [alpha, slot('Platform')], preferences: preferences([], ['group-alpha', 'new-group']) };
+    let catalog = { ...base, groups: [alpha, slot('Platform')], preferences: preferences([], ['group-alpha', 'new-department']) };
     const gets = [], patches = [];
     await installPlanningFixture(page, { planningLayout: null, scopeTeamIds: ['team-alpha', 'team-beta'] });
     await page.route('**/api/groups-config', route => route.request().method() === 'GET' ? json(route, catalog) : route.fallback());
     const risk = { id: 'risk', rowKind: 'epic', label: 'Risk', type: 'number', aggregation: 'sum', archived: false, order: 0 };
     await page.route(/\/api\/eng\/sprints\/[^/?]+\/review(?:\?.*)?$/, route => {
         const request = route.request(), groupId = reviewGroupOf(request);
-        if (request.method() === 'PATCH') { const payload = requestBody(request); patches.push(payload); return json(route, { schemaVersion: 1, groupId, schemaRevision: 1, columns: groupId === 'new-group' ? [risk] : [], cells: payload.cellChanges.map(cell => ({ ...cell, revision: 2 })) }); }
+        if (request.method() === 'PATCH') { const payload = requestBody(request); patches.push(payload); return json(route, { schemaVersion: 1, groupId, schemaRevision: 1, columns: groupId === 'new-department' ? [risk] : [], cells: payload.cellChanges.map(cell => ({ ...cell, revision: 2 })) }); }
         gets.push(groupId);
-        return json(route, { schemaVersion: 1, groupId, schemaRevision: 1, viewRevision: 0, inheritedFrom: null, columns: groupId === 'new-group' ? [risk] : [], layouts: {}, capabilities: { canRead: true, canSave: true } });
+        return json(route, { schemaVersion: 1, groupId, schemaRevision: 1, viewRevision: 0, inheritedFrom: null, columns: groupId === 'new-department' ? [risk] : [], layouts: {}, capabilities: { canRead: true, canSave: true } });
     });
-    await page.route(/\/api\/eng\/sprints\/[^/?]+\/review\/values\/read(?:\?.*)?$/, route => { const body = requestBody(route.request()); return json(route, { cells: body.groupId === 'new-group' && body.rowKind === 'epic' ? [{ issueId: '7001', rowKind: 'epic', columnId: 'risk', value: '5', revision: 1 }] : [], unavailableIssueIds: [] }); });
+    await page.route(/\/api\/eng\/sprints\/[^/?]+\/review\/values\/read(?:\?.*)?$/, route => { const body = requestBody(route.request()); return json(route, { cells: body.groupId === 'new-department' && body.rowKind === 'epic' ? [{ issueId: '7001', rowKind: 'epic', columnId: 'risk', value: '5', revision: 1 }] : [], unavailableIssueIds: [] }); });
     const riskCell = page.getByRole('textbox', { name: 'Risk for PLAN-EPIC', exact: true });
     await openPlanning(page, { expectStories: false });
-    // The renamed creation slot ("Platform", id new-group) holds a Risk value.
+    // The renamed creation slot ("Platform", id new-department) holds a Risk value.
     await selectGroup(page, 'Platform');
     await expect(riskCell).toHaveValue('5');
-    expect(gets.at(-1)).toBe('new-group');
+    expect(gets.at(-1)).toBe('new-department');
     // Deleted: the review never asks for it.
     catalog = { ...catalog, configRevision: 2, groups: [alpha], preferences: preferences([], ['group-alpha']) };
     await page.reload(); await expect(page.locator('.planning-review-table')).toBeVisible();
     await expect.poll(() => gets.at(-1)).toBe('group-alpha');
     const afterDelete = gets.length;
     // Re-created from the default flow: the same id under the default name reads the same columns and values.
-    catalog = { ...catalog, configRevision: 3, groups: [alpha, slot('New Group')], preferences: preferences([], ['group-alpha', 'new-group']) };
+    catalog = { ...catalog, configRevision: 3, groups: [alpha, slot('New Department')], preferences: preferences([], ['group-alpha', 'new-department']) };
     await page.reload(); await expect(page.locator('.planning-review-table')).toBeVisible();
-    expect(gets.slice(afterDelete)).not.toContain('new-group');
-    await selectGroup(page, 'New Group');
+    expect(gets.slice(afterDelete)).not.toContain('new-department');
+    await selectGroup(page, 'New Department');
     await expect(riskCell).toHaveValue('5');
-    expect(gets.at(-1)).toBe('new-group');
+    expect(gets.at(-1)).toBe('new-department');
     await riskCell.fill('6'); await page.getByRole('button', { name: 'Save plan', exact: true }).click();
     await expect.poll(() => patches.length).toBe(1);
-    expect(patches[0].groupId).toBe('new-group');
+    expect(patches[0].groupId).toBe('new-department');
     // A visibility preference hiding the other group from the selector does not change which group the review reads and writes.
-    catalog = { ...catalog, configRevision: 4, preferences: { ...preferences(['new-group'], ['new-group']), activeGroupId: 'new-group' } };
+    catalog = { ...catalog, configRevision: 4, preferences: { ...preferences(['new-department'], ['new-department']), activeGroupId: 'new-department' } };
     const beforeHide = gets.length;
     await page.reload(); await expect(page.locator('.planning-review-table')).toBeVisible();
     await expect.poll(() => gets.length).toBeGreaterThan(beforeHide);
     expect(gets.slice(beforeHide)).not.toContain('group-alpha');
     await expect(riskCell).toHaveValue('6');
-    expect(gets.at(-1)).toBe('new-group');
+    expect(gets.at(-1)).toBe('new-department');
     await riskCell.fill('7'); await page.getByRole('button', { name: 'Save plan', exact: true }).click();
     await expect.poll(() => patches.length).toBe(2);
-    expect(patches[1].groupId).toBe('new-group');
+    expect(patches[1].groupId).toBe('new-department');
 });
 
 

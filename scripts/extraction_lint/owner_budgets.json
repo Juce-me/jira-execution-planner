@@ -3829,6 +3829,7 @@
           "returnNames": [],
           "propNames": [
             "busy",
+            "entityNames",
             "error",
             "group",
             "groups",
@@ -3843,6 +3844,8 @@
           ],
           "expandedInputNames": [
             "busy",
+            "entityNames",
+            "entityNames.parentPlural",
             "error",
             "group",
             "group.missingInfoComponents",
@@ -3858,20 +3861,20 @@
             "step"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 14,
+          "expandedInputCount": 16,
           "returnCount": 0,
-          "propCount": 12,
+          "propCount": 13,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 14,
+          "expandedInputCeiling": 16,
           "returnCeiling": 0,
-          "propCeiling": 12,
+          "propCeiling": 13,
           "unresolved": [
             "forwarded input step",
             "forwarded input group",
             "forwarded input groups"
           ],
           "inventory": {
-            "sourceDigest": "d7cbbba2fa33b87d824bf771846eacea371f3fa7f8aec3d4dfab02e6cdae9920",
+            "sourceDigest": "9d92fbe6b10bb745a8a44576ec05bfb24ef99a750aeb85e7b92dd943cc53b0e2",
             "reviewed": true,
             "memberNames": [
               "busy",
@@ -3889,13 +3892,13 @@
               "status",
               "step"
             ],
-            "rationale": "step is a guide-step enum. FirstRunGroupConfigurationGuide.jsx:canAdvanceFirstRunConfigurationGuide consumes group id/name/teamIds/missingInfoComponents and group-array id/name; data only. Added by the quarterly Project config change: workConfig/workConfigMode/workCatalogScope/catalogScope style inputs are closed read/forward values owned by the new editor hooks; no persistence or API call happens in this module. Re-reviewed 2026-11-10: Guide validation now admits a nonempty Department allocationTypes list alongside Teams; mapped rows are {value,type} data passed to the existing setup helper."
+            "rationale": "step is a guide-step enum. FirstRunGroupConfigurationGuide.jsx:canAdvanceFirstRunConfigurationGuide consumes group id/name/teamIds/missingInfoComponents and group-array id/name; data only. Added by the quarterly Project config change: workConfig/workConfigMode/workCatalogScope/catalogScope style inputs are closed read/forward values owned by the new editor hooks; no persistence or API call happens in this module. Re-reviewed 2026-11-10: Guide validation now admits a nonempty Department allocationTypes list alongside Teams; mapped rows are {value,type} data passed to the existing setup helper. Re-reviewed 2026-12-03 for the Department editor regroup: added the entityNames prop, a work entity name record read only for its parentPlural noun in the Components step copy; no other member changed."
           },
           "callers": [
             {
               "path": "frontend/src/settings/DepartmentsSettingsTab.jsx",
               "symbol": "FirstRunGroupConfigurationGuide",
-              "line": 296,
+              "line": 308,
               "phase": "render"
             }
           ],
@@ -3960,7 +3963,7 @@
             "spread input groups"
           ],
           "inventory": {
-            "sourceDigest": "e1b4e9533bf0e06dfc325a12364190db74db4c56fb98776ab12a0cdff8f483c1",
+            "sourceDigest": "8fd161fdac3ecd4a1ac2b3436ea37a94e00f0a8b572d3d49d8ef820ae9b44d9c",
             "reviewed": true,
             "memberNames": [
               "error",
@@ -3979,7 +3982,7 @@
               "selectedGroupId",
               "setupChoiceOpen"
             ],
-            "rationale": "Spread groups copies an array of group records, not object dependencies; rendering reads id/name/teamIds/missingInfoComponents. Re-reviewed 2026-11-10: Department choices read allocationTypes rows to recognize Allocation-only scope; no additional callback or authority is carried by these data rows."
+            "rationale": "Spread groups copies an array of group records, not object dependencies; rendering reads id/name/teamIds/missingInfoComponents. Re-reviewed 2026-11-10: Department choices read allocationTypes rows to recognize Allocation-only scope; no additional callback or authority is carried by these data rows. Re-reviewed 2026-12-03 for the Department editor regroup: copy-only edit of the Department wording; the read group fields and every member are unchanged."
           },
           "callers": [
             {
@@ -4041,7 +4044,7 @@
             "spread input value"
           ],
           "inventory": {
-            "sourceDigest": "51edcdc8e0ff6b381d78d3a8d1ac36f68ad6f931029ee8620c2e7803f7b918e7",
+            "sourceDigest": "2a955cc392fbc3657cd22fd73bafe6579ccac2f241f982a3be037fcf94e084fc",
             "reviewed": true,
             "memberNames": [
               "groups",
@@ -4056,7 +4059,7 @@
               "value.removeTeams",
               "value.sourceGroupId"
             ],
-            "rationale": "Spread value is the setup-choice data object: mode/sourceGroupId/removeTeams/removeComponents; component reads and updates exactly those keys."
+            "rationale": "Spread value is the setup-choice data object: mode/sourceGroupId/removeTeams/removeComponents; component reads and updates exactly those keys. Re-reviewed 2026-12-03 for the Department editor regroup: copy-only edit of the Department wording; the read value keys and every member are unchanged."
           },
           "callers": [
             {
@@ -4123,7 +4126,7 @@
             "forwarded input epicsByStatus"
           ],
           "inventory": {
-            "sourceDigest": "db7d79127b577b0b8d9414835c2d40437fd4e35f6d1ff6032a28d6a8a96c20eb",
+            "sourceDigest": "a135da4e2672eb2a00a4ac0e00f48ea06a51948a6a621cc903a1cb1b90ceb7a7",
             "reviewed": true,
             "memberNames": [
               "backendUrl",
@@ -4136,7 +4139,7 @@
               "projectScopeKey",
               "random"
             ],
-            "rationale": "board is data normalized by groupBoardModel.js:fromStoredBoard; columns have id/name/colour/star/min/max/statuses and doneEpicRetentionDays belongs to board. epicsByStatus[status] is a numeric count; backendUrl is a string. Added by the quarterly Project config change: workConfig/workConfigMode/workCatalogScope/catalogScope style inputs are closed read/forward values owned by the new editor hooks; no persistence or API call happens in this module."
+            "rationale": "board is data normalized by groupBoardModel.js:fromStoredBoard; columns have id/name/colour/star/min/max/statuses and doneEpicRetentionDays belongs to board. epicsByStatus[status] is a numeric count; backendUrl is a string. Added by the quarterly Project config change: workConfig/workConfigMode/workCatalogScope/catalogScope style inputs are closed read/forward values owned by the new editor hooks; no persistence or API call happens in this module. Re-reviewed 2026-12-03 for the Department editor regroup: copy-only edit of the Department wording; every member is unchanged."
           },
           "callers": [
             {
@@ -4246,13 +4249,16 @@
           "returnNames": [],
           "propNames": [
             "chipLastRef",
+            "helper",
             "label",
+            "noResultsText",
             "onAddEpic",
             "onRemoveEpic",
             "onSearchBlur",
             "onSearchChange",
             "onSearchFocus",
             "onSearchKeyDown",
+            "placeholder",
             "searchIndex",
             "searchInputRef",
             "searchLoading",
@@ -4263,13 +4269,16 @@
           ],
           "expandedInputNames": [
             "chipLastRef",
+            "helper",
             "label",
+            "noResultsText",
             "onAddEpic",
             "onRemoveEpic",
             "onSearchBlur",
             "onSearchChange",
             "onSearchFocus",
             "onSearchKeyDown",
+            "placeholder",
             "searchIndex",
             "searchInputRef",
             "searchLoading",
@@ -4282,18 +4291,18 @@
             "selectedEpics"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 18,
+          "expandedInputCount": 21,
           "returnCount": 0,
-          "propCount": 15,
+          "propCount": 18,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 18,
+          "expandedInputCeiling": 21,
           "returnCeiling": 0,
-          "propCeiling": 15,
+          "propCeiling": 18,
           "unresolved": [
             "forwarded input selectedEpics"
           ],
           "inventory": {
-            "sourceDigest": "3c84292c65ee0c8c256cca747c6653cc28c6eefe0207b50e5dd3ca704c410334",
+            "sourceDigest": "4a5330da605614290ae8f38c808a4088db92eace4ad5831094aba6181816236f",
             "reviewed": true,
             "memberNames": [
               "chipLastRef",
@@ -4315,19 +4324,19 @@
               "searchResults.map",
               "selectedEpics"
             ],
-            "rationale": "selectedEpics is an Array.isArray-guarded array of issue-key strings consumed by mapping; no object dependency bag."
+            "rationale": "selectedEpics is an Array.isArray-guarded array of issue-key strings consumed by mapping; no object dependency bag. Re-reviewed 2026-12-03 for the Department editor regroup: added the helper, placeholder and noResultsText string props; selectedEpics is unchanged."
           },
           "callers": [
             {
               "path": "frontend/src/settings/TeamGroupsSettings.jsx",
               "symbol": "GroupEpicSelector",
-              "line": 501,
+              "line": 591,
               "phase": "render"
             },
             {
               "path": "frontend/src/settings/TeamGroupsSettings.jsx",
               "symbol": "GroupEpicSelector",
-              "line": 518,
+              "line": 611,
               "phase": "render"
             }
           ],
@@ -5331,7 +5340,7 @@
       "exports": [
         "default"
       ],
-      "lineCeiling": 690,
+      "lineCeiling": 694,
       "interfaces": [
         {
           "exportName": "default",
@@ -5342,6 +5351,7 @@
             "activeGroupDraft",
             "activeTeamIndex",
             "activeTeamQuery",
+            "activeTeamResultCount",
             "activeTeamResultsLimited",
             "adHocEpicChipLastRef",
             "adHocEpicSearchIndex",
@@ -5355,11 +5365,13 @@
             "addGroupMissingInfoComponent",
             "addTeamToGroup",
             "availableTeams",
+            "bundleLoading",
             "componentSearchIndex",
             "componentSearchLoading",
             "componentSearchOpen",
             "componentSearchQuery",
             "duplicateGroupDraft",
+            "entityNames",
             "excludedEpicChipLastRef",
             "excludedEpicSearchIndex",
             "excludedEpicSearchInputRef",
@@ -5399,6 +5411,7 @@
             "isGroupVisibleInControls",
             "loadingTeams",
             "personalGroupPreferencesEnabled",
+            "promoted",
             "removeGroupAdHocCapacityEpic",
             "removeGroupDraft",
             "removeGroupExcludedCapacityEpic",
@@ -5406,7 +5419,6 @@
             "removeTeamFromGroup",
             "resolveTeamName",
             "savedWorkConfigurations",
-            "selectDepartmentSettingsTab",
             "setActiveGroupDraftId",
             "setComponentSearchOpen",
             "setComponentSearchQuery",
@@ -5414,12 +5426,11 @@
             "setGroupDraft",
             "setGroupImportText",
             "setGroupSearchQuery",
-            "setShowGroupAdvanced",
             "setShowGroupImport",
             "setShowGroupListMobile",
-            "showGroupAdvanced",
             "showGroupImport",
             "showGroupListMobile",
+            "sprintGated",
             "teamCacheLabel",
             "teamCatalogCanRefresh",
             "teamCatalogReady",
@@ -5430,14 +5441,13 @@
             "toggleDefaultGroupDraft",
             "toggleGroupVisibleInControls",
             "updateGroupDraftName",
-            "visibleGroupDraftIds",
-            "workModel"
+            "visibleGroupDraftIds"
           ],
           "expandedInputNames": [
             "BACKEND_URL",
             "activeGroupDraft",
             "activeGroupDraft.adHocCapacityEpics",
-            "activeGroupDraft.board",
+            "activeGroupDraft.allocationTypes",
             "activeGroupDraft.excludedCapacityEpics",
             "activeGroupDraft.id",
             "activeGroupDraft.missingInfoComponents",
@@ -5447,9 +5457,11 @@
             "activeTeamIndex",
             "activeTeamQuery",
             "activeTeamQuery.trim",
+            "activeTeamResultCount",
             "activeTeamResultsLimited",
             "activeTeamResultsLimited.length",
             "activeTeamResultsLimited.map",
+            "activeTeamResultsLimited.some",
             "activeTeamResultsLimited[].id",
             "activeTeamResultsLimited[].name",
             "adHocEpicChipLastRef",
@@ -5467,12 +5479,15 @@
             "availableTeams.filter",
             "availableTeams.find",
             "availableTeams.length",
+            "bundleLoading",
             "componentSearchIndex",
             "componentSearchLoading",
             "componentSearchOpen",
             "componentSearchQuery",
             "componentSearchQuery.trim",
             "duplicateGroupDraft",
+            "entityNames",
+            "entityNames.parentPlural",
             "excludedEpicChipLastRef",
             "excludedEpicSearchIndex",
             "excludedEpicSearchInputRef",
@@ -5518,6 +5533,7 @@
             "isGroupVisibleInControls",
             "loadingTeams",
             "personalGroupPreferencesEnabled",
+            "promoted",
             "removeGroupAdHocCapacityEpic",
             "removeGroupDraft",
             "removeGroupExcludedCapacityEpic",
@@ -5525,7 +5541,6 @@
             "removeTeamFromGroup",
             "resolveTeamName",
             "savedWorkConfigurations",
-            "selectDepartmentSettingsTab",
             "setActiveGroupDraftId",
             "setComponentSearchOpen",
             "setComponentSearchQuery",
@@ -5533,12 +5548,11 @@
             "setGroupDraft",
             "setGroupImportText",
             "setGroupSearchQuery",
-            "setShowGroupAdvanced",
             "setShowGroupImport",
             "setShowGroupListMobile",
-            "showGroupAdvanced",
             "showGroupImport",
             "showGroupListMobile",
+            "sprintGated",
             "teamCacheLabel",
             "teamCatalogCanRefresh",
             "teamCatalogReady",
@@ -5556,19 +5570,18 @@
             "toggleDefaultGroupDraft",
             "toggleGroupVisibleInControls",
             "updateGroupDraftName",
-            "visibleGroupDraftIds",
-            "workModel"
+            "visibleGroupDraftIds"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 124,
+          "expandedInputCount": 127,
           "returnCount": 0,
-          "propCount": 94,
+          "propCount": 95,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 124,
+          "expandedInputCeiling": 127,
           "returnCeiling": 0,
-          "propCeiling": 94,
+          "propCeiling": 95,
           "unresolved": [
-            "forwarded input workModel",
+            "bag entityNames member alias parentPlural",
             "bag teamChipLastRef dynamic deep member",
             "forwarded input activeTeamResultsLimited",
             "bag teamSearchInputRefs dynamic deep member",
@@ -5578,13 +5591,12 @@
             "bag teamSearchFeedback dynamic deep member"
           ],
           "inventory": {
-            "sourceDigest": "c3da6ce8120fb4517c0f0b70770a945c9c34a5a0cafd7de9bd609d5c747c55cb",
+            "sourceDigest": "5e69d6d06a3ae4fcd3e59b2a13bf75ebf6c8190a628d28053e49006b77c4bcc4",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
               "activeGroupDraft",
               "activeGroupDraft.adHocCapacityEpics",
-              "activeGroupDraft.board",
               "activeGroupDraft.excludedCapacityEpics",
               "activeGroupDraft.id",
               "activeGroupDraft.missingInfoComponents",
@@ -5672,7 +5684,6 @@
               "removeTeamFromGroup",
               "resolveTeamName",
               "savedWorkConfigurations",
-              "selectDepartmentSettingsTab",
               "setActiveGroupDraftId",
               "setComponentSearchOpen",
               "setComponentSearchQuery",
@@ -5680,10 +5691,8 @@
               "setGroupDraft",
               "setGroupImportText",
               "setGroupSearchQuery",
-              "setShowGroupAdvanced",
               "setShowGroupImport",
               "setShowGroupListMobile",
-              "showGroupAdvanced",
               "showGroupImport",
               "showGroupListMobile",
               "teamCacheLabel",
@@ -5703,16 +5712,15 @@
               "toggleDefaultGroupDraft",
               "toggleGroupVisibleInControls",
               "updateGroupDraftName",
-              "visibleGroupDraftIds",
-              "workModel"
+              "visibleGroupDraftIds"
             ],
-            "rationale": "Ref maps hold DOM nodes indexed by groupId; open map values are booleans, feedback records contain tone/message. activeTeamResultsLimited is Team record data with id/name; arbitrary group IDs do not multiply dependency count. Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext data read by the same consumers. Re-reviewed 2026-11-10: BACKEND_URL, savedWorkConfigurations and setGroupDraft are forwarded to AllocationTypeSelector. Existing Team result/ref aliases are unchanged. Both Legacy Components and DELIVERY Allocation editors remain available."
+            "rationale": "Ref maps hold DOM nodes indexed by groupId; open map values are booleans, feedback records contain tone/message. activeTeamResultsLimited is Team record data with id/name; arbitrary group IDs do not multiply dependency count. Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext data read by the same consumers. Re-reviewed 2026-11-10: BACKEND_URL, savedWorkConfigurations and setGroupDraft are forwarded to AllocationTypeSelector. Existing Team result/ref aliases are unchanged. Both Legacy Components and DELIVERY Allocation editors remain available. Re-reviewed 2026-12-03 for the Department editor regroup: removed the Advanced disclosure props, the Board summary read (activeGroupDraft.board), selectDepartmentSettingsTab and workModel; added promoted and bundleLoading (booleans, the former deciding Allocation section visibility at the render site), entityNames (the work entity name record; only its parentPlural noun is read, a string), activeTeamResultCount (a number) and sprintGated (a boolean). The Team result and ref maps are unchanged."
           },
           "callers": [
             {
               "path": "frontend/src/settings/DepartmentsSettingsTab.jsx",
               "symbol": "TeamGroupsSettings",
-              "line": 197,
+              "line": 208,
               "phase": "render"
             }
           ],
@@ -6248,7 +6256,7 @@
             "forwarded input activeGroupId"
           ],
           "inventory": {
-            "sourceDigest": "6dc8f537fdb6da590002998636d981764f7ea79ca11aaca394c1ad3e60348283",
+            "sourceDigest": "18af59970a89b383e47fec341e5282d195fe85617167c2d29587cf08660cb320",
             "reviewed": true,
             "memberNames": [
               "activeGroupId",
@@ -6267,13 +6275,13 @@
               "trackSettingsAction",
               "useBackendPreferences"
             ],
-            "rationale": "backendUrl and activeGroupId are strings. groupVisibilityUtils.js consumes groupsConfig groups[].id/source/defaultGroupId/preferences.activeGroupId and retains the original group records; no callable dependency members forwarded. #267 C2 adds groupChangeGuardRef, the Planning review guard ref forwarded to the Settings Saves that move the active group. Re-reviewed 2026-11-10: Department eligibility and reconciliation signatures include allocationTypes data via groupHasScope; private visibility/favorite ownership and callback boundaries stay unchanged."
+            "rationale": "backendUrl and activeGroupId are strings. groupVisibilityUtils.js consumes groupsConfig groups[].id/source/defaultGroupId/preferences.activeGroupId and retains the original group records; no callable dependency members forwarded. #267 C2 adds groupChangeGuardRef, the Planning review guard ref forwarded to the Settings Saves that move the active group. Re-reviewed 2026-11-10: Department eligibility and reconciliation signatures include allocationTypes data via groupHasScope; private visibility/favorite ownership and callback boundaries stay unchanged. Re-reviewed 2026-12-03 for the Department editor regroup: copy-only edit of the Department wording in the favorite validation message; every member is unchanged."
           },
           "callers": [
             {
               "path": "frontend/src/settings/useTeamGroupSettings.js",
               "symbol": "useGroupVisibilityPreferences",
-              "line": 150,
+              "line": 149,
               "phase": "hook execution"
             }
           ],
@@ -7552,7 +7560,7 @@
             "bag boardConfigSaveReadFenceRef member alias saveReadFence"
           ],
           "inventory": {
-            "sourceDigest": "fdb773ac60f5c0fcf4748f8e5ba20ee9ac25f92bad8d8308aabae640d66e9b59",
+            "sourceDigest": "2e923296d9367eebc1c2d5d55de28f4d6520fc551b05f538aad0b07aebe1c96d",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
@@ -7572,13 +7580,13 @@
               "sharedConfigRevisionRef",
               "sharedConfigRevisionRef.current"
             ],
-            "rationale": "BACKEND_URL is the module-constant API base string forwarded to the configApi and jiraCatalogApi request wrappers; settingsDraftSnapshotRef, sharedConfigRevisionRef and the two board read-fence refs are refs read or written only through .current inside handlers; saveReadFence is the numeric value of boardConfigSaveReadFenceRef.current captured verbatim, not a bag. The remaining inputs are the baseline, revision-commit, connection-error and group-error callbacks and the baseline revision counter. Added by the quarterly Project config change: workConfig/workConfigMode/workCatalogScope/catalogScope style inputs are closed read/forward values owned by the new editor hooks; no persistence or API call happens in this module."
+            "rationale": "BACKEND_URL is the module-constant API base string forwarded to the configApi and jiraCatalogApi request wrappers; settingsDraftSnapshotRef, sharedConfigRevisionRef and the two board read-fence refs are refs read or written only through .current inside handlers; saveReadFence is the numeric value of boardConfigSaveReadFenceRef.current captured verbatim, not a bag. The remaining inputs are the baseline, revision-commit, connection-error and group-error callbacks and the baseline revision counter. Added by the quarterly Project config change: workConfig/workConfigMode/workCatalogScope/catalogScope style inputs are closed read/forward values owned by the new editor hooks; no persistence or API call happens in this module. Re-reviewed 2026-12-03 for the Department editor regroup: comment-only edit; every member is unchanged."
           },
           "callers": [
             {
               "path": "frontend/src/dashboard.jsx",
               "symbol": "useJiraProjectSettings",
-              "line": 659,
+              "line": 772,
               "phase": "hook execution"
             }
           ],
@@ -10503,7 +10511,7 @@
             "forwarded input workCatalogScope"
           ],
           "inventory": {
-            "sourceDigest": "69df8fa7694ab125e810990f5705eda1fe2a999046d3908f470fbed6eff9a943",
+            "sourceDigest": "a182dd6204653e9c7bd868041f92030553df46e77713caab32c8cb945be80668",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
@@ -10622,6 +10630,7 @@
             "activeTeamAvailabilityKey",
             "activeTeamIndex",
             "activeTeamQuery",
+            "activeTeamResultCount",
             "activeTeamResultsLimited",
             "adHocEpicChipLastRef",
             "adHocEpicSearchIndex",
@@ -10751,7 +10760,6 @@
             "setLabelSearchOpen",
             "setLabelSearchQuery",
             "setLabelSearchResults",
-            "setShowGroupAdvanced",
             "setShowGroupImport",
             "setTeamNameInputs",
             "setTeamSearchFeedback",
@@ -10759,8 +10767,8 @@
             "setTeamSearchOpen",
             "setTeamSearchQuery",
             "setVisibleGroupDraftIds",
-            "showGroupAdvanced",
             "showGroupImport",
+            "sprintGated",
             "teamCacheLabel",
             "teamCatalogCanRefresh",
             "teamChipLastRef",
@@ -10818,7 +10826,7 @@
             "forwarded input workModel"
           ],
           "inventory": {
-            "sourceDigest": "7bb0ffb15d6ea177d2e47a2ed24a8d01fd45b4d0bf8708e7d1c87cc0803ecaa4",
+            "sourceDigest": "e0712ae7b60611e6ef0c0e742c629df330a2f886b74f54cd403684b98aac0329",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
@@ -10848,13 +10856,13 @@
               "trackSettingsAction",
               "workModel"
             ],
-            "rationale": "BACKEND_URL is the module-constant API base string forwarded to the Team group request wrappers and selectedSprintInfo is the selected Sprint record forwarded to the Team availability helper; neither is a dependency bag. The remaining inputs are state cells, refs, setters and callbacks declared before the call, plus the handler-only getTeamOptions getter. #267 C2 adds groupChangeGuardRef, the Planning review guard ref forwarded to the Settings Saves that move the active group. Added by the quarterly Project config change: workConfig/workConfigMode/workCatalogScope/catalogScope style inputs are closed read/forward values owned by the new editor hooks; no persistence or API call happens in this module. Re-reviewed 2026-11-10: Legacy imports preserve the selected Department allocationTypes when omitted, validate explicit maps before draft mutation, and serialize explicit maps on export. No new input or return was introduced by this relocation."
+            "rationale": "BACKEND_URL is the module-constant API base string forwarded to the Team group request wrappers and selectedSprintInfo is the selected Sprint record forwarded to the Team availability helper; neither is a dependency bag. The remaining inputs are state cells, refs, setters and callbacks declared before the call, plus the handler-only getTeamOptions getter. #267 C2 adds groupChangeGuardRef, the Planning review guard ref forwarded to the Settings Saves that move the active group. Added by the quarterly Project config change: workConfig/workConfigMode/workCatalogScope/catalogScope style inputs are closed read/forward values owned by the new editor hooks; no persistence or API call happens in this module. Re-reviewed 2026-11-10: Legacy imports preserve the selected Department allocationTypes when omitted, validate explicit maps before draft mutation, and serialize explicit maps on export. No new input or return was introduced by this relocation. Re-reviewed 2026-12-03 for the Department editor regroup: the Advanced disclosure state (showGroupAdvanced, setShowGroupAdvanced) was removed and the returned activeTeamResultCount and sprintGated were added; inputs are unchanged."
           },
           "callers": [
             {
               "path": "frontend/src/dashboard.jsx",
               "symbol": "useTeamGroupSettings",
-              "line": 1241,
+              "line": 1245,
               "phase": "hook execution"
             }
           ],
@@ -10862,1104 +10870,1102 @@
             {
               "name": "groupsConfig",
               "lines": [
-                1383,
-                1416,
-                1787,
-                2153,
-                2282,
-                2567,
-                2589,
-                4446,
-                4865,
-                5777,
-                6038,
-                7459
+                1387,
+                1420,
+                1798,
+                2163,
+                2292,
+                2576,
+                2598,
+                4455,
+                4874,
+                5787,
+                6048,
+                7475
               ]
             },
             {
               "name": "setGroupsConfig",
               "lines": [
-                1433
+                1437
               ]
             },
             {
               "name": "groupsLoading",
               "lines": [
-                1769,
-                1771,
-                1781,
-                1921,
-                1957,
-                2337,
-                2491,
-                2527,
-                2534,
-                2549,
-                2556,
-                2688,
-                2693,
-                3559,
-                3642,
-                3645,
-                3670,
-                3902,
-                3957,
-                3962,
-                3973,
-                4155,
-                4189,
-                4318,
-                4477,
-                4488,
-                4492,
-                5616,
-                5765,
-                5976,
-                6039,
-                6297
+                1780,
+                1782,
+                1792,
+                1931,
+                1967,
+                2346,
+                2500,
+                2536,
+                2543,
+                2558,
+                2565,
+                2697,
+                2702,
+                3568,
+                3651,
+                3654,
+                3679,
+                3911,
+                3966,
+                3971,
+                3982,
+                4164,
+                4198,
+                4327,
+                4486,
+                4497,
+                4501,
+                5626,
+                5775,
+                5986,
+                6049,
+                6309
               ]
             },
             {
               "name": "setGroupsLoading",
               "lines": [
-                2215
+                2225
               ]
             },
             {
               "name": "groupsError",
               "lines": [
-                2338,
-                5616,
-                7374
+                2347,
+                5626,
+                7389
               ]
             },
             {
               "name": "setGroupsError",
               "lines": [
-                2214
+                2224
               ]
             },
             {
               "name": "boardGroupsReadFailed",
               "lines": [
-                2528,
-                2534,
-                2550,
-                2556,
-                5616
+                2537,
+                2543,
+                2559,
+                2565,
+                5626
               ]
             },
             {
               "name": "setBoardGroupsReadFailed",
               "lines": [
-                2197
+                2207
               ]
             },
             {
               "name": "acceptedGroupsConfigRef",
               "lines": [
-                2114,
-                2549,
-                2550
+                2124,
+                2558,
+                2559
               ]
             },
             {
               "name": "groupsReadGenerationRef",
               "lines": [
-                2155
+                2165
               ]
             },
             {
               "name": "groupsSaveReadFenceRef",
               "lines": [
-                2156
+                2166
               ]
             },
             {
               "name": "groupWarnings",
               "lines": [
-                7373
+                7388
               ]
             },
             {
               "name": "groupConfigSource",
               "lines": [
-                1780
+                1791
               ]
             },
             {
               "name": "groupDraft",
               "lines": [
-                1866,
-                2147,
-                2278,
-                7367
+                1876,
+                2157,
+                2288,
+                7382
               ]
             },
             {
               "name": "setGroupDraft",
               "lines": [
-                1430,
-                1796,
-                2207,
-                7322
+                1434,
+                1807,
+                2217,
+                7336
               ]
             },
             {
               "name": "groupsConfigConflict",
               "lines": [
-                1417,
-                2154,
-                6036,
-                7023
+                1421,
+                2164,
+                6046,
+                7037
               ]
             },
             {
               "name": "setGroupsConfigConflict",
               "lines": [
-                2213,
-                2311
+                2223,
+                2321
               ]
             },
             {
               "name": "groupImportText",
               "lines": [
-                7369
+                7384
               ]
             },
             {
               "name": "setGroupImportText",
               "lines": [
-                1811,
-                2307,
-                7420
+                1822,
+                2317,
+                7437
               ]
             },
             {
               "name": "showGroupImport",
               "lines": [
-                7430
+                7445
               ]
             },
             {
               "name": "setShowGroupImport",
               "lines": [
-                1812,
-                2318,
-                7427
-              ]
-            },
-            {
-              "name": "showGroupAdvanced",
-              "lines": [
-                7429
-              ]
-            },
-            {
-              "name": "setShowGroupAdvanced",
-              "lines": [
-                1813,
-                2316,
-                7426
+                1823,
+                2327,
+                7443
               ]
             },
             {
               "name": "setTeamNameInputs",
               "lines": [
-                1833
+                1843
               ]
             },
             {
               "name": "setTeamSearchQuery",
               "lines": [
-                1815
+                1825
               ]
             },
             {
               "name": "teamSearchOpen",
               "lines": [
-                2393,
-                7438
+                2402,
+                7454
               ]
             },
             {
               "name": "setTeamSearchOpen",
               "lines": [
-                1816
+                1826
               ]
             },
             {
               "name": "setTeamSearchIndex",
               "lines": [
-                1817,
-                2472
+                1827,
+                2481
               ]
             },
             {
               "name": "teamSearchFeedback",
               "lines": [
-                7436
+                7452
               ]
             },
             {
               "name": "setTeamSearchFeedback",
               "lines": [
-                1818
+                1828
               ]
             },
             {
               "name": "teamSearchInputRefs",
               "lines": [
-                7437
+                7453
               ]
             },
             {
               "name": "teamChipLastRef",
               "lines": [
-                7435
+                7451
               ]
             },
             {
               "name": "labelSearchQuery",
               "lines": [
-                1369,
-                7282,
-                7397
+                1373,
+                7296,
+                7412
               ]
             },
             {
               "name": "setLabelSearchQuery",
               "lines": [
-                1377,
-                7308,
-                7425
+                1381,
+                7322,
+                7442
               ]
             },
             {
               "name": "labelSearchOpen",
               "lines": [
-                1368,
-                7281,
-                7396
+                1372,
+                7295,
+                7411
               ]
             },
             {
               "name": "setLabelSearchOpen",
               "lines": [
-                1376,
-                7307,
-                7424
+                1380,
+                7321,
+                7441
               ]
             },
             {
               "name": "labelSearchResults",
               "lines": [
-                1371
+                1375
               ]
             },
             {
               "name": "setLabelSearchResults",
               "lines": [
-                1378
+                1382
               ]
             },
             {
               "name": "labelSearchLoading",
               "lines": [
-                7280,
-                7395
+                7294,
+                7410
               ]
             },
             {
               "name": "setLabelSearchLoading",
               "lines": [
-                1375
+                1379
               ]
             },
             {
               "name": "labelSearchIndex",
               "lines": [
-                1367,
-                7279,
-                7394
+                1371,
+                7293,
+                7409
               ]
             },
             {
               "name": "setLabelSearchIndex",
               "lines": [
-                1374,
-                7306,
-                7423
+                1378,
+                7320,
+                7440
               ]
             },
             {
               "name": "labelAddOpen",
               "lines": [
-                7393
+                7408
               ]
             },
             {
               "name": "setLabelAddOpen",
               "lines": [
-                7422
+                7439
               ]
             },
             {
               "name": "labelAddButtonRefs",
               "lines": [
-                7392
+                7407
               ]
             },
             {
               "name": "labelSearchRequestIdRef",
               "lines": [
-                1370
+                1374
               ]
             },
             {
               "name": "labelSearchDebounceRef",
               "lines": [
-                2471
+                2480
               ]
             },
             {
               "name": "groupSearchQuery",
               "lines": [
-                7371
+                7386
               ]
             },
             {
               "name": "setGroupSearchQuery",
               "lines": [
-                1814,
-                7421
+                1824,
+                7438
               ]
             },
             {
               "name": "activeGroupDraftId",
               "lines": [
-                1863
+                1873
               ]
             },
             {
               "name": "setActiveGroupDraftId",
               "lines": [
-                1822,
-                1867,
-                2193,
-                7416
+                1832,
+                1877,
+                2203,
+                7433
               ]
             },
             {
               "name": "groupDraftBaselineRef",
               "lines": [
-                1414,
-                1797,
-                2148
+                1418,
+                1808,
+                2158
               ]
             },
             {
               "name": "componentSearchQuery",
               "lines": [
-                2414,
-                7347
+                2423,
+                7362
               ]
             },
             {
               "name": "setComponentSearchQuery",
               "lines": [
-                2300,
-                7418
+                2310,
+                7435
               ]
             },
             {
               "name": "setComponentSearchResults",
               "lines": [
-                2426
+                2435
               ]
             },
             {
               "name": "componentSearchOpen",
               "lines": [
-                7346
+                7361
               ]
             },
             {
               "name": "setComponentSearchOpen",
               "lines": [
-                2299,
-                7417
+                2309,
+                7434
               ]
             },
             {
               "name": "componentSearchIndex",
               "lines": [
-                2413,
-                7344
+                2422,
+                7359
               ]
             },
             {
               "name": "setComponentSearchIndex",
               "lines": [
-                2298,
-                2424
+                2308,
+                2433
               ]
             },
             {
               "name": "componentSearchLoading",
               "lines": [
-                7345
+                7360
               ]
             },
             {
               "name": "setComponentSearchLoading",
               "lines": [
-                2425
+                2434
               ]
             },
             {
               "name": "excludedEpicSearchQuery",
               "lines": [
-                2416,
-                7355
+                2425,
+                7370
               ]
             },
             {
               "name": "setExcludedEpicSearchQuery",
               "lines": [
-                2305
+                2315
               ]
             },
             {
               "name": "setExcludedEpicSearchResults",
               "lines": [
-                2429
+                2438
               ]
             },
             {
               "name": "excludedEpicSearchOpen",
               "lines": [
-                7354
+                7369
               ]
             },
             {
               "name": "setExcludedEpicSearchOpen",
               "lines": [
-                2304
+                2314
               ]
             },
             {
               "name": "excludedEpicSearchIndex",
               "lines": [
-                2415,
-                7351
+                2424,
+                7366
               ]
             },
             {
               "name": "setExcludedEpicSearchIndex",
               "lines": [
-                2303,
-                2427
+                2313,
+                2436
               ]
             },
             {
               "name": "excludedEpicSearchLoading",
               "lines": [
-                7353
+                7368
               ]
             },
             {
               "name": "setExcludedEpicSearchLoading",
               "lines": [
-                2428
+                2437
               ]
             },
             {
               "name": "excludedEpicSearchInputRef",
               "lines": [
-                7352
+                7367
               ]
             },
             {
               "name": "excludedEpicChipLastRef",
               "lines": [
-                7350
+                7365
               ]
             },
             {
               "name": "adHocEpicSearchQuery",
               "lines": [
-                2412,
-                7333
+                2421,
+                7348
               ]
             },
             {
               "name": "setAdHocEpicSearchResults",
               "lines": [
-                2423
+                2432
               ]
             },
             {
               "name": "adHocEpicSearchOpen",
               "lines": [
-                7332
+                7347
               ]
             },
             {
               "name": "adHocEpicSearchIndex",
               "lines": [
-                2411,
-                7329
+                2420,
+                7344
               ]
             },
             {
               "name": "setAdHocEpicSearchIndex",
               "lines": [
-                2421
+                2430
               ]
             },
             {
               "name": "adHocEpicSearchLoading",
               "lines": [
-                7331
+                7346
               ]
             },
             {
               "name": "setAdHocEpicSearchLoading",
               "lines": [
-                2422
+                2431
               ]
             },
             {
               "name": "adHocEpicSearchInputRef",
               "lines": [
-                7330
+                7345
               ]
             },
             {
               "name": "adHocEpicChipLastRef",
               "lines": [
-                7328
+                7343
               ]
             },
             {
               "name": "personalGroupPreferencesEnabled",
               "lines": [
-                7400
+                7415
               ]
             },
             {
               "name": "groupPreferences",
               "lines": [
-                1415,
-                1769,
-                1771,
-                1800,
-                1801,
-                2280,
-                2341,
+                1419,
+                1780,
+                1782,
+                1811,
+                1812,
+                2290,
                 2350,
-                3336,
-                3395,
-                3562,
-                3642,
-                3645,
-                3670,
-                3903,
-                3957,
-                3963,
-                3980,
-                4289,
-                4299,
-                5616,
-                5778,
-                5906,
-                5976,
-                6039,
-                7449,
-                7458,
-                7468
+                2359,
+                3345,
+                3404,
+                3571,
+                3651,
+                3654,
+                3679,
+                3912,
+                3966,
+                3972,
+                3989,
+                4298,
+                4308,
+                5626,
+                5788,
+                5916,
+                5986,
+                6049,
+                7465,
+                7474,
+                7484
               ]
             },
             {
               "name": "setGroupPreferences",
               "lines": [
-                1432,
-                2210,
-                2351
+                1436,
+                2220,
+                2360
               ]
             },
             {
               "name": "visibleGroupDraftIds",
               "lines": [
-                7443
+                7459
               ]
             },
             {
               "name": "setVisibleGroupDraftIds",
               "lines": [
-                1807
+                1818
               ]
             },
             {
               "name": "favoriteGroupDraftId",
               "lines": [
-                7357
+                7372
               ]
             },
             {
               "name": "setFavoriteGroupDraftId",
               "lines": [
-                1808
+                1819
               ]
             },
             {
               "name": "setFavoriteGroupDraft",
               "lines": [
-                7419
+                7436
               ]
             },
             {
               "name": "favoriteGroupValidationError",
               "lines": [
-                2140
+                2150
               ]
             },
             {
               "name": "setGroupPreferencesSaving",
               "lines": [
-                2211
+                2221
               ]
             },
             {
               "name": "groupVisibilitySaving",
               "lines": [
-                2373,
-                6036,
-                7372
+                2382,
+                6046,
+                7387
               ]
             },
             {
               "name": "isGroupVisibilityDraftDirty",
               "lines": [
-                2163,
-                7027
+                2173,
+                7041
               ]
             },
             {
               "name": "visibleControlGroups",
               "lines": [
-                1633,
-                1634,
-                1637,
-                2489,
-                2490,
-                2690,
-                2693,
-                3010,
-                3041,
-                4326,
-                5538,
-                5617,
-                5772
+                1644,
+                1645,
+                1648,
+                2498,
+                2499,
+                2699,
+                2702,
+                3019,
+                3050,
+                4335,
+                5548,
+                5627,
+                5782
               ]
             },
             {
               "name": "initializeGroupPreferencesDraft",
               "lines": [
-                1798
+                1809
               ]
             },
             {
               "name": "isGroupVisibleInControls",
               "lines": [
-                7391
+                7406
               ]
             },
             {
               "name": "toggleGroupVisibleInControls",
               "lines": [
-                7440
+                7456
               ]
             },
             {
               "name": "firstRunFavoriteGroupId",
               "lines": [
-                7455
+                7471
               ]
             },
             {
               "name": "selectFirstRunFavoriteGroup",
               "lines": [
-                7462
+                7478
               ]
             },
             {
               "name": "saveFirstRunGroupPreferences",
               "lines": [
-                1424,
-                2181,
-                7461
+                1428,
+                2191,
+                7477
               ]
             },
             {
               "name": "firstRunSaving",
               "lines": [
-                7456
+                7472
               ]
             },
             {
               "name": "firstRunError",
               "lines": [
-                7454
+                7470
               ]
             },
             {
               "name": "persistGroupPreferences",
               "lines": [
-                2172
+                2182
               ]
             },
             {
               "name": "loadGroupsConfig",
               "lines": [
-                1764,
-                5929
+                1775,
+                5939
               ]
             },
             {
               "name": "loadTeamsFromCurrentView",
               "lines": [
-                1833
+                1843
               ]
             },
             {
               "name": "groupDraftSignature",
               "lines": [
-                2149
+                2159
               ]
             },
             {
               "name": "isGroupBoardDraftDirty",
               "lines": [
-                7025
+                7039
               ]
             },
             {
               "name": "closeAllTeamSearchDropdowns",
               "lines": [
-                2380
+                2389
               ]
             },
             {
               "name": "addGroupDraftRow",
               "lines": [
-                7335
+                7350
               ]
             },
             {
               "name": "updateGroupDraftName",
               "lines": [
-                7442
+                7458
               ]
             },
             {
               "name": "duplicateGroupDraft",
               "lines": [
-                7348
+                7363
               ]
             },
             {
               "name": "updateGroupDraftBoard",
               "lines": [
-                7441
+                7457
               ]
             },
             {
               "name": "addTeamToGroup",
               "lines": [
-                7338
+                7353
               ]
             },
             {
               "name": "removeTeamFromGroup",
               "lines": [
-                7405
+                7422
               ]
             },
             {
               "name": "removeTeamLabelFromGroup",
               "lines": [
-                7406
+                7423
               ]
             },
             {
               "name": "handleTeamSearchChange",
               "lines": [
-                7387
+                7402
               ]
             },
             {
               "name": "handleTeamSearchFocus",
               "lines": [
-                7388
+                7403
               ]
             },
             {
               "name": "handleTeamSearchBlur",
               "lines": [
-                7386
+                7401
               ]
             },
             {
               "name": "handleTeamSearchKeyDown",
               "lines": [
-                7389
+                7404
               ]
             },
             {
               "name": "removeGroupDraft",
               "lines": [
-                7402
+                7419
               ]
             },
             {
               "name": "toggleDefaultGroupDraft",
               "lines": [
-                7439
+                7455
               ]
             },
             {
               "name": "applySavedGroupsConfig",
               "lines": [
-                2126,
-                4866
+                2136,
+                4875
               ]
             },
             {
               "name": "filteredComponentSearchResults",
               "lines": [
-                2418,
-                7360
+                2427,
+                7375
               ]
             },
             {
               "name": "filteredExcludedEpicSearchResults",
               "lines": [
-                2419,
-                7361
+                2428,
+                7376
               ]
             },
             {
               "name": "filteredAdHocEpicSearchResults",
               "lines": [
-                2417,
-                7359
+                2426,
+                7374
               ]
             },
             {
               "name": "handleComponentSearchKeyDown",
               "lines": [
-                7379
+                7394
               ]
             },
             {
               "name": "addGroupMissingInfoComponent",
               "lines": [
-                7337
+                7352
               ]
             },
             {
               "name": "removeGroupMissingInfoComponent",
               "lines": [
-                7404
+                7421
               ]
             },
             {
               "name": "addGroupExcludedCapacityEpic",
               "lines": [
-                7336
+                7351
               ]
             },
             {
               "name": "removeGroupExcludedCapacityEpic",
               "lines": [
-                7403
+                7420
               ]
             },
             {
               "name": "addGroupAdHocCapacityEpic",
               "lines": [
-                7334
+                7349
               ]
             },
             {
               "name": "removeGroupAdHocCapacityEpic",
               "lines": [
-                7401
+                7418
               ]
             },
             {
               "name": "handleExcludedEpicSearchKeyDown",
               "lines": [
-                7384
+                7399
               ]
             },
             {
               "name": "handleAdHocEpicSearchKeyDown",
               "lines": [
-                7378
+                7393
               ]
             },
             {
               "name": "handleExcludedEpicSearchChange",
               "lines": [
-                7382
+                7397
               ]
             },
             {
               "name": "handleExcludedEpicSearchFocus",
               "lines": [
-                7383
+                7398
               ]
             },
             {
               "name": "handleExcludedEpicSearchBlur",
               "lines": [
-                7381
+                7396
               ]
             },
             {
               "name": "handleAdHocEpicSearchChange",
               "lines": [
-                7376
+                7391
               ]
             },
             {
               "name": "handleAdHocEpicSearchFocus",
               "lines": [
-                7377
+                7392
               ]
             },
             {
               "name": "handleAdHocEpicSearchBlur",
               "lines": [
-                7375
+                7390
               ]
             },
             {
               "name": "exportGroupsConfig",
               "lines": [
-                7356
+                7371
               ]
             },
             {
               "name": "importGroupsConfig",
               "lines": [
-                7390
+                7405
               ]
             },
             {
               "name": "availableTeams",
               "lines": [
-                7340
+                7355
               ]
             },
             {
               "name": "teamNameLookup",
               "lines": [
-                2594,
-                4052,
-                4055
+                2603,
+                4061,
+                4064
               ]
             },
             {
               "name": "resolveTeamName",
               "lines": [
-                2593,
-                5339,
-                7407
+                2602,
+                5348,
+                7424
               ]
             },
             {
               "name": "activeGroupDraft",
               "lines": [
-                1396,
-                2468,
-                7324
+                1400,
+                2477,
+                7338
               ]
             },
             {
               "name": "filteredGroupDrafts",
               "lines": [
-                7362
+                7377
               ]
             },
             {
               "name": "teamCacheLabel",
               "lines": [
-                7432
+                7448
               ]
             },
             {
               "name": "teamCatalogCanRefresh",
               "lines": [
-                7433
+                7449
               ]
             },
             {
               "name": "activeTeamQuery",
               "lines": [
-                7326
+                7340
               ]
             },
             {
               "name": "activeTeamResultsLimited",
               "lines": [
-                2470,
-                7327
+                2479,
+                7342
+              ]
+            },
+            {
+              "name": "activeTeamResultCount",
+              "lines": [
+                7341
+              ]
+            },
+            {
+              "name": "sprintGated",
+              "lines": [
+                7447
               ]
             },
             {
               "name": "activeTeamAvailabilityKey",
               "lines": [
-                2469
+                2478
               ]
             },
             {
               "name": "activeTeamIndex",
               "lines": [
-                7325
+                7339
               ]
             },
             {
               "name": "getLabelSearchResults",
               "lines": [
-                7366
+                7381
               ]
             },
             {
               "name": "closeTeamLabelSearch",
               "lines": [
-                7343
+                7358
               ]
             },
             {
               "name": "selectTeamLabel",
               "lines": [
-                7415
+                7432
               ]
             },
             {
               "name": "handleLabelSearchKeyDown",
               "lines": [
-                7385
+                7400
               ]
             },
             {
               "name": "scheduleJiraLabelSearch",
               "lines": [
-                7413
+                7430
               ]
             }
           ],
@@ -11998,6 +12004,7 @@
             "activeGroupDraft",
             "activeTeamIndex",
             "activeTeamQuery",
+            "activeTeamResultCount",
             "activeTeamResultsLimited",
             "adHocEpicChipLastRef",
             "adHocEpicSearchIndex",
@@ -12013,6 +12020,7 @@
             "advanceFirstRunConfigurationGuide",
             "availableTeams",
             "backFirstRunConfigurationGuide",
+            "bundleLoading",
             "cancelFirstRunConfiguration",
             "closeTeamLabelSearch",
             "componentSearchIndex",
@@ -12020,6 +12028,7 @@
             "componentSearchOpen",
             "componentSearchQuery",
             "duplicateGroupDraft",
+            "entityNames",
             "epicsByStatus",
             "excludedEpicChipLastRef",
             "excludedEpicSearchIndex",
@@ -12072,6 +12081,7 @@
             "labelsTabEnabled",
             "loadingTeams",
             "personalGroupPreferencesEnabled",
+            "promoted",
             "removeGroupAdHocCapacityEpic",
             "removeGroupDraft",
             "removeGroupExcludedCapacityEpic",
@@ -12098,12 +12108,11 @@
             "setLabelSearchIndex",
             "setLabelSearchOpen",
             "setLabelSearchQuery",
-            "setShowGroupAdvanced",
             "setShowGroupImport",
             "setShowGroupListMobile",
-            "showGroupAdvanced",
             "showGroupImport",
             "showGroupListMobile",
+            "sprintGated",
             "teamCacheLabel",
             "teamCatalogCanRefresh",
             "teamCatalogReady",
@@ -12116,8 +12125,7 @@
             "updateGroupDraftBoard",
             "updateGroupDraftName",
             "visibleGroupDraftIds",
-            "workCatalogScope",
-            "workModel"
+            "workCatalogScope"
           ],
           "expandedInputNames": [
             "BACKEND_URL",
@@ -12129,6 +12137,7 @@
             "activeGroupDraft.teamLabels",
             "activeTeamIndex",
             "activeTeamQuery",
+            "activeTeamResultCount",
             "activeTeamResultsLimited",
             "adHocEpicChipLastRef",
             "adHocEpicSearchIndex",
@@ -12144,6 +12153,7 @@
             "advanceFirstRunConfigurationGuide",
             "availableTeams",
             "backFirstRunConfigurationGuide",
+            "bundleLoading",
             "cancelFirstRunConfiguration",
             "closeTeamLabelSearch",
             "componentSearchIndex",
@@ -12151,6 +12161,7 @@
             "componentSearchOpen",
             "componentSearchQuery",
             "duplicateGroupDraft",
+            "entityNames",
             "epicsByStatus",
             "excludedEpicChipLastRef",
             "excludedEpicSearchIndex",
@@ -12208,6 +12219,7 @@
             "labelsTabEnabled",
             "loadingTeams",
             "personalGroupPreferencesEnabled",
+            "promoted",
             "removeGroupAdHocCapacityEpic",
             "removeGroupDraft",
             "removeGroupExcludedCapacityEpic",
@@ -12235,12 +12247,11 @@
             "setLabelSearchIndex",
             "setLabelSearchOpen",
             "setLabelSearchQuery",
-            "setShowGroupAdvanced",
             "setShowGroupImport",
             "setShowGroupListMobile",
-            "showGroupAdvanced",
             "showGroupImport",
             "showGroupListMobile",
+            "sprintGated",
             "teamCacheLabel",
             "teamCatalogCanRefresh",
             "teamCatalogReady",
@@ -12253,17 +12264,16 @@
             "updateGroupDraftBoard",
             "updateGroupDraftName",
             "visibleGroupDraftIds",
-            "workCatalogScope",
-            "workModel"
+            "workCatalogScope"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 135,
+          "expandedInputCount": 137,
           "returnCount": 0,
-          "propCount": 124,
+          "propCount": 126,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 135,
+          "expandedInputCeiling": 137,
           "returnCeiling": 0,
-          "propCeiling": 124,
+          "propCeiling": 126,
           "unresolved": [
             "bag activeGroupDraft dynamic deep member",
             "bag labelAddButtonRefs dynamic deep member",
@@ -12282,7 +12292,7 @@
             "bag teamSearchFeedback dynamic deep member"
           ],
           "inventory": {
-            "sourceDigest": "d841b31ac5d98d2de2af27ac34f470ad94a9b9ce04551a8aba2d89b9dcfa1956",
+            "sourceDigest": "38c4031f9f23c26422f205033c9509776a33a12d4365048ffcf568ddc4cd0224",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
@@ -12400,10 +12410,8 @@
               "setLabelSearchIndex",
               "setLabelSearchOpen",
               "setLabelSearchQuery",
-              "setShowGroupAdvanced",
               "setShowGroupImport",
               "setShowGroupListMobile",
-              "showGroupAdvanced",
               "showGroupImport",
               "showGroupListMobile",
               "teamCacheLabel",
@@ -12418,16 +12426,15 @@
               "updateGroupDraftBoard",
               "updateGroupDraftName",
               "visibleGroupDraftIds",
-              "workCatalogScope",
-              "workModel"
+              "workCatalogScope"
             ],
-            "rationale": "labelSearch*, labelAddOpen, labelAddButtonRefs and teamSearchFeedback are the Team label picker's and Team search's per-row state maps (records keyed by group and team row key) and activeGroupDraft is the active draft group; the container reads them by dynamic key or position and forwards them to TeamGroupsSettings and the Labels tab, so their member count is data and the interface checker cannot enumerate it. All 120 props are explicit name={name} attributes, evaluated during App's render after their declarations; the container has no hook. Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext data read by the same consumers. Re-reviewed 2026-11-10: Two explicit props added: savedWorkConfigurations forwards immutable saved metadata; setGroupDraft forwards the existing local shared-draft setter. No hook or persistence is added to the container."
+            "rationale": "labelSearch*, labelAddOpen, labelAddButtonRefs and teamSearchFeedback are the Team label picker's and Team search's per-row state maps (records keyed by group and team row key) and activeGroupDraft is the active draft group; the container reads them by dynamic key or position and forwards them to TeamGroupsSettings and the Labels tab, so their member count is data and the interface checker cannot enumerate it. All 120 props are explicit name={name} attributes, evaluated during App's render after their declarations; the container has no hook. Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext data read by the same consumers. Re-reviewed 2026-11-10: Two explicit props added: savedWorkConfigurations forwards immutable saved metadata; setGroupDraft forwards the existing local shared-draft setter. No hook or persistence is added to the container. Re-reviewed 2026-12-03 for the Department editor regroup: removed the Advanced disclosure props (showGroupAdvanced, setShowGroupAdvanced) and the unused workModel; added explicit props promoted and bundleLoading (booleans), entityNames (the work entity name record read for parentPlural), activeTeamResultCount (a number) and sprintGated (a boolean), all forwarded to TeamGroupsSettings. No hook or persistence is added to the container."
           },
           "callers": [
             {
               "path": "frontend/src/dashboard.jsx",
               "symbol": "DepartmentsSettingsTab",
-              "line": 7319,
+              "line": 7333,
               "phase": "render"
             }
           ],
@@ -13506,7 +13513,7 @@
             "forwarded input workspaceConfigConflict"
           ],
           "inventory": {
-            "sourceDigest": "b3cb0c913de1ac348f59f188ac7b406d5446c0f81d82dbe5e1d14acd146a54af",
+            "sourceDigest": "1e88721e6382b1d19fb5e0f53c59be14a5ad6257e37452722d69d8cd4bfdae53",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
@@ -13684,13 +13691,13 @@
               "workspaceConfigConflict.currentRevision",
               "workspaceConfigConflict.workConfigurations"
             ],
-            "rationale": "BACKEND_URL is the module-constant API base string forwarded to fetchAppConfig and the groups request wrapper; activeGroupId, groupDraft, groupsConfig, groupsConfigConflict, groupManageTab, favoriteGroupValidationError and priorityWeightsValidationError are values read by find, buildSharedGroupsPayload or errors.push and never spread; the ten set*FieldIdDraft/NameDraft inputs are state setters handed to the local restoreField(key, setId, setName) callback; isAdminAccessDirty is a boolean alias of adminAccess.isDirty. None is a dependency bag; the 123 inputs are the section hooks' drafts, dirty flags, setters and savers, the permission outputs, App cells and the later-declared bindings supplied through three getters. Added by the quarterly Project config change: workConfig/workConfigMode/workCatalogScope/catalogScope style inputs are closed read/forward values owned by the new editor hooks; no persistence or API call happens in this module. Re-reviewed 2026-10-31: restoreDraft is now a stable useCallback and the restore callback depends on it; no new members. Re-reviewed 2026-11-03: workConfig.namesOnly keeps a names-only bundle Save out of Board invalidation and admin analytics; the scenarioPlannerAccess members were already read here and are now registered. Re-reviewed 2026-11-10: Shared Department validation and snapshot invalidation include allocationTypes via pure group helpers. CAS errors preserve the draft; no administrator or private payload receives this mapping."
+            "rationale": "BACKEND_URL is the module-constant API base string forwarded to fetchAppConfig and the groups request wrapper; activeGroupId, groupDraft, groupsConfig, groupsConfigConflict, groupManageTab, favoriteGroupValidationError and priorityWeightsValidationError are values read by find, buildSharedGroupsPayload or errors.push and never spread; the ten set*FieldIdDraft/NameDraft inputs are state setters handed to the local restoreField(key, setId, setName) callback; isAdminAccessDirty is a boolean alias of adminAccess.isDirty. None is a dependency bag; the 123 inputs are the section hooks' drafts, dirty flags, setters and savers, the permission outputs, App cells and the later-declared bindings supplied through three getters. Added by the quarterly Project config change: workConfig/workConfigMode/workCatalogScope/catalogScope style inputs are closed read/forward values owned by the new editor hooks; no persistence or API call happens in this module. Re-reviewed 2026-10-31: restoreDraft is now a stable useCallback and the restore callback depends on it; no new members. Re-reviewed 2026-11-03: workConfig.namesOnly keeps a names-only bundle Save out of Board invalidation and admin analytics; the scenarioPlannerAccess members were already read here and are now registered. Re-reviewed 2026-11-10: Shared Department validation and snapshot invalidation include allocationTypes via pure group helpers. CAS errors preserve the draft; no administrator or private payload receives this mapping. Re-reviewed 2026-12-03 for the Department editor regroup: copy-only edit of the Department wording; every member is unchanged."
           },
           "callers": [
             {
               "path": "frontend/src/dashboard.jsx",
               "symbol": "useSharedConfigSave",
-              "line": 2111,
+              "line": 2121,
               "phase": "hook execution"
             }
           ],
@@ -14298,7 +14305,6 @@
             "setProjectSearchOpen",
             "setProjectSearchQuery",
             "setSettingsSaveError",
-            "setShowGroupAdvanced",
             "setShowGroupDiscardConfirm",
             "setShowGroupImport",
             "setShowGroupListMobile",
@@ -14387,7 +14393,6 @@
             "setProjectSearchOpen",
             "setProjectSearchQuery",
             "setSettingsSaveError",
-            "setShowGroupAdvanced",
             "setShowGroupDiscardConfirm",
             "setShowGroupImport",
             "setShowGroupListMobile",
@@ -14397,11 +14402,11 @@
             "workConfigMode"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 64,
+          "expandedInputCount": 63,
           "returnCount": 20,
           "propCount": 0,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 64,
+          "expandedInputCeiling": 63,
           "returnCeiling": 20,
           "propCeiling": 0,
           "unresolved": [
@@ -14414,7 +14419,7 @@
             "forwarded input workConfigMode"
           ],
           "inventory": {
-            "sourceDigest": "b1d8d2da7991b0ee80a5987e56ab8760c79f06aa2c30cf93cd8c239778d2404b",
+            "sourceDigest": "a3dc73aaee616695c13ec5deca0ef7f420a77aa77b7388f40e1ee6276223ab28",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
@@ -14473,7 +14478,6 @@
               "setProjectSearchOpen",
               "setProjectSearchQuery",
               "setSettingsSaveError",
-              "setShowGroupAdvanced",
               "setShowGroupDiscardConfirm",
               "setShowGroupImport",
               "setShowGroupListMobile",
@@ -14482,13 +14486,13 @@
               "userCanEditSettings",
               "workConfigMode"
             ],
-            "rationale": "BACKEND_URL is the module-constant API base string forwarded to testJiraConnection; adminSettingsTab, departmentSettingsTab, groupManageTab and preferredSettingsTab are tab-id strings forwarded to setters, trackSettingsAction or compared against the tab sets, and saveBlockedReason is a string tested with Boolean(); none is a dependency bag. The 55 inputs are the modal cells, the permission outputs, search setters, the group and EPM state and the save hook's outputs, read directly because this hook is called after the save hook. Added by the quarterly Project config change: workConfig/workConfigMode/workCatalogScope/catalogScope style inputs are closed read/forward values owned by the new editor hooks; no persistence or API call happens in this module."
+            "rationale": "BACKEND_URL is the module-constant API base string forwarded to testJiraConnection; adminSettingsTab, departmentSettingsTab, groupManageTab and preferredSettingsTab are tab-id strings forwarded to setters, trackSettingsAction or compared against the tab sets, and saveBlockedReason is a string tested with Boolean(); none is a dependency bag. The 55 inputs are the modal cells, the permission outputs, search setters, the group and EPM state and the save hook's outputs, read directly because this hook is called after the save hook. Added by the quarterly Project config change: workConfig/workConfigMode/workCatalogScope/catalogScope style inputs are closed read/forward values owned by the new editor hooks; no persistence or API call happens in this module. Re-reviewed 2026-12-03 for the Department editor regroup: removed the setShowGroupAdvanced input with the Advanced disclosure; no other member changed."
           },
           "callers": [
             {
               "path": "frontend/src/dashboard.jsx",
               "symbol": "useSettingsModal",
-              "line": 2119,
+              "line": 2273,
               "phase": "hook execution"
             }
           ],
@@ -16888,7 +16892,7 @@
         "useEngCapacityState",
         "readPlanningCapacity"
       ],
-      "lineCeiling": 470,
+      "lineCeiling": 480,
       "interfaces": [
         {
           "exportName": "useEngCapacity",
@@ -17050,9 +17054,9 @@
             "bag capacityReadGuardRef member alias guard"
           ],
           "inventory": {
-            "sourceDigest": "4f4e9fd97ebbe814de64a7cead2d2b70daba4697b1047f54daa9d91453efb00c",
+            "sourceDigest": "7ef502465e03f6522bfd5a54f4f50998c99289f7484a6d8078c9927c24981335",
             "reviewed": true,
-            "rationale": "Reviewed accepted Task 4 closure ledger: selectedTasksList and selectedPlanningTasksList are the existing selected Story arrays passed unchanged to planningSelectionStats helpers. selectedSP is the selected numeric Story Point total passed to getCapacityStatus. getTeamInfo and normalizeEpicKey are existing synchronous task/identity helpers, forwarded unchanged; BACKEND_URL is passed only to the existing Capacity GET API wrapper. Scope aliases, render-time state/read refs, held signature pin and unused scroll closure retain the exact prior reads. No deferred getter, mutation transport or dependency change. Task 10 (#251) reviewed change: capacityReadGuardRef and activeCapacityTeamsRef are existing-pattern render-time refs created by useEngCapacityState; the guard holds { signal, shouldApply, onSettled, automatic, scopeSignature } read only at effect/fetch time (never a dependency) and settled exactly once; refreshCapacity is the additive explicit/automatic read trigger. No mutation transport, dependency array entry or new getter. #323 Task 8 (design A) reviewed change: plannedCapacity is the stored team number snapshot ({sprintId, teamId, value} or null) read in render from App's single useSyncExternalStore; capacityLoading, capacityReadError and capacityDataStale are the existing App read-lifecycle state values, read only to gate the stored-number fallback. The fallback is merged into capacityByTeam inside the effectiveCapacityState memo (explicit capacityState members, no spread); capacityTargetsByTeam, capacityIssueCount and mutationEnabled are copied unchanged. No mutation transport, getter or new effect dependency. Re-reviewed for the quarterly work-structure merge: workModel is the added forwarded work-model input, read only to derive labels; no mutation transport or new getter. DELIVERY Initiative Allocation re-sync (2026-11-09): returns selectedAdHocStats (per-side Ad Hoc SP from buildSelectedAdHocStats; selectedAdHocProductSP is its PRODUCT value) instead of reducing selectedPlanningTasksList inline; the stale workModel and selectedPlanningTasksList.reduce members are dropped (the hook reads neither) and the expanded count is re-measured from the reviewed members. Unresolved forwarded inputs unchanged. Every-Team capacity merge (2026-11-10): preserves the reviewed scope.cardTeamIds and plannedCapacity numbers-map inputs from Task 4 alongside the DELIVERY selectedAdHocStats output; merged source is re-reviewed and re-stamped after resolution. Re-reviewed merged hook: the scope contains cardTeamIds, forwarded plannedCapacity is a numbers map, and the retained capacityReadGuardRef alias reads only signal/shouldApply/automatic/scopeSignature/onSettled in read lifecycle callbacks. No write transport or effect dependency was added. The measured expanded input union has 74 names; 22 outputs preserve main selectedAdHocStats.",
+            "rationale": "Reviewed accepted Task 4 closure ledger: selectedTasksList and selectedPlanningTasksList are the existing selected Story arrays passed unchanged to planningSelectionStats helpers. selectedSP is the selected numeric Story Point total passed to getCapacityStatus. getTeamInfo and normalizeEpicKey are existing synchronous task/identity helpers, forwarded unchanged; BACKEND_URL is passed only to the existing Capacity GET API wrapper. Scope aliases, render-time state/read refs, held signature pin and unused scroll closure retain the exact prior reads. No deferred getter, mutation transport or dependency change. Task 10 (#251) reviewed change: capacityReadGuardRef and activeCapacityTeamsRef are existing-pattern render-time refs created by useEngCapacityState; the guard holds { signal, shouldApply, onSettled, automatic, scopeSignature } read only at effect/fetch time (never a dependency) and settled exactly once; refreshCapacity is the additive explicit/automatic read trigger. No mutation transport, dependency array entry or new getter. #323 Task 8 (design A) reviewed change: plannedCapacity is the stored team number snapshot ({sprintId, teamId, value} or null) read in render from App's single useSyncExternalStore; capacityLoading, capacityReadError and capacityDataStale are the existing App read-lifecycle state values, read only to gate the stored-number fallback. The fallback is merged into capacityByTeam inside the effectiveCapacityState memo (explicit capacityState members, no spread); capacityTargetsByTeam, capacityIssueCount and mutationEnabled are copied unchanged. No mutation transport, getter or new effect dependency. Re-reviewed for the quarterly work-structure merge: workModel is the added forwarded work-model input, read only to derive labels; no mutation transport or new getter. DELIVERY Initiative Allocation re-sync (2026-11-09): returns selectedAdHocStats (per-side Ad Hoc SP from buildSelectedAdHocStats; selectedAdHocProductSP is its PRODUCT value) instead of reducing selectedPlanningTasksList inline; the stale workModel and selectedPlanningTasksList.reduce members are dropped (the hook reads neither) and the expanded count is re-measured from the reviewed members. Unresolved forwarded inputs unchanged. Every-Team capacity merge (2026-11-10): preserves the reviewed scope.cardTeamIds and plannedCapacity numbers-map inputs from Task 4 alongside the DELIVERY selectedAdHocStats output; merged source is re-reviewed and re-stamped after resolution. Re-reviewed merged hook: the scope contains cardTeamIds, forwarded plannedCapacity is a numbers map, and the retained capacityReadGuardRef alias reads only signal/shouldApply/automatic/scopeSignature/onSettled in read lifecycle callbacks. No write transport or effect dependency was added. Optimistic Planning edits (2026-12-03): the hook keeps a local pendingCapacityRef (a useRef created inside the hook, not an input, output or dependency) of Ticket capacity saves still open per scope and Team; handleCapacitySaved sets it on a pending result and clears it on any other result, and fetchCapacity lays those entries back over the response through overlayPendingCapacity before the lifecycle commit. No forwarded input, return, getter, mutation transport or effect dependency was added; unresolved forwarded inputs unchanged. The measured expanded input union has 74 names; 22 outputs preserve main selectedAdHocStats.",
             "memberNames": [
               "BACKEND_URL",
               "activeCapacityScopeRef",
@@ -19486,12 +19490,14 @@
           "returnNames": [],
           "propNames": [
             "backendUrl",
+            "bundleLoading",
             "group",
             "savedWorkConfigurations",
             "setGroupDraft"
           ],
           "expandedInputNames": [
             "backendUrl",
+            "bundleLoading",
             "group",
             "group.allocationTypes",
             "group.id",
@@ -19499,19 +19505,19 @@
             "setGroupDraft"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 6,
+          "expandedInputCount": 7,
           "returnCount": 0,
-          "propCount": 4,
+          "propCount": 5,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 6,
+          "expandedInputCeiling": 7,
           "returnCeiling": 0,
-          "propCeiling": 4,
+          "propCeiling": 5,
           "unresolved": [
             "forwarded input backendUrl",
             "forwarded input savedWorkConfigurations"
           ],
           "inventory": {
-            "sourceDigest": "ef0bc88afdd276a656633744c815b87cccb8acd2d4374db0d5a8f97d635fe74c",
+            "sourceDigest": "35dca2722885b8fb5fa3142ce33ee969b4b448e91cdb6a3c37e2ab011be65399",
             "reviewed": true,
             "memberNames": [
               "backendUrl",
@@ -19521,13 +19527,13 @@
               "savedWorkConfigurations",
               "setGroupDraft"
             ],
-            "rationale": "Reviewed 2026-11-10: group is the selected Department draft with id/allocationTypes data rows; savedWorkConfigurations is saved administrator metadata read by savedAllocationSource (configurations model, allocation field, first project, parent issue type). setGroupDraft is the existing React functional local-draft setter. Catalog options are value records; no Jira write or administrator draft mutation."
+            "rationale": "Reviewed 2026-11-10: group is the selected Department draft with id/allocationTypes data rows; savedWorkConfigurations is saved administrator metadata read by savedAllocationSource (configurations model, allocation field, first project, parent issue type). setGroupDraft is the existing React functional local-draft setter. Catalog options are value records; no Jira write or administrator draft mutation. Re-reviewed 2026-12-03 for the Department editor regroup: the section visibility moved to the render site, so the selector takes only the added bundleLoading boolean (a flag that holds back the administrator sentence); no other member changed."
           },
           "callers": [
             {
               "path": "frontend/src/settings/TeamGroupsSettings.jsx",
               "symbol": "AllocationTypeSelector",
-              "line": 460,
+              "line": 589,
               "phase": "render"
             }
           ],

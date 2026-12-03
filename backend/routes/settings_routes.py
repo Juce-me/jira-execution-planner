@@ -1405,7 +1405,7 @@ def save_groups_config():
         except shared_group_config.GroupConfigConflict as error:
             return jsonify({
                 'error': 'group_config_conflict',
-                'message': 'Team groups were changed by another user. Reload the latest groups before saving.',
+                'message': 'Departments were changed by another user. Reload the latest Departments before saving.',
                 'current': error.current,
             }), 409
         except shared_group_config.InvalidSharedGroupConfig as error:
@@ -1430,7 +1430,7 @@ def save_groups_config():
         dashboard_config['teamGroups'] = normalized
         save_dashboard_config(dashboard_config)
     except Exception as e:
-        return jsonify({'error': 'Failed to save groups config', 'message': str(e)}), 500
+        return jsonify({'error': 'Failed to save Departments config', 'message': str(e)}), 500
 
     if warnings:
         normalized['warnings'] = warnings

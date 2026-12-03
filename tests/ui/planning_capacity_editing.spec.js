@@ -12,6 +12,9 @@ const sprintId = 3001;
 const sprintName = '2026Q2';
 const nextSprintId = 3002;
 const nextSprintName = '2026Q3';
+const deliverySummary = { id: 'delivery', name: 'DELIVERY', revision: 2, model: 'rnd_2027', fromQuarter: '2026Q1', throughQuarter: null, roleTypes: {
+    planning: { id: '6', name: 'Epic', hierarchyLevel: 1 }, parent: { id: '11700', name: 'Initiative', hierarchyLevel: 2 },
+    ancestor: { id: '12723', name: 'Objective', hierarchyLevel: 3 }, optionalAncestor: null } };
 const planningScopeKey = `planning::${sprintId}::group-capacity`;
 const selectedKeys = ['PLAN-ALPHA', 'PLAN-BETA', 'PLAN-GAMMA'];
 let dashboardJs;
@@ -302,8 +305,14 @@ async function installCapacityFixture(page, options = {}) {
                 settingsAdminOnly: true,
                 userCanEditSettings: false,
                 userCanEditEpmConfig: false,
+                ...(options.delivery ? {
+                    workConfigurationsEnabled: true, workConfigurationsPromoted: true,
+                    workConfigurationSummaries: [deliverySummary], adminSettingsMissingByConfiguration: { delivery: [] },
+                    sharedConfig: { version: 1, capacity: {}, statsPriorityWeights: [] }, sharedConfigRevision: 3,
+                } : {}),
             });
         }
+        if (url.pathname === '/api/work-structure/config' && options.delivery) return json(route, { workConfigurations: { version: 1, promotionRevision: 6, configurations: [] }, configRevision: 3, promoted: true, userCanEditSettings: false, featureEnabled: true });
         if (url.pathname === '/api/version') return json(route, { enabled: false });
         if (url.pathname === '/api/groups-config') {
             return json(route, {
@@ -338,10 +347,16 @@ async function installCapacityFixture(page, options = {}) {
         if (url.pathname === '/api/board-config') return json(route, { boardId: '1', boardName: 'Synthetic' });
         if (url.pathname === '/api/stats/priority-weights-config') return json(route, { weights: [] });
         if (url.pathname === '/api/sprints') {
-            return json(route, { sprints: [
+            const rows = [
                 { id: sprintId, name: sprintName, state: 'active' },
                 { id: nextSprintId, name: nextSprintName, state: 'future' },
-            ] });
+            ];
+            if (options.delivery) {
+                const configurationId = url.searchParams.get('configurationId') || '';
+                if (!configurationId) return json(route, { error: 'configuration_required' }, 409);
+                return json(route, { sprints: rows.map(item => ({ ...item, configurationId })), context: { configurationId, configurationRevision: Number(url.searchParams.get('configurationRevision')) } });
+            }
+            return json(route, { sprints: rows });
         }
         if (url.pathname === '/api/tasks-with-team-name') {
             const purpose = url.searchParams.get('purpose');
@@ -351,7 +366,7 @@ async function installCapacityFixture(page, options = {}) {
                 [sprintId]: state.stories,
                 [nextSprintId]: state.nextStories,
             };
-            const issues = !purpose && project === 'product'
+            const issues = !purpose && (project === 'product' || (options.delivery && project === 'all'))
                 ? (issuesBySprint[String(requestedSprint)] || [])
                 : [];
             const epic = {
@@ -396,6 +411,7 @@ async function installCapacityFixture(page, options = {}) {
             selectedView: 'eng', selectedSprint: sprintId, sprintName,
             activeGroupId: 'group-capacity', showPlanning: true, showScenario: false,
             showStats: false, showBoard: false, selectedTeams: ['all'],
+            ...(options.delivery ? { selectedQuarter: sprintName } : {}),
             ...(options.prefs || {}),
         },
         scopeKey: planningScopeKey,
@@ -2569,4 +2585,144 @@ test('after a conflict the card scales Jira\'s value by the card\'s capacity mul
     await expect(pushCard(page, 'team-c').locator('.microbar-meta')).toContainText('Cap 6.0');
     await hoverPush(page, 'team-c', 'Gamma Team');
     await expect(pushReadout(page)).toHaveText('Apply 5 SP to Jira (ticket 12 SP)');
+});
+
+// A Story Points edit moves the planned effort, the Team cards and the Project split when it is typed; the Jira write settles
+// afterwards, and a refusal puts the base value back.
+for (const delivery of [false, true]) test(`${delivery ? 'DELIVERY' : 'Legacy'}: a Planning Story Points edit updates the overview before Jira answers and reverts when Jira refuses`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const fixture = await installCapacityFixture(page, { delivery });
+    fixture.state.stories = fixture.state.stories.map((item, index) => ({ ...item, id: String(9001 + index) }));
+    fixture.state.nextStories = fixture.state.nextStories.map((item, index) => ({ ...item, id: String(9001 + index) }));
+    await stubGroupReview(page);
+    let answer;
+    const gates = [];
+    await page.route('**/api/issues/PLAN-ALPHA/editable-fields?*', route => json(route, { editable: true, currentValue: 8, mappingRevision: 'synthetic', baseUpdated: 'synthetic' }));
+    await page.route('**/api/issues/PLAN-ALPHA/field', route => new Promise(resolve => gates.push(() => resolve(answer(route)))));
+    await page.goto(`${appBaseUrl}/`, { waitUntil: 'networkidle' });
+    await showCapacityDetails(page);
+    await page.getByRole('radio', { name: delivery ? 'Epics' : 'Stories', exact: true }).click();
+    for (const key of ['PLAN-ALPHA', 'PLAN-BETA', 'PLAN-GAMMA']) await page.getByRole('checkbox', { name: `Select ${key}`, exact: true }).click();
+    const panel = page.locator('.planning-panel');
+    const alpha = page.locator('.team-stat-card', { hasText: 'Alpha' });
+    await expect(panel).toContainText(/3 planned (stories|epics) · 14\.0 SP/);
+    await expect(alpha).toContainText('8.0 SP');
+    await expect(panel.locator('.project-bar-graph')).toContainText('14.0 SP');
+
+    const points = page.locator('tbody tr[data-issue-key="PLAN-ALPHA"]').getByRole('textbox', { name: 'Story Points', exact: true });
+    await points.click();
+    await points.fill('2');
+    await points.press('Enter');
+    // Jira has not answered: the write is still open.
+    await expect.poll(() => gates.length).toBe(1);
+    await expect(panel).toContainText(/3 planned (stories|epics) · 8\.0 SP/);
+    await expect(alpha).toContainText('2.0 SP');
+    await expect(panel.locator('.project-bar-graph')).toContainText('8.0 SP');
+    await expect(panel.locator('.capacity-bar-graph .capacity-bar-fill-label')).toContainText('8.0 SP');
+    // A reload that resolves while the write is open reads Jira's old 8 and must not take the typed 2 away.
+    const reads = () => fixture.calls.filter(call => call.pathname === '/api/tasks-with-team-name').length;
+    const readsBefore = reads();
+    await page.getByRole('button', { name: 'Refresh tasks and sprints from Jira' }).click();
+    await expect.poll(reads).toBeGreaterThan(readsBefore);
+    await page.waitForLoadState('networkidle');
+    await expect(panel).toContainText(/3 planned (stories|epics) · 8\.0 SP/);
+    await expect(alpha).toContainText('2.0 SP');
+    answer = route => json(route, { value: 2, result: 'updated', mappingRevision: 'synthetic' });
+    gates[0]();
+    await expect(points).toHaveValue('2');
+    await expect(panel).toContainText(/3 planned (stories|epics) · 8\.0 SP/);
+
+    // A refused second edit shows 5 until Jira answers, then returns to the value Jira holds.
+    await page.route('**/api/issues/PLAN-ALPHA/editable-fields?*', route => json(route, { editable: true, currentValue: 2, mappingRevision: 'synthetic', baseUpdated: 'synthetic' }));
+    await points.click();
+    await points.fill('5');
+    await points.press('Enter');
+    await expect.poll(() => gates.length).toBe(2);
+    await expect(panel).toContainText(/3 planned (stories|epics) · 11\.0 SP/);
+    answer = route => json(route, { error: 'jira_field_rejected' }, 422);
+    gates[1]();
+    await expect(panel).toContainText(/3 planned (stories|epics) · 8\.0 SP/);
+    await expect(alpha).toContainText('2.0 SP');
+});
+
+// A Jira capacity save moves the Team card and the total when it is submitted; the write settles afterwards, and a refusal
+// puts back the value Jira holds (the conflict's current value, or the value the ticket was read with).
+for (const delivery of [false, true]) test(`${delivery ? 'DELIVERY' : 'Legacy'}: a Team capacity save updates the overview before Jira answers and reverts when Jira refuses`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const fixture = await installCapacityFixture(page, { delivery, patchResponse: () => gate });
+    fixture.state.stories = fixture.state.stories.map((item, index) => ({ ...item, id: String(9001 + index) }));
+    fixture.state.nextStories = fixture.state.nextStories.map((item, index) => ({ ...item, id: String(9001 + index) }));
+    await stubGroupReview(page);
+    await page.goto(`${appBaseUrl}/`, { waitUntil: 'networkidle' });
+    await showCapacityDetails(page);
+    await page.getByRole('radio', { name: delivery ? 'Epics' : 'Stories', exact: true }).click();
+    for (const key of ['PLAN-ALPHA', 'PLAN-BETA', 'PLAN-GAMMA']) await page.getByRole('checkbox', { name: `Select ${key}`, exact: true }).click();
+    const panel = page.locator('.planning-panel');
+    const alpha = page.locator('.team-stat-card', { hasText: 'Alpha' });
+    const total = panel.locator('.capacity-bar-marker.teamcap .capacity-bar-marker-label');
+    await expect(total).toContainText('Capacity5.5 SP');
+
+    await alpha.hover();
+    await alpha.getByRole('button', { name: 'Edit Alpha capacity' }).click();
+    const input = alpha.getByRole('spinbutton', { name: 'Alpha Jira total planned capacity' });
+    await input.fill('10.5');
+    await input.press('Enter');
+    // Jira has not answered: the PATCH is still open.
+    await expect.poll(() => capacityCalls(fixture.calls, 'PATCH').length).toBe(1);
+    await expect(alpha.locator('.microbar-meta')).toContainText('Cap 10.5');
+    await expect(total).toContainText('Capacity10.5 SP');
+    await expect(panel.locator('.capacity-bar-fill-label').first()).toContainText('14.0 SP');
+
+    // A capacity read that resolves while the PATCH is open still reads Jira's old 5.5 and must not take the typed number away.
+    const capacityReads = () => capacityCalls(fixture.calls, 'GET').length;
+    const readsBefore = capacityReads();
+    await panel.getByRole('button', { name: 'Refresh capacity' }).click();
+    await expect.poll(capacityReads).toBeGreaterThan(readsBefore);
+    await page.waitForLoadState('networkidle');
+    await expect(alpha.locator('.microbar-meta')).toContainText('Cap 10.5');
+    await expect(total).toContainText('Capacity10.5 SP');
+
+    // Jira refuses with a newer value: the total returns to what Jira holds, and the draft stays.
+    fixture.state.patchStatus = 409;
+    fixture.state.patchResponse = { error: 'capacity_conflict', currentCapacity: 7 };
+    release({ error: 'capacity_conflict', currentCapacity: 7 });
+    await expect(alpha.getByRole('status')).toContainText('Capacity changed in Jira to 7');
+    await expect(alpha.locator('.microbar-meta')).toContainText('Cap 7.0');
+    await expect(total).toContainText('Capacity7.0 SP');
+    await expect(input).toHaveValue('10.5');
+});
+
+test('a refused save on a blank Jira ticket removes the shown capacity again', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const fixture = await installCapacityFixture(page, { patchResponse: () => gate });
+    fixture.state.stories = fixture.state.stories.map((item, index) => ({ ...item, id: String(9001 + index) }));
+    fixture.state.nextStories = fixture.state.nextStories.map((item, index) => ({ ...item, id: String(9001 + index) }));
+    await stubGroupReview(page);
+    await page.goto(`${appBaseUrl}/`, { waitUntil: 'networkidle' });
+    await showCapacityDetails(page);
+    await page.getByRole('radio', { name: 'Stories', exact: true }).click();
+    for (const key of ['PLAN-ALPHA', 'PLAN-BETA', 'PLAN-GAMMA']) await page.getByRole('checkbox', { name: `Select ${key}`, exact: true }).click();
+    const panel = page.locator('.planning-panel');
+    const gamma = page.locator('.team-stat-card', { hasText: 'Gamma' });
+    const total = panel.locator('.capacity-bar-marker.teamcap .capacity-bar-marker-label');
+    await expect(total).toContainText('Capacity5.5 SP');
+    await expect(gamma.locator('.microbar-meta')).not.toContainText('Cap ');
+
+    await gamma.hover();
+    await gamma.getByRole('button', { name: 'Edit Gamma capacity' }).click();
+    const input = gamma.getByRole('spinbutton', { name: 'Gamma Jira total planned capacity' });
+    await input.fill('4');
+    await input.press('Enter');
+    await expect.poll(() => capacityCalls(fixture.calls, 'PATCH').length).toBe(1);
+    await expect(gamma.locator('.microbar-meta')).toContainText('Cap 4.0');
+    await expect(total).toContainText('Capacity9.5 SP');
+
+    fixture.state.patchStatus = 500;
+    release({ error: 'jira_capacity_update_failed' });
+    await expect(total).toContainText('Capacity5.5 SP');
+    await expect(gamma.locator('.microbar-meta')).not.toContainText('Cap 4.0');
 });

@@ -41,12 +41,3 @@
             background: #fffbeb;
             color: #92400e;
         }
-
-        .group-modal-helper {
-            font-size: 0.6rem;
-            color: var(--text-secondary);
-            border: 1px solid var(--border);
-            padding: 0.1rem 0.35rem;
-            border-radius: 999px;
-            background: #fff;
-        }

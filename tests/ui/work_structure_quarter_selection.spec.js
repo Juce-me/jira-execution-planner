@@ -305,7 +305,7 @@ test('copy link: an unavailable quarter has no Sprint-backed payload; an admitte
 });
 
 async function departmentTeamResult(page, name) {
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByPlaceholder('Search teams to add...').fill(name);
     const result = dialog.locator('.team-search-result-item', { hasText: name });

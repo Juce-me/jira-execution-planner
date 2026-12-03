@@ -358,7 +358,7 @@ class SharedGroupConfigServiceTests(unittest.TestCase):
         )
         self.assertNotIn('inheritColumnColours', resaved['groups'][0]['board'])
         self.assertEqual(
-            ['Group "Platform" board.inheritColumnColours must be true or false; treating it as off.'],
+            ['Department "Platform" board.inheritColumnColours must be true or false; treating it as off.'],
             resaved['warnings'],
         )
 

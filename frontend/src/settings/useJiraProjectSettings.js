@@ -49,8 +49,8 @@ export function useJiraProjectSettings({
     const [boardSearchRemoteLoading, setBoardSearchRemoteLoading] = useState(false);
     const [boardIdDraft, setBoardIdDraft] = useState('');
     // The last-saved board id, distinct from boardIdDraft (the unsaved Admin -> Jira Source
-    // input): the Board summaries in Team groups and the Boards tab must not flicker to an
-    // unsaved value while an admin edits or clears the field without saving.
+    // input): the Boards tab Board summaries must not flicker to an unsaved value while an admin
+    // edits or clears the field without saving.
     const [savedBoardId, setSavedBoardId] = useState('');
     const [boardNameDraft, setBoardNameDraft] = useState('');
     const boardConfigBaselineRef = useRef('');

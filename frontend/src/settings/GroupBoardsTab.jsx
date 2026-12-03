@@ -3,7 +3,7 @@ import GroupBoardSettings from './GroupBoardSettings.jsx';
 import { formatGroupBoardSummary } from './groupConfigUtils.js';
 
 // The Boards sub-tab under Departments (§5.1, D23): the same group-list-left, composer-right split
-// as Team groups, so the group is always the composer's visible scope. Presentation only — dashboard
+// as Department setup, so the group is always the composer's visible scope. Presentation only — dashboard
 // keeps ownership of the group draft and board-config state and passes it in.
 
 export default function GroupBoardsTab(props) {
@@ -33,11 +33,11 @@ export default function GroupBoardsTab(props) {
         <div className="group-modal-body group-modal-split">
             <div className={`group-pane group-pane-left ${showGroupListMobile ? 'is-mobile-active' : ''}`}>
                 <div className="group-pane-header">
-                    <div className="group-pane-title">Groups</div>
+                    <div className="group-pane-title">Departments</div>
                     <input
                         type="text"
                         className="group-filter-input"
-                        placeholder="Search groups..."
+                        placeholder="Search Departments..."
                         value={groupSearchQuery}
                         onChange={(event) => setGroupSearchQuery(event.target.value)}
                     />
@@ -56,7 +56,7 @@ export default function GroupBoardsTab(props) {
                                 type="button"
                             >
                                 <div className="group-list-line">
-                                    <span className="group-list-name">{group.name || 'Untitled group'}</span>
+                                    <span className="group-list-name">{group.name || 'Untitled Department'}</span>
                                 </div>
                                 <span className="group-list-meta">{formatGroupBoardSummary(group.board)}</span>
                             </button>
@@ -71,14 +71,14 @@ export default function GroupBoardsTab(props) {
                         onClick={() => setShowGroupListMobile(true)}
                         type="button"
                     >
-                        Groups
+                        Departments
                     </button>
                     <div className="group-pane-mobile-title">
-                        {activeGroupDraft ? (activeGroupDraft.name || 'Untitled group') : 'No group selected'}
+                        {activeGroupDraft ? (activeGroupDraft.name || 'Untitled Department') : 'No Department selected'}
                     </div>
                 </div>
                 {!activeGroupDraft ? (
-                    <div className="group-pane-empty">Select a group to configure its board.</div>
+                    <div className="group-pane-empty">Select a Department to configure its board.</div>
                 ) : (
                     <GroupBoardSettings
                         key={activeGroupDraft.id}

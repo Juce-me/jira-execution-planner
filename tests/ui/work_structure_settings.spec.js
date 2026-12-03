@@ -218,7 +218,7 @@ async function mockApp(page, {
 
 async function openSettings(page) {
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Admin' }).click();
     return dialog;
@@ -291,7 +291,7 @@ test('first promotion: virtual bundle, inline rename, blank DELIVERY, one footer
     expect(state.promoted).toBe(true);
 
     // The same save result names the incomplete configuration and rows on every upper tab.
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const reopened = page.getByRole('dialog').first();
     await reopened.getByRole('button', { name: 'Admin' }).click();
     await expect(reopened.locator('[data-work-config-save-feedback]')).toContainText('DELIVERY: missing Epic, Initiative');
@@ -592,7 +592,7 @@ test('Departments are unchanged: the shared drawer rules do not touch their moda
     await mockApp(page, { promoted: true, revision: 6, bundle: promotedBundle() });
     const dialog = await openSettings(page);
     await dialog.getByRole('button', { name: 'Departments' }).click();
-    await expect(dialog.getByRole('tab', { name: 'Team groups' })).toBeVisible();
+    await expect(dialog.getByRole('tab', { name: 'Department setup' })).toBeVisible();
     const departmentBox = await page.locator('.group-modal').boundingBox();
     expect(Math.abs(departmentBox.width - 980)).toBeLessThan(1);
     expect(departmentBox.height).toBeLessThanOrEqual(720 + 1);
@@ -768,15 +768,22 @@ test('Departments map Allocation with the existing picker; shared Save preserves
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
     const pane = allocationPane(dialog);
     await expect(pane.locator('.team-selector-label').first()).toHaveText('DELIVERY Allocation');
-    await expect(dialog.getByText('Legacy Components for Missing Information and Lead Times')).toBeVisible();
+    await expect(dialog.locator('.team-selector-label', { hasText: /^Components$/ })).toBeVisible();
     await dialog.screenshot({ path: path.join(shotDir, 'department-allocation-before.png'), animations: 'disabled' });
     await expect(allocationColumn(dialog, 'Product').locator('.team-selector-empty')).toHaveCount(1);
     await expect(allocationColumn(dialog, 'Tech').locator('.team-selector-empty')).toHaveCount(1);
 
-    await pane.getByRole('button', { name: 'Add Allocation value' }).click();
     const input = pane.locator('.team-search-input');
+    // Always-visible search: present and unfocused on arrival (no autoFocus, no reveal button).
+    await expect(input).toBeVisible();
+    await expect(input).not.toBeFocused();
+    await expect(pane.getByRole('button', { name: 'Add Allocation value' })).toHaveCount(0);
+    // Product and Tech sit side by side in the shared two-column grid at desktop width.
+    const [productBox, techBox] = await Promise.all([allocationColumn(dialog, 'Product').boundingBox(), allocationColumn(dialog, 'Tech').boundingBox()]);
+    expect(techBox.x).toBeGreaterThan(productBox.x + productBox.width - 1);
+    expect(Math.abs(techBox.y - productBox.y)).toBeLessThan(1);
     await input.fill('Gro');
-    const growth = pane.locator('.team-search-results .team-search-result-item', { hasText: 'Growth' });
+    const growth =pane.locator('.team-search-results .team-search-result-item', { hasText: 'Growth' });
     await expect(growth).toHaveCount(1);
     await expect(pane.locator('.team-search-results .team-search-result-item', { hasText: 'Platform' })).toHaveCount(0);
     const request = state.calls.filter(call => call.pathname === '/api/work-structure/allocation-options').pop();
@@ -792,17 +799,16 @@ test('Departments map Allocation with the existing picker; shared Save preserves
         expect(await control.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     }
     await growth.locator('button.project-type-btn.tech').click();
-    await expect(input).toHaveCount(0);
+    await expect(input).toHaveValue('');
+    await expect(pane.locator('.team-search-results')).toHaveCount(0);
     const techChip = allocationColumn(dialog, 'Tech').locator('.selected-team-chip.tech-chip', { hasText: 'Growth' });
     await expect(techChip).toHaveCount(1);
 
-    await pane.getByRole('button', { name: 'Add Allocation value' }).click();
     await input.fill('Plat');
     await pane.locator('.team-search-result-item', { hasText: 'Platform' }).locator('button.project-type-btn.product').click();
     const productChip = allocationColumn(dialog, 'Product').locator('.selected-team-chip.product-chip', { hasText: 'Platform' });
     await expect(productChip).toHaveCount(1);
     // Already-mapped values are not offered again.
-    await pane.getByRole('button', { name: 'Add Allocation value' }).click();
     await input.fill('Gro');
     await expect(pane.locator('.team-search-results .team-search-result-item', { hasText: 'Growth' })).toHaveCount(0);
     await input.fill('');
@@ -813,10 +819,11 @@ test('Departments map Allocation with the existing picker; shared Save preserves
         await expect(chip.locator('button.remove-btn')).toHaveCount(1);
     }
     const classes = await dialog.locator('[data-allocation-types], [data-allocation-type]').evaluateAll(nodes => [...new Set(nodes.flatMap(node => [node, ...node.querySelectorAll('*')]).flatMap(node => [...node.classList]))].sort());
-    expect(classes.filter(name => !['secondary', 'compact', 'group-field-helper', 'group-projects-subsection', 'remove-btn', 'selected-team-chip', 'selected-teams-list', 'team-name', 'team-search-input', 'team-search-wrapper', 'team-selector-empty', 'team-selector-label', 'product-chip', 'tech-chip'].includes(name))).toEqual([]);
+    expect(classes.filter(name => !['group-field-helper', 'group-projects-subsection', 'is-wrapping', 'remove-btn', 'selected-team-chip', 'settings-two-col-grid', 'selected-teams-list', 'team-name', 'team-search-input', 'team-search-wrapper', 'team-selector-empty', 'team-selector-label', 'product-chip', 'tech-chip'].includes(name))).toEqual([]);
     await page.mouse.move(0, 0);
     await input.blur();
-    await expect(pane.getByRole('button', { name: 'Add Allocation value' })).toBeVisible();
+    await expect(input).toBeVisible();
+    await expect(pane.getByRole('button', { name: 'Add Allocation value' })).toHaveCount(0);
     const shots = path.join(__dirname, '..', '..', 'tmp', 'screenshots');
     fs.mkdirSync(shots, { recursive: true });
     await dialog.screenshot({ path: path.join(shots, 'department-allocation-after.png'), animations: 'disabled' });
@@ -851,7 +858,6 @@ test('an incomplete Allocation option list says typed values are allowed and off
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
     const pane = allocationPane(dialog);
     await expect(allocationColumn(dialog, 'Product').locator('.selected-team-chip.product-chip', { hasText: 'Growth' })).toHaveCount(1);
-    await pane.getByRole('button', { name: 'Add Allocation value' }).click();
     await pane.locator('.team-search-input').fill('Research');
     await expect(pane.locator('.group-field-helper', { hasText: 'type a value' })).toHaveCount(1);
     await pane.locator('.team-search-result-item', { hasText: 'Research' }).locator('button.project-type-btn.tech').click();
@@ -1124,7 +1130,7 @@ test('DELIVERY shares the Legacy Sprint, Story Points and Team fields; Sprint an
     expect(sent.sprint).toEqual({ fieldId: '', fieldName: '', mode: 'own' });
     // Reload: the saved states read back as they were chosen.
     await page.reload();
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const reopened = page.getByRole('dialog').first();
     await reopened.getByRole('button', { name: 'Admin' }).click();
     await projectTab(reopened);
@@ -1174,7 +1180,7 @@ test('a saved workspace without captured Jira type names asks for one Save of th
     expect(state.workPosts[0].workConfigurations).toEqual(bundle);
     expect(state.workPosts[0].clearProjectsForConfigurationIds).toEqual([]);
 
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const reopened = page.getByRole('dialog').first();
     await reopened.getByRole('button', { name: 'Admin' }).click();
     await projectTab(reopened);
@@ -1208,10 +1214,10 @@ test('Discard acknowledges uncaptured type names for the session: reopening asks
     await page.getByRole('button', { name: 'Discard', exact: true }).click();
     await expect(dialog).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const reopened = page.getByRole('dialog').first();
     await reopened.getByRole('button', { name: 'Departments' }).click();
-    await expect(reopened.getByRole('tab', { name: 'Team groups' })).toBeVisible();
+    await expect(reopened.getByRole('tab', { name: 'Department setup' })).toBeVisible();
     await expect(saveButton(reopened)).toBeDisabled();
     await expect(reopened.locator('.group-modal-dirty')).toHaveCount(0);
     await expect(reopened.locator('[data-settings-save-note]')).toHaveCount(0);
@@ -1269,16 +1275,15 @@ test('non-admin Department Allocation drafts are independent and survive conflic
     ];
     const state = await mockApp(page, { promoted: true, revision: 6, bundle: allocationBundle([{ value: 'Dormant', type: 'product' }]), allocationOptions: ALLOCATION_OPTIONS, departmentGroups, canEditSettings: false });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
     await quiet(page);
     await expect(allocationColumn(dialog, 'Product').getByRole('button', { name: 'Remove product value Growth' })).toBeVisible();
-    await expect(dialog.getByLabel('Search Allocation values')).toHaveCount(0);
+    await expect(dialog.getByLabel('Search Allocation values')).toBeVisible();
     await dialog.getByRole('button', { name: 'Quality', exact: true }).click();
     await expect(allocationColumn(dialog, 'Tech').getByRole('button', { name: 'Remove tech value Growth' })).toBeVisible();
     const pane = allocationPane(dialog);
-    await pane.getByRole('button', { name: 'Add Allocation value' }).click();
     await pane.getByLabel('Search Allocation values').fill('Plat');
     await pane.locator('.team-search-result-item', { hasText: 'Platform' }).getByRole('button', { name: 'Tech', exact: true }).click();
     state.groupConflictOnce = true;
@@ -1289,7 +1294,6 @@ test('non-admin Department Allocation drafts are independent and survive conflic
     await dialog.locator('.group-modal-validation').getByRole('button', { name: 'Discard mine' }).click();
     await expect(allocationColumn(dialog, 'Tech').getByRole('button', { name: 'Remove tech value Platform' })).toHaveCount(0);
     await expect(allocationColumn(dialog, 'Tech').getByRole('button', { name: 'Remove tech value Growth' })).toBeVisible();
-    await pane.getByRole('button', { name: 'Add Allocation value' }).click();
     await pane.getByLabel('Search Allocation values').fill('Plat');
     await pane.locator('.team-search-result-item', { hasText: 'Platform' }).getByRole('button', { name: 'Tech', exact: true }).click();
     await saveButton(dialog).click();
@@ -1311,7 +1315,6 @@ test('Department Allocation search uses saved Initiative metadata while Project 
     await mapping.locator('.team-search-result-item', { hasText: 'Project Track' }).click();
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
     const pane = allocationPane(dialog);
-    await pane.getByRole('button', { name: 'Add Allocation value' }).click();
     await pane.getByLabel('Search Allocation values').fill('Gro');
     await expect(pane.locator('.team-search-result-item', { hasText: 'Growth' })).toBeVisible();
     const request = state.calls.filter(call => call.pathname === '/api/work-structure/allocation-options').pop();

@@ -7331,7 +7331,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                 )}
                                 {DEPARTMENT_SETTINGS_TAB_IDS.has(groupManageTab) && (
                                 <DepartmentsSettingsTab
-                                    workModel={workModel}
+                                    entityNames={entityNames}
                                     savedWorkConfigurations={workConfig.baseline}
                                     setGroupDraft={setGroupDraft}
                                     BACKEND_URL={BACKEND_URL}

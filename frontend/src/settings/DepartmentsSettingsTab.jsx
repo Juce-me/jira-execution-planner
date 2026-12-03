@@ -34,6 +34,7 @@ export default function DepartmentsSettingsTab({
     componentSearchOpen,
     componentSearchQuery,
     duplicateGroupDraft,
+    entityNames,
     epicsByStatus,
     excludedEpicChipLastRef,
     excludedEpicSearchIndex,
@@ -131,7 +132,6 @@ export default function DepartmentsSettingsTab({
     updateGroupDraftName,
     visibleGroupDraftIds,
     workCatalogScope,
-    workModel,
 }) {
     // Group Board composer props (Boards tab, GroupBoardsTab.jsx). The Save gate validates
     // groupDraft directly (see groupConfigValidationErrors above); GroupBoardSettings reports
@@ -199,7 +199,7 @@ export default function DepartmentsSettingsTab({
                 BACKEND_URL,
                 savedWorkConfigurations,
                 setGroupDraft,
-                workModel,
+                entityNames,
                 groupManageTab,
                 showGroupListMobile,
                 setShowGroupListMobile,

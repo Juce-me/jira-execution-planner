@@ -100,7 +100,9 @@ async function captureFullPane(page, name) {
 
 // The approved mockup's section heights (px) for the four sections Task 3 owns, measured with the same
 // stylesheet and fonts. The mounted editor may not be taller than the mockup in any of them.
-const MOCKUP_SECTION_HEIGHT = { Department: 109, Teams: 163, Data: 98, Delete: 55 };
+// Data is pinned at 99: with the Excluded section above it Data gets its divider and measures 98.45 px (the mockup's
+// 98.45 px rounds to 98), 0.05 px under the rounding step, so a one-pixel font-fallback difference would flip 98 to 99.
+const MOCKUP_SECTION_HEIGHT = { Department: 109, Teams: 163, Data: 99, Delete: 55 };
 
 async function ownedSectionHeights(page) {
     return page.$$eval('fieldset.group-editor > .group-projects-subsection', (sections) => {
@@ -406,7 +408,7 @@ test.describe('Department editor sections', () => {
                 if (sentence.inDanger) expect(sentence.lines, sentence.text).toBeLessThanOrEqual(2);
             });
             const wrapped = sentences.filter((sentence) => !sentence.inDanger && sentence.lines > 1).map((sentence) => sentence.text);
-            // Allocation's helper is Task 5's; Teams, Department and Data sentences must be single-line.
+            // Allocation's helper is Task 5's; every other Department, Teams, Components, Ad Hoc, Excluded and Data sentence must be single-line.
             expect(wrapped.filter((text) => !text.startsWith('Selected Initiative Allocation')), 'wrapped sentences').toEqual([]);
             const metrics = await paneMetrics(page);
             expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
@@ -488,5 +490,222 @@ test.describe('Department editor sections', () => {
         await expect(open.locator('fieldset.group-editor textarea')).toBeVisible();
         await expect(open.getByRole('button', { name: 'Apply Import' })).toBeVisible();
         await open.close();
+    });
+});
+
+// Task 4 sections: Components, Ad Hoc capacity and Excluded capacity.
+const CAPACITY_SECTIONS = [
+    { heading: 'Components', chips: 4, helperStart: "Jira Components that scope this Department's" },
+    { heading: 'Ad Hoc capacity', chips: 7, helperStart: 'whose work is extra or urgent client needs' },
+    { heading: 'Excluded capacity', chips: 5, helperStart: "whose work is not counted in a Team's capacity" },
+];
+
+function capacitySection(page, heading) {
+    return page.locator('fieldset.group-editor > .group-projects-subsection', {
+        has: page.locator(':scope > .team-selector-label', { hasText: new RegExp(`^${heading}$`) }),
+    });
+}
+
+async function sectionLines(section, selector) {
+    return section.locator(selector).first().evaluate((node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return {
+            lines: new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size,
+            overflowsEditor: node.getBoundingClientRect().right > node.closest('.group-editor').getBoundingClientRect().right + 0.5,
+        };
+    });
+}
+
+async function chipGeometry(section) {
+    return section.locator('.selected-team-chip').evaluateAll((chips) => {
+        const editor = chips[0].closest('.group-editor').getBoundingClientRect();
+        return chips.map((chip) => {
+            const box = chip.getBoundingClientRect();
+            const name = chip.querySelector('.team-name');
+            return {
+                visible: box.width > 0 && box.height > 0,
+                inside: box.left >= editor.left && box.right <= editor.right,
+                clipped: name.scrollWidth > name.clientWidth,
+                wrapping: chip.classList.contains('is-wrapping'),
+                nameHeight: name.getBoundingClientRect().height,
+            };
+        });
+    });
+}
+
+test.describe('Department editor Components, Ad Hoc and Excluded sections', () => {
+    for (const parentPlural of ['Epics', 'Initiatives']) {
+        test(`each section shows its heading, purpose sentence, every chip and one search inside the editor (${parentPlural})`, async ({ context }) => {
+            for (const viewport of VIEWPORTS) {
+                const page = await context.newPage();
+                await openHarness(page, viewport, { entityNames: { parentPlural } });
+                for (const { heading, chips, helperStart } of CAPACITY_SECTIONS) {
+                    const section = capacitySection(page, heading);
+                    await expect(section, `${heading} is a direct child of the editor`).toHaveCount(1);
+                    await expect(section.locator(':scope > .team-selector-label')).toBeVisible();
+                    const helper = section.locator(':scope > .group-field-helper');
+                    await expect(helper, `${heading} purpose sentence`).toBeVisible();
+                    await expect(helper).toContainText(helperStart);
+                    if (heading !== 'Components') {
+                        await expect(helper).toContainText(parentPlural);
+                        await expect(helper).toContainText('Keys from the other era stay listed.');
+                    }
+                    const geometry = await chipGeometry(section);
+                    expect(geometry, `${heading} chip count`).toHaveLength(chips);
+                    geometry.forEach((chip) => expect(chip, `${heading} chip`).toMatchObject({ visible: true, inside: true, clipped: false, wrapping: true }));
+                    await expect(section.locator('input.team-search-input'), `${heading} search is always visible`).toBeVisible();
+                    if (heading !== 'Components') {
+                        await expect(section.locator('input.team-search-input')).toHaveAttribute('placeholder', `Search ${parentPlural} by key or summary...`);
+                    } else {
+                        await expect(section.locator('input.team-search-input')).toHaveAttribute('placeholder', 'Search Components to add...');
+                    }
+                    await expect(section.locator('button'), `${heading} has only chip remove buttons, no reveal control`).toHaveCount(chips);
+                }
+                await expect(page.locator('fieldset.group-editor .component-chip, fieldset.group-editor .component-selector, fieldset.group-editor [class*="component-search"], fieldset.group-editor .selected-components-list')).toHaveCount(0);
+                const metrics = await paneMetrics(page);
+                expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+                await page.close();
+            }
+        });
+
+        test(`the Ad Hoc and Excluded purpose sentences are one line (${parentPlural})`, async ({ context }) => {
+            for (const viewport of VIEWPORTS) {
+                const page = await context.newPage();
+                await openHarness(page, viewport, { entityNames: { parentPlural } });
+                for (const heading of ['Ad Hoc capacity', 'Excluded capacity']) {
+                    const measured = await sectionLines(capacitySection(page, heading), ':scope > .group-field-helper');
+                    expect(measured.lines, `${heading} at ${viewport.width}`).toBe(1);
+                    expect(measured.overflowsEditor).toBe(false);
+                }
+                await page.close();
+            }
+        });
+    }
+
+    test('the Components purpose sentence is one line with either noun', async ({ context }) => {
+        for (const parentPlural of ['Epics', 'Initiatives']) {
+            for (const viewport of VIEWPORTS) {
+                const page = await context.newPage();
+                await openHarness(page, viewport, { entityNames: { parentPlural } });
+                const helper = capacitySection(page, 'Components').locator(':scope > .group-field-helper');
+                const measured = await sectionLines(capacitySection(page, 'Components'), ':scope > .group-field-helper');
+                const widths = await helper.evaluate((node) => {
+                    const clone = node.cloneNode(true);
+                    clone.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;width:auto;';
+                    node.parentNode.append(clone);
+                    const needed = Math.round(clone.getBoundingClientRect().width);
+                    clone.remove();
+                    return { needed, box: Math.round(node.getBoundingClientRect().width) };
+                });
+                // eslint-disable-next-line no-console
+                console.log(`Components helper ${viewport.width}x${viewport.height} ${parentPlural}: text ${widths.needed}px in a ${widths.box}px line`);
+                expect(measured.lines, `Components at ${viewport.width} with ${parentPlural}`).toBe(1);
+                expect(widths.needed).toBeLessThanOrEqual(widths.box);
+                await page.close();
+            }
+        }
+    });
+
+    test('a 120-character Component, Ad Hoc key and Excluded key wrap inside the editor with no horizontal scroll', async ({ context }) => {
+        const long = (prefix) => `${prefix}-`.repeat(40).slice(0, 120);
+        const department = fixture.referenceDepartment({
+            missingInfoComponents: [long('Component'), ...fixture.REFERENCE_COMPONENTS],
+            adHocCapacityEpics: [long('ADHOC'), ...fixture.REFERENCE_AD_HOC_KEYS],
+            excludedCapacityEpics: [long('EXCLUDED'), ...fixture.REFERENCE_EXCLUDED_KEYS],
+        });
+        const groups = [department, ...fixture.referenceDepartments().slice(1)];
+        for (const viewport of VIEWPORTS) {
+            const page = await context.newPage();
+            await openHarness(page, viewport, {
+                activeGroupDraft: department, filteredGroupDrafts: groups, groupDraft: { groups, defaultGroupId: '' },
+            });
+            for (const { heading, chips } of CAPACITY_SECTIONS) {
+                const geometry = await chipGeometry(capacitySection(page, heading));
+                expect(geometry, `${heading} chips`).toHaveLength(chips + 1);
+                geometry.forEach((chip) => expect(chip, heading).toMatchObject({ visible: true, inside: true, clipped: false, wrapping: true }));
+                expect(geometry[0].nameHeight, `${heading} long value wraps`).toBeGreaterThan(20);
+            }
+            const metrics = await paneMetrics(page);
+            expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+            await page.locator('.group-modal').screenshot({ path: path.join(screenshotDir, `mounted-long-capacity-${viewport.width}x${viewport.height}.png`) });
+            await page.close();
+        }
+    });
+
+    test('an empty Components list shows the Teams-only sentence and keeps the search visible', async ({ context }) => {
+        const department = fixture.referenceDepartment({ missingInfoComponents: [] });
+        const groups = [department, ...fixture.referenceDepartments().slice(1)];
+        for (const viewport of VIEWPORTS) {
+            const page = await context.newPage();
+            await openHarness(page, viewport, {
+                activeGroupDraft: department, filteredGroupDrafts: groups, groupDraft: { groups, defaultGroupId: '' },
+            });
+            const section = capacitySection(page, 'Components');
+            await expect(section.locator('.selected-team-chip')).toHaveCount(0);
+            await expect(section.locator('.team-selector-empty')).toHaveText(
+                "No Components: Missing Information and Lead Times use Teams only, and the Legacy Board's Component scope is unavailable.",
+            );
+            await expect(section.locator('input.team-search-input')).toBeVisible();
+            const measured = await sectionLines(section, '.team-selector-empty');
+            expect(measured.overflowsEditor).toBe(false);
+            await page.close();
+        }
+    });
+
+    test('the divider now separates Data from the Excluded section above it and every capacity section from its neighbour', async ({ context }) => {
+        const page = await context.newPage();
+        await openHarness(page, VIEWPORTS[0]);
+        const tops = await page.$$eval('fieldset.group-editor > .group-projects-subsection', (nodes) => nodes.map((node) => ({
+            label: node.querySelector(':scope > .team-selector-label')?.textContent.trim().split(' ')[0] || 'Delete',
+            top: getComputedStyle(node).borderTopWidth,
+        })));
+        const byLabel = Object.fromEntries(tops.map((entry) => [entry.label, entry.top]));
+        ['Components', 'Ad', 'Excluded', 'Data', 'Delete'].forEach((label) => expect(byLabel[label], `${label} divider`).toBe('1px'));
+        await page.close();
+    });
+
+    test('a Department with no scope keeps its disabled-heart reason fully visible inside a long-named left-list row', async ({ context }) => {
+        const blank = fixture.referenceDepartment({
+            id: 'blank',
+            name: 'Platform Reliability Engineering and Cross-Region Delivery Enablement Department',
+            teamIds: [], missingInfoComponents: [], excludedCapacityEpics: [], adHocCapacityEpics: [], allocationTypes: [],
+        });
+        const groups = [...fixture.referenceDepartments(), blank];
+        for (const viewport of VIEWPORTS) {
+            const page = await context.newPage();
+            await openHarness(page, viewport, { filteredGroupDrafts: groups, groupDraft: { groups, defaultGroupId: '' } });
+            const row = page.locator('.group-list-item', { has: page.locator('.group-modal-meta') });
+            await expect(row).toHaveCount(1);
+            const geometry = await row.evaluate((node) => {
+                const reason = node.querySelector(':scope > .group-modal-meta');
+                const name = node.querySelector('.group-list-select, .group-list-name-input');
+                const heart = node.querySelector('.group-list-star');
+                const rect = (element) => element.getBoundingClientRect();
+                const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+                const rowBox = rect(node);
+                const reasonBox = rect(reason);
+                const range = document.createRange();
+                range.selectNodeContents(reason);
+                return {
+                    text: reason.textContent,
+                    clipped: reason.scrollWidth > reason.clientWidth,
+                    inside: reasonBox.left >= rowBox.left && reasonBox.right <= rowBox.right && reasonBox.bottom <= rowBox.bottom,
+                    overlapsName: overlaps(reasonBox, rect(name)),
+                    overlapsHeart: overlaps(reasonBox, rect(heart)),
+                    heartDisabled: heart.disabled,
+                    lines: new Set([...range.getClientRects()].map((box) => Math.round(box.top))).size,
+                    paintedInsideRow: [...range.getClientRects()].every((box) => box.left >= rowBox.left && box.right <= rowBox.right),
+                };
+            });
+            expect(geometry.text).toBe('Add Teams, Components or Allocation values first');
+            expect(geometry.heartDisabled).toBe(true);
+            expect(geometry.clipped, 'reason text is not clipped').toBe(false);
+            expect(geometry.inside, 'reason box sits inside the row').toBe(true);
+            expect(geometry.paintedInsideRow, 'every painted line of the reason sits inside the row').toBe(true);
+            expect(geometry.overlapsName).toBe(false);
+            expect(geometry.overlapsHeart).toBe(false);
+            await page.close();
+        }
     });
 });

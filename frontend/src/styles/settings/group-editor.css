@@ -148,11 +148,6 @@
             box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
         }
 
-        .team-search-results.disabled {
-            pointer-events: none;
-            opacity: 0.6;
-        }
-
         .team-search-result-item {
             padding: 0.4rem 0.6rem;
             font-size: 0.7rem;
@@ -345,65 +340,6 @@
             align-items: center;
         }
 
-
-        .component-search-wrapper {
-            position: relative;
-        }
-
-        .component-search-input {
-            width: 100%;
-            padding: 0.4rem 0.6rem;
-            border: 1px solid var(--border);
-            border-radius: 6px;
-            font-family: 'IBM Plex Mono', monospace;
-            font-size: 0.7rem;
-            background: #fff;
-        }
-
-        .component-search-input::placeholder {
-            color: var(--text-secondary);
-            opacity: 0.6;
-        }
-
-        .component-search-input:focus {
-            outline: none;
-            border-color: var(--accent);
-        }
-
-        .component-search-results {
-            position: absolute;
-            top: calc(100% + 2px);
-            left: 0;
-            right: 0;
-            max-height: 200px;
-            overflow-y: auto;
-            background: #fff;
-            border: 1px solid var(--border);
-            border-radius: 6px;
-            z-index: 10;
-            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
-        }
-
-        .component-search-result-item {
-            padding: 0.4rem 0.6rem;
-            font-size: 0.7rem;
-            cursor: pointer;
-            border-bottom: 1px solid #f0f0f0;
-        }
-
-
-        .component-search-result-item.active {
-            background: rgba(212, 56, 13, 0.12);
-        }
-
-        .component-search-result-item.is-empty {
-            color: var(--text-secondary);
-            cursor: default;
-        }
-
-        .component-search-result-item:last-child {
-            border-bottom: none;
-        }
 
         .component-result-meta {
             color: var(--text-secondary);
@@ -610,11 +546,6 @@
 
             .component-chip .remove-btn:hover:where(:not(:disabled)):where(:not([aria-disabled="true"])) {
                 background-image: radial-gradient(circle closest-side, #f7f5f0 100%, transparent 100%);
-                box-shadow: none;
-            }
-
-            .component-search-result-item:where(:not(.is-empty, .active)):hover:where(:not(:disabled)):where(:not([aria-disabled="true"])) {
-                background: #f8f9fa;
                 box-shadow: none;
             }
 

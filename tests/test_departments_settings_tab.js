@@ -58,7 +58,7 @@ function stub(name, overrides) {
         BACKEND_URL: 'http://example.test', groupManageTab: 'teams', labelsTabEnabled: true, activeGroupDraft: GROUP,
         groupDraft: { groups: [GROUP] }, filteredGroupDrafts: [GROUP], savedBoardId: '12', savedSelectedProjects: [{ key: ' b ' }, { key: 'a' }, { key: '' }],
         firstRunConfigurationGuideVisible: false, firstRunConfigurationSession: { guideStep: 1, status: 'idle', error: '' },
-        teamCatalogReady: true, epicsByStatus: [], resolveTeamName: (id) => `Team ${id}`,
+        teamCatalogReady: true, epicsByStatus: [], resolveTeamName: (id) => `Team ${id}`, entityNames: { parentPlural: 'Epics' },
     };
     if (name in base) return base[name];
     if (/Ref$/.test(name)) return { current: {} };

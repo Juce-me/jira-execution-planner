@@ -768,7 +768,7 @@ test('Departments map Allocation with the existing picker; shared Save preserves
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
     const pane = allocationPane(dialog);
     await expect(pane.locator('.team-selector-label').first()).toHaveText('DELIVERY Allocation');
-    await expect(dialog.getByText('Legacy Components for Missing Information and Lead Times')).toBeVisible();
+    await expect(dialog.locator('.team-selector-label', { hasText: /^Components$/ })).toBeVisible();
     await dialog.screenshot({ path: path.join(shotDir, 'department-allocation-before.png'), animations: 'disabled' });
     await expect(allocationColumn(dialog, 'Product').locator('.team-selector-empty')).toHaveCount(1);
     await expect(allocationColumn(dialog, 'Tech').locator('.team-selector-empty')).toHaveCount(1);

@@ -234,3 +234,96 @@ test('the editor sections are direct children of the editor in the designed orde
     positions.forEach((position, index) => assert.ok(position >= 0, `${order[index]} renders`));
     assert.deepEqual([...positions].sort((a, b) => a - b), positions, 'Department, Teams, Components, Data, Delete in order');
 });
+
+// Task 4 sections: Components, Ad Hoc capacity and Excluded capacity.
+const COMPONENTS_HELPER = (parent) => `Jira Components that scope this Department's ${parent}: Missing Information, Lead Times, and the Legacy Board (Boards tab).`;
+const AD_HOC_HELPER = (parent) => `${parent} whose work is extra or urgent client needs, tracked as its own category inside capacity. Keys from the other era stay listed.`;
+const EXCLUDED_HELPER = (parent) => `${parent} whose work is not counted in a Team's capacity: mandatory quarter activities, operations and management. Keys from the other era stay listed.`;
+
+test('Components, Ad Hoc and Excluded name their purpose with the configured parent name', async () => {
+    for (const parentPlural of ['Epics', 'Initiatives']) {
+        const text = visibleText(await render({ entityNames: { parentPlural } }));
+        assert.ok(text.includes(COMPONENTS_HELPER(parentPlural)), `Components helper for ${parentPlural}`);
+        assert.ok(text.includes(AD_HOC_HELPER(parentPlural)), `Ad Hoc helper for ${parentPlural}`);
+        assert.ok(text.includes(EXCLUDED_HELPER(parentPlural)), `Excluded helper for ${parentPlural}`);
+    }
+    const markup = await render({ entityNames: { parentPlural: 'Initiatives' } });
+    const text = visibleText(markup);
+    assert.ok(text.includes('Components'));
+    assert.ok(text.includes('Ad Hoc capacity'));
+    assert.ok(text.includes('Excluded capacity'));
+    assert.ok(!text.includes('Epics for'), 'the old headings are gone');
+    assert.ok(!text.includes('Legacy Components for Missing Information and Lead Times'));
+    assert.ok(!text.includes('Component is a Jira issue field, usually set on an Epic.'));
+    assert.doesNotMatch(markup, /Search epics by key or summary/);
+});
+
+test('the three pickers use the shared picker classes inside the editor and none of the old ones', async () => {
+    const markup = await render({ entityNames: { parentPlural: 'Initiatives' } });
+    assert.doesNotMatch(markup, /component-chip|component-search|component-selector|selected-components-list|component-name/);
+    assert.match(markup, /<div class="group-projects-subsection" data-first-run-guide-target="components" tabindex="-1">/);
+    assert.equal(count(markup, 'data-first-run-guide-target="components"'), 1);
+    assert.ok(count(markup, 'class="selected-team-chip is-wrapping"') >= 4 + 7 + 5, 'Components, Ad Hoc and Excluded chips all wrap');
+    assert.match(markup, /placeholder="Search Components to add\.\.\."/);
+    assert.equal(count(markup, 'placeholder="Search Initiatives by key or summary..."'), 2);
+    assert.doesNotMatch(markup, /placeholder="Search components\.\.\."/);
+});
+
+test('every Component, Ad Hoc and Excluded value renders as a chip with a remove button', async () => {
+    const { fixture } = await load();
+    const markup = await render();
+    [...fixture.REFERENCE_COMPONENTS, ...fixture.REFERENCE_AD_HOC_KEYS, ...fixture.REFERENCE_EXCLUDED_KEYS].forEach((value) => {
+        assert.ok(markup.includes(`<span class="team-name">${value}</span>`), `${value} chip`);
+        assert.ok(markup.includes(`title="Remove ${value}"`), `${value} remove`);
+    });
+});
+
+test('a 120-character Component keeps its full text in a wrapping chip', async () => {
+    const { fixture } = await load();
+    const long = 'Payments-'.repeat(14).slice(0, 120);
+    const department = fixture.referenceDepartment({ missingInfoComponents: [long] });
+    const markup = await render({
+        activeGroupDraft: department, filteredGroupDrafts: [department], groupDraft: { groups: [department], defaultGroupId: '' },
+    });
+    assert.equal(long.length, 120);
+    assert.ok(markup.includes(`<span class="team-name">${long}</span>`));
+    assert.match(markup, /class="selected-team-chip is-wrapping"><span class="team-name">Payments-/);
+});
+
+test('an empty Components list says what Teams-only scoping means for Missing Information, Lead Times and the Board', async () => {
+    const { fixture } = await load();
+    const department = fixture.referenceDepartment({ missingInfoComponents: [] });
+    const base = { activeGroupDraft: department, filteredGroupDrafts: [department], groupDraft: { groups: [department], defaultGroupId: '' } };
+    const empty = visibleText(await render(base));
+    assert.ok(empty.includes("No Components: Missing Information and Lead Times use Teams only, and the Legacy Board's Component scope is unavailable."));
+    assert.ok(!visibleText(await render()).includes('No Components:'), 'saved Components replace the empty text');
+});
+
+test('Component search results and the no-results text use the shared result classes', async () => {
+    const open = { componentSearchOpen: true, componentSearchQuery: 'pay' };
+    const results = await render({ ...open, filteredComponentSearchResults: [{ id: '1', name: 'Payments' }], componentSearchIndex: 0 });
+    assert.match(results, /class="team-search-result-item active">Payments</);
+    assert.doesNotMatch(results, /component-search-result-item/);
+    const none = await render({ ...open, filteredComponentSearchResults: [] });
+    assert.match(none, /class="team-search-result-item is-empty">No Components found</);
+    assert.match(await render({ ...open, componentSearchLoading: true }), /class="team-search-result-item is-empty">Searching\.\.\.</);
+});
+
+test('Ad Hoc and Excluded no-results text names the configured parent', async () => {
+    const adHoc = await render({
+        entityNames: { parentPlural: 'Initiatives' }, adHocEpicSearchOpen: true, adHocEpicSearchQuery: 'zz', filteredAdHocEpicSearchResults: [],
+    });
+    assert.match(adHoc, /class="team-search-result-item is-empty">No Initiatives found</);
+    const excluded = await render({
+        excludedEpicSearchOpen: true, excludedEpicSearchQuery: 'zz', filteredExcludedEpicSearchResults: [],
+    });
+    assert.match(excluded, /class="team-search-result-item is-empty">No Epics found</);
+});
+
+test('the Components, Ad Hoc and Excluded sections are direct children in the designed order', async () => {
+    const markup = await render();
+    const order = ['>Teams 8 of 12<', '>DELIVERY Allocation<', '>Components<', '>Ad Hoc capacity<', '>Excluded capacity<', '>Data<', '>Danger zone<'];
+    const positions = order.map((needle) => markup.indexOf(needle));
+    positions.forEach((position, index) => assert.ok(position >= 0, `${order[index]} renders`));
+    assert.deepEqual([...positions].sort((a, b) => a - b), positions);
+});

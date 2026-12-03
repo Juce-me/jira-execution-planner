@@ -535,7 +535,7 @@ async function editEveryDepartmentFieldAndSave(page, calls, stateName) {
     await removeComponent.click();
     await removeExclusion.click();
     await removeTeam.click();
-    await expect(dialog.locator('.selected-team-chip')).toHaveCount(0);
+    await expect(dialog.locator('.team-selector .selected-team-chip')).toHaveCount(0);
     await expect(save).toBeEnabled();
 
     await save.click();

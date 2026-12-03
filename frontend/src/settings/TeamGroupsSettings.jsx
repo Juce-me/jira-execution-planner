@@ -2,7 +2,6 @@ import * as React from 'react';
 import AllocationTypeSelector from './AllocationTypeSelector.jsx';
 import GroupEpicSelector from './GroupEpicSelector.jsx';
 import { groupHasScope } from './groupConfigUtils.js';
-import { workEntityNames } from '../eng/engWorkModel.js';
 
 const MAX_GROUP_TEAMS = 12;
 
@@ -53,7 +52,7 @@ export default function TeamGroupsSettings(props) {
         BACKEND_URL,
         savedWorkConfigurations,
         setGroupDraft,
-        workModel,
+        entityNames,
         groupManageTab,
         showGroupListMobile,
         setShowGroupListMobile,
@@ -145,8 +144,8 @@ export default function TeamGroupsSettings(props) {
         removeGroupDraft,
         firstRunConfigurationActive,
     } = props;
-    // The new model's Excluded/Ad Hoc keys are Initiative keys (the grouping parent); Legacy keeps Epics.
-    const parentPlural = workEntityNames(workModel).parentPlural;
+    // The configured parent type name: the new model's Components, Excluded and Ad Hoc lists speak of Initiatives, Legacy of Epics.
+    const parentPlural = entityNames.parentPlural;
 
     const hasDuplicableGroup = (groupDraft?.groups || []).some(group => String(group?.id || '').trim());
     const nameFocusValueRef = React.useRef(new Map());
@@ -526,14 +525,16 @@ export default function TeamGroupsSettings(props) {
                                                     )}
                                                 </div>
                                                 <AllocationTypeSelector key={activeGroupDraft.id} backendUrl={BACKEND_URL} group={activeGroupDraft} savedWorkConfigurations={savedWorkConfigurations} setGroupDraft={setGroupDraft} />
-                                                <div className="component-selector" data-first-run-guide-target="components" tabIndex={-1}>
-                                                    <label className="component-selector-label">Legacy Components for Missing Information and Lead Times</label>
-                                                    <div className="group-modal-meta">Component is a Jira issue field, usually set on an Epic.</div>
-                                                    {(activeGroupDraft?.missingInfoComponents || []).length > 0 && (
-                                                        <div className="selected-components-list">
+                                                <div className="group-projects-subsection" data-first-run-guide-target="components" tabIndex={-1}>
+                                                    <div className="team-selector-label">Components</div>
+                                                    <div className="group-field-helper">
+                                                        Jira Components that scope this Department's {parentPlural}: Missing Information, Lead Times, and the Legacy Board (Boards tab).
+                                                    </div>
+                                                    {(activeGroupDraft?.missingInfoComponents || []).length > 0 ? (
+                                                        <div className="selected-teams-list">
                                                             {activeGroupDraft.missingInfoComponents.map(comp => (
-                                                                <div key={comp} className="component-chip">
-                                                                    <span className="component-name">{comp}</span>
+                                                                <div key={comp} className="selected-team-chip is-wrapping">
+                                                                    <span className="team-name">{comp}</span>
                                                                     <button
                                                                         className="remove-btn"
                                                                         onClick={() => removeGroupMissingInfoComponent(activeGroupDraft.id, comp)}
@@ -543,12 +544,16 @@ export default function TeamGroupsSettings(props) {
                                                                 </div>
                                                             ))}
                                                         </div>
+                                                    ) : (
+                                                        <div className="team-selector-empty">
+                                                            No Components: Missing Information and Lead Times use Teams only, and the Legacy Board's Component scope is unavailable.
+                                                        </div>
                                                     )}
-                                                    <div className="component-search-wrapper">
+                                                    <div className="team-search-wrapper">
                                                         <input
                                                             type="text"
-                                                            className="component-search-input"
-                                                            placeholder="Search components..."
+                                                            className="team-search-input"
+                                                            placeholder="Search Components to add..."
                                                             value={componentSearchQuery}
                                                             onChange={(e) => {
                                                                 setComponentSearchQuery(e.target.value);
@@ -559,15 +564,15 @@ export default function TeamGroupsSettings(props) {
                                                             onKeyDown={handleComponentSearchKeyDown}
                                                         />
                                                         {componentSearchOpen && componentSearchQuery.trim() && (
-                                                            <div className="component-search-results">
+                                                            <div className="team-search-results">
                                                                 {componentSearchLoading ? (
-                                                                    <div className="component-search-result-item is-empty">Searching...</div>
+                                                                    <div className="team-search-result-item is-empty">Searching...</div>
                                                                 ) : filteredComponentSearchResults.length === 0 ? (
-                                                                    <div className="component-search-result-item is-empty">No components found</div>
+                                                                    <div className="team-search-result-item is-empty">No Components found</div>
                                                                 ) : filteredComponentSearchResults.map((comp, index) => (
                                                                     <div
                                                                         key={comp.id || comp.name}
-                                                                        className={`component-search-result-item ${index === componentSearchIndex ? 'active' : ''}`}
+                                                                        className={`team-search-result-item ${index === componentSearchIndex ? 'active' : ''}`}
                                                                         onMouseDown={(e) => {
                                                                             e.preventDefault();
                                                                             addGroupMissingInfoComponent(activeGroupDraft.id, comp.name);
@@ -581,24 +586,10 @@ export default function TeamGroupsSettings(props) {
                                                     </div>
                                                 </div>
                                                 <GroupEpicSelector
-                                                    label={`${parentPlural} for excluded capacity`}
-                                                    selectedEpics={activeGroupDraft?.excludedCapacityEpics || []}
-                                                    searchQuery={excludedEpicSearchQuery}
-                                                    onSearchChange={handleExcludedEpicSearchChange}
-                                                    onSearchFocus={handleExcludedEpicSearchFocus}
-                                                    onSearchBlur={handleExcludedEpicSearchBlur}
-                                                    onSearchKeyDown={handleExcludedEpicSearchKeyDown}
-                                                    searchInputRef={excludedEpicSearchInputRef}
-                                                    searchOpen={excludedEpicSearchOpen}
-                                                    searchLoading={excludedEpicSearchLoading}
-                                                    searchResults={filteredExcludedEpicSearchResults}
-                                                    searchIndex={excludedEpicSearchIndex}
-                                                    onAddEpic={(epicKey) => addGroupExcludedCapacityEpic(activeGroupDraft.id, epicKey)}
-                                                    onRemoveEpic={(epicKey) => removeGroupExcludedCapacityEpic(activeGroupDraft.id, epicKey)}
-                                                    chipLastRef={excludedEpicChipLastRef}
-                                                />
-                                                <GroupEpicSelector
-                                                    label={`${parentPlural} for Ad Hoc capacity`}
+                                                    label="Ad Hoc capacity"
+                                                    helper={`${parentPlural} whose work is extra or urgent client needs, tracked as its own category inside capacity. Keys from the other era stay listed.`}
+                                                    placeholder={`Search ${parentPlural} by key or summary...`}
+                                                    noResultsText={`No ${parentPlural} found`}
                                                     selectedEpics={activeGroupDraft?.adHocCapacityEpics || []}
                                                     searchQuery={adHocEpicSearchQuery}
                                                     onSearchChange={handleAdHocEpicSearchChange}
@@ -613,6 +604,26 @@ export default function TeamGroupsSettings(props) {
                                                     onAddEpic={(epicKey) => addGroupAdHocCapacityEpic(activeGroupDraft.id, epicKey)}
                                                     onRemoveEpic={(epicKey) => removeGroupAdHocCapacityEpic(activeGroupDraft.id, epicKey)}
                                                     chipLastRef={adHocEpicChipLastRef}
+                                                />
+                                                <GroupEpicSelector
+                                                    label="Excluded capacity"
+                                                    helper={`${parentPlural} whose work is not counted in a Team's capacity: mandatory quarter activities, operations and management. Keys from the other era stay listed.`}
+                                                    placeholder={`Search ${parentPlural} by key or summary...`}
+                                                    noResultsText={`No ${parentPlural} found`}
+                                                    selectedEpics={activeGroupDraft?.excludedCapacityEpics || []}
+                                                    searchQuery={excludedEpicSearchQuery}
+                                                    onSearchChange={handleExcludedEpicSearchChange}
+                                                    onSearchFocus={handleExcludedEpicSearchFocus}
+                                                    onSearchBlur={handleExcludedEpicSearchBlur}
+                                                    onSearchKeyDown={handleExcludedEpicSearchKeyDown}
+                                                    searchInputRef={excludedEpicSearchInputRef}
+                                                    searchOpen={excludedEpicSearchOpen}
+                                                    searchLoading={excludedEpicSearchLoading}
+                                                    searchResults={filteredExcludedEpicSearchResults}
+                                                    searchIndex={excludedEpicSearchIndex}
+                                                    onAddEpic={(epicKey) => addGroupExcludedCapacityEpic(activeGroupDraft.id, epicKey)}
+                                                    onRemoveEpic={(epicKey) => removeGroupExcludedCapacityEpic(activeGroupDraft.id, epicKey)}
+                                                    chipLastRef={excludedEpicChipLastRef}
                                                 />
                                                 <div className="group-projects-subsection">
                                                     <div className="team-selector-label">Data</div>

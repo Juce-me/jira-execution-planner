@@ -792,7 +792,7 @@ malformedImportedColumnShapes.forEach(([label, columnShape]) => {
         await page.getByRole('button', { name: 'Manage team groups' }).click();
         const dialog = page.getByRole('dialog').first();
 
-            await dialog.getByRole('button', { name: 'Import JSON' }).click();
+        await dialog.getByRole('button', { name: 'Import JSON' }).click();
         const malformed = JSON.stringify({
             groups: [{ id: 'x', name: 'Imported group', board: { columns: [columnShape] } }],
         });

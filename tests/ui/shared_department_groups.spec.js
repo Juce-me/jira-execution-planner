@@ -541,11 +541,11 @@ async function finishFirstRunConfigurationGuideWithTeamRepair(page) {
     await expect(guide).toContainText('Choose Jira Components');
     const continueWithoutComponents = guide.getByRole('button', { name: 'Continue without components', exact: true });
     if (await continueWithoutComponents.count()) {
-        await dialog.getByPlaceholder('Search components...').fill('backend');
-        const result = dialog.locator('.component-search-result-item', { hasText: 'Backend' });
+        await dialog.getByPlaceholder('Search Components to add...').fill('backend');
+        const result = dialog.locator('.team-search-result-item', { hasText: 'Backend' });
         await expect(result).toBeVisible();
         await result.click();
-        await expect(dialog.locator('.component-chip', { hasText: 'Backend' })).toBeVisible();
+        await expect(dialog.locator('.selected-team-chip', { hasText: 'Backend' })).toBeVisible();
     }
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -1364,8 +1364,8 @@ test('first-run Add Department keeps the guide and canonical name keyboard-safe 
     await page.keyboard.press('Enter');
     await guide.getByRole('button', { name: 'Continue without teams', exact: true }).click();
     await expectGuideTargetGeometry(settingsDialog.locator('[data-first-run-guide-target="components"]'), guide);
-    await settingsDialog.getByPlaceholder('Search components...').fill('backend');
-    await settingsDialog.locator('.component-search-result-item', { hasText: 'Backend' }).click();
+    await settingsDialog.getByPlaceholder('Search Components to add...').fill('backend');
+    await settingsDialog.locator('.team-search-result-item', { hasText: 'Backend' }).click();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     const favoriteStatus = settingsDialog.locator('[data-first-run-guide-target="favorite"]');
     await expect(favoriteStatus).toHaveCount(1);
@@ -1485,8 +1485,8 @@ test('first-run no-groups configuration recovers from validation, saves a team g
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(settingsDialog.getByPlaceholder('Search teams to add...')).toBeVisible();
     await guide.getByRole('button', { name: 'Continue without teams', exact: true }).click();
-    await settingsDialog.getByPlaceholder('Search components...').fill('backend');
-    await settingsDialog.locator('.component-search-result-item', { hasText: 'Backend' }).click();
+    await settingsDialog.getByPlaceholder('Search Components to add...').fill('backend');
+    await settingsDialog.locator('.team-search-result-item', { hasText: 'Backend' }).click();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await guide.getByRole('button', { name: 'Done', exact: true }).click();
@@ -1635,8 +1635,8 @@ test('first-run configuration blocks Save until Done and Cancel restores exact p
     await settingsDialog.locator('.first-run-configuration-guide').getByRole('button', { name: 'Continue', exact: true }).click();
     const guide = settingsDialog.locator('.first-run-configuration-guide');
     await guide.getByRole('button', { name: 'Continue without teams', exact: true }).click();
-    await settingsDialog.getByPlaceholder('Search components...').fill('backend');
-    await settingsDialog.locator('.component-search-result-item', { hasText: 'Backend' }).click();
+    await settingsDialog.getByPlaceholder('Search Components to add...').fill('backend');
+    await settingsDialog.locator('.team-search-result-item', { hasText: 'Backend' }).click();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await guide.getByRole('button', { name: 'Done', exact: true }).click();
@@ -1677,10 +1677,10 @@ test('component-only first-run saves without Team membership', async ({ page }) 
     const guide = settingsDialog.locator('.first-run-configuration-guide');
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     expect(calls.filter(call => call.pathname === '/api/teams')).toHaveLength(0);
-    await settingsDialog.locator('.selected-team-chip button.remove-btn').click();
-    await expect(settingsDialog.locator('.selected-team-chip')).toHaveCount(0);
+    await settingsDialog.locator('.team-selector .selected-team-chip button.remove-btn').click();
+    await expect(settingsDialog.locator('.team-selector .selected-team-chip')).toHaveCount(0);
     await guide.getByRole('button', { name: 'Continue without teams', exact: true }).click();
-    await expect(settingsDialog.locator('.component-chip', { hasText: 'Backend' })).toBeVisible();
+    await expect(settingsDialog.locator('.selected-team-chip', { hasText: 'Backend' })).toBeVisible();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await guide.getByRole('button', { name: 'Done', exact: true }).click();
@@ -1710,8 +1710,8 @@ test('first-run preference pending recovery survives Done and retries only the p
     const guide = settingsDialog.locator('.first-run-configuration-guide');
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await guide.getByRole('button', { name: 'Continue without teams', exact: true }).click();
-    await settingsDialog.getByPlaceholder('Search components...').fill('backend');
-    await settingsDialog.locator('.component-search-result-item', { hasText: 'Backend' }).click();
+    await settingsDialog.getByPlaceholder('Search Components to add...').fill('backend');
+    await settingsDialog.locator('.team-search-result-item', { hasText: 'Backend' }).click();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await guide.getByRole('button', { name: 'Done', exact: true }).click();
@@ -3038,15 +3038,15 @@ test('department group editor saves an added Ad Hoc capacity epic while preservi
     const dialog = page.locator('.group-modal');
     await expect(dialog.getByRole('tab', { name: 'Department setup' })).toHaveAttribute('aria-selected', 'true');
 
-    const adHocSelector = dialog.locator('.component-selector', {
-        has: page.getByText('Epics for Ad Hoc capacity', { exact: true }),
+    const adHocSelector = dialog.locator('fieldset.group-editor > .group-projects-subsection', {
+        has: page.getByText('Ad Hoc capacity', { exact: true }),
     });
-    await adHocSelector.locator('.component-search-input').fill('adhoc');
-    const adHocResult = adHocSelector.locator('.component-search-result-item', { hasText: 'PROD-ADHOC' });
+    await adHocSelector.locator('.team-search-input').fill('adhoc');
+    const adHocResult = adHocSelector.locator('.team-search-result-item', { hasText: 'PROD-ADHOC' });
     await expect(adHocResult).toBeVisible();
     await adHocResult.click();
 
-    await expect(adHocSelector.locator('.component-name', { hasText: 'PROD-ADHOC' })).toBeVisible();
+    await expect(adHocSelector.locator('.team-name', { hasText: 'PROD-ADHOC' })).toBeVisible();
 
     const saveButton = dialog.getByRole('button', { name: 'Save' });
     await expect(saveButton).toBeEnabled();
@@ -3077,15 +3077,15 @@ test('department group editor blocks save when an epic is both excluded and Ad H
     const dialog = page.locator('.group-modal');
     await expect(dialog.getByRole('tab', { name: 'Department setup' })).toHaveAttribute('aria-selected', 'true');
 
-    const adHocSelector = dialog.locator('.component-selector', {
-        has: page.getByText('Epics for Ad Hoc capacity', { exact: true }),
+    const adHocSelector = dialog.locator('fieldset.group-editor > .group-projects-subsection', {
+        has: page.getByText('Ad Hoc capacity', { exact: true }),
     });
-    await adHocSelector.locator('.component-search-input').fill('prod-excluded');
-    const adHocResult = adHocSelector.locator('.component-search-result-item', { hasText: 'PROD-EXCLUDED' });
+    await adHocSelector.locator('.team-search-input').fill('prod-excluded');
+    const adHocResult = adHocSelector.locator('.team-search-result-item', { hasText: 'PROD-EXCLUDED' });
     await expect(adHocResult).toBeVisible();
     await adHocResult.click();
 
-    await expect(adHocSelector.locator('.component-name', { hasText: 'PROD-EXCLUDED' })).toBeVisible();
+    await expect(adHocSelector.locator('.team-name', { hasText: 'PROD-EXCLUDED' })).toBeVisible();
 
     const validation = dialog.locator('.group-modal-validation');
     await expect(validation).toContainText('cannot be both excluded capacity and Ad Hoc');

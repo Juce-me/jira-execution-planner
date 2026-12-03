@@ -3301,7 +3301,7 @@ test('selector scheduling: revoked configuration blocks and repaired configurati
     let dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
     await dialog.getByRole('tab', { name: 'Department setup', exact: true }).click();
-    await dialog.locator('.component-chip', { hasText: 'Platform' }).getByRole('button').click();
+    await dialog.locator('.selected-team-chip', { hasText: 'Platform' }).getByRole('button').click();
     await dialog.getByRole('button', { name: /^Save$/ }).click();
 
     await expect(page.getByRole('status', { name: 'Board scope status', exact: true })).toContainText(
@@ -3312,9 +3312,9 @@ test('selector scheduling: revoked configuration blocks and repaired configurati
 
     await page.getByRole('button', { name: 'Add Components', exact: true }).click();
     dialog = page.getByRole('dialog').first();
-    const search = dialog.getByPlaceholder('Search components...');
+    const search = dialog.getByPlaceholder('Search Components to add...');
     await search.fill('Platform');
-    await dialog.locator('.component-search-result-item', { hasText: 'Platform' }).click();
+    await dialog.locator('.team-search-result-item', { hasText: 'Platform' }).click();
     await dialog.getByRole('button', { name: /^Save$/ }).click();
 
     await expect.poll(() => requests.filter(path => path.includes('scope=component')).length).toBe(2);

@@ -90,6 +90,7 @@ export function referenceDepartmentEditorProps(overrides = {}) {
         savedWorkConfigurations: referenceSavedWorkConfigurations(),
         setGroupDraft: noop,
         workModel: 'legacy',
+        entityNames: { parent: 'Epic', parentPlural: 'Epics' },
         groupManageTab: 'teams',
         showGroupListMobile: false,
         setShowGroupListMobile: noop,

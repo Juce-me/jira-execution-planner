@@ -1,6 +1,6 @@
 # Department Editor Layout and Copy Clarity Implementation Plan
 
-> **Status:** Not started. Plan 1 of 4 for the Department settings and capacity rules design; it covers piece 1a only. Execution branch: `improvement/department-settings-clarity`.
+> **Status:** In execution (`EXEC`). Tasks 0 to 7 are done on `improvement/department-settings-clarity`; Task 8 (header gear label) and Task 9 (final verification and the rename to `DONE-`) are pending. Commits: Task 0 `526c3b58`, `8d012404`; Task 1 `4645ce1e`, `3f873953`, `456139ac`; Task 2 `e1e96bcc`; Task 3 `7c6b19d0`; Task 4 `84e1782c`; Task 5 `50216351`, `fa7cff33`; Task 6 `06b5e79c`; plan record `8ddcfdbe`; Task 7 is the documentation commit that follows them. Plan 1 of 4 for the Department settings and capacity rules design; it covers piece 1a only.
 >
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -235,10 +235,17 @@ Separate so it can be dropped without touching the editor.
 
 ## Outcome
 
-Pending. Execution log:
+Interim, Tasks 0 to 7; the final Outcome is written by Task 9. Execution log and rulings so far:
 
-- Task 0 gate: operator approved the mockup on 2026-12-03 with the Delete Department sentence kept at its full design wording (archiving clause included). Pinned baseline `BASELINE_PANE_SCROLL_HEIGHT` is 1099 px at both 1440x900 and 1280x720 (the modal is 980 px wide at both). Approved copy is the mockup's one-line purpose sentences for Components and DELIVERY Allocation; Task 3 must keep every purpose sentence to one line (with the full Delete sentence the mockup is 1074 px, 25 px under baseline, measured with fallback fonts). Task 0 commits `526c3b58` and the Delete-sentence follow-up.
+- Task 0 gate: operator approved the mockup on 2026-12-03 with the Delete Department sentence kept at its full design wording (archiving clause included). Pinned baseline `BASELINE_PANE_SCROLL_HEIGHT` is 1099 px at both 1440x900 and 1280x720 (the modal is 980 px wide at both). Approved copy is the mockup's one-line purpose sentences for Components and DELIVERY Allocation (shortened from the design wording); every purpose sentence stays on one line.
+- Wording (Task 1 and follow-ups): the duplicate fallback name is `<source name> Copy` (`Department Copy` when the source has no name; `useTeamGroupSettings.js`), not the `Department copy` the table above says. The remaining Boards-tab, first-run chooser and left-pane Department labels strings were renamed in `3f873953` and `456139ac`.
+- Strings that kept the old wording on purpose: the header gear `Manage team groups` (Task 8); Admin `PerformanceSettings.jsx` filter label `Group`; the thrown `Groups config error {status}` message in `useTeamGroupSettings.js`; the Teams search placeholder `Search teams to add...` (lowercase `teams`).
+- Styles: the visibility-row override is scoped to `fieldset.group-editor .group-visible-control` (the shared 44px minimum stays for every other consumer); the wrapping chip modifier `is-wrapping` and the editor-scoped divider are registered in `docs/design-system.md`.
+- Allocation: the section sits after Components. `AllocationTypeSelector` takes `promoted` and `bundleLoading`; the render site decides visibility with `promoted === true || allocationTypes.length > 0`, and `dashboard.jsx` passes `workBootstrap.promoted || workConfig.promoted` and a `bundleLoading` derived from `workConfig.active`, a missing baseline and an idle or loading state.
+- `GroupEpicSelector` gained `helper`, `emptyText`, `placeholder` and `noResultsText` props (`noResultsText` is the no-result sentence with the configured parent noun); Components renders inline on the same shared classes rather than through `GroupEpicSelector`.
+- Tab strip: the Department labels reason `Save a Department first` is a sibling `group-modal-meta` span of the tablist, referenced by `aria-describedby`, with no `title`.
+- Task 7 documentation: `AGENTS.md` section 11 learnings rewritten (multi-value pickers keep an always-visible search; the Department name learning dropped its drawer/mobile clause), README, eng-workflows, onboarding, personal-group-star and architecture sub-tab names, design-system rows, ontology entry, analytics no-event row, and the design doc records that 1a is implemented and 1b remains.
 
 ## Current Accuracy
 
-Pending.
+Interim: accurate for Tasks 0 to 7. Tasks 8 and 9 are not done, so this plan stays `EXEC-` until Task 9 renames it.

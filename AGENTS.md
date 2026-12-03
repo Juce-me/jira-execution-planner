@@ -251,7 +251,7 @@ When the user corrects your approach, append a one-line rule here before ending 
 - Skip Scenario-specific backend, frontend unit and Chromium tests for local development and publication verification when the change cannot affect Scenario behavior or a shared contract Scenario consumes. Use scoped test selection, retain coverage of affected shared contracts, and record the exclusion with the verification results.
 - Keep auth-mode changes and OAuth entry screens isolated from `frontend/src/dashboard.jsx` unless the user explicitly approves dashboard auth UI.
 - Keep progress updates compact: state the action directly instead of explaining routine tool choices.
-- In settings UIs, when a value is already selected or the option set is small, default to a compact selected-state control and reveal search only on explicit change; do not leave persistent search inputs visible by default.
+- In settings UIs, every multi-value picker (Department Teams, Components, Ad Hoc, Excluded, DELIVERY Allocation) keeps its search input always visible with no reveal control, no `autoFocus` and chips wrapping inside the editor; when a cap is reached a sentence replaces the input (operator decision 2026-12-03).
 - In EPM settings project lists, sort only by table data columns; keep Home as a subtle icon beside the project name, never as a sort option or primary row action.
 - Load saved EPM config with the initial user config bootstrap; never make the EPM board depend on opening Settings to populate saved scope/projects.
 - For any scoped view, show the active scope value in that same view; do not treat request parameters or hidden React state as a substitute for visible controls.
@@ -298,9 +298,9 @@ When the user corrects your approach, append a one-line rule here before ending 
 - Treat Python dependency/runtime warnings before the Flask startup banner as failed server verification unless the warning is intentionally documented as benign.
 - In settings, the config modal footer Save must persist all dirty editable sections together; keep each endpoint payload scoped to its own section instead of mixing department, admin, preference, or EPM fields.
 - For cross-layer access or configuration changes, verify the backend response contract and the frontend render/edit/save gates together; do not treat backend route tests as enough when UI permissions control the user journey.
-- Pre-DB OAuth treats every signed-in Atlassian user as a local tool admin; when environment JSON exists, settings should default to Team Groups/EPM workflows instead of setup tabs.
+- Pre-DB OAuth treats every signed-in Atlassian user as a local tool admin; when environment JSON exists, settings should default to Department/EPM workflows instead of setup tabs.
 - Settings edit permission must fail closed until `/api/config` explicitly returns `userCanEditSettings: true`; never treat a missing flag or loading state as admin-editable.
-- Team Groups saves must allow empty `teamIds`; group-level components, labels, and exclusions must save even when team discovery returns no teams.
+- Department setup saves must allow empty `teamIds`; group-level components, labels, and exclusions must save even when team discovery returns no teams.
 - Dashboard config save endpoints must reject implicit empty overwrites of existing selected projects or groups; clearing shared JSON state needs an explicit action.
 - DB/OAuth EPM must not require Jira/Home Basic credential environment variables; Home reads use the user's DB OAuth grant (`public-read-v1`) with no API-token fallback; the app stores no personal Atlassian API token.
 - DB/OAuth EPM routes use user OAuth for Jira REST; Home metadata uses the same user's DB OAuth grant through the strict `public-read-v1` client. In both paths, worker-thread rollups carry captured auth context plus dashboard-derived config, Jira field IDs and base JQL.
@@ -309,7 +309,7 @@ When the user corrects your approach, append a one-line rule here before ending 
 - In DB/OAuth mode, hide the EPM tab until the current user's private Enable EPM view checkbox is saved, the provider has confirmed the Home read scopes and Home confirms scoped access. Keep Settings reachable when hidden and the EPM settings gear accessible when visible; group-based enablement is deferred.
 - At the start of auth/DB/Home/EPM plan work, scan `docs/plans/GATE-*.md`; update a gate's `Checked on` and `Last result` only when the result changed or its `Next review` has passed (section 10 override); never mark a gate passed without its documented `PASS` output.
 - Keep personal group-star persistence separate from tour-completion state; first-run create/duplicate automatically marks the new draft as the pending favorite and visible group, but must save shared group configuration first, persist the choice in the authenticated user's private group preferences, continue directly without a picker round trip, and never mutate or present shared `defaultGroupId` as the user's favorite.
-- In Department Settings, keep the Department name editable only in the left group list; do not duplicate the name input in the right editor, and open the Groups drawer for compact/mobile name editing.
+- In Department Settings, keep the Department name editable only in the left Department list; do not duplicate the name input in the right editor.
 - When the user asks for a visual HTML example, provide a standalone HTML artifact directly; do not require a localhost URL.
 - For OAuth Jira worker-thread fixes, verify a no-request-context test that reaches the real Jira auth wrapper; route mocks alone are not sufficient.
 - Name active auth/DB/Home migration docs with `EXEC-*`, executed docs with `DONE-*`, support/reference/setup docs with `SUPPORT-*`, and deferred scope with `FUTURE-*`; keep expectations in `docs/plans/README.md`.

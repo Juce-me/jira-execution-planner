@@ -159,7 +159,7 @@ state scoped to the selected sprint, team group, view, and EPM project scope.
   auth scope.
 - Treat Home/Townsquare-backed and Jira-project-backed EPM surfaces as
   read-oriented for normal users.
-- Keep settings Team Groups/Group Labels and ENG/EPM view preferences separate
+- Keep settings Department setup/Department labels and ENG/EPM view preferences separate
   from admin-only shared configuration saves.
 
 ## Change Guardrails

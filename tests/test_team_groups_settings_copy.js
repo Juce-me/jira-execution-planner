@@ -191,6 +191,29 @@ test('the empty Teams text names Components, and Allocation values only where th
         'saved Allocation values keep the section, and its sentence, in view');
 });
 
+test('the DELIVERY Allocation section renders for a promoted workspace or when the Department holds values', async () => {
+    const { fixture } = await load();
+    const props = (department, extra) => ({
+        activeGroupDraft: department, filteredGroupDrafts: [department], groupDraft: { groups: [department], defaultGroupId: '' }, ...extra,
+    });
+    const empty = fixture.referenceDepartment({ allocationTypes: [] });
+    const none = await render(props(empty, { promoted: false }));
+    assert.ok(!none.includes('data-allocation-types'), 'unpromoted with no values renders no Allocation section');
+    assert.ok(!visibleText(none).includes('DELIVERY Allocation'));
+    const stored = fixture.referenceDepartment({ allocationTypes: [{ value: 'Operations', type: 'tech' }] });
+    const kept = await render(props(stored, { promoted: false }));
+    assert.ok(kept.includes('data-allocation-types'), 'unpromoted with a stored value keeps the section');
+    assert.match(kept, /Remove tech value Operations/);
+    const promoted = await render(props(empty, { promoted: true }));
+    assert.ok(promoted.includes('data-allocation-types'));
+    assert.match(promoted, /<input[^>]*aria-label="Search Allocation values"/);
+    const noSource = await render(props(empty, { promoted: true, savedWorkConfigurations: null }));
+    assert.ok(visibleText(noSource).includes('Ask an administrator to save the DELIVERY Allocation field'));
+    const loading = await render(props(stored, { promoted: true, savedWorkConfigurations: null, bundleLoading: true }));
+    assert.ok(!visibleText(loading).includes('Ask an administrator'), 'the administrator sentence is held back while the bundle loads');
+    assert.match(loading, /Remove tech value Operations/);
+});
+
 test('a Department with no Teams but Components keeps the heart enabled and the scope-aware empty text', async () => {
     const { fixture } = await load();
     const components = fixture.referenceDepartment({ teamIds: [], allocationTypes: [] });
@@ -322,7 +345,7 @@ test('Ad Hoc and Excluded no-results text names the configured parent', async ()
 
 test('the Components, Ad Hoc and Excluded sections are direct children in the designed order', async () => {
     const markup = await render();
-    const order = ['>Teams 8 of 12<', '>DELIVERY Allocation<', '>Components<', '>Ad Hoc capacity<', '>Excluded capacity<', '>Data<', '>Danger zone<'];
+    const order = ['>Teams 8 of 12<', '>Components<', '>DELIVERY Allocation<', '>Ad Hoc capacity<', '>Excluded capacity<', '>Data<', '>Danger zone<'];
     const positions = order.map((needle) => markup.indexOf(needle));
     positions.forEach((position, index) => assert.ok(position >= 0, `${order[index]} renders`));
     assert.deepEqual([...positions].sort((a, b) => a - b), positions);

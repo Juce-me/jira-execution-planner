@@ -82,9 +82,9 @@ async function render(overrides) {
     return { markup, stubs: globalThis.__stubProps };
 }
 
-test('the container takes the 125 explicit props the interface checker verifies', () => {
-    assert.equal(PROP_NAMES.length, 125);
-    assert.equal(new Set(PROP_NAMES).size, 125);
+test('the container takes the 126 explicit props the interface checker verifies', () => {
+    assert.equal(PROP_NAMES.length, 126);
+    assert.equal(new Set(PROP_NAMES).size, 126);
     assert.deepEqual([...PROP_NAMES].sort(), PROP_NAMES, 'props are alphabetical like the other containers');
     assert.ok(!/use(State|Effect|Ref|Memo|Callback)\(/.test(source), 'the container must stay stateless');
 });
@@ -109,7 +109,7 @@ test('only the active panel mounts, and the Department setup panel forwards its 
     const callSource = source.slice(source.indexOf('<TeamGroupsSettings'), source.indexOf('/>', source.indexOf('<TeamGroupsSettings')));
     const expected = callSource.split('\n').map((line) => line.trim().replace(/,$/, '')).filter((line) => /^[A-Za-z_$][\w$]*$/.test(line)).sort();
     assert.deepEqual(forwarded, expected);
-    assert.equal(forwarded.length, 94);
+    assert.equal(forwarded.length, 95);
     assert.equal(teams.stubs.TeamGroupsSettings.groupManageTab, 'teams');
     assert.equal(teams.stubs.FirstRunGroupConfigurationGuide, undefined, 'the guide stays hidden outside first-run');
 });

@@ -139,15 +139,13 @@ test.describe('Department editor fit', () => {
         }
     });
 
-    // Components, Ad Hoc, Excluded (Task 4) and Allocation (Task 5) still render today's markup, so the whole
-    // pane is taller than the baseline until Task 5 lands; test.fail keeps the numbers in the run and turns red
-    // the moment the pane fits, which is the signal to delete the annotation.
     test('whole-pane scroll height is no taller than the recorded baseline', async ({ context }) => {
-        test.fail(true, 'Allocation (Task 5) and the capacity pickers (Task 4) are not regrouped yet');
         for (const viewport of VIEWPORTS) {
             const page = await context.newPage();
             await openHarness(page, viewport);
             const metrics = await paneMetrics(page);
+            // eslint-disable-next-line no-console
+            console.log(`whole pane ${viewport.width}x${viewport.height}: scrollHeight=${metrics.scrollHeight} (baseline ${fixture.BASELINE_PANE_SCROLL_HEIGHT[viewport.width]})`);
             expect(metrics.scrollHeight).toBeLessThanOrEqual(fixture.BASELINE_PANE_SCROLL_HEIGHT[viewport.width]);
             await page.close();
         }
@@ -408,8 +406,9 @@ test.describe('Department editor sections', () => {
                 if (sentence.inDanger) expect(sentence.lines, sentence.text).toBeLessThanOrEqual(2);
             });
             const wrapped = sentences.filter((sentence) => !sentence.inDanger && sentence.lines > 1).map((sentence) => sentence.text);
-            // Allocation's helper is Task 5's; every other Department, Teams, Components, Ad Hoc, Excluded and Data sentence must be single-line.
-            expect(wrapped.filter((text) => !text.startsWith('Selected Initiative Allocation')), 'wrapped sentences').toEqual([]);
+            // Every Department, Teams, Components, Ad Hoc, Excluded and Data sentence must be single-line; the saved-field
+            // Allocation sentence is asserted by its own interim test.fail case in the Allocation describe block.
+            expect(wrapped.filter((text) => !text.startsWith('Initiative Allocation values that define')), 'wrapped sentences').toEqual([]);
             const metrics = await paneMetrics(page);
             expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
             await page.close();
@@ -707,5 +706,153 @@ test.describe('Department editor Components, Ad Hoc and Excluded sections', () =
             expect(geometry.overlapsHeart).toBe(false);
             await page.close();
         }
+    });
+});
+
+// Task 5 section: DELIVERY Allocation.
+const ALLOCATION_SOURCE_SENTENCE = "Initiative Allocation values that define this Department's DELIVERY Board, each classified Product or Tech. Blank or unmapped values are No Allocation.";
+const ALLOCATION_ADMIN_SENTENCE = 'Ask an administrator to save the DELIVERY Allocation field in Project config → Field mapping to list its values.';
+
+function allocationEditorProps(department, extra = {}) {
+    const groups = [department, ...fixture.referenceDepartments().slice(1)];
+    return { activeGroupDraft: department, filteredGroupDrafts: groups, groupDraft: { groups, defaultGroupId: '' }, ...extra };
+}
+
+async function allocationGeometry(page) {
+    return page.locator('fieldset.group-editor > [data-allocation-types]').evaluate((section) => {
+        const editor = section.closest('.group-editor').getBoundingClientRect();
+        const box = (node) => node.getBoundingClientRect();
+        const lines = (node) => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+        };
+        const helper = section.querySelector(':scope > .group-field-helper');
+        const product = section.querySelector('[data-allocation-type="product"]');
+        const tech = section.querySelector('[data-allocation-type="tech"]');
+        return {
+            helperText: helper ? helper.textContent.trim() : null,
+            helperLines: helper ? lines(helper) : 0,
+            inputs: section.querySelectorAll('input').length,
+            revealButtons: [...section.querySelectorAll('button')].filter((button) => button.textContent.includes('Add Allocation value')).length,
+            capText: [...section.querySelectorAll(':scope > .group-field-helper')].map((node) => node.textContent.trim()).find((text) => text.endsWith('values selected.')) || null,
+            sideBySide: box(tech).left >= box(product).right - 1 && Math.abs(box(tech).top - box(product).top) < 1,
+            chips: [...section.querySelectorAll('.selected-team-chip')].map((chip) => {
+                const rect = box(chip);
+                const name = chip.querySelector('.team-name');
+                return {
+                    wrapping: chip.classList.contains('is-wrapping'),
+                    visible: rect.width > 0 && rect.height > 0,
+                    inside: rect.left >= editor.left && rect.right <= editor.right,
+                    clipped: name.scrollWidth > name.clientWidth,
+                };
+            }),
+        };
+    });
+}
+
+test.describe('Department editor DELIVERY Allocation section', () => {
+    // Interim: the approved copy is 655.5 px wide at the fallback serif the harness measures with, against 652.6 px
+    // available (2.9 px over) at both viewports, so it wraps to two lines. Copy is the controller's call; test.fail
+    // turns red the moment the sentence fits, which is the signal to delete the annotation.
+    test('the saved-field purpose sentence is one line at 1440x900 and 1280x720', async ({ context }) => {
+        test.fail(true, 'approved copy is 2.9 px wider than the editor at the fallback serif');
+        for (const viewport of VIEWPORTS) {
+            const page = await context.newPage();
+            await openHarness(page, viewport);
+            expect((await allocationGeometry(page)).helperLines, 'purpose sentence is one line').toBe(1);
+            await page.close();
+        }
+    });
+
+    test('with a saved field it shows the purpose text, always-visible search and Product beside Tech inside the editor', async ({ context }) => {
+        for (const viewport of VIEWPORTS) {
+            const page = await context.newPage();
+            await openHarness(page, viewport);
+            const geometry = await allocationGeometry(page);
+            expect(geometry.helperText).toBe(ALLOCATION_SOURCE_SENTENCE);
+            expect(geometry.inputs).toBe(1);
+            expect(geometry.revealButtons).toBe(0);
+            expect(geometry.sideBySide, 'Product and Tech sit side by side').toBe(true);
+            expect(geometry.chips).toHaveLength(2);
+            geometry.chips.forEach((chip) => expect(chip).toEqual({ wrapping: true, visible: true, inside: true, clipped: false }));
+            const input = page.locator('fieldset.group-editor > [data-allocation-types] input.team-search-input');
+            await expect(input).toBeVisible();
+            await expect(input).toHaveAttribute('placeholder', 'Type to search Allocation values');
+            await expect(input).not.toBeFocused();
+            const metrics = await paneMetrics(page);
+            expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+            await page.close();
+        }
+    });
+
+    test('a 120-character Allocation value wraps inside its column with no horizontal scroll', async ({ context }) => {
+        const long = 'Allocation-'.repeat(11).slice(0, 120);
+        expect(long).toHaveLength(120);
+        const department = fixture.referenceDepartment({ allocationTypes: [{ value: long, type: 'product' }, { value: 'Operations', type: 'tech' }] });
+        for (const viewport of VIEWPORTS) {
+            const page = await context.newPage();
+            await openHarness(page, viewport, allocationEditorProps(department));
+            const geometry = await allocationGeometry(page);
+            geometry.chips.forEach((chip) => expect(chip).toEqual({ wrapping: true, visible: true, inside: true, clipped: false }));
+            const nameHeight = await page.locator('[data-allocation-type="product"] .team-name').evaluate((node) => node.getBoundingClientRect().height);
+            expect(nameHeight, 'the long value wraps onto more than one line').toBeGreaterThan(20);
+            const metrics = await paneMetrics(page);
+            expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+            await page.close();
+        }
+    });
+
+    test('exactly 200 values replace the input with the cap sentence and every chip stays visible', async ({ context }) => {
+        const allocationTypes = Array.from({ length: 200 }, (_, index) => ({ value: `Value ${index}`, type: index % 2 ? 'tech' : 'product' }));
+        const department = fixture.referenceDepartment({ allocationTypes });
+        for (const viewport of VIEWPORTS) {
+            const page = await context.newPage();
+            await openHarness(page, viewport, allocationEditorProps(department));
+            const geometry = await allocationGeometry(page);
+            expect(geometry.capText).toBe('200 of 200 values selected.');
+            expect(geometry.inputs).toBe(0);
+            expect(geometry.chips).toHaveLength(200);
+            geometry.chips.forEach((chip) => expect(chip).toMatchObject({ visible: true, inside: true, clipped: false }));
+            const metrics = await paneMetrics(page);
+            expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+            await page.close();
+        }
+    });
+
+    test('promoted without a saved field shows the administrator sentence on one line, no input, and removable saved values', async ({ context }) => {
+        for (const viewport of VIEWPORTS) {
+            const page = await context.newPage();
+            await openHarness(page, viewport, { savedWorkConfigurations: null });
+            const geometry = await allocationGeometry(page);
+            expect(geometry.helperText).toBe(ALLOCATION_ADMIN_SENTENCE);
+            expect(geometry.helperLines).toBe(1);
+            expect(geometry.inputs).toBe(0);
+            expect(geometry.chips).toHaveLength(2);
+            await expect(page.getByRole('button', { name: 'Remove product value Platform renewal' })).toBeVisible();
+            await page.close();
+        }
+    });
+
+    test('while the saved bundle loads the section and values show and only the administrator sentence is held back', async ({ context }) => {
+        const page = await context.newPage();
+        await openHarness(page, VIEWPORTS[0], { savedWorkConfigurations: null, bundleLoading: true });
+        const geometry = await allocationGeometry(page);
+        expect(geometry.helperText).toBeNull();
+        expect(geometry.inputs).toBe(0);
+        expect(geometry.chips).toHaveLength(2);
+        await page.close();
+    });
+
+    test('an unpromoted workspace shows the section only for a Department that holds Allocation values', async ({ context }) => {
+        const page = await context.newPage();
+        await openHarness(page, VIEWPORTS[0], { promoted: false });
+        await expect(page.locator('fieldset.group-editor > [data-allocation-types]')).toHaveCount(1);
+        await page.close();
+        const empty = fixture.referenceDepartment({ allocationTypes: [] });
+        const bare = await context.newPage();
+        await openHarness(bare, VIEWPORTS[0], allocationEditorProps(empty, { promoted: false }));
+        await expect(bare.locator('[data-allocation-types]')).toHaveCount(0);
+        await bare.close();
     });
 });

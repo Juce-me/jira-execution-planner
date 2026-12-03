@@ -79,6 +79,7 @@ export default function TeamGroupsSettings(props) {
         toggleDefaultGroupDraft,
         personalGroupPreferencesEnabled,
         promoted,
+        bundleLoading,
         favoriteGroupDraftId,
         setFavoriteGroupDraft,
         duplicateGroupDraft,
@@ -524,7 +525,6 @@ export default function TeamGroupsSettings(props) {
                                                         </div>
                                                     )}
                                                 </div>
-                                                <AllocationTypeSelector key={activeGroupDraft.id} backendUrl={BACKEND_URL} group={activeGroupDraft} savedWorkConfigurations={savedWorkConfigurations} setGroupDraft={setGroupDraft} />
                                                 <div className="group-projects-subsection" data-first-run-guide-target="components" tabIndex={-1}>
                                                     <div className="team-selector-label">Components</div>
                                                     <div className="group-field-helper">
@@ -585,6 +585,9 @@ export default function TeamGroupsSettings(props) {
                                                         )}
                                                     </div>
                                                 </div>
+                                                {showAllocationSection && (
+                                                    <AllocationTypeSelector key={activeGroupDraft.id} backendUrl={BACKEND_URL} group={activeGroupDraft} savedWorkConfigurations={savedWorkConfigurations} setGroupDraft={setGroupDraft} bundleLoading={bundleLoading === true} />
+                                                )}
                                                 <GroupEpicSelector
                                                     label="Ad Hoc capacity"
                                                     helper={`${parentPlural} whose work is extra or urgent client needs, tracked as its own category inside capacity. Keys from the other era stay listed.`}

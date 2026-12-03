@@ -7413,7 +7413,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                     labelsTabEnabled={labelsTabEnabled}
                                     loadingTeams={loadingTeams}
                                     personalGroupPreferencesEnabled={personalGroupPreferencesEnabled}
-                                    promoted={workConfig.promoted}
+                                    promoted={workBootstrap.promoted || workConfig.promoted}
+                                    bundleLoading={workConfig.active && workConfig.baseline == null && (workConfig.loadState === 'idle' || workConfig.loadState === 'loading')}
                                     removeGroupAdHocCapacityEpic={removeGroupAdHocCapacityEpic}
                                     removeGroupDraft={removeGroupDraft}
                                     removeGroupExcludedCapacityEpic={removeGroupExcludedCapacityEpic}

@@ -36,17 +36,14 @@ test('renders on the shared section, heading, helper, chip and search classes on
     assert.doesNotMatch(markup, /component-chip|component-search|component-selector|component-name|selected-components-list/);
 });
 
-test('an empty list shows the helper and the empty text, and the input stays visible', () => {
-    const markup = render({ helper: 'What this list is for.', emptyText: 'Nothing listed yet.' });
+test('an empty list shows the helper, and the input stays visible', () => {
+    const markup = render({ helper: 'What this list is for.' });
     assert.match(markup, /<div class="group-field-helper">What this list is for\.<\/div>/);
-    assert.match(markup, /<div class="team-selector-empty">Nothing listed yet\.<\/div>/);
     assert.doesNotMatch(markup, /selected-teams-list/);
     assert.match(markup, /class="team-search-input"/);
 });
 
-test('the empty text gives way to the chips, and helper and empty text are optional', () => {
-    const withChips = render({ emptyText: 'Nothing listed yet.', selectedEpics: ['DEMO-1'] });
-    assert.doesNotMatch(withChips, /Nothing listed yet/);
+test('the helper is optional', () => {
     const bare = render();
     assert.doesNotMatch(bare, /group-field-helper|team-selector-empty/);
 });

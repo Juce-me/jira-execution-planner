@@ -3,7 +3,6 @@ import * as React from 'react';
 export default function GroupEpicSelector({
     label,
     helper = '',
-    emptyText = '',
     placeholder = 'Search by key or summary...',
     noResultsText = 'No results found',
     selectedEpics = [],
@@ -41,8 +40,6 @@ export default function GroupEpicSelector({
                         </div>
                     ))}
                 </div>
-            ) : emptyText ? (
-                <div className="team-selector-empty">{emptyText}</div>
             ) : null}
             <div className="team-search-wrapper">
                 <input

@@ -331,8 +331,7 @@ export function buildGroupsConfigWithExcludedCapacityToggle(config, groupId, epi
     };
 }
 
-// The one-line Board summary shared by the Department setup pointer entry and the Boards tab's own
-// group list rows, so the two surfaces can never drift into different wording for the same group.
+// The one-line Board summary shown in the Boards tab's group list rows.
 export function formatGroupBoardSummary(board) {
     const columnCount = Array.isArray(board?.columns) ? board.columns.length : 0;
     if (!columnCount) return 'No board configured';

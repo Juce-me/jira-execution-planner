@@ -112,7 +112,7 @@ and the separate palette and keyboard follow-ups.
 
 Epics show scoped child Story Points and contributing Teams. Story mode includes
 orphans and awaiting-creation placeholders, one per uncovered Team. Readiness-only
-Epics remain in the Epic table, marked with a "N Story awaited" chip beside the title
+Epics remain in the Epic table, marked with a "⚠️ N" chip beside the title (hover names the Teams still missing a child)
 (not a second line), so the row keeps its normal height even for a long, truncated title. Each
 placeholder shows its Team and links its parent Epic; it has no Jira key or
 Story Points and cannot be selected or edited. Table placeholders remain visible

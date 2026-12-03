@@ -291,7 +291,7 @@ async function waitForVisualSettled(page) {
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
-// Every Jira status pill under `scope`. Excluded: the filter-bar popover pill, the "N Stories awaited"
+// Every Jira status pill under `scope`. Excluded: the filter-bar popover pill, the "⚠️ N" missing-children
 // count badge, and the alert tags (not Jira status pills, Decision 1).
 async function collectPills(page, scope = 'body') {
     const colours = Object.fromEntries(STATUS_COLOUR);

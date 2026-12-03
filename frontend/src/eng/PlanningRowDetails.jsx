@@ -1,12 +1,14 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import IssueCard from '../issues/IssueCard.jsx';
+import IconButton from '../ui/IconButton.jsx';
 import useIssueFieldPopover from '../issues/useIssueFieldPopover.js';
 import { useStorySubtasks } from '../issues/useStorySubtasks.js';
 import { fetchIssuesLookup } from '../api/issuesApi.js';
 import { resolveEntityNames } from './engWorkModel.js';
 import { planningDetailsIssue, planningRelatedKeys, readPlanningRelatedBatch, PLANNING_DETAILS_CATEGORIES } from './planningRowDetailsModel.js';
 
+const CHILDREN_PAGE = 20;
 const CATEGORY_LABELS = { 'depends-on': 'Depends on', dependents: 'Dependents', 'blocked-by': 'Blocked by', blocks: 'Blocks' };
 
 function DetailsContent({ row, jiraUrl, context, panelRef, onClose, onSizeChange }) {
@@ -54,20 +56,22 @@ function DetailsContent({ row, jiraUrl, context, panelRef, onClose, onSizeChange
         } : undefined} onRetrySubtasks={task.key === issue.key ? () => retryStorySubtasks(task) : undefined} />;
     return <div ref={panelRef} role="dialog" aria-modal="false" aria-label={`Details for ${issue.key}`} tabIndex={-1}
         className="issue-person-editor-menu is-portalled" data-planning-row-details
-        style={{ width: 'min(640px, calc(100vw - 16px))', maxWidth: 'calc(100vw - 16px)', minWidth: 0 }}
+        style={{ width: 'min(560px, calc(100vw - 16px))', maxWidth: 'calc(100vw - 16px)', minWidth: 0 }}
         onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); } }}
         onClick={event => { const chip = event.target.closest?.('button[data-dep-chip]'); if (!chip || !event.currentTarget.contains(chip)) return;
             const category = chip.dataset.depChip; if (PLANNING_DETAILS_CATEGORIES.includes(category)) { event.stopPropagation(); void loadRelated(category); } }}>
-        <div className="pop-head"><span className="pop-facet">Details · {issue.key}</span><button type="button" className="secondary compact" onClick={onClose}>Close details</button></div>
-        {row.epicKey && <p className="planning-review-guidance">{entityNames?.parent || 'Parent'}: <a className="task-key-link" href={`${jiraUrl.replace(/\/+$/, '')}/browse/${encodeURIComponent(row.epicKey)}`} target="_blank" rel="noopener noreferrer">{row.epic || row.epicKey}</a></p>}
-        {!row.epicKey && row.rowKind === 'story' && <p className="planning-review-guidance">No parent in the current view.</p>}
+        <div className="planning-row-details-bar">
+            {row.epicKey && <p className="planning-review-guidance">{entityNames?.parent || 'Parent'}: <a className="task-key-link" href={`${jiraUrl.replace(/\/+$/, '')}/browse/${encodeURIComponent(row.epicKey)}`} target="_blank" rel="noopener noreferrer">{row.epic || row.epicKey}</a></p>}
+            <IconButton size="sm" className="planning-review-column-action" aria-label="Close details" onClick={onClose}>
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
+            </IconButton>
+        </div>
         {card(issue, row.rowKind === 'story')}
         {storySubtasksByKey[issue.key]?.loaded && storySubtasksByKey[issue.key]?.expanded && (storySubtasksByKey[issue.key].summary?.total || 0) > (storySubtasksByKey[issue.key].items || []).length && <div>
             <p className="planning-review-guidance" role="status">Subtask results are incomplete. {storySubtasksByKey[issue.key].items.length} of {storySubtasksByKey[issue.key].summary.total} loaded.</p>
             <button type="button" className="secondary compact" onClick={() => retryStorySubtasks(issue)}>Retry subtasks</button>
         </div>}
         {dependencyIncomplete && <p className="planning-review-guidance" role="status">Dependency information is incomplete. Listed relationships may not be exhaustive.</p>}
-        {!planningRelatedKeys(dependencyData, issue.key, 'depends-on').length && !planningRelatedKeys(dependencyData, issue.key, 'dependents').length && !planningRelatedKeys(dependencyData, issue.key, 'blocked-by').length && !planningRelatedKeys(dependencyData, issue.key, 'blocks').length && <p className="planning-review-guidance">No related issues in the loaded dependency data.</p>}
         {related && <section aria-label={`${CATEGORY_LABELS[related.category]} related issues`}>
             <p className="planning-review-guidance">{CATEGORY_LABELS[related.category]} · {related.keys.length} related issues · {related.nextOffset} checked</p>
             {related.items.map(task => card(task))}
@@ -78,9 +82,9 @@ function DetailsContent({ row, jiraUrl, context, panelRef, onClose, onSizeChange
             {!related.loading && !related.error && related.nextOffset < related.keys.length && <button type="button" className="secondary compact" onClick={() => void loadRelated(related.category, related.nextOffset)}>Load next related issues</button>}
         </section>}
         {row.rowKind === 'epic' && (row.children || []).length > 0 && <section aria-label="Children in current view">
-            <p className="planning-review-guidance">{row.children.length} {entityNames?.childPlural || 'children'} in the current view.</p>
+            <button type="button" className="secondary compact" aria-expanded={childrenCount > 0} onClick={() => setChildrenCount(count => count ? 0 : CHILDREN_PAGE)}>{childrenCount ? '▾' : '▸'} {row.children.length} {entityNames?.childPlural || 'children'}</button>
             {row.children.slice(0, childrenCount).map(task => card(planningDetailsIssue(task)))}
-            {childrenCount < row.children.length && <button type="button" className="secondary compact" onClick={() => setChildrenCount(count => count + 20)}>Show next children</button>}
+            {childrenCount > 0 && childrenCount < row.children.length && <button type="button" className="secondary compact" onClick={() => setChildrenCount(count => count + CHILDREN_PAGE)}>Show more</button>}
         </section>}
     </div>;
 }

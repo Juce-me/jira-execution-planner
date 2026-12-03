@@ -65,6 +65,23 @@ function DerivedMarker({ column, docked }) {
     </EpicHeaderValueReadout>;
 }
 
+// An Epic still waiting for children: a compact warning pill whose hover readout names the Teams that have none yet.
+const MISSING_TEAMS_SHOWN = 5;
+function missingChildrenSentence(requirements, labels) {
+    const count = requirements.length;
+    const teams = [...new Set(requirements.map(item => item.team?.name || 'Unknown Team'))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    const shown = teams.slice(0, MISSING_TEAMS_SHOWN).join(', ');
+    return `${count} ${count === 1 ? labels.child : labels.childPlural} missing: ${shown}${teams.length > MISSING_TEAMS_SHOWN ? ` +${teams.length - MISSING_TEAMS_SHOWN} more` : ''}`;
+}
+function MissingChildrenPill({ requirements, labels }) {
+    const sentence = missingChildrenSentence(requirements, labels);
+    return <EpicHeaderValueReadout value={sentence} alwaysOn>
+        {({ triggerRef, pointerProps, focusProps, pinProps }) => <span ref={triggerRef} className="planning-review-awaiting-trigger" tabIndex={0} aria-label={sentence} {...pointerProps} {...focusProps} {...pinProps}>
+            <StatusPill className={getIssueStatusClassName('Pending', 'planning-review-awaiting')} label={<><span className="planning-review-awaiting-icon" aria-hidden="true">⚠️</span>{requirements.length}</>} />
+        </span>}
+    </EpicHeaderValueReadout>;
+}
+
 function Selection({ row, selectedKeys, onToggleStory, onSelectStories, disabled = false }) {
     const state = reviewSelectionState(row, selectedKeys);
     const input = React.useRef(null);
@@ -242,7 +259,7 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5" /><path d="M8 7.5v3M8 5.1v.1" /></svg>
         </IconButton></span> : null;
         if (!awaited && !jiraLink && !share && !detail) return title;
-        return <span className="planning-review-summary-line">{jiraLink}{title}{share}{detail}{awaited ? <StatusPill className={getIssueStatusClassName('Pending', 'planning-review-awaiting')} label={`${awaited} ${awaited === 1 ? labels.child : labels.childPlural} awaited`} /> : null}</span>;
+        return <span className="planning-review-summary-line">{jiraLink}{title}{share}{detail}{awaited ? <MissingChildrenPill requirements={row.requirements} labels={labels} /> : null}</span>;
     };
     const field = (row, fieldName, fallback) => !row.synthetic && renderFieldEditor ? (renderFieldEditor({ row, field: fieldName, value: fallback }) ?? fallback) : fallback;
     // The assignee capacity strip switches the rows through the same path without the analytics action (#323).

@@ -56,7 +56,7 @@ test('Table details preserve row geometry, use read-only cards and return keyboa
     await expect(panel.getByText('Synthetic parent', { exact: true })).toBeVisible();
     await expect(panel.getByRole('checkbox')).toHaveCount(0);
     await expect(panel.locator('.status-transition-trigger,.priority-transition-trigger,.issue-person-editor-trigger,.task-remove')).toHaveCount(0);
-    await panel.getByRole('button', { name: 'Show next children', exact: true }).click();
+    await panel.getByRole('button', { name: '▸ 2 Stories', exact: true }).click();
     await expect(panel.getByText('Synthetic child 1', { exact: true })).toBeVisible();
     await page.screenshot({ path: path.join(root, 'tmp/planning-331-integration/details-table-1440-open.png') });
     expect(requests).toEqual([]);
@@ -138,7 +138,7 @@ test('mapped parent/child details and portal remain inside the desktop viewport'
     await page.getByRole('button', { name: 'View details for SYN-100', exact: true }).click();
     const panel = page.getByRole('dialog', { name: 'Details for SYN-100', exact: true });
     await expect(panel).toBeVisible();
-    await expect(panel.getByText('2 Epics in the current view.', { exact: true })).toBeVisible();
+    await expect(panel.getByRole('button', { name: '▸ 2 Epics', exact: true })).toBeVisible();
     const bounds = await panel.boundingBox();
     expect(bounds.x).toBeGreaterThanOrEqual(0); expect(bounds.x+bounds.width).toBeLessThanOrEqual(1280);
 });

@@ -517,7 +517,7 @@ test('an Epic awaiting a Story keeps a one-line row with a chip beside its title
     const rows=page.locator('tbody tr');
     const heights=await rows.evaluateAll(nodes=>nodes.slice(0,2).map(node=>node.getBoundingClientRect().height));
     expect(Math.abs(heights[0]-heights[1]),JSON.stringify(heights)).toBeLessThan(1.5);
-    await expect(rows.nth(1).locator('.planning-review-awaiting')).toHaveText('1 Story awaited');
+    await expect(rows.nth(1).locator('.planning-review-awaiting')).toHaveText('⚠️1');
     const geometry=await rows.nth(1).evaluate(row=>{
         const cell=row.querySelector('td.planning-review-summary'),title=cell.querySelector('.planning-review-truncated-value'),chip=cell.querySelector('.planning-review-awaiting');
         const t=title.getBoundingClientRect(),c=chip.getBoundingClientRect(),w=cell.getBoundingClientRect();
@@ -588,7 +588,7 @@ test('Key and Epic links use the ENG neutral link style instead of the browser d
 test('uncreated Epic appears and its awaiting Story has a linked, noneditable placeholder',async({page})=>{
     await install(page);
     const epic=page.locator('tbody tr').filter({has:page.getByRole('link',{name:'DEMO-20',exact:true})});
-    await expect(epic).toContainText('1 Story awaited');await expect(epic.getByRole('checkbox')).toBeDisabled();
+    await expect(epic.getByLabel('1 Story missing: Beta')).toHaveText('⚠️1');await expect(epic.getByRole('checkbox')).toBeDisabled();
     await page.getByRole('radio',{name:'Stories',exact:true}).click();
     const placeholder=page.locator('tbody tr').filter({hasText:'Story awaiting creation for Beta'});
     await expect(placeholder).toHaveCount(1);await expect(placeholder).toContainText('Not created');await expect(placeholder).toContainText('Awaiting creation');

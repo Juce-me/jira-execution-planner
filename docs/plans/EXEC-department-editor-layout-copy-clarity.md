@@ -235,7 +235,9 @@ Separate so it can be dropped without touching the editor.
 
 ## Outcome
 
-Pending.
+Pending. Execution log:
+
+- Task 0 gate: operator approved the mockup on 2026-12-03 with the Delete Department sentence kept at its full design wording (archiving clause included). Pinned baseline `BASELINE_PANE_SCROLL_HEIGHT` is 1099 px at both 1440x900 and 1280x720 (the modal is 980 px wide at both). Approved copy is the mockup's one-line purpose sentences for Components and DELIVERY Allocation; Task 3 must keep every purpose sentence to one line (with the full Delete sentence the mockup is 1074 px, 25 px under baseline, measured with fallback fonts). Task 0 commits `526c3b58` and the Delete-sentence follow-up.
 
 ## Current Accuracy
 

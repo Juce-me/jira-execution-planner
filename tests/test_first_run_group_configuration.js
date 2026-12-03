@@ -552,7 +552,7 @@ test('first-run Department chooser treats Team or Component scope as eligible', 
     const source = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'src', 'settings', 'FirstRunGroupSelectionModal.jsx'), 'utf8');
     assert.match(source, /const hasScope = teamCount > 0 \|\| componentCount > 0/);
     assert.match(source, /disabled=\{saving \|\| !hasScope\}/);
-    assert.ok(source.includes('Add at least one team, component or Allocation before choosing this Department'));
+    assert.ok(source.includes('Add at least one Team, Component or Allocation before choosing this Department'));
 });
 
 test('group save returns the normalized committed snapshot to first-run preference save', () => {
@@ -662,4 +662,41 @@ test('Allocation-only Departments pass first-run validation and duplication pres
     assert.deepEqual(duplicate.missingInfoComponents, []);
     assert.deepEqual(duplicate.allocationTypes, group.allocationTypes);
     assert.equal(validateFirstRunPendingGroup([duplicate], duplicate.id).ok, true);
+});
+
+// Task 6 of the Department editor clarity plan: the guide's Components step speaks the editor's purpose sentence
+// with the configured parent noun, and the Team / Component nouns are capitalised like the editor's headings.
+function renderGuideStep(step, entityNames) {
+    const esbuild = require('esbuild');
+    const React = require('react');
+    const { renderToStaticMarkup } = require('react-dom/server');
+    const code = esbuild.buildSync({
+        entryPoints: [path.join(__dirname, '..', 'frontend', 'src', 'settings', 'FirstRunGroupConfigurationGuide.jsx')],
+        bundle: true, write: false, format: 'cjs', platform: 'node', external: ['react', 'react-dom'], loader: { '.jsx': 'jsx' },
+    }).outputFiles[0].text;
+    const module = { exports: {} };
+    new Function('module', 'exports', 'require', code)(module, module.exports, require);
+    const Guide = module.exports.default;
+    return renderToStaticMarkup(React.createElement(Guide, { step, group: { id: 'g', name: 'G', teamIds: [] }, groups: [], entityNames }));
+}
+
+test('the guide Components step repeats the editor purpose sentence with the configured parent noun', () => {
+    for (const parentPlural of ['Epics', 'Initiatives']) {
+        const markup = renderGuideStep('components', { parent: 'x', parentPlural });
+        assert.ok(markup.includes(`Jira Components that scope this Department&#x27;s ${parentPlural}: Missing Information, Lead Times, and the Legacy Board (Boards tab).`), parentPlural);
+        assert.ok(!markup.includes('usually set on an Epic'));
+    }
+    const others = ['name', 'teams', 'favorite', 'visibility'].map((step) => renderGuideStep(step, { parentPlural: 'Epics' }));
+    assert.ok(others.every((markup) => !markup.includes('Department&#x27;s Epics')), 'only the Components step carries the purpose sentence');
+});
+
+test('Department editor and guide copy capitalise Team and Component', () => {
+    const { validateFirstRunPendingGroup } = loadFirstRunGroupConfiguration();
+    assert.equal(validateFirstRunPendingGroup([{ id: 'g', name: 'G', teamIds: [] }], 'g').error, 'Add at least one Team, Component or Allocation before saving.');
+    const settings = path.join(__dirname, '..', 'frontend', 'src', 'settings');
+    const preferences = fs.readFileSync(path.join(settings, 'useGroupVisibilityPreferences.js'), 'utf8');
+    assert.ok(preferences.includes('Configure Teams, Components or Allocation before setting this Department as your favorite.'));
+    assert.ok(!preferences.includes('Configure teams, components'));
+    const modal = fs.readFileSync(path.join(settings, 'FirstRunGroupSelectionModal.jsx'), 'utf8');
+    assert.ok(!modal.includes('at least one team, component'));
 });

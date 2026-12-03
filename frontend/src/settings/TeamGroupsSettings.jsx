@@ -271,7 +271,7 @@ export default function TeamGroupsSettings(props) {
                                                         )}
                                                         <div className="group-list-line group-list-meta-line">
                                                             <span className="group-list-dot">·</span>
-                                                            <span className="group-list-meta">{teamCount} team{teamCount !== 1 ? 's' : ''}</span>
+                                                            <span className="group-list-meta">{teamCount} {teamCount !== 1 ? 'Teams' : 'Team'}</span>
                                                         </div>
                                                         {firstRunConfigurationActive && isActive ? (
                                                             <span

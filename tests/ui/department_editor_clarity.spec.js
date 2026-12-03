@@ -861,3 +861,122 @@ test.describe('Department editor DELIVERY Allocation section', () => {
         await bare.close();
     });
 });
+
+// Task 6: the tab strip shows why Department labels is disabled, on the same row, only while it is disabled.
+async function tabBarGeometry(page) {
+    return page.evaluate(() => {
+        const bar = document.querySelector('.work-config-tabbar');
+        const rect = (node) => { const r = node.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height }; };
+        const tabNodes = [...bar.querySelectorAll('[role="tab"]')];
+        const reasonNode = document.getElementById('department-labels-reason');
+        const style = reasonNode ? getComputedStyle(reasonNode) : null;
+        return {
+            bar: rect(bar),
+            tablist: rect(bar.querySelector('[role="tablist"]')),
+            tabs: tabNodes.map(rect),
+            tabTexts: tabNodes.map((tab) => tab.textContent),
+            reason: reasonNode ? rect(reasonNode) : null,
+            reasonText: reasonNode ? reasonNode.textContent : null,
+            reasonInTablist: reasonNode ? Boolean(reasonNode.closest('[role="tablist"]')) : null,
+            reasonLineHeight: style ? (parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.4) : null,
+            reasonScroll: reasonNode ? { scrollWidth: reasonNode.scrollWidth, clientWidth: reasonNode.clientWidth } : null,
+            labelsTab: { disabled: tabNodes[1].disabled, describedBy: tabNodes[1].getAttribute('aria-describedby'), title: tabNodes[1].getAttribute('title') },
+            pageScroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        };
+    });
+}
+
+test.describe('Department tab strip', () => {
+    for (const viewport of VIEWPORTS) {
+        test(`the disabled Department labels reason shares one row with the three tabs and does not grow the row at ${viewport.width}x${viewport.height}`, async ({ context }) => {
+            const enabledPage = await context.newPage();
+            await openHarness(enabledPage, viewport, { labelsTabEnabled: true });
+            const enabled = await tabBarGeometry(enabledPage);
+            await enabledPage.close();
+            expect(enabled.reason, 'no reason while the tab is enabled').toBeNull();
+            expect(enabled.labelsTab.describedBy).toBeNull();
+
+            const page = await context.newPage();
+            await openHarness(page, viewport, { labelsTabEnabled: false });
+            const disabled = await tabBarGeometry(page);
+            console.log(`tab row ${viewport.width}x${viewport.height}: enabled bar height=${enabled.bar.height} disabled bar height=${disabled.bar.height}; tabs ${JSON.stringify(disabled.tabs.map((tab) => [Math.round(tab.left), Math.round(tab.right)]))}; reason ${JSON.stringify(disabled.reason)} lineHeight=${disabled.reasonLineHeight}`);
+            await page.screenshot({ path: path.join(screenshotDir, `tab-row-disabled-${viewport.width}x${viewport.height}.png`), clip: { x: 0, y: 0, width: viewport.width, height: 260 } });
+
+            expect(disabled.tabTexts).toEqual(['Department setup', 'Department labels', 'Boards']);
+            expect(disabled.reasonText).toBe('Save a Department first');
+            expect(disabled.reasonInTablist, 'the reason is a sibling of the tablist').toBe(false);
+            expect(disabled.labelsTab).toEqual({ disabled: true, describedBy: 'department-labels-reason', title: null });
+            // One row: every tab shares a top, the reason is centred on the tab row and clear of the last tab on its right.
+            for (const tab of disabled.tabs) expect(Math.abs(tab.top - disabled.tabs[0].top)).toBeLessThanOrEqual(1);
+            const tabCentre = (disabled.tabs[0].top + disabled.tabs[0].bottom) / 2;
+            expect(Math.abs((disabled.reason.top + disabled.reason.bottom) / 2 - tabCentre)).toBeLessThanOrEqual(1);
+            expect(disabled.reason.top).toBeGreaterThanOrEqual(disabled.bar.top - 1);
+            expect(disabled.reason.bottom).toBeLessThanOrEqual(disabled.bar.bottom + 1);
+            expect(disabled.reason.left).toBeGreaterThanOrEqual(disabled.tabs[2].right - 1);
+            expect(disabled.reason.right).toBeLessThanOrEqual(disabled.bar.right + 1);
+            // No wrap: a single line of text, nothing clipped.
+            expect(disabled.reason.height).toBeLessThanOrEqual(disabled.reasonLineHeight * 1.2);
+            expect(disabled.reasonScroll.scrollWidth).toBeLessThanOrEqual(disabled.reasonScroll.clientWidth);
+            // The reason does not make the row taller, and the tabs do not move.
+            expect(disabled.bar.height).toBe(enabled.bar.height);
+            expect(disabled.tablist.height).toBe(enabled.tablist.height);
+            expect(Math.abs(disabled.tabs[0].top - enabled.tabs[0].top)).toBeLessThanOrEqual(0.5);
+            expect(disabled.pageScroll).toBeLessThanOrEqual(0);
+            await page.close();
+        });
+    }
+});
+
+// Task 6: with the real first-run guide mounted over the new sections, every step resolves its target and
+// owns focus, inert controls stay inert, and the Components step repeats the editor's own purpose sentence.
+test.describe('First-run guide over the Department editor', () => {
+    test('every step resolves its real target, keeps other controls inert and allows only Refresh on Teams', async ({ context }) => {
+        const COMPONENTS_SENTENCE = "Jira Components that scope this Department's Epics: Missing Information, Lead Times, and the Legacy Board (Boards tab).";
+        for (const viewport of VIEWPORTS) {
+            const page = await context.newPage();
+            await openHarness(page, viewport, { firstRunConfigurationActive: true, guideStep: 'name' });
+            const guide = page.locator('.first-run-configuration-guide');
+            const steps = ['name', 'teams', 'components', 'favorite', 'visibility'];
+            for (let index = 0; index < steps.length; index += 1) {
+                const step = steps[index];
+                await expect(guide.locator('.first-run-configuration-progress'), step).toHaveText(`Step ${index + 1} of 5`);
+                const target = page.locator(`[data-first-run-guide-target="${step}"]`);
+                await expect(target, step).toHaveCount(1);
+                await expect(target).toBeVisible();
+                await expect(guide.locator('.first-run-configuration-error'), `${step}: no missing-target error`).toHaveCount(0);
+                const state = await page.evaluate((name) => {
+                    const targetNode = document.querySelector(`[data-first-run-guide-target="${name}"]`);
+                    const refresh = document.querySelector('button[data-first-run-guide-allow]');
+                    const del = [...document.querySelectorAll('button')].find((button) => button.textContent.trim() === 'Delete Department');
+                    const addTeam = document.querySelector('[data-onboarding-target="configuration-team-add"]');
+                    const owns = (node) => Boolean(node && (node === targetNode || targetNode.contains(node)));
+                    return {
+                        targetInert: targetNode.inert,
+                        focusOwned: owns(document.activeElement) || Boolean(document.activeElement?.closest('.first-run-configuration-guide')),
+                        describedBy: targetNode.getAttribute('aria-describedby') || '',
+                        refreshAllow: refresh ? refresh.getAttribute('data-first-run-guide-allow') : null,
+                        refreshInert: refresh ? refresh.inert : null,
+                        deleteInert: del ? del.inert : null,
+                        addTeamInert: addTeam ? addTeam.inert : null,
+                        addTeamOwned: owns(addTeam),
+                        scrollWidth: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+                    };
+                }, step);
+                expect(state.targetInert, `${step} target is not inert`).toBe(false);
+                expect(state.focusOwned, `${step} focus stays on the target or the guide`).toBe(true);
+                expect(state.describedBy, `${step} target is described by the guide`).toContain(`first-run-configuration-guide-${step}`);
+                expect(state.refreshAllow).toBe('teams');
+                expect(state.refreshInert, `Refresh is inert except on the Teams step (${step})`).toBe(step !== 'teams');
+                expect(state.deleteInert, `Delete Department stays inert (${step})`).toBe(true);
+                if (!state.addTeamOwned) expect(state.addTeamInert, `controls outside the ${step} target stay inert`).toBe(true);
+                expect(state.scrollWidth).toBeLessThanOrEqual(0);
+                if (step === 'components') {
+                    await expect(guide.locator('.first-run-configuration-body')).toHaveText(COMPONENTS_SENTENCE);
+                    await expect(page.locator('fieldset.group-editor .group-field-helper', { hasText: COMPONENTS_SENTENCE }), 'the editor says the same sentence').toHaveCount(1);
+                }
+                if (index < steps.length - 1) await guide.getByRole('button', { name: /^Continue/ }).click();
+            }
+            await page.close();
+        }
+    });
+});

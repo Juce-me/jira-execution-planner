@@ -154,6 +154,7 @@ export default function DepartmentsSettingsTab({
     const random = Math.random;
     return (
         <>
+        <div className="work-config-tabbar">
         <div
             className="group-modal-tabs epm-settings-tabs"
             role="tablist"
@@ -178,6 +179,7 @@ export default function DepartmentsSettingsTab({
                 id="department-settings-labels-tab"
                 type="button"
                 disabled={!labelsTabEnabled}
+                aria-describedby={labelsTabEnabled ? undefined : 'department-labels-reason'}
             >Department labels</button>
             <button
                 className={`group-modal-tab ${groupManageTab === 'boards' ? 'active' : ''}`}
@@ -188,6 +190,14 @@ export default function DepartmentsSettingsTab({
                 id="department-settings-boards-tab"
                 type="button"
             >Boards</button>
+        </div>
+        {!labelsTabEnabled && (
+            <span
+                className="group-modal-meta"
+                id="department-labels-reason"
+                style={{ alignSelf: 'center', flexShrink: 0, padding: '0 0.9rem', whiteSpace: 'nowrap' }}
+            >Save a Department first</span>
+        )}
         </div>
         {groupManageTab === 'teams' && (
         <div
@@ -297,6 +307,7 @@ export default function DepartmentsSettingsTab({
         {firstRunConfigurationGuideVisible && (
             <FirstRunGroupConfigurationGuide
                 step={firstRunConfigurationSession.guideStep}
+                entityNames={entityNames}
                 group={activeGroupDraft}
                 groups={groupDraft?.groups || []}
                 onBack={backFirstRunConfigurationGuide}
@@ -342,7 +353,7 @@ export default function DepartmentsSettingsTab({
                                 <div className="group-list-line">
                                     <span className="group-list-name">{group.name || 'Untitled Department'}</span>
                                     <span className="group-list-dot">·</span>
-                                    <span className="group-list-meta">{teamCount} team{teamCount !== 1 ? 's' : ''}</span>
+                                    <span className="group-list-meta">{teamCount} {teamCount !== 1 ? 'Teams' : 'Team'}</span>
                                 </div>
                             </button>
                         );

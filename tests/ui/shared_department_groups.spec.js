@@ -758,7 +758,7 @@ test('first-run search threshold keeps Add Department available for small and em
                 await expect(firstOption.locator('.department-first-run-option-main.eligible')).toHaveCSS('grid-column-start', '2');
                 await firstOption.getByText('Department 1', { exact: true }).click();
                 await expect(firstOption.getByRole('radio')).toBeChecked();
-                await secondOption.getByText('1 team', { exact: true }).click();
+                await secondOption.getByText('1 Team', { exact: true }).click();
                 await expect(secondOption.getByRole('radio')).toBeChecked();
             }
         } else {
@@ -934,7 +934,7 @@ test('duplicate existing Department stages one cleaned copy and preserves its so
     await expect(settings.getByText('Backend', { exact: true })).toHaveCount(0);
     const sourceRow = settings.locator('.group-list-item', { hasText: 'Source', hasNotText: 'Source Copy' });
     await expect(sourceRow).toHaveCount(1);
-    await expect(sourceRow).toContainText('1 team');
+    await expect(sourceRow).toContainText('1 Team');
     await expect(sourceRow.locator('.group-list-select')).toHaveText('Source');
     await expect(sourceRow.locator('.group-list-select')).toBeDisabled();
     expect(calls.filter(call => call.method === 'POST' && ['/api/groups-config', '/api/groups-preferences', '/api/me/onboarding'].includes(call.pathname))).toHaveLength(0);
@@ -1008,7 +1008,7 @@ test('first-run department selection blocks group-scoped task loads until prefer
     await expect(dialog).toContainText('Next: dashboard');
     await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled();
     await expect(dialog.getByRole('radio', { name: /Empty/ })).toBeDisabled();
-    await expect(page.getByText('Add at least one team, component or Allocation before choosing this Department')).toBeVisible();
+    await expect(page.getByText('Add at least one Team, Component or Allocation before choosing this Department')).toBeVisible();
     await captureDomParity(page, 'first-run-selection', '[role="dialog"]');
     await dialog.getByRole('radio', { name: /Platform/ }).check();
     await expect(dialog.getByRole('radio', { name: /Platform/ })).toBeChecked();
@@ -1671,7 +1671,7 @@ test('component-only first-run saves without Team membership', async ({ page }) 
     const picker = page.getByRole('dialog', { name: 'Choose your Department' });
     const componentOnlyOption = picker.locator('.department-first-run-option', { hasText: 'Components Only' });
     await expect(componentOnlyOption.getByRole('radio')).toBeEnabled();
-    await expect(componentOnlyOption).toContainText('0 teams · 1 component');
+    await expect(componentOnlyOption).toContainText('0 Teams · 1 Component');
     await openFirstRunDuplicateDepartment(page, 'platform');
     const settingsDialog = page.locator('.group-modal');
     const guide = settingsDialog.locator('.first-run-configuration-guide');

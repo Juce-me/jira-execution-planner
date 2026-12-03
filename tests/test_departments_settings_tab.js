@@ -95,11 +95,19 @@ test('the sub-tab strip names the three Departments tabs and disables Department
     for (const id of ['teams', 'labels', 'boards']) assert.ok(teams.includes(`id="department-settings-${id}-tab"`), `tab ${id}`);
     assert.match(teams, /aria-selected="true"[^>]*aria-controls="department-settings-teams-panel"/);
     assert.match(teams, /id="department-settings-labels-tab"[^>]*disabled=""/);
-    assert.doesNotMatch(teams, /Save at least one group first/, 'the old title-only reason is dropped (visible text arrives with the Labels tab work)');
+    assert.doesNotMatch(teams, /Save at least one group first/, 'the old title-only reason is gone');
+    assert.doesNotMatch(teams, /id="department-settings-labels-tab"[^>]*title=/, 'the reason is visible text, never a title');
+    assert.match(teams, /id="department-settings-labels-tab"[^>]*aria-describedby="department-labels-reason"/);
+    assert.equal((teams.match(/id="department-labels-reason"/g) || []).length, 1);
+    assert.match(teams, /<span class="group-modal-meta"[^>]*id="department-labels-reason"[^>]*>Save a Department first<\/span>/);
+    // The reason is a sibling of the tablist, not a child, and sits in the same tab bar row.
+    assert.match(teams, /<div class="work-config-tabbar"><div class="group-modal-tabs epm-settings-tabs" role="tablist"[\s\S]*?>Boards<\/button><\/div><span [^>]*id="department-labels-reason"/);
     assert.ok(teams.includes('>Department setup<') && teams.includes('>Department labels<') && teams.includes('>Boards<'));
     assert.ok(!teams.includes('>Team groups<') && !teams.includes('>Group labels<'));
     const enabled = (await render({ labelsTabEnabled: true })).markup;
     assert.doesNotMatch(enabled, /id="department-settings-labels-tab"[^>]*disabled=""/);
+    assert.doesNotMatch(enabled, /department-labels-reason/, 'no reason and no aria-describedby once the tab is enabled');
+    assert.match(enabled, /<div class="work-config-tabbar"><div class="group-modal-tabs epm-settings-tabs" role="tablist"/);
 });
 
 test('only the active panel mounts, and the Department setup panel forwards its explicit props to TeamGroupsSettings', async () => {
@@ -133,7 +141,7 @@ test('the first-run guide mounts inside the Department setup panel with its busy
 test('the Department labels panel lists Departments and renders per-Team alias rows with the three-alias limit', async () => {
     const { markup } = await render({ groupManageTab: 'labels' });
     assert.ok(markup.includes('id="department-settings-labels-panel"') && markup.includes('aria-labelledby="department-settings-labels-tab"'));
-    assert.match(markup, /group-list-item active[\s\S]*Alpha[\s\S]*2 teams/);
+    assert.match(markup, /group-list-item active[\s\S]*Alpha[\s\S]*2 Teams/);
     assert.ok(markup.includes('<div class="group-pane-title">Departments</div>'), 'the left pane is titled Departments');
     assert.ok(markup.includes('Choose a Department to map Jira labels per Team.'));
     assert.ok(!markup.includes('>Groups<') && !markup.includes('team group'), 'no group wording remains in the left pane');
@@ -148,7 +156,7 @@ test('the Department labels panel lists Departments and renders per-Team alias r
     const noTeams = (await render({ groupManageTab: 'labels', activeGroupDraft: { ...GROUP, teamIds: [] } })).markup;
     assert.ok(noTeams.includes('Add Teams in Department setup first, then return here to map labels.'));
     const single = (await render({ groupManageTab: 'labels', filteredGroupDrafts: [{ ...GROUP, teamIds: ['t1'] }] })).markup;
-    assert.ok(single.includes('1 team<'));
+    assert.ok(single.includes('1 Team<'));
 });
 
 test('the Boards panel derives the group-board props from the saved board and projects only', async () => {

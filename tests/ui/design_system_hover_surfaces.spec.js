@@ -435,6 +435,10 @@ test('disabled Settings Department labels tab retains resting muted text with no
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
     const labels = dialog.getByRole('tab', { name: 'Department labels', exact: true });
     await expect(labels).toBeDisabled();
+    // The reason is visible text beside the tablist, never a title.
+    await expect(dialog.locator('#department-labels-reason')).toHaveText('Save a Department first');
+    await expect(labels).toHaveAttribute('aria-describedby', 'department-labels-reason');
+    await expect(labels).not.toHaveAttribute('title', /.+/);
     await surfaceHover(page, labels, testInfo, 'settings-disabled-group-labels', { disabled: true });
 });
 

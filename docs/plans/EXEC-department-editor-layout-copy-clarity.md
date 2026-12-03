@@ -178,7 +178,7 @@ Behavior and copy (exact): heading `DELIVERY Allocation`; with a saved source: `
 - [ ] **Step 2: Run** `node --test tests/test_allocation_type_selector.js tests/test_team_groups_settings_copy.js`. Expected: FAIL.
 - [ ] **Step 3: Implement** the signature and behavior above in `AllocationTypeSelector.jsx` and pass the props from `dashboard.jsx` through `DepartmentsSettingsTab.jsx`.
 - [ ] **Step 4: Update `work_structure_settings.spec.js`:** remove every `Add Allocation value` click (around lines 776, 799, 805, 854, 1281, 1292, 1314, and the visibility assertion around 819), type into the always-visible search instead, and update the class allowlist for the Allocation pane (around line 816) for `is-wrapping` and `settings-two-col-grid`.
-- [ ] **Step 5: Run** the node probes, `npm run build`, `npm run test:frontend:ui -- work_structure_settings.spec.js department_editor_clarity.spec.js`. Expected: PASS, including Product and Tech columns side by side at 1280×720.
+- [ ] **Step 5: Run** the node probes, `npm run build`, `npm run test:frontend:ui -- work_structure_settings.spec.js department_editor_clarity.spec.js`. Expected: PASS, including Product and Tech columns side by side at 1280×720. This step also deletes the `test.fail` annotation Task 3 put on the whole-pane fit assertion in `department_editor_clarity.spec.js` (the pane must now measure at most `BASELINE_PANE_SCROLL_HEIGHT` at both viewports) and re-verifies the Data section's pinned height bound once Task 4's divider is in.
 - [ ] **Step 6: Commit** (`Show the DELIVERY Allocation section for promoted workspaces with always-visible search`).
 
 ---

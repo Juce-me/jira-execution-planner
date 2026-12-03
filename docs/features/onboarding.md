@@ -13,7 +13,7 @@ The configuration guide and dashboard tour never run together. Completed users a
 
 First-time users must select one Department with at least one configured Team. This is the **Mandatory Department selection**: choosing an eligible existing Department is explicit, followed by **Continue**, and the stage has no Skip action.
 
-**Add Department** opens the choice between a clean Department and a source-explicit duplicate. An existing Department without Teams offers **Configure and use {Department}** instead. Create, duplicate, and repair prepare the edited Department as the user's pending favorite and visible Department, then open the Team Groups editor; they do not write preferences while the user is still choosing.
+**Add Department** opens the choice between a clean Department and a source-explicit duplicate. An existing Department without Teams offers **Configure and use {Department}** instead. Create, duplicate, and repair prepare the edited Department as the user's pending favorite and visible Department, then open the Department setup editor; they do not write preferences while the user is still choosing.
 
 JSON, file, and environment configuration modes keep their shared-default behavior. Those modes and Basic-auth mode do not automatically run or replay the tour and do not write onboarding state. The personal selection and tour flow is available only with Atlassian OAuth and workspace-database Department configuration.
 

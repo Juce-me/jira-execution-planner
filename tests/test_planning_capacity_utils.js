@@ -1138,3 +1138,43 @@ test('previous capacity value fails closed on an unresolved membership name and 
     const duplicated = { ...payload, entries: [...payload.entries, { teamName: 'Alpha', issueKey: 'CAP-2', capacity: 8 }] };
     assert.equal(previousPlanningCapacityValue(duplicated, 'Alpha', [alpha], 12), 12, 'two tickets for one Team: no prefill');
 });
+
+test('a reverted save of a blank ticket removes its number; any other null capacity is still refused', async () => {
+    const { applyCapacitySaveResult } = await loadUtils();
+    const state = {
+        capacityByTeam: { alpha: 4 },
+        capacityTargetsByTeam: { alpha: { state: 'matched', issueKey: 'CAP-1', teamName: 'Alpha', capacity: 4 } },
+        capacityIssueCount: 1, mutationEnabled: true, scopeSignature: 'scope',
+    };
+    const reverted = applyCapacitySaveResult(state, { issueKey: 'CAP-1', teamName: 'Alpha', capacity: null, result: 'reverted' });
+    assert.deepEqual(reverted.capacityByTeam, {});
+    assert.equal(reverted.capacityTargetsByTeam.alpha.capacity, null);
+    assert.equal(reverted.capacityTargetsByTeam.alpha.state, 'matched');
+    assert.deepEqual(state.capacityByTeam, { alpha: 4 }, 'immutable');
+    assert.equal(applyCapacitySaveResult(state, { issueKey: 'CAP-1', teamName: 'Alpha', capacity: null, result: 'success' }), state);
+    assert.equal(applyCapacitySaveResult(state, { issueKey: 'CAP-1', teamName: 'Alpha', capacity: null }), state);
+});
+
+test('overlayPendingCapacity lays an open save back on a fresh read and leaves everything else as read', async () => {
+    const { overlayPendingCapacity } = await loadUtils();
+    const payload = {
+        enabled: true, mutationEnabled: true, sprint: '2026Q2',
+        capacities: { Alpha: 5.5, Beta: 0 },
+        entries: [
+            { teamName: 'Alpha', issueKey: 'CAP-1', capacity: 5.5 },
+            { teamName: 'Beta', issueKey: 'CAP-2', capacity: 0 },
+            { teamName: 'Gamma', issueKey: 'CAP-3', capacity: null },
+        ],
+    };
+    const overlaid = overlayPendingCapacity(payload, [
+        { issueKey: 'CAP-1', teamName: 'Alpha', capacity: 10.5 },
+        { issueKey: 'CAP-3', teamName: 'Gamma', capacity: 4 },
+        { issueKey: 'CAP-9', teamName: 'Missing', capacity: 1 },
+    ]);
+    assert.deepEqual(overlaid.capacities, { Alpha: 10.5, Beta: 0, Gamma: 4 });
+    assert.deepEqual(overlaid.entries.map(entry => entry.capacity), [10.5, 0, 4]);
+    assert.equal(payload.capacities.Alpha, 5.5, 'the read is not mutated');
+    assert.equal(overlayPendingCapacity(payload, []), payload);
+    const disabled = { enabled: false };
+    assert.equal(overlayPendingCapacity(disabled, [{ issueKey: 'CAP-1', teamName: 'Alpha', capacity: 1 }]), disabled);
+});

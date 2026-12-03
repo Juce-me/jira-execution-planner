@@ -253,6 +253,8 @@ export default function PlanningTeamCapacityCards({
     capacityShareLabel = '',
     updateCapacityRequest,
     onCapacitySaved,
+    onCapacityPending,
+    onCapacityRevert,
     onAnalyticsAction,
     onInteractionChange,
     resolveTeamColor,
@@ -668,6 +670,9 @@ export default function PlanningTeamCapacityCards({
         editorRef.current = submittingEditor;
         setEditor(submittingEditor);
         onAnalyticsAction?.('capacity_change_submit');
+        // The card and the totals show the typed number while Jira answers; a refusal hands back the value Jira holds.
+        const capacityEvent = capacity => ({ issueKey: candidate.issueKey, teamName: candidate.targetTeamName, capacity, sprintName: candidate.sprintName, scopeSignature: candidate.scopeSignature });
+        onCapacityPending?.({ ...capacityEvent(parsed.value), result: 'pending' });
 
         try {
             const result = await updateCapacityRequest(candidate.issueKey, {
@@ -676,7 +681,7 @@ export default function PlanningTeamCapacityCards({
                 expectedCapacity: candidate.expectedCapacity,
                 capacity: parsed.value,
             }, { signal: controller.signal });
-            if (controller.signal.aborted || candidate.scopeSignature !== latestScopeRef.current) return;
+            if (controller.signal.aborted || candidate.scopeSignature !== latestScopeRef.current) { onCapacityRevert?.({ ...capacityEvent(undefined), result: 'released' }); return; }
             const savedCapacity = typeof result?.capacity === 'number' && Number.isFinite(result.capacity) && result.capacity >= 0
                 ? result.capacity
                 : parsed.value;
@@ -703,11 +708,13 @@ export default function PlanningTeamCapacityCards({
             editorRef.current = null;
             setEditor(null);
         } catch (error) {
-            if (error?.name === 'AbortError' || controller.signal.aborted) return;
+            if (error?.name === 'AbortError' || controller.signal.aborted) { onCapacityRevert?.({ ...capacityEvent(undefined), result: 'released' }); return; }
             const code = typeof error?.code === 'string' && error.code
                 ? error.code
                 : 'jira_capacity_update_failed';
             const isConflict = code === 'capacity_conflict';
+            const jiraNow = isConflict && Number.isFinite(error.currentCapacity) ? error.currentCapacity : candidate.expectedCapacity;
+            onCapacityRevert?.({ ...capacityEvent(Number.isFinite(jiraNow) ? jiraNow : null), result: 'reverted' });
             const isAuthenticationFailure = error?.name === 'AuthenticationRequiredError' || code === 'auth_required';
             const message = isAuthenticationFailure
                 ? ''

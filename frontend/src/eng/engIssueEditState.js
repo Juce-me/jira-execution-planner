@@ -218,6 +218,18 @@ export function createEngIssueEditState(options = {}) {
         generation += 1;
         invalidationHandler?.({ issueKey: mutation.issueKey, field: mutation.field, outcome: 'unknown' });
     };
+    // A value typed and shown while its Jira write is open (Story Points in Planning). Every read lays it back on top, whether
+    // the read started before or after the edit, so a reload that resolves mid-write cannot show the old value. Released when
+    // the write settles; one hold per issue and field (a second replaces the first, and a stale release leaves it).
+    const pendingValues = new Map();
+    const holdPendingValue = (issueKey, field, value) => {
+        const token = { id: ++clock, key: observationKey(issueKey, field), field, value };
+        pendingValues.set(token.key, token);
+        return token;
+    };
+    const releasePendingValue = token => {
+        if (token && pendingValues.get(token.key) === token) pendingValues.delete(token.key);
+    };
     const reconcileIssues = (issues, token) => (Array.isArray(issues) ? issues : []).map(issue => {
         let next = issue;
         for (const field of ['assignee', 'deliveryOwner', 'storyPoints', 'summary', 'team', 'sprint', ...PLANNING_FIELDS]) {
@@ -237,6 +249,8 @@ export function createEngIssueEditState(options = {}) {
                     observations.set(key, { issueKey: normalizedKey(issue.key), field, value, version: ++clock });
                 }
             }
+            const pending = pendingValues.get(key);
+            if (pending) next = patchIssue(next, field, pending.value);
         }
         return next;
     });
@@ -350,13 +364,16 @@ export function createEngIssueEditState(options = {}) {
     // Puts every pending edit's optimistic value (and every lock's provisional prior) back on top of a
     // freshly read list, so a read that resolves while an edit is queued or saving cannot erase it.
     const overlayPlanningIssues = (issues) => {
-        if (!planning.size || !Array.isArray(issues)) return issues;
+        if ((!planning.size && !pendingValues.size) || !Array.isArray(issues)) return issues;
         let touched = false;
         const next = issues.map((issue) => {
             let out = issue;
             PLANNING_FIELDS.forEach((field) => {
                 const entry = planning.get(planningKey(issue?.key, field));
                 if (entry) out = patchIssue(out, field, entry.phase === 'locked' ? entry.prior : entry.optimistic);
+            });
+            pendingValues.forEach((pending) => {
+                if (pending.key === observationKey(issue?.key, pending.field)) out = patchIssue(out, pending.field, pending.value);
             });
             if (out !== issue) touched = true;
             return out;
@@ -414,7 +431,7 @@ export function createEngIssueEditState(options = {}) {
     };
 
     return {
-        beginRead, finishRead, beginMutation, confirmMutation, markUnknown, reconcileIssues, reconcilePlanningFields,
+        beginRead, finishRead, beginMutation, confirmMutation, markUnknown, holdPendingValue, releasePendingValue, reconcileIssues, reconcilePlanningFields,
         reconcileSnapshot,
         reservePlanningEdit, planningPhase, settlePlanningConfirmed, settlePlanningRejected, settlePlanningUnconfirmed,
         abandonPlanningEdit, capturePlanningBases, overlayPlanningIssues, planningEvidence, releasePlanningLocks,

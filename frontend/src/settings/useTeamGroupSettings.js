@@ -70,7 +70,6 @@ export function useTeamGroupSettings({
     const [groupsConfigConflict, setGroupsConfigConflict] = useState(null);
     const [groupImportText, setGroupImportText] = useState('');
     const [showGroupImport, setShowGroupImport] = useState(false);
-    const [showGroupAdvanced, setShowGroupAdvanced] = useState(false);
     const [teamNameInputs, setTeamNameInputs] = useState([]);
     const [teamSearchQuery, setTeamSearchQuery] = useState({});
     const [teamSearchOpen, setTeamSearchOpen] = useState({});
@@ -936,6 +935,7 @@ export function useTeamGroupSettings({
         });
         return directory;
     }, [teamCatalogState, teamNameInputs]);
+    const sprintGated = !isCombinedWorkModel(workModel);
     const availableTeams = React.useMemo(() => buildTeamAvailability({
         directory: teamNameDirectory,
         sprintTeams: teamMembershipState.snapshot,
@@ -943,7 +943,7 @@ export function useTeamGroupSettings({
         membershipReady: teamMembershipState.status === 'ready'
             || teamMembershipState.validated === true,
         generation: teamMembershipState.generation,
-        sprintGated: !isCombinedWorkModel(workModel),
+        sprintGated,
     }), [teamNameDirectory, teamMembershipState, configuredTeamIds, workModel]);
     const teamNameLookup = React.useMemo(() => Object.fromEntries(
         availableTeams.filter(team => team.name && team.name !== team.id).map(team => [team.id, team.name])
@@ -977,14 +977,13 @@ export function useTeamGroupSettings({
         return teamCatalogState?.meta || {};
     }, [teamCatalogState]);
 
+    // The cache clause of the Teams search-list sentence ("Search list: N Teams, <label>."); the count and the
+    // sentence frame belong to TeamGroupsSettings.
     const teamCacheLabel = React.useMemo(() => {
         const stamp = teamCacheMeta?.updatedAt ? new Date(teamCacheMeta.updatedAt) : null;
         const formatted = stamp && !Number.isNaN(stamp.getTime()) ? stamp.toLocaleString() : '';
-        if (!formatted) {
-            return `Teams: Not cached • ${availableTeams.length} available`;
-        }
-        return `Teams: Cached • ${availableTeams.length} available • Updated ${formatted}`;
-    }, [teamCacheMeta, availableTeams]);
+        return formatted ? `cached ${formatted}` : 'not cached';
+    }, [teamCacheMeta]);
     const teamCatalogCanRefresh = Boolean(selectedSprintInfo);
 
     const activeTeamQuery = activeGroupDraft ? (teamSearchQuery[activeGroupDraft.id] || '') : '';
@@ -993,6 +992,7 @@ export function useTeamGroupSettings({
         return getGroupTeamSearchResults(activeGroupDraft, activeTeamQuery);
     }, [activeGroupDraft, activeTeamQuery, availableTeams, groupDraft]);
     const activeTeamResultsLimited = activeTeamResults.slice(0, 10);
+    const activeTeamResultCount = activeTeamResults.length;
     const activeTeamAvailabilityKey = activeTeamResultsLimited
         .map(team => `${team.id}:${team.canAdd ? '1' : '0'}`)
         .join('|');
@@ -1153,8 +1153,6 @@ export function useTeamGroupSettings({
         setGroupImportText,
         showGroupImport,
         setShowGroupImport,
-        showGroupAdvanced,
-        setShowGroupAdvanced,
         setTeamNameInputs,
         setTeamSearchQuery,
         teamSearchOpen,
@@ -1283,6 +1281,8 @@ export function useTeamGroupSettings({
         teamCatalogCanRefresh,
         activeTeamQuery,
         activeTeamResultsLimited,
+        activeTeamResultCount,
+        sprintGated,
         activeTeamAvailabilityKey,
         activeTeamIndex,
         getLabelSearchResults,

@@ -88,7 +88,6 @@ export function useSettingsModal({
     setProjectSearchOpen,
     setProjectSearchQuery,
     setSettingsSaveError,
-    setShowGroupAdvanced,
     setShowGroupDiscardConfirm,
     setShowGroupImport,
     setShowGroupListMobile,
@@ -109,7 +108,6 @@ export function useSettingsModal({
         setGroupsConfigConflict(null);
         setGroupImportText('');
         setShowGroupImport(false);
-        setShowGroupAdvanced(false);
         setShowGroupDiscardConfirm(false);
         setShowGroupListMobile(false);
         setGroupManageTab(preferredSettingsTab);

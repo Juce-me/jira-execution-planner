@@ -1105,8 +1105,6 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 setGroupImportText,
                 showGroupImport,
                 setShowGroupImport,
-                showGroupAdvanced,
-                setShowGroupAdvanced,
                 setTeamNameInputs,
                 setTeamSearchQuery,
                 teamSearchOpen,
@@ -1235,6 +1233,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 teamCatalogCanRefresh,
                 activeTeamQuery,
                 activeTeamResultsLimited,
+                activeTeamResultCount,
+                sprintGated,
                 activeTeamAvailabilityKey,
                 activeTeamIndex,
                 getLabelSearchResults,
@@ -1821,7 +1821,6 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 setGroupDraftError('');
                 setGroupImportText('');
                 setShowGroupImport(false);
-                setShowGroupAdvanced(false);
                 setGroupSearchQuery('');
                 setTeamSearchQuery({});
                 setTeamSearchOpen({});
@@ -2324,7 +2323,6 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 setProjectSearchOpen,
                 setProjectSearchQuery,
                 setSettingsSaveError,
-                setShowGroupAdvanced,
                 setShowGroupDiscardConfirm,
                 setShowGroupImport,
                 setShowGroupListMobile,
@@ -7340,6 +7338,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                     activeGroupDraft={activeGroupDraft}
                                     activeTeamIndex={activeTeamIndex}
                                     activeTeamQuery={activeTeamQuery}
+                                    activeTeamResultCount={activeTeamResultCount}
                                     activeTeamResultsLimited={activeTeamResultsLimited}
                                     adHocEpicChipLastRef={adHocEpicChipLastRef}
                                     adHocEpicSearchIndex={adHocEpicSearchIndex}
@@ -7414,6 +7413,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                     labelsTabEnabled={labelsTabEnabled}
                                     loadingTeams={loadingTeams}
                                     personalGroupPreferencesEnabled={personalGroupPreferencesEnabled}
+                                    promoted={workConfig.promoted}
                                     removeGroupAdHocCapacityEpic={removeGroupAdHocCapacityEpic}
                                     removeGroupDraft={removeGroupDraft}
                                     removeGroupExcludedCapacityEpic={removeGroupExcludedCapacityEpic}
@@ -7439,12 +7439,11 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                     setLabelSearchIndex={setLabelSearchIndex}
                                     setLabelSearchOpen={setLabelSearchOpen}
                                     setLabelSearchQuery={setLabelSearchQuery}
-                                    setShowGroupAdvanced={setShowGroupAdvanced}
                                     setShowGroupImport={setShowGroupImport}
                                     setShowGroupListMobile={setShowGroupListMobile}
-                                    showGroupAdvanced={showGroupAdvanced}
                                     showGroupImport={showGroupImport}
                                     showGroupListMobile={showGroupListMobile}
+                                    sprintGated={sprintGated}
                                     teamCacheLabel={teamCacheLabel}
                                     teamCatalogCanRefresh={teamCatalogCanRefresh}
                                     teamCatalogReady={teamCatalogReady}

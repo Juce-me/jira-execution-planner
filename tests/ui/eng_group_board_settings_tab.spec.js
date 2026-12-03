@@ -3,7 +3,7 @@ const path = require('path');
 const { test, expect } = require('@playwright/test');
 const { installDashboardShell } = require('./epm_view_fixture');
 
-// The Boards sub-tab and the Department setup "Configure board" pointer, mounted for real (unlike
+// The Boards sub-tab, mounted for real (unlike
 // tests/ui/group_board_composer.spec.js, which renders the composer through a standalone harness
 // because nothing mounted it yet). This spec exercises the real dashboard.jsx: the tab wiring,
 // the Save gate (an empty column blocks Save, a Min/Max breach does not), and the round trip of
@@ -258,34 +258,13 @@ test('selecting a group in the Boards tab scopes the composer, and switching gro
     await expect(dialog.locator('.board-column')).toHaveCount(7);
 });
 
-test('the Configure board line in Department setup summarizes and navigates, holding no controls', async ({ page }) => {
-    await mockConfigSettings(page);
-    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
-    const dialog = page.getByRole('dialog').first();
-
-    // Northwind is already active (defaultGroupId), so Department setup opens on it.
-    const boardSection = dialog.locator('.component-selector-label', { hasText: /^Board$/ }).locator('xpath=..');
-    await expect(boardSection.locator('.group-modal-meta')).toHaveText('7 columns');
-    // Only the one navigation button — no inputs, no selects, no other buttons.
-    await expect(boardSection.locator('button')).toHaveCount(1);
-    await expect(boardSection.locator('input, select, textarea')).toHaveCount(0);
-
-    await boardSection.getByRole('button', { name: 'Configure board →' }).click();
-    await expect(dialog.locator('#department-settings-boards-panel')).toBeVisible();
-    await expect(dialog.locator('.board-column')).toHaveCount(7);
-});
-
-test('a group with no board configured renders honestly in Department setup and in the Boards tab', async ({ page }) => {
+test('a group with no board configured renders honestly in the Boards tab', async ({ page }) => {
     await mockConfigSettings(page);
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: 'Manage team groups' }).click();
     const dialog = page.getByRole('dialog').first();
 
     await dialog.locator('.group-pane-list .group-list-item', { hasText: 'Southridge' }).click();
-    const boardSection = dialog.locator('.component-selector-label', { hasText: /^Board$/ }).locator('xpath=..');
-    await expect(boardSection.locator('.group-modal-meta')).toHaveText('No board configured');
-
     await openBoardsTab(page, dialog);
     await expect(dialog.locator('.board-column')).toHaveCount(0);
     await expect(dialog.getByText('This Department has no board configured. Add a column to compose one.')).toBeVisible();
@@ -387,7 +366,6 @@ test('Export JSON downloads only the selected saved group instead of the unsaved
 
     await dialog.locator('.group-pane-list .group-list-item', { hasText: 'Southridge' }).click();
     await dialog.getByRole('textbox', { name: 'Department name' }).fill('Unsaved draft name');
-    await dialog.locator('summary', { hasText: 'Advanced' }).click();
     const initialGetCount = calls.filter(call => call.method === 'GET' && call.pathname === '/api/groups-config').length;
     const downloadPromise = page.waitForEvent('download', { timeout: 5000 });
     await dialog.getByRole('button', { name: 'Export JSON' }).click();
@@ -420,7 +398,6 @@ test('Import JSON updates only a newly created selected group and preserves sibl
 
     await dialog.getByRole('button', { name: '+ Add Department' }).click();
     await expect(dialog.getByRole('textbox', { name: 'Department name' })).toHaveValue('New Department');
-    await dialog.locator('summary', { hasText: 'Advanced' }).click();
     await dialog.getByRole('button', { name: 'Import JSON' }).click();
     await dialog.locator('textarea').fill(JSON.stringify({
         version: 1,
@@ -815,8 +792,7 @@ malformedImportedColumnShapes.forEach(([label, columnShape]) => {
         await page.getByRole('button', { name: 'Manage team groups' }).click();
         const dialog = page.getByRole('dialog').first();
 
-        await dialog.locator('summary', { hasText: 'Advanced' }).click();
-        await dialog.getByRole('button', { name: 'Import JSON' }).click();
+            await dialog.getByRole('button', { name: 'Import JSON' }).click();
         const malformed = JSON.stringify({
             groups: [{ id: 'x', name: 'Imported group', board: { columns: [columnShape] } }],
         });
@@ -844,7 +820,6 @@ test('a non-string status entry in an imported column shows the board instead of
     await page.getByRole('button', { name: 'Manage team groups' }).click();
     const dialog = page.getByRole('dialog').first();
 
-    await dialog.locator('summary', { hasText: 'Advanced' }).click();
     await dialog.getByRole('button', { name: 'Import JSON' }).click();
     const malformed = JSON.stringify({
         group: { id: 'x', name: 'Imported group', board: { columns: [{ name: 'A', statuses: [{}] }] } },
@@ -905,9 +880,6 @@ test('Export JSON carries the flag for the selected Department only', async ({ p
 
     const exportGroup = async (name, filename) => {
         await selectDepartment(dialog, name);
-        if (await dialog.getByRole('button', { name: 'Export JSON' }).isHidden()) {
-            await dialog.locator('summary', { hasText: 'Advanced' }).click();
-        }
         const download = page.waitForEvent('download', { timeout: 5000 });
         await dialog.getByRole('button', { name: 'Export JSON' }).click();
         const file = await download;
@@ -928,9 +900,6 @@ test('Import JSON replaces only the selected Department board, flag included, an
     const importInto = async (name, group) => {
         await dialog.getByRole('tab', { name: 'Department setup' }).click();
         await selectDepartment(dialog, name);
-        if (await dialog.getByRole('button', { name: 'Import JSON' }).isHidden()) {
-            await dialog.locator('summary', { hasText: 'Advanced' }).click();
-        }
         await dialog.getByRole('button', { name: 'Import JSON' }).click();
         await dialog.locator('textarea').fill(JSON.stringify({ version: 1, group }));
         await dialog.getByRole('button', { name: 'Apply Import' }).click();

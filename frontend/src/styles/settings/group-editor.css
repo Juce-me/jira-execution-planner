@@ -45,37 +45,7 @@
             line-height: 1;
         }
 
-        .group-advanced {
-            border-top: 1px dashed var(--border);
-            padding-top: 0.6rem;
-        }
-
-        .group-advanced summary {
-            cursor: pointer;
-            font-size: 0.7rem;
-            color: var(--text-secondary);
-            font-family: 'IBM Plex Mono', monospace;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-        }
-
-        .group-advanced-body {
-            display: flex;
-            flex-direction: column;
-            gap: 0.5rem;
-            margin-top: 0.5rem;
-        }
-
-        .group-advanced-row {
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            flex-wrap: wrap;
-        }
-
         .group-danger-zone {
-            border-top: 1px solid var(--border);
-            padding-top: 0.6rem;
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -122,19 +92,6 @@
             display: flex;
             flex-direction: column;
             gap: 0.5rem;
-        }
-
-        .team-selector-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 0.5rem;
-        }
-
-        .team-selector-limit {
-            font-size: 0.6rem;
-            color: #b42318;
-            font-family: 'IBM Plex Mono', monospace;
         }
 
         .team-selector-label {
@@ -240,12 +197,6 @@
             display: flex;
             flex-wrap: wrap;
             gap: 0.4rem;
-        }
-
-        .selected-teams-list.is-capped {
-            max-height: 4.4rem;
-            overflow-y: auto;
-            padding-right: 0.2rem;
         }
 
         .selected-team-chip {

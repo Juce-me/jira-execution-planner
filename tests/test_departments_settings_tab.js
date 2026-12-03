@@ -65,7 +65,7 @@ function stub(name, overrides) {
     if (/^(labelAddOpen|labelSearchQuery|labelSearchOpen|labelSearchLoading|labelSearchIndex|teamSearchFeedback|teamSearchOpen)$/.test(name)) return {};
     if (/^(set|handle|get|add|remove|select|toggle|update|duplicate|export|import|close|schedule|retry|return|advance|back|cancel|fetch)/.test(name)) return name === 'getLabelSearchResults' ? () => [] : noop;
     if (/(Query|Error|Label|Text)$/.test(name)) return '';
-    if (/(Loading|Open|Saving|Advanced|Import|Visible|Mobile)$|^isGroup|^first.*Active$|Enabled$|Ready$|CanRefresh$/.test(name)) return false;
+    if (/(Loading|Open|Saving|Import|Visible|Mobile)$|^isGroup|^first.*Active$|Enabled$|Ready$|CanRefresh$/.test(name)) return false;
     if (/Index$/.test(name)) return 0;
     if (/(Results|Teams|Ids|Warnings)$|^visible/.test(name)) return [];
     return {};
@@ -82,9 +82,9 @@ async function render(overrides) {
     return { markup, stubs: globalThis.__stubProps };
 }
 
-test('the container takes the 124 explicit props the interface checker verifies', () => {
-    assert.equal(PROP_NAMES.length, 124);
-    assert.equal(new Set(PROP_NAMES).size, 124);
+test('the container takes the 125 explicit props the interface checker verifies', () => {
+    assert.equal(PROP_NAMES.length, 125);
+    assert.equal(new Set(PROP_NAMES).size, 125);
     assert.deepEqual([...PROP_NAMES].sort(), PROP_NAMES, 'props are alphabetical like the other containers');
     assert.ok(!/use(State|Effect|Ref|Memo|Callback)\(/.test(source), 'the container must stay stateless');
 });

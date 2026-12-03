@@ -251,7 +251,7 @@ test('settings modal shell and tab bodies are extracted while dashboard keeps se
         extractDestructuredProps(jiraFieldSettingsSource).filter((name) => !OPTIONAL_PROJECT_CONFIG_PROPS.includes(name)),
         'Expected JiraFieldSettings passed props to match received props exactly'
     );
-    ['activeGroupDraft', 'teamSearchOpen', 'activeTeamQuery', 'removeTeamFromGroup', 'showGroupAdvanced', 'groupImportText'].forEach((propName) => {
+    ['activeGroupDraft', 'teamSearchOpen', 'activeTeamQuery', 'removeTeamFromGroup', 'showGroupImport', 'groupImportText'].forEach((propName) => {
         assert.ok(teamGroupsSettingsCallSource.includes(`${propName},`), `Expected dashboard to pass ${propName} into TeamGroupsSettings`);
         assert.ok(teamGroupsSettingsSource.includes(`${propName},`), `Expected TeamGroupsSettings to receive ${propName}`);
     });

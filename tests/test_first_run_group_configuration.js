@@ -497,7 +497,7 @@ test('Department editor exposes one canonical row favorite and ordered preferenc
     assert.ok(source.includes("{isDefault ? '♥' : '♡'}</button>"));
     const preferenceIndex = source.indexOf('<div className="group-preference-row">');
     const actionsIndex = source.indexOf('<div className="group-editor-actions">', preferenceIndex);
-    const teamsIndex = source.indexOf('className="team-selector"', actionsIndex);
+    const teamsIndex = source.indexOf('className="group-projects-subsection team-selector"', actionsIndex);
     assert.ok(preferenceIndex >= 0 && preferenceIndex < actionsIndex && actionsIndex < teamsIndex);
     assert.match(source.slice(actionsIndex, teamsIndex), /className="group-editor-actions"[\s\S]*>\s*Duplicate\s*<\/button>/);
     assert.equal((source.match(/className="group-name-input"/g) || []).length, 0);
@@ -513,7 +513,7 @@ test('Department Team search exposes the configuration onboarding destination on
     assert.equal((source.match(/data-onboarding-target="configuration-team-add"/g) || []).length, 1);
     assert.match(
         source,
-        /className="team-selector"[\s\S]*data-onboarding-configuration-team-count=\{\(activeGroupDraft\.teamIds \|\| \[\]\)\.length\}[\s\S]*data-onboarding-configuration-team-catalog-unavailable=\{availableTeams\.length === 0 && !loadingTeams \? 'true' : 'false'\}/,
+        /className="group-projects-subsection team-selector"[\s\S]*data-onboarding-configuration-team-count=\{activeTeamIds\.length\}[\s\S]*data-onboarding-configuration-team-catalog-unavailable=\{availableTeams\.length === 0 && !loadingTeams \? 'true' : 'false'\}/,
     );
 });
 

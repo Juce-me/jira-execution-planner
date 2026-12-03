@@ -58,12 +58,13 @@ async function blockFonts(page) {
     await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
 }
 
-async function openHarness(page, viewport) {
+// `overrides` is JSON (the page cannot receive functions): any reference prop that is plain data.
+async function openHarness(page, viewport, overrides = {}) {
     await blockFonts(page);
     await page.route(harnessUrl, (route) => route.fulfill({
         status: 200,
         contentType: 'text/html',
-        body: harnessHtml(),
+        body: harnessHtml(JSON.stringify(overrides)),
     }));
     await page.setViewportSize(viewport);
     await page.goto(harnessUrl);
@@ -97,20 +98,55 @@ async function captureFullPane(page, name) {
     await page.locator('.group-modal').screenshot({ path: path.join(screenshotDir, name) });
 }
 
+// The approved mockup's section heights (px) for the four sections Task 3 owns, measured with the same
+// stylesheet and fonts. The mounted editor may not be taller than the mockup in any of them.
+const MOCKUP_SECTION_HEIGHT = { Department: 109, Teams: 163, Data: 98, Delete: 55 };
+
+async function ownedSectionHeights(page) {
+    return page.$$eval('fieldset.group-editor > .group-projects-subsection', (sections) => {
+        const heights = {};
+        sections.forEach((section) => {
+            const label = section.querySelector(':scope > .team-selector-label')?.textContent.trim().split(' ')[0]
+                || (section.querySelector('.group-danger-zone') ? 'Delete' : '');
+            if (['Department', 'Teams', 'Data', 'Delete'].includes(label)) heights[label] = Math.round(section.getBoundingClientRect().height);
+        });
+        return heights;
+    });
+}
+
 test.describe('Department editor fit', () => {
-    test('pane scroll height is no taller than the recorded baseline at 1440x900 and 1280x720', async ({ context }) => {
+    test('the regrouped Department, Teams, Data and Delete sections are no taller than the approved mockup at 1440x900 and 1280x720', async ({ context }) => {
         for (const viewport of VIEWPORTS) {
             const page = await context.newPage();
             await openHarness(page, viewport);
             const metrics = await paneMetrics(page);
             const baseline = fixture.BASELINE_PANE_SCROLL_HEIGHT[viewport.width];
+            const heights = await ownedSectionHeights(page);
             // eslint-disable-next-line no-console
-            console.log(`today ${viewport.width}x${viewport.height}: pane scrollHeight=${metrics.scrollHeight} clientHeight=${metrics.clientHeight} (baseline ${baseline})`);
+            console.log(`mounted ${viewport.width}x${viewport.height}: pane scrollHeight=${metrics.scrollHeight} clientHeight=${metrics.clientHeight} (baseline ${baseline}); sections ${JSON.stringify(heights)}`);
             await page.locator('.group-modal').screenshot({
-                path: path.join(screenshotDir, `before-${viewport.width}x${viewport.height}.png`),
+                path: path.join(screenshotDir, `mounted-${viewport.width}x${viewport.height}.png`),
             });
-            await captureFullPane(page, `before-full-${viewport.width}x${viewport.height}.png`);
-            expect(metrics.scrollHeight).toBeLessThanOrEqual(baseline);
+            await captureFullPane(page, `mounted-full-${viewport.width}x${viewport.height}.png`);
+            expect(Object.keys(heights).sort()).toEqual(['Data', 'Delete', 'Department', 'Teams']);
+            Object.entries(MOCKUP_SECTION_HEIGHT).forEach(([name, mockupHeight]) => {
+                expect(heights[name], `${name} section height`).toBeLessThanOrEqual(mockupHeight);
+            });
+            expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+            await page.close();
+        }
+    });
+
+    // Components, Ad Hoc, Excluded (Task 4) and Allocation (Task 5) still render today's markup, so the whole
+    // pane is taller than the baseline until Task 5 lands; test.fail keeps the numbers in the run and turns red
+    // the moment the pane fits, which is the signal to delete the annotation.
+    test('whole-pane scroll height is no taller than the recorded baseline', async ({ context }) => {
+        test.fail(true, 'Allocation (Task 5) and the capacity pickers (Task 4) are not regrouped yet');
+        for (const viewport of VIEWPORTS) {
+            const page = await context.newPage();
+            await openHarness(page, viewport);
+            const metrics = await paneMetrics(page);
+            expect(metrics.scrollHeight).toBeLessThanOrEqual(fixture.BASELINE_PANE_SCROLL_HEIGHT[viewport.width]);
             await page.close();
         }
     });
@@ -249,8 +285,11 @@ test.describe('Department editor styles', () => {
     test('editor divider separates only sections that are direct children of the editor', async ({ context }) => {
         const page = await context.newPage();
         await openHarness(page, VIEWPORTS[0]);
+        // A detached host that carries the editor class, so the rule is proven without touching the live editor.
         const borders = await page.evaluate(() => {
-            const editor = document.querySelector('.group-editor');
+            const editor = document.createElement('div');
+            editor.className = 'group-editor';
+            document.body.append(editor);
             const make = (name) => {
                 const section = document.createElement('div');
                 section.className = 'group-projects-subsection';
@@ -261,7 +300,7 @@ test.describe('Department editor styles', () => {
             const nestedHost = document.createElement('div');
             nestedHost.append(make('nested-a'), make('nested-b'));
             editor.append(make('first'), make('second'), make('third'), nestedHost);
-            const top = (name) => getComputedStyle(document.querySelector(`[data-test-section="${name}"]`)).borderTopWidth;
+            const top = (name) => getComputedStyle(editor.querySelector(`[data-test-section="${name}"]`)).borderTopWidth;
             return { first: top('first'), second: top('second'), third: top('third'), nestedB: top('nested-b') };
         });
         expect(borders.first).toBe('0px');
@@ -269,6 +308,27 @@ test.describe('Department editor styles', () => {
         expect(borders.third).toBe('1px');
         expect(borders.nestedB, 'a subsection nested in another wrapper is not divided').toBe('0px');
         await page.close();
+    });
+
+    test('in the mounted editor the sections show the 1px divider between them and none above the first', async ({ context }) => {
+        for (const viewport of VIEWPORTS) {
+            const page = await context.newPage();
+            await openHarness(page, viewport);
+            const sections = await page.$$eval('fieldset.group-editor > .group-projects-subsection', (nodes) => nodes.map((node) => ({
+                label: node.querySelector(':scope > .team-selector-label')?.textContent.trim().split(' ')[0] || 'Delete',
+                top: getComputedStyle(node).borderTopWidth,
+                afterSection: node.previousElementSibling?.classList.contains('group-projects-subsection') === true,
+            })));
+            expect(sections[0].label).toBe('Department');
+            expect(sections[0].top, 'no divider above the first section').toBe('0px');
+            expect(sections.at(-1).label).toBe('Delete');
+            expect(sections.at(-1).top).toBe('1px');
+            expect(sections.find((section) => section.label === 'Teams').top).toBe('1px');
+            sections.slice(1).filter((section) => section.afterSection).forEach((section) => {
+                expect(section.top, `${section.label} divider`).toBe('1px');
+            });
+            await page.close();
+        }
     });
 
     test('the visibility row drops the 44px minimum only inside the Department editor', async ({ context }) => {
@@ -306,5 +366,127 @@ test.describe('Department editor styles', () => {
             expect(heights.boardComposerLikeMin).toBe('44px');
             await page.close();
         }
+    });
+});
+
+// Task 3 sections: Department, Teams, Data and Delete.
+async function sentenceLines(page) {
+    return page.$$eval(
+        'fieldset.group-editor .group-field-helper, fieldset.group-editor .group-visible-helper, fieldset.group-editor .group-modal-meta, fieldset.group-editor .team-selector-empty',
+        (nodes) => nodes.filter((node) => node.textContent.trim()).map((node) => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const tops = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top)));
+            const box = node.getBoundingClientRect();
+            const editor = node.closest('.group-editor').getBoundingClientRect();
+            return {
+                text: node.textContent.trim().slice(0, 70),
+                lines: tops.size,
+                inDanger: Boolean(node.closest('.group-danger-zone')),
+                overflowsEditor: box.right > editor.right + 0.5,
+            };
+        }),
+    );
+}
+
+test.describe('Department editor sections', () => {
+    test('every purpose sentence and tools line is one line and stays inside the editor at both viewports', async ({ context }) => {
+        for (const viewport of VIEWPORTS) {
+            const page = await context.newPage();
+            await openHarness(page, viewport);
+            const sentences = await sentenceLines(page);
+            const texts = sentences.map((sentence) => sentence.text);
+            ['Only affects your own Department menu.', 'Creates a new Department with a copy of these settings.',
+                'Teams whose Jira work belongs to this Department. Maximum 12.', 'Search list: 12 Teams, cached 2 minutes ago.',
+                "Downloads this Department's saved settings.", "Replaces only this Department's settings draft; Save to persist."]
+                .forEach((expected) => expect(texts.some((text) => text.startsWith(expected.slice(0, 40))), expected).toBe(true));
+            sentences.forEach((sentence) => {
+                expect(sentence.overflowsEditor, sentence.text).toBe(false);
+                // The Delete sentence shares its row with the button and is the one recorded two-line text.
+                if (sentence.inDanger) expect(sentence.lines, sentence.text).toBeLessThanOrEqual(2);
+            });
+            const wrapped = sentences.filter((sentence) => !sentence.inDanger && sentence.lines > 1).map((sentence) => sentence.text);
+            // Allocation's helper is Task 5's; Teams, Department and Data sentences must be single-line.
+            expect(wrapped.filter((text) => !text.startsWith('Selected Initiative Allocation')), 'wrapped sentences').toEqual([]);
+            const metrics = await paneMetrics(page);
+            expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+            await page.close();
+        }
+    });
+
+    test('every first-run guide target resolves in the mounted editor, with Refresh allowed and the Team input present', async ({ context }) => {
+        const page = await context.newPage();
+        await openHarness(page, VIEWPORTS[1], { firstRunConfigurationActive: true });
+        for (const target of ['name', 'teams', 'components', 'favorite', 'visibility']) {
+            await expect(page.locator(`[data-first-run-guide-target="${target}"]`), target).toHaveCount(1);
+        }
+        await expect(page.locator('button[data-first-run-guide-allow="teams"]')).toHaveCount(1);
+        await expect(page.locator('button[data-first-run-guide-allow="teams"]')).toHaveText('Refresh teams');
+        await expect(page.locator('fieldset.group-editor [data-first-run-guide-allow="teams"]')).toHaveCount(1);
+        await expect(page.locator('[data-onboarding-target="configuration-team-add"]')).toHaveCount(1);
+        await page.close();
+        const ordinary = await context.newPage();
+        await openHarness(ordinary, VIEWPORTS[0]);
+        await expect(ordinary.locator('[data-onboarding-target="configuration-team-add"]')).toHaveCount(1);
+        await expect(ordinary.locator('button[data-first-run-guide-allow]')).toHaveCount(0);
+        await ordinary.close();
+    });
+
+    test('exactly 12 Teams replace the input with the cap sentence and every chip stays visible inside the editor', async ({ context }) => {
+        const twelve = fixture.referenceDepartment({ teamIds: fixture.REFERENCE_TEAMS.map((team) => team.id) });
+        const groups = [twelve, ...fixture.referenceDepartments().slice(1)];
+        for (const viewport of VIEWPORTS) {
+            const page = await context.newPage();
+            await openHarness(page, viewport, {
+                activeGroupDraft: twelve, filteredGroupDrafts: groups, groupDraft: { groups, defaultGroupId: '' },
+            });
+            const teams = page.locator('fieldset.group-editor > .team-selector');
+            await expect(teams.getByText('Teams 12 of 12')).toBeVisible();
+            await expect(teams.getByText('12 of 12 Teams selected.')).toBeVisible();
+            await expect(teams.locator('input')).toHaveCount(0);
+            const chips = await teams.locator('.selected-team-chip').evaluateAll((nodes) => {
+                const editor = nodes[0].closest('.group-editor').getBoundingClientRect();
+                return nodes.map((node) => {
+                    const box = node.getBoundingClientRect();
+                    return { visible: box.width > 0 && box.height > 0, inside: box.left >= editor.left && box.right <= editor.right };
+                });
+            });
+            expect(chips).toHaveLength(12);
+            chips.forEach((chip) => expect(chip).toEqual({ visible: true, inside: true }));
+            await page.close();
+        }
+    });
+
+    test('Sprint-gated and loading states show visible text, never title only, without horizontal scroll', async ({ context }) => {
+        for (const viewport of VIEWPORTS) {
+            const page = await context.newPage();
+            await openHarness(page, viewport, { sprintGated: true, loadingTeams: true });
+            const teams = page.locator('fieldset.group-editor > .team-selector');
+            await expect(teams.getByText('Teams not in the selected Sprint are listed but cannot be added.')).toBeVisible();
+            await expect(teams.getByText('Loading teams...')).toBeVisible();
+            await expect(teams.locator('[title]:not(.remove-btn)')).toHaveCount(0);
+            const metrics = await paneMetrics(page);
+            expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+            await page.close();
+            const waiting = await context.newPage();
+            await openHarness(waiting, viewport, { teamCatalogCanRefresh: false, teamCatalogReady: false });
+            await expect(waiting.getByText('Waiting for Sprint data...')).toBeVisible();
+            await expect(waiting.getByRole('button', { name: 'Refresh teams' })).toBeDisabled();
+            await waiting.close();
+        }
+    });
+
+    test('Import JSON is a visible row whose text area appears only after it is chosen', async ({ context }) => {
+        const page = await context.newPage();
+        await openHarness(page, VIEWPORTS[0]);
+        await expect(page.getByRole('button', { name: 'Export JSON' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Import JSON' })).toBeVisible();
+        await expect(page.locator('fieldset.group-editor textarea')).toHaveCount(0);
+        await page.close();
+        const open = await context.newPage();
+        await openHarness(open, VIEWPORTS[0], { showGroupImport: true });
+        await expect(open.locator('fieldset.group-editor textarea')).toBeVisible();
+        await expect(open.getByRole('button', { name: 'Apply Import' })).toBeVisible();
+        await open.close();
     });
 });

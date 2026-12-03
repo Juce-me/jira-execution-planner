@@ -632,7 +632,7 @@ test('team membership: empty is ready and does not refill', async ({ page }) => 
     await expect(dialog.getByText('Loading teams...')).toHaveCount(0);
     await dialog.getByPlaceholder('Search teams to add...').fill('Data');
     await expect(dialog.getByRole('button', { name: 'Data Team' })).toBeDisabled();
-    await expect(dialog.getByRole('button', { name: 'Data Team' })).toHaveAttribute('title', 'Not in the selected sprint');
+    await expect(dialog.getByText('Teams not in the selected Sprint are listed but cannot be added.')).toBeVisible();
     await page.waitForTimeout(250);
     expect(calls.filter(call => call.pathname === '/api/teams')).toHaveLength(1);
     expect(calls.filter(call => call.method === 'POST' && call.pathname === '/api/team-catalog')).toHaveLength(0);
@@ -883,7 +883,7 @@ test('unavailable Team rejects pointer and keyboard but remains removable', asyn
     await search.fill('Archived');
     const unavailable = dialog.getByRole('button', { name: 'Archived Team' });
     await expect(unavailable).toBeDisabled();
-    await expect(unavailable).toHaveAttribute('title', 'Not in the selected sprint');
+    await expect(dialog.getByText('Teams not in the selected Sprint are listed but cannot be added.')).toBeVisible();
     await unavailable.click({ force: true });
     await search.press('Enter');
     await expect(dialog.locator('.selected-team-chip', { hasText: 'Archived Team' })).toHaveCount(0);
@@ -949,7 +949,7 @@ test('stale cache load after cancel and reopen cannot commit the retired modal r
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await page.getByRole('button', { name: 'Manage team groups' }).click();
     await expect.poll(() => calls.filter(call => call.method === 'GET' && call.pathname === '/api/team-catalog').length).toBe(3);
-    await expect(dialog).toContainText('Teams: Cached');
+    await expect(dialog).toContainText(/Search list: \d+ Teams?, cached /);
 
     teamCatalogLoadGate.resolve();
     await page.waitForTimeout(100);

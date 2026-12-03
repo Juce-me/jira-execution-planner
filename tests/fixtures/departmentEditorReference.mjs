@@ -82,7 +82,7 @@ const searchRef = () => ({ current: null });
 
 // Props are plain data and no-ops: today's editor needs no live state to render its saved view, and
 // the measurement harness never interacts with it. `overrides` replaces any prop (for example
-// `personalGroupPreferencesEnabled`, `loadingTeams`, `showGroupAdvanced: true`).
+// `personalGroupPreferencesEnabled`, `loadingTeams`, `showGroupImport: true`).
 export function referenceDepartmentEditorProps(overrides = {}) {
     const groups = referenceDepartments();
     const props = {
@@ -111,7 +111,7 @@ export function referenceDepartmentEditorProps(overrides = {}) {
         loadingTeams: false,
         teamCatalogReady: true,
         teamCatalogCanRefresh: true,
-        teamCacheLabel: 'Cached 2 minutes ago',
+        teamCacheLabel: 'cached 2 minutes ago',
         updateGroupDraftName: noop,
         toggleDefaultGroupDraft: noop,
         personalGroupPreferencesEnabled: true,
@@ -130,6 +130,9 @@ export function referenceDepartmentEditorProps(overrides = {}) {
         handleTeamSearchBlur: noop,
         handleTeamSearchKeyDown: noop,
         activeTeamResultsLimited: [],
+        activeTeamResultCount: 0,
+        sprintGated: false,
+        promoted: true,
         teamSearchInputRefs: { current: {} },
         teamSearchOpen: {},
         activeTeamIndex: 0,
@@ -171,8 +174,6 @@ export function referenceDepartmentEditorProps(overrides = {}) {
         addGroupAdHocCapacityEpic: noop,
         removeGroupAdHocCapacityEpic: noop,
         adHocEpicChipLastRef: searchRef(),
-        showGroupAdvanced: false,
-        setShowGroupAdvanced: noop,
         showGroupImport: false,
         setShowGroupImport: noop,
         exportGroupsConfig: noop,
@@ -180,7 +181,6 @@ export function referenceDepartmentEditorProps(overrides = {}) {
         setGroupImportText: noop,
         importGroupsConfig: noop,
         removeGroupDraft: noop,
-        selectDepartmentSettingsTab: noop,
         firstRunConfigurationActive: false,
     };
     return { ...props, ...overrides };

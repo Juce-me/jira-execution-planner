@@ -102,7 +102,7 @@ const boardParent = (key, summary) => ({ key, summary, issueType: { id: '10002',
 
 async function mockApp(page, {
     prefs = { selectedView: 'eng', selectedQuarter: '2027Q1', selectedSprint: 91, sprintName: '2027Q1' },
-    allocationTypes = [], teamIds = ['team-alpha'], boardSets = {}, writeStatus = 200,
+    allocationTypes = [], teamIds = ['team-alpha'], boardSets = {}, writeStatus = 200, components = [],
 } = {}) {
     const state = { log: [], writes: [], summaries: SUMMARIES(), layoutSaves: [], configRequests: 0, boardRequests: [], writeStatus };
     await installDashboardShell(page);
@@ -136,7 +136,7 @@ async function mockApp(page, {
         if (p === '/api/groups-config' && request.method() === 'GET') {
             return json(route, {
                 version: 1, groups: [{
-                    id: 'platform', name: 'Platform', teamIds, missingInfoComponents: [], allocationTypes, labels: [], excludedCapacityEpics: [],
+                    id: 'platform', name: 'Platform', teamIds, missingInfoComponents: components, allocationTypes, labels: [], excludedCapacityEpics: [],
                     board: { columns: [
                         { id: 'todo', name: 'To Do', colour: '#597ef7', star: true, min: null, max: null, statuses: ['To Do'] },
                         { id: 'progress', name: 'In Progress', colour: '#fa8c16', star: false, min: null, max: null, statuses: ['In Progress'] },
@@ -362,6 +362,31 @@ test('Allocation Board: A-only versus A+B render exactly the server-provided Ini
     await expect(page.locator('.ecard', { hasText: 'Initiative B synthetic' })).toHaveCount(1);
     expect(state.boardRequests.every(call => call.scope === 'allocation')).toBe(true);
     await page.screenshot({ path: path.join(shotDir, 'board-allocation-a-plus-b.png') });
+});
+
+test('switching a Legacy Component Board to the DELIVERY Allocation scope sends one Board request, never a cancelled duplicate', async ({ page }) => {
+    const epics = [boardEpic('PLAN-100', 'Initiative A synthetic', 'todo', 'To Do', boardParent('PLAN-1', 'Parent A'))];
+    const state = await start(page, {
+        components: ['Platform UI'], allocationTypes: [{ value: 'Platform', type: 'product' }],
+        boardSets: { component: boardFrames({ scope: 'component', epics }), allocation: boardFrames({ scope: 'allocation', epics }) },
+        prefs: { selectedView: 'eng', selectedQuarter: '2026Q4', selectedSprint: LEGACY_SPRINT.id, sprintName: LEGACY_SPRINT.name },
+    });
+    const failedBoardRequests = [];
+    page.on('requestfailed', request => { if (new URL(request.url()).pathname === '/api/eng/board') failedBoardRequests.push(request.url()); });
+    await quiesce(page, state);
+    await page.getByRole('radio', { name: 'Board', exact: true }).click();
+    await expect(trigger(page)).toHaveText('Component');
+    await quiesce(page, state);
+    expect(state.boardRequests.map(call => call.scope)).toEqual(['component']);
+
+    // One click changes the quarter, the configuration and the scope; the new configuration's Sprint catalog loads after it.
+    await trigger(page).click();
+    await page.getByRole('option', { name: 'Allocation', exact: true }).click();
+    await expect(trigger(page)).toHaveText('Allocation');
+    await expect(page.locator('.ecard')).toHaveCount(1);
+    await quiesce(page, state);
+    expect(state.boardRequests.slice(1)).toEqual([expect.objectContaining({ scope: 'allocation', configurationId: 'delivery', quarter: '2027Q1' })]);
+    expect(failedBoardRequests).toEqual([]);
 });
 
 test('Allocation-only Department: switching from Allocation Board to Sprint never falls back to an unscoped task request', async ({ page }) => {

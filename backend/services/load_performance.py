@@ -179,7 +179,8 @@ def validate_load(payload):
         if not isinstance(lane, dict) or set(lane) != LANE_KEYS:
             raise ValueError('Invalid lane fields')
         project = lane['project']
-        if not any(project in lane_set for lane_set in CATCH_UP_LANE_SETS) or project in projects:
+        if (not isinstance(project, str) or not any(project in lane_set for lane_set in CATCH_UP_LANE_SETS)
+                or project in projects):
             raise ValueError('Invalid lane project')
         projects.add(project)
         _number(lane['durationMs'], 3600000)

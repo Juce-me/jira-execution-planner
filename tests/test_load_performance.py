@@ -805,6 +805,15 @@ class LoadPerformanceSecurityTests(unittest.TestCase):
         rejected = self.client.post('/api/performance/loads', json=payload, headers=self.csrf_headers())
         self.assertEqual((rejected.status_code, rejected.get_json()), (400, {'error': 'invalid_measurement'}))
 
+    def test_oauth_catch_up_load_with_a_non_string_lane_project_is_rejected_not_failed(self):
+        self.sign_in(roles=('admin',))
+        for project in ([], {}, None, 1):
+            payload = observation()
+            payload['lanes'][0]['project'] = project
+            rejected = self.client.post('/api/performance/loads', json=payload, headers=self.csrf_headers())
+            with self.subTest(project=project):
+                self.assertEqual((rejected.status_code, rejected.get_json()), (400, {'error': 'invalid_measurement'}))
+
     def test_oauth_component_ingestion_and_admin_report_use_real_storage(self):
         self.sign_in(roles=('admin',))
         payload = board_observation(825, scope_type='component')

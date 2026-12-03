@@ -919,20 +919,21 @@ def _frame_stream(server, snapshot, transport, *, generation_id=None,
                             progress['loadedChildren'] += 1
                     by_epic = [{**row, 'statusCounts': dict(row['statusCounts'])}
                                for row in progress_by_epic.values()]
-                update = (column_id, None, {
-                    'loadedChildren': sum(row['loadedChildren'] for row in by_epic), 'byEpic': by_epic,
-                })
-                # Progress is replaceable; final column frames carry every
-                # child. A slow client must not accumulate a page backlog.
-                while True:
-                    try:
-                        progress_queue.put_nowait(update)
-                        break
-                    except queue.Full:
+                    update = (column_id, None, {
+                        'loadedChildren': sum(row['loadedChildren'] for row in by_epic), 'byEpic': by_epic,
+                    })
+                    # Enqueued under the column's lock, so its batches' snapshots reach the browser in the
+                    # order they were taken. Progress is replaceable; final column frames carry every
+                    # child. A slow client must not accumulate a page backlog.
+                    while True:
                         try:
-                            progress_queue.get_nowait()
-                        except queue.Empty:
-                            pass
+                            progress_queue.put_nowait(update)
+                            break
+                        except queue.Full:
+                            try:
+                                progress_queue.get_nowait()
+                            except queue.Empty:
+                                pass
 
             def batch_search(batch):
                 def run(timeout):

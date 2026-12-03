@@ -968,3 +968,28 @@ class EngBoardProgressiveLoadingTests(unittest.TestCase):
         self.assertIn('outcome=success', line)
         self.assertIn('child_searches=2', line)
         self.assertRegex(line, r'freshness_checks=\d+ freshness_ms=\d+\.\d')
+
+    def test_column_progress_never_moves_backward_between_its_batches(self):
+        import queue
+        calls, second_started, calls_lock = [], threading.Event(), threading.Lock()
+
+        class SlowFirstProgressQueue(queue.Queue):
+            """Delays the first progress enqueue, giving a sibling batch the chance to overtake it."""
+            def put_nowait(self, item):
+                with calls_lock:
+                    calls.append(item)
+                    first = len(calls) == 1
+                if first:
+                    second_started.wait(0.5)
+                else:
+                    second_started.set()
+                return super().put_nowait(item)
+
+        with patch.object(eng_board_routes.queue, 'Queue', SlowFirstProgressQueue):
+            frames = self._column_with_batches(eng_board.MAX_BATCH_SIZE + 1, lambda: None)
+
+        self.assertEqual('success', frames[-1]['outcome'])
+        self.assertEqual(2, len(calls), 'both batches publish progress')
+        loaded = [frame['loadedChildren'] for frame in frames
+                  if frame['type'] == 'progress' and frame['columnId'] == 'todo']
+        self.assertEqual(sorted(loaded), loaded, 'an older progress snapshot overwrote a newer one')

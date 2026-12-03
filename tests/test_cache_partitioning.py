@@ -247,6 +247,64 @@ class EpicLinkFieldPartitionCacheTests(unittest.TestCase):
         self.assertEqual({('first', None), ('second', 'customfield_14500')}, set(results))
         self.assertEqual(2, len(self.calls))
 
+    def test_a_read_that_finishes_before_a_late_caller_registers_is_reused(self):
+        import threading
+        context = _oauth_context()
+        in_gap, resume = threading.Event(), threading.Event()
+
+        class PausingNames(dict):
+            """Holds a caller between its first cache miss and registering its own read."""
+            def items(self):
+                in_gap.set()
+                resume.wait(5)
+                return super().items()
+
+        with self._get((200, [{'id': 'customfield_14500', 'name': 'Epic Link'}])):
+            results = []
+            late = threading.Thread(target=lambda: results.append(jira_server.resolve_epic_link_field_id(
+                None, names_map=PausingNames({'customfield_1': 'Team'}), context=context)))
+            late.start()
+            self.assertTrue(in_gap.wait(2))
+            self.assertEqual('customfield_14500', jira_server.resolve_epic_link_field_id(None, context=context))
+            resume.set()
+            late.join(5)
+        self.assertEqual(['customfield_14500'], results)
+        self.assertEqual(1, len(self.calls))
+
+    def test_after_a_failed_joined_read_only_one_waiter_retries(self):
+        import threading
+        from unittest.mock import Mock, patch
+        context, results = _oauth_context(), []
+        started, release = threading.Event(), threading.Event()
+
+        def fake_get(path, **kwargs):
+            self.calls.append((path, kwargs.get('context')))
+            if len(self.calls) == 1:
+                started.set()
+                release.wait(5)
+                return Mock(status_code=503)
+            threading.Event().wait(0.2)  # a slow retry: waiters that retry on their own overlap here
+            response = Mock(status_code=200)
+            response.json.return_value = [{'id': 'customfield_14500', 'name': 'Epic Link'}]
+            return response
+
+        with patch.object(jira_server, 'current_jira_get', side_effect=fake_get):
+            first = threading.Thread(target=lambda: results.append(
+                jira_server.resolve_epic_link_field_id(None, context=context)))
+            first.start()
+            self.assertTrue(started.wait(2))
+            waiters = [threading.Thread(target=lambda: results.append(
+                jira_server.resolve_epic_link_field_id(None, context=context))) for _ in range(3)]
+            for waiter in waiters:
+                waiter.start()
+            threading.Event().wait(0.1)
+            release.set()
+            for thread in (first, *waiters):
+                thread.join(5)
+        self.assertEqual([None, 'customfield_14500', 'customfield_14500', 'customfield_14500'], sorted(
+            results, key=lambda value: value or ''))
+        self.assertEqual(2, len(self.calls))
+
     def test_the_jira_read_does_not_hold_the_process_cache_lock(self):
         import threading
         lock_free = []

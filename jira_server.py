@@ -30,7 +30,7 @@ from openpyxl.styles import Font, PatternFill, Alignment
 import io
 from requests import Session
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
-from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as FuturesTimeoutError
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait, TimeoutError as FuturesTimeoutError
 from backend.services.request_performance import carry_performance, measure_task_load, mark_task_cache_hit, submit_with_performance
 from backend.services.jira_batches import JIRA_BATCH_CONCURRENCY, JiraBatchIncomplete, run_batches, start_beside
 from backend.services import epic_cohort_closed
@@ -1326,7 +1326,7 @@ def resolve_epic_link_field_id(headers, names_map=None, context=None, strict=Fal
     """Resolve the Jira custom field ID for Epic Link; `strict` (EPM OAuth) raises typed failures instead of None.
 
     An OAuth partition keeps the answer, including "no Epic Link field", for an hour; a failed read is not kept.
-    A caller that finds the partition's read already in flight waits for it, and reads itself only if it failed.
+    A caller that finds the partition's read already in flight waits for it; one waiter retries a failed read.
     """
     policy_context = _cache_policy_context(context)
     cache_enabled = jira_home_process_cache_enabled(policy_context)
@@ -1344,17 +1344,21 @@ def resolve_epic_link_field_id(headers, names_map=None, context=None, strict=Fal
         if str(field_name).strip().lower() == 'epic link':
             return _remember_epic_link_field_id(cache_enabled, partition_key, generation, field_id)
 
+    # Check the cache again where the read is registered, so a read that finished meanwhile is reused; after a
+    # failed read one waiter registers the retry and the others wait for it. A read stuck past 25 s is bypassed.
     own_read = None
-    with _cache_lock:
-        pending = EPIC_LINK_FIELD_READS.get(partition_key) if partition_key is not None else None
-        if partition_key is not None and pending is None:
-            own_read = EPIC_LINK_FIELD_READS[partition_key] = threading.Event()
-    if pending is not None:
-        pending.wait(25)
+    while partition_key is not None:
         with _cache_lock:
             hit, field_id = _cached_epic_link_field(partition_key)
-        if hit:
-            return field_id
+            if hit:
+                return field_id
+            generation = JIRA_ISSUE_CACHE_GENERATION
+            pending = EPIC_LINK_FIELD_READS.get(partition_key)
+            if pending is None:
+                own_read = EPIC_LINK_FIELD_READS[partition_key] = threading.Event()
+                break
+        if not pending.wait(25):
+            break
     try:
         field_id = _read_epic_link_field_id(context, strict)
         if field_id is _EPIC_LINK_READ_FAILED:
@@ -2931,6 +2935,42 @@ def fetch_sprints_from_jira():
     )
 
 
+def reads_off_request(context):
+    """Whether Jira reads with ``context`` may run on a worker thread.
+
+    Only a browser-bound context revalidates off the request: a legacy context whose browser-session upgrade
+    failed proves itself with the signed cookie, which exists on the request thread alone.
+    """
+    return context is not None and bool(str(getattr(context, 'browser_session_id', '') or '').strip())
+
+
+def carry_jira_worker(function):
+    """``function`` bound to the caller's performance observer and diagnostic Jira transport for a worker."""
+    from backend.services.eng_board_measurement_runtime import bind_diagnostic_transport, current_diagnostic_transport
+    transport = current_diagnostic_transport()
+    function = carry_performance(function)
+    if transport is None:
+        return function
+
+    def run(*args, **kwargs):
+        with bind_diagnostic_transport(transport):
+            return function(*args, **kwargs)
+    return run
+
+
+def start_lane_helper(helpers, read_context, function, /, *args, **kwargs):
+    """Start ``function`` beside the lane; ``None`` (run it inline) without a free slot or off-request context.
+
+    A started call is appended to ``helpers``, which the lane joins before it responds.
+    """
+    if not reads_off_request(read_context):
+        return None
+    future = start_beside(carry_jira_worker(function), *args, **kwargs)
+    if future is not None:
+        helpers.append(future)
+    return future
+
+
 def fetch_epic_details_bulk(epic_keys, headers, epic_name_field, roles=None, ancestor_misses=None, lineage=None, context=None, max_concurrency=1):
     """Fetch epic details in small batches to avoid per-epic network calls.
 
@@ -3024,8 +3064,8 @@ def fetch_epic_details_bulk(epic_keys, headers, epic_name_field, roles=None, anc
 
     # Workers have no Flask request, so only a captured context may leave the caller's thread; the shared
     # runner bounds helpers process-wide.  A failed batch is logged and contributes nothing.
-    outcome = run_batches(range(0, len(keys_list), batch_size), carry_performance(fetch_batch),
-                          max_concurrency=max_concurrency if context is not None else 1)
+    outcome = run_batches(range(0, len(keys_list), batch_size), carry_jira_worker(fetch_batch),
+                          max_concurrency=max_concurrency if reads_off_request(context) else 1)
     outcome.raise_if_failed()
     for details, misses in outcome.results:
         epic_details.update(details)
@@ -3242,10 +3282,10 @@ def _paged_child_rows(search, jql, fields):
 
 
 def _read_child_queries(queries, context=None, max_concurrency=1):
-    """``(jql, fields)`` queries read in query order; side by side only with a captured auth ``context``."""
+    """``(jql, fields)`` queries read in query order; side by side only with a browser-bound auth ``context``."""
     search = jira_search_request if context is None else partial(jira_search_request, context=context)
-    outcome = run_batches(queries, carry_performance(lambda query: _paged_child_rows(search, *query)),
-                          max_concurrency=max_concurrency if context is not None else 1)
+    outcome = run_batches(queries, carry_jira_worker(lambda query: _paged_child_rows(search, *query)),
+                          max_concurrency=max_concurrency if reads_off_request(context) else 1)
     outcome.raise_if_failed()
     return outcome.results
 
@@ -3488,6 +3528,7 @@ def admit_work_request(auth_context, sprint_id=None):
 @measure_task_load
 def fetch_tasks(include_team_name=False):
     """Fetch tasks from Jira API."""
+    lane_helpers = []  # Jira reads started beside the lane; joined below, so none outlives the response
     try:
         request_started = time.perf_counter()
         timings_ms = {}
@@ -3694,7 +3735,7 @@ def fetch_tasks(include_team_name=False):
         # The search never asks for `expand=names`, so the names-map fallbacks cannot change its fields.
         scope_future = None
         if not is_epic_refresh and not lightweight_ready_to_close:
-            scope_future = start_beside(carry_performance(scoped_epics_fetcher), jql, headers, team_field_id, None, sprint_field_id, team_ids, team_label_values, sprint_name, complete_alert_scope=(request_purpose == 'alerts'), context=auth_context)
+            scope_future = start_lane_helper(lane_helpers, auth_context, scoped_epics_fetcher, jql, headers, team_field_id, None, sprint_field_id, team_ids, team_label_values, sprint_name, complete_alert_scope=(request_purpose == 'alerts'), context=auth_context)
 
         jira_fetch_started = time.perf_counter()
         for tasks_jql in tasks_jqls:
@@ -3805,7 +3846,7 @@ def fetch_tasks(include_team_name=False):
             epic_details = {}
             if epic_keys_filter:
                 # The Epic lookup and the open-child queries are independent: read them side by side.
-                fetch_epics_by_keys = carry_performance(partial(
+                fetch_epics_by_keys = partial(
                     fetch_epics_by_keys_for_alert_service,
                     epic_keys_filter,
                     jql,
@@ -3820,8 +3861,8 @@ def fetch_tasks(include_team_name=False):
                     build_team_value=build_team_value,
                     extract_team_name=extract_team_name,
                     log_warning_fn=log_warning,
-                ))
-                epics_future = start_beside(fetch_epics_by_keys)
+                )
+                epics_future = start_lane_helper(lane_helpers, auth_context, fetch_epics_by_keys)
                 # Authoritative open-child signal for the ready-to-close rule.
                 # fetch_story_distribution_for_epics paginates to completion, so it
                 # cannot silently drop children the way the 250-capped task list can.
@@ -3860,11 +3901,11 @@ def fetch_tasks(include_team_name=False):
             child_read_failures = []
             if JIRA_AUTH_MODE == AUTH_MODE_ATLASSIAN_OAUTH:
                 # Counts beside the distribution; each runs its own batches side by side with the captured context.
-                read_counts = (partial(carry_performance(scoped_counts_fetcher), epic_scope_keys, headers, epic_link_field,
+                read_counts = (partial(scoped_counts_fetcher, epic_scope_keys, headers, epic_link_field,
                                        failures=child_read_failures, context=auth_context,
                                        max_concurrency=JIRA_BATCH_CONCURRENCY)
                                if (epic_link_field or scoped_counts_available) else None)
-                counts_future = start_beside(read_counts) if read_counts is not None else None
+                counts_future = start_lane_helper(lane_helpers, auth_context, read_counts) if read_counts is not None else None
                 epic_story_distribution = scoped_distribution_fetcher(
                     epic_scope_keys, headers, epic_link_field, sprint, team_field_id=team_field_id,
                     failures=child_read_failures, context=auth_context, max_concurrency=JIRA_BATCH_CONCURRENCY)
@@ -4006,6 +4047,9 @@ def fetch_tasks(include_team_name=False):
         })
         error_response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
         return error_response, 500
+    finally:
+        # An early or failed return must not leave Jira work, its helper slot or its DB connection running.
+        wait(lane_helpers)
 
 
 def fetch_issues_by_keys(keys, fields_list, context=None, max_concurrency=1, strict=False, deadline=None):

@@ -688,6 +688,36 @@ class OAuthEngRouteTests(DbOAuthFixture, unittest.TestCase):
         self.assertEqual(1, epic["openChildCount"])
         self.assertEqual(len(jqls), body["loadMetrics"]["jiraRequests"], "worker reads must be counted")
 
+    def test_lane_joins_its_beside_read_when_the_story_search_fails(self):
+        started, finished = threading.Event(), threading.Event()
+
+        def fake_get(url, *args, params=None, **kwargs):
+            jql = (params or {}).get("jql", "")
+            if "type = Epic" in jql:
+                started.set()
+                threading.Event().wait(0.3)
+                finished.set()
+                return SimpleNamespace(status_code=200, headers={}, text="", content=b"{}",
+                                       json=lambda: {"issues": [], "isLast": True})
+            started.wait(5)
+            return SimpleNamespace(status_code=400, headers={}, text="bad", content=b"bad", json=lambda: {})
+
+        with patch.object(jira_server, "HTTP_SESSION", SimpleNamespace(get=fake_get, post=None)), \
+             patch.object(jira_server, "JIRA_SEARCH_CIRCUIT_BREAKER", jira_server._jira_client.JiraCircuitBreaker()), \
+             patch.object(jira_server, "build_base_jql", return_value='project = "PROD"'), \
+             patch.object(jira_server, "get_selected_projects_typed", return_value=[]), \
+             patch.object(jira_server, "get_configured_issue_types", return_value=[]), \
+             patch.object(jira_server, "resolve_team_field_id", return_value="customfield_team"), \
+             patch.object(jira_server, "resolve_epic_link_field_id", return_value="customfield_epic"), \
+             patch.object(jira_server, "get_sprint_field_id", return_value="customfield_sprint"), \
+             patch.object(jira_server, "get_story_points_field_id", return_value="customfield_sp"):
+            result = self.client.get("/api/tasks-with-team-name?sprint=2026Q2&project=all&refresh=true")
+            joined = finished.is_set()
+
+        self.assertTrue(started.is_set(), "epicsInScope must start beside the story search")
+        self.assertEqual(result.status_code, 400, result.get_data(as_text=True))
+        self.assertTrue(joined, "the lane responded while its epicsInScope read was still running")
+
     def test_missing_info_route_is_oauth_ready(self):
         with patch.object(jira_server, "JIRA_AUTH_MODE", "atlassian_oauth"), \
              patch.object(jira_server, "resolve_team_field_id", return_value=None), \
@@ -2499,3 +2529,39 @@ class BasicEngRouteTests(DbOAuthFixture, unittest.TestCase):
 
         self.assertEqual(response.status_code, 503, response.get_data(as_text=True))
         self.assertEqual(response.get_json()["error"], "runtime_auth_unsupported")
+
+
+class LaneWorkerTransportTests(unittest.TestCase):
+    """Lane workers read Jira through the bound diagnostic campaign transport, never around it."""
+
+    def test_batch_and_beside_workers_carry_the_bound_transport(self):
+        from backend.services.eng_board_measurement_runtime import bind_diagnostic_transport, current_diagnostic_transport
+        context = SimpleNamespace(browser_session_id="browser-1")
+        seen = []
+
+        def record(*args, **kwargs):
+            seen.append(current_diagnostic_transport())
+            return SimpleNamespace(status_code=200, json=lambda: {"issues": [], "isLast": True})
+
+        transport = object()
+        with bind_diagnostic_transport(transport), \
+             patch.object(jira_server, "jira_search_request", side_effect=record), \
+             patch.object(jira_server, "get_project_track_field_id", return_value=None), \
+             patch.object(jira_server, "get_delivery_owner_field_id", return_value=None), \
+             patch.object(jira_server, "get_team_field_id", return_value=None):
+            jira_server._read_child_queries([("project = A", ["key"]), ("project = B", ["key"])],
+                                            context=context, max_concurrency=2)
+            jira_server.fetch_epic_details_bulk([f"PROD-{n}" for n in range(1, 82)], {}, None,
+                                                context=context, max_concurrency=3)
+            self.assertEqual(len(seen), 5)
+            self.assertTrue(all(value is transport for value in seen), "a batch worker read Jira without the transport")
+            helpers = []
+            future = jira_server.start_lane_helper(helpers, context, current_diagnostic_transport)
+            beside = future.result(5) if future is not None else transport
+
+        self.assertIs(beside, transport)
+        self.assertEqual(helpers, [future] if future is not None else [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -6307,8 +6307,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                                 openGroupManage(configurationTourRequested ? 'teams' : preferredSettingsTab);
                                             }}
                                             disabled={groupsLoading}
-                                            title="Manage team groups"
-                                            aria-label="Manage team groups"
+                                            title="Manage Departments"
+                                            aria-label="Manage Departments"
                                             type="button"
                                             data-onboarding-target="settings-launcher"
                                         >

@@ -809,7 +809,7 @@ test('a card stops being draggable while the Settings modal makes the transition
     await openBoard(page, calls);
     await expect(card(page, 'PLAT-1')).toHaveAttribute('draggable', 'true');
 
-    await page.getByRole('button', { name: /manage team groups/i }).click();
+    await page.getByRole('button', { name: /manage departments/i }).click();
     await expect(page.getByRole('dialog').first()).toBeVisible();
 
     // Drag is a trigger for the same surface the status pill lives on, so it goes inert with it

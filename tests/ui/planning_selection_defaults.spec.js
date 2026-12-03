@@ -748,7 +748,7 @@ test('Connections Settings reopens after recovery on the Connections tab', async
         profile: { email: 'profile@example.test' },
     }));
     await page.goto(appBaseUrl);
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const settings = page.getByRole('dialog').first();
     await settings.getByRole('button', { name: 'Connections', exact: true }).click();
     await expect(settings.getByRole('button', { name: 'Connections', exact: true })).toHaveClass(/active/);

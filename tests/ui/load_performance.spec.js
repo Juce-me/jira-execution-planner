@@ -151,7 +151,7 @@ test('real dashboard emits one measured load after both lanes and delayed depend
     expect(state.samples[0].dependencyDurationMs).toBeGreaterThan(0);
     expect(state.dependencyCalls).toHaveLength(1);
     await page.route('**/api/admin/performance?**', route => route.fulfill({ json: payload }));
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Admin', exact: true }).click();
     await dialog.getByRole('tab', { name: 'Performance', exact: true }).click();
@@ -190,7 +190,7 @@ test('real dashboard emits one measured load after both lanes and delayed depend
 test('nonadmin cannot see Performance even when general settings editing is open', async ({ page }) => {
     const state = await openMeasuredDashboard(page, { admin: false });
     state.releaseDependencies();
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Admin', exact: true }).click();
     await expect(dialog.getByRole('tab', { name: 'Scope projects', exact: true })).toBeVisible();

@@ -1029,7 +1029,7 @@ test('readonly truncated assignee preserves the current value and keyboard reado
     const fullName = 'Alexanderson Maximilian Petrovsky-Smith The Third With An Intentionally Long Readonly Current Value For Truncation';
     await openBoard(page, { width: 988, height: 600, epicAssigneeName: fullName, authMode: 'atlassian_oauth' });
     await page.locator('.view-selector .eng-mode-control').getByRole('radio', { name: 'Catch Up' }).click();
-    await page.getByRole('button', { name: /manage team groups/i }).click();
+    await page.getByRole('button', { name: /manage departments/i }).click();
     await expect(page.getByRole('dialog').first()).toBeVisible();
     const value = page.locator('.epic-block').first().locator('.epic-assignee-value');
     await expect(value).toHaveText(fullName);

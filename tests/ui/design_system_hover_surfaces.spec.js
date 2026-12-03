@@ -167,7 +167,7 @@ for (const width of [1440]) test(`EPM project actions and progress readout prese
 
 test('Settings footer Cancel removes the actual lift-hover movement', async ({ page }, testInfo) => {
     await installSurface(page);
-    await page.getByRole('button', { name: /manage team groups/i }).click();
+    await page.getByRole('button', { name: /manage departments/i }).click();
     const dialog = page.getByRole('dialog');
     const cancel = dialog.locator('.group-modal-footer .secondary.compact.lift-hover');
     await expect(cancel).toBeVisible();
@@ -414,7 +414,7 @@ test('touch Settings and Scenario actions remain reachable without hover', async
         await epic.tap();
         await expect(epic).toHaveClass(/active/);
         await surfaceHover(page, panel.getByRole('button', { name: 'Run Scenario', exact: true }), testInfo, 'touch-scenario-run', { unchangedFill: true });
-        await page.getByRole('button', { name: /manage team groups/i }).tap();
+        await page.getByRole('button', { name: /manage departments/i }).tap();
         await expect(page.getByRole('dialog')).toBeVisible();
         await page.getByRole('dialog').getByRole('button', { name: 'EPM', exact: true }).tap();
         await expect(page.getByRole('tab', { name: 'Projects', exact: true })).toBeVisible();
@@ -430,7 +430,7 @@ function holdResponse() {
 
 test('disabled Settings Department labels tab retains resting muted text with no groups', async ({ page }, testInfo) => {
     await installSurface(page, 'catch-up', { groups: [] });
-    await page.getByRole('button', { name: /manage team groups/i }).click();
+    await page.getByRole('button', { name: /manage departments/i }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
     const labels = dialog.getByRole('tab', { name: 'Department labels', exact: true });
@@ -451,7 +451,7 @@ test('disabled Settings Add column retains its border and text at the twelve-col
         id: 'hover-group', name: 'Synthetic Hover Department', teamIds: ['hover-team'],
         teamLabels: {}, excludedCapacityEpics: [], board: { columns },
     }] });
-    await page.getByRole('button', { name: /manage team groups/i }).click();
+    await page.getByRole('button', { name: /manage departments/i }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
     await dialog.getByRole('tab', { name: 'Boards', exact: true }).click();
@@ -504,7 +504,7 @@ test('disabled shared header Refresh and Manage keep resting styles during real 
         });
         await page.waitForTimeout(1000); // Let the real shell entrance animation settle while API responses stay held.
         const refresh = page.getByRole('button', { name: 'Refresh tasks and sprints from Jira', exact: true });
-        const manage = page.getByRole('button', { name: 'Manage team groups', exact: true });
+        const manage = page.getByRole('button', { name: 'Manage Departments', exact: true });
         await expect(refresh).toBeDisabled();
         await expect(manage).toBeDisabled();
         await surfaceHover(page, refresh, testInfo, 'header-disabled-refresh', { disabled: true });
@@ -523,7 +523,7 @@ test('Settings mounted action kinds preserve selected, passive and Board control
     await installSurface(page,'catch-up',{groups,beforeNavigate:async page=>{
         await page.route('**/api/board-config/statuses',route=>route.fulfill({json:reference.referenceStatusesResponse()}));
     }});
-    await page.getByRole('button',{name:'Manage team groups',exact:true}).click();
+    await page.getByRole('button',{name:'Manage Departments',exact:true}).click();
     const dialog=page.getByRole('dialog');
     await dialog.getByRole('button',{name:'Departments',exact:true}).click();
     await hoverEvidence(page,dialog.locator('.group-modal-tab.active').first(),testInfo,'settings-selected-tab',{tab:true,selectedTab:true});
@@ -596,7 +596,7 @@ test('Settings Admin project semantic chips and passive result rows retain their
     await installSurface(page,'catch-up',{beforeNavigate:async page=>{
         await page.route('**/api/projects**',route=>route.fulfill({json:{projects:[{key:'SYNTH',name:'Synthetic project'}]}}));
     }});
-    await page.getByRole('button',{name:'Manage team groups',exact:true}).click();
+    await page.getByRole('button',{name:'Manage Departments',exact:true}).click();
     const dialog=page.getByRole('dialog');
     await dialog.getByRole('button',{name:'Admin',exact:true}).click();
     await dialog.getByRole('tab',{name:'Scope projects',exact:true}).click();
@@ -699,7 +699,7 @@ test('Settings footer Save preserves disabled pending styles and scoped group pa
         });
     }});
     try {
-        await page.getByRole('button',{name:'Manage team groups',exact:true}).click();
+        await page.getByRole('button',{name:'Manage Departments',exact:true}).click();
         const dialog=page.getByRole('dialog');
         await dialog.getByRole('button',{name:'Departments',exact:true}).click();
         await dialog.getByRole('textbox',{name:'Department name',exact:true}).fill('Renamed Synthetic Department');
@@ -720,7 +720,7 @@ test('Settings normal-user rights and Board loading preserve action and disabled
         await page.route('**/api/board-config/statuses',async route=>{await held.promise;return route.fulfill({json:{statuses:[{id:'1',name:'To Do'},{id:'2',name:'In Progress'},{id:'3',name:'Done'}]}});});
     }});
     try {
-        await page.getByRole('button',{name:'Manage team groups',exact:true}).click();
+        await page.getByRole('button',{name:'Manage Departments',exact:true}).click();
         const dialog=page.getByRole('dialog');
         await expect(dialog.getByRole('button',{name:'Admin',exact:true})).toHaveCount(0);
         await expect(dialog.getByRole('button',{name:'EPM',exact:true})).toHaveCount(0);
@@ -923,7 +923,7 @@ test('Scenario history native pending and recovery-confirmation actions preserve
 test('Settings tab rows keep underline hover without a boxed button frame',async({page},testInfo)=>{
     testInfo.setTimeout(90000);
     await installSurface(page,'catch-up');
-    await page.getByRole('button',{name:'Manage team groups',exact:true}).click();
+    await page.getByRole('button',{name:'Manage Departments',exact:true}).click();
     const dialog=page.getByRole('dialog');
     for(const section of ['Departments','Admin','EPM']){
         await dialog.getByRole('button',{name:section,exact:true}).click();

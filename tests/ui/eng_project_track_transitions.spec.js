@@ -467,7 +467,7 @@ test('Statistics, Scenario, and Settings-open ENG surfaces never call Project Tr
 
     // Settings is a modal overlay: the indicator falls back to its passive span while open,
     // but the emoji is still visibly rendered (not removed).
-    await page.getByRole('button', { name: /manage team groups/i }).click();
+    await page.getByRole('button', { name: /manage departments/i }).click();
     await expect(page.getByRole('dialog').first()).toBeVisible();
     await expect(page.locator('[data-project-track-transition-trigger]')).toHaveCount(0);
     await expect(page.locator('.epic-track-indicator').first()).toBeVisible();

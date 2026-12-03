@@ -218,7 +218,7 @@ async function mockApp(page, {
 
 async function openSettings(page) {
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Admin' }).click();
     return dialog;
@@ -291,7 +291,7 @@ test('first promotion: virtual bundle, inline rename, blank DELIVERY, one footer
     expect(state.promoted).toBe(true);
 
     // The same save result names the incomplete configuration and rows on every upper tab.
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const reopened = page.getByRole('dialog').first();
     await reopened.getByRole('button', { name: 'Admin' }).click();
     await expect(reopened.locator('[data-work-config-save-feedback]')).toContainText('DELIVERY: missing Epic, Initiative');
@@ -1130,7 +1130,7 @@ test('DELIVERY shares the Legacy Sprint, Story Points and Team fields; Sprint an
     expect(sent.sprint).toEqual({ fieldId: '', fieldName: '', mode: 'own' });
     // Reload: the saved states read back as they were chosen.
     await page.reload();
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const reopened = page.getByRole('dialog').first();
     await reopened.getByRole('button', { name: 'Admin' }).click();
     await projectTab(reopened);
@@ -1180,7 +1180,7 @@ test('a saved workspace without captured Jira type names asks for one Save of th
     expect(state.workPosts[0].workConfigurations).toEqual(bundle);
     expect(state.workPosts[0].clearProjectsForConfigurationIds).toEqual([]);
 
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const reopened = page.getByRole('dialog').first();
     await reopened.getByRole('button', { name: 'Admin' }).click();
     await projectTab(reopened);
@@ -1214,7 +1214,7 @@ test('Discard acknowledges uncaptured type names for the session: reopening asks
     await page.getByRole('button', { name: 'Discard', exact: true }).click();
     await expect(dialog).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const reopened = page.getByRole('dialog').first();
     await reopened.getByRole('button', { name: 'Departments' }).click();
     await expect(reopened.getByRole('tab', { name: 'Department setup' })).toBeVisible();
@@ -1275,7 +1275,7 @@ test('non-admin Department Allocation drafts are independent and survive conflic
     ];
     const state = await mockApp(page, { promoted: true, revision: 6, bundle: allocationBundle([{ value: 'Dormant', type: 'product' }]), allocationOptions: ALLOCATION_OPTIONS, departmentGroups, canEditSettings: false });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
     await quiet(page);

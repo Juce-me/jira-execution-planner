@@ -1007,7 +1007,7 @@ test('Opening the Settings modal makes ENG Catch Up status pills inert', async (
     await page.goto(appBaseUrl);
     await expect(page.locator('[data-status-transition-trigger]')).toHaveCount(3);
 
-    await page.getByRole('button', { name: /manage team groups/i }).click();
+    await page.getByRole('button', { name: /manage departments/i }).click();
     await expect(page.getByRole('dialog').first()).toBeVisible();
     // Settings is a modal overlay: status pills must go inert while it is open.
     await expect(page.locator('[data-status-transition-trigger]')).toHaveCount(0);

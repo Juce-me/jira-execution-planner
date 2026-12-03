@@ -813,7 +813,7 @@ for (const passive of [true, false]) test(`table status chips retain shared pres
     await installPlanningFixture(page, {});
     await page.route(/\/api\/eng\/sprints\/[^/?]+\/review(?:\?.*)?$/, route => json(route, {schemaRevision:0,columns:[],capabilities:{canRead:false,canSave:false}}));
     await openPlanning(page, { expectStories: false });
-    if (passive) await page.getByRole('button', { name: /manage team groups/i }).click();
+    if (passive) await page.getByRole('button', { name: /manage departments/i }).click();
     const chip = page.locator('.planning-review-status .task-status').first();
     await expect(chip).toBeVisible();
     expect(await chip.evaluate(node => node.getBoundingClientRect().height)).toBeLessThan(30);
@@ -953,7 +953,7 @@ for (const passive of [true,false]) for(const width of [1280]) test(`summaries t
     await openPlanning(page, { expectStories: false });
     const cell=page.locator('tbody .planning-review-summary').first();
     if(passive) {
-        await page.getByRole('button',{name:/manage team groups/i}).click();
+        await page.getByRole('button',{name:/manage departments/i}).click();
         await expect(page.getByRole('dialog').first()).toBeVisible();
         await expect(cell).toHaveText(summary);
     } else await expect(cell.getByRole('button',{name:'Edit summary for PLAN-EPIC',exact:true})).toHaveText(summary);
@@ -1740,7 +1740,7 @@ test('a Settings Save that changes the active group while the review is dirty pr
     const { state } = await inheritedViewFixture(page);
     await openPlanning(page, { expectStories: false });
     await page.getByRole('button', { name: '+ Add column', exact: true }).click(); await page.getByLabel('Column name', { exact: true }).fill('Local column'); await page.getByRole('button', { name: 'Add column', exact: true }).click();
-    await page.getByRole('button', { name: 'Manage team groups' }).click();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
     const settings = page.locator('.group-modal');
     await settings.locator('.group-list-item', { hasText: 'Beta Department' }).click();
     await settings.locator('.group-list-item.active').getByRole('button', { name: 'Set Beta Department as your favorite Department' }).click();

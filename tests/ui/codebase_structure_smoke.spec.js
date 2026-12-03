@@ -3739,7 +3739,7 @@ test('multiple groups keep the main controls on one row and settings beside refr
     const headerActions = page.locator('.header-actions-row');
     const jiraExport = headerActions.getByRole('button', { name: 'Open Jira issue menu' });
     const refresh = headerActions.getByRole('button', { name: 'Refresh tasks and sprints from Jira' });
-    const settings = headerActions.getByRole('button', { name: 'Manage team groups' });
+    const settings = headerActions.getByRole('button', { name: 'Manage Departments' });
     const share = headerActions.getByRole('button', { name: 'Copy view link' });
     await expect(jiraExport).toBeVisible();
     await expect(refresh).toBeVisible();
@@ -6311,7 +6311,7 @@ test('Statistics lazy sibling Scenario and Settings retain named and default exp
     await page.locator('.view-selector .eng-mode-control').getByRole('radio', { name: 'Scenario', exact: true }).click();
     await expect(page.locator('.scenario-title', { hasText: 'Scenario Planner' })).toBeVisible();
     expect(requested).toContain(`/frontend/dist/${manifest.views.scenario.path}`);
-    await page.getByRole('button', { name: 'Manage team groups', exact: true }).click();
+    await page.getByRole('button', { name: 'Manage Departments', exact: true }).click();
     await expect(page.locator('.group-modal')).toBeVisible();
     expect(requested).toContain(`/frontend/dist/${manifest.views.settings.path}`);
     expect(requested).not.toContain(`/frontend/dist/${manifest.views.stats.path}`);
@@ -6332,7 +6332,7 @@ test('Admin settings lazy first open requests only its own chunks once and reope
     await page.route(`**/frontend/dist/${manifest.views.adminSettings.path}`, async route => { await gate.promise; await route.fallback(); });
     await page.goto(`${appBaseUrl}/`, { waitUntil: 'networkidle' });
     for (const file of exclusive) expect(requestsFor(requested, file)).toHaveLength(0);
-    await page.getByRole('button', { name: 'Manage team groups', exact: true }).click();
+    await page.getByRole('button', { name: 'Manage Departments', exact: true }).click();
     const dialog = page.getByRole('dialog').first();
     await expect(dialog.getByRole('button', { name: 'Departments', exact: true })).toBeVisible();
     expect(requestsFor(requested, manifest.views.settings.path)).toHaveLength(1);
@@ -6369,7 +6369,7 @@ test('Admin settings lazy first open requests only its own chunks once and reope
     await expect(tabs).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
-    await page.getByRole('button', { name: 'Manage team groups', exact: true }).click();
+    await page.getByRole('button', { name: 'Manage Departments', exact: true }).click();
     const reopened = page.getByRole('dialog').first();
     await reopened.getByRole('button', { name: 'Admin', exact: true }).click();
     await expect(reopened.getByRole('tablist', { name: 'Admin settings sections' })).toBeVisible();
@@ -6392,7 +6392,7 @@ test('Admin settings lazy Retry refetches the chunk after one abort and keeps th
     await page.route(`**/frontend/dist/${manifest.views.adminSettings.path}*`, route => (
         new URL(route.request().url()).searchParams.has('jep_retry') ? route.fallback() : route.abort('failed')));
     await page.goto(`${appBaseUrl}/`, { waitUntil: 'networkidle' });
-    await page.getByRole('button', { name: 'Manage team groups', exact: true }).click();
+    await page.getByRole('button', { name: 'Manage Departments', exact: true }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
     await dialog.getByPlaceholder('Department name').fill('Draft Department Name');
@@ -6442,7 +6442,7 @@ test('Admin settings lazy failure twice offers reload guidance and leaves the ot
     const requested = watchDistChunkRequests(page);
     await page.route(`**/frontend/dist/${manifest.views.adminSettings.path}*`, route => route.abort('failed'));
     await page.goto(`${appBaseUrl}/`, { waitUntil: 'networkidle' });
-    await page.getByRole('button', { name: 'Manage team groups', exact: true }).click();
+    await page.getByRole('button', { name: 'Manage Departments', exact: true }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByPlaceholder('Department name').fill('Draft Department Name');
     await dialog.getByRole('button', { name: 'Admin', exact: true }).click();
@@ -6463,7 +6463,7 @@ test('Admin settings lazy load survives closing Settings while the chunk is in f
     const gate = createDeferred();
     await page.route(`**/frontend/dist/${manifest.views.adminSettings.path}`, async route => { await gate.promise; await route.fallback(); });
     await page.goto(`${appBaseUrl}/`, { waitUntil: 'networkidle' });
-    await page.getByRole('button', { name: 'Manage team groups', exact: true }).click();
+    await page.getByRole('button', { name: 'Manage Departments', exact: true }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Admin', exact: true }).click();
     await expect(dialog.getByText('Loading Admin settings…', { exact: true })).toBeVisible();
@@ -6472,7 +6472,7 @@ test('Admin settings lazy load survives closing Settings while the chunk is in f
     gate.resolve();
     await settleContract(page);
     const count = requested.length;
-    await page.getByRole('button', { name: 'Manage team groups', exact: true }).click();
+    await page.getByRole('button', { name: 'Manage Departments', exact: true }).click();
     await watchLazyFallback(page, 'Loading Admin settings…');
     const reopened = page.getByRole('dialog').first();
     await reopened.getByRole('button', { name: 'Admin', exact: true }).click();

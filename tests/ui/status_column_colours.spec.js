@@ -61,7 +61,7 @@ for (const flag of [true, false]) {
 
     test(`passive profile with Settings open renders inert spans with the same colours (flag ${label})`, async ({ page }) => {
         await openCatchUp(page, { flag });
-        await page.getByRole('button', { name: /manage team groups/i }).click();
+        await page.getByRole('button', { name: /manage departments/i }).click();
         await expect(page.getByRole('dialog').first()).toBeVisible();
         await expect(page.locator('[data-status-transition-trigger]')).toHaveCount(0);
         const pills = await collectPills(page, '.task-list');
@@ -88,7 +88,7 @@ for (const flag of [true, false]) {
 
     test(`Planning Table passive OAuth status pills while Settings is open (flag ${label})`, async ({ page }) => {
         await openPlanningTable(page, { flag });
-        await page.getByRole('button', { name: /manage team groups/i }).click();
+        await page.getByRole('button', { name: /manage departments/i }).click();
         await expect(page.getByRole('dialog').first()).toBeVisible();
         const pills = await collectPills(page, 'table.planning-review-table');
         expect(pills.length).toBeGreaterThan(0);
@@ -98,7 +98,7 @@ for (const flag of [true, false]) {
 
     test(`Board open-Epic panel passive pills while Settings is open (flag ${label})`, async ({ page }) => {
         await openBoard(page, { flag });
-        await page.getByRole('button', { name: /manage team groups/i }).click();
+        await page.getByRole('button', { name: /manage departments/i }).click();
         await expect(page.getByRole('dialog').first()).toBeVisible();
         // The modal covers the card, so open the panel programmatically while Settings is open.
         await page.locator('.eng-board .ecard[data-epic-key="PLAT-4"] .ecard-open').evaluate((node) => node.click());
@@ -385,7 +385,7 @@ test('the focus-visible outline is the same flag on versus off', async ({ page }
 /* ── Settings: Save recolours the pills with no reload; the composer previews its own draft ──── */
 
 async function openBoardsSettings(page) {
-    await page.getByRole('button', { name: /manage team groups/i }).click();
+    await page.getByRole('button', { name: /manage departments/i }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('tab', { name: 'Boards' }).click();
     await expect(page.locator('#department-settings-boards-panel')).toBeVisible();

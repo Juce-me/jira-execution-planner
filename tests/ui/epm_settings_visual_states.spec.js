@@ -124,7 +124,7 @@ async function mockSettings(page, overrides = {}) {
 
 async function openEpmSettings(page) {
     await page.goto(appBaseUrl);
-    await page.getByRole('button', { name: /manage team groups/i }).click();
+    await page.getByRole('button', { name: /manage departments/i }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('button', { name: 'EPM' }).click();
     await dialog.getByRole('tab', { name: 'Scope' }).click();

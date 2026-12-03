@@ -593,7 +593,7 @@ export default function TeamGroupsSettings(props) {
                                                             >
                                                                 Import JSON
                                                             </button>
-                                                            <span className="group-modal-meta">Replaces only the selected group settings draft; Save to persist.</span>
+                                                            <span className="group-modal-meta">Replaces only the selected Department settings draft; Save to persist.</span>
                                                         </div>
                                                         {showGroupImport && (
                                                             <>

@@ -3416,6 +3416,7 @@ test('Team labels Settings JSON import accepts scalars and arrays and rejects in
     ];
     for (const teamLabels of invalidImports) {
         const textarea = await openImport();
+        await expect(dialog.getByText('Replaces only the selected Department settings draft; Save to persist.')).toBeVisible();
         const text = JSON.stringify({
             version: 2,
             group: { id: 'other', name: 'Other', teamIds: ['team-a'], teamLabels },

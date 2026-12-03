@@ -319,8 +319,8 @@ export default function DepartmentsSettingsTab({
         <div className="group-modal-body group-modal-split">
             <div className="group-pane group-list-pane">
                 <div className="group-pane-header">
-                    <div className="group-pane-title">Groups</div>
-                    <div className="group-pane-subtitle">Choose a team group to map Jira labels per team.</div>
+                    <div className="group-pane-title">Departments</div>
+                    <div className="group-pane-subtitle">Choose a Department to map Jira labels per Team.</div>
                 </div>
                 <div className="group-pane-list">
                     {(filteredGroupDrafts || []).map((group) => {

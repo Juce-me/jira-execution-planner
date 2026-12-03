@@ -134,6 +134,9 @@ test('the Department labels panel lists Departments and renders per-Team alias r
     const { markup } = await render({ groupManageTab: 'labels' });
     assert.ok(markup.includes('id="department-settings-labels-panel"') && markup.includes('aria-labelledby="department-settings-labels-tab"'));
     assert.match(markup, /group-list-item active[\s\S]*Alpha[\s\S]*2 teams/);
+    assert.ok(markup.includes('<div class="group-pane-title">Departments</div>'), 'the left pane is titled Departments');
+    assert.ok(markup.includes('Choose a Department to map Jira labels per Team.'));
+    assert.ok(!markup.includes('>Groups<') && !markup.includes('team group'), 'no group wording remains in the left pane');
     assert.ok(markup.includes('Remove one from Team t1') && markup.includes('Remove three from Team t1'));
     assert.ok(markup.includes('3 of 3 labels'), 'a Team at the alias limit shows the count instead of an add control');
     assert.ok(!markup.includes('aria-label="Search Jira labels for Team t1"'));

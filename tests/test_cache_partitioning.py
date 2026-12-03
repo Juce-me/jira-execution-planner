@@ -123,5 +123,101 @@ class TestCachePartitioning(unittest.TestCase):
         self._assert_caches_cleared()
 
 
+def _oauth_context(workspace_id='workspace-1', connection_id='connection-1'):
+    from types import SimpleNamespace
+    from backend.auth.runtime_profile import AUTH_MODE_ATLASSIAN_OAUTH
+    return SimpleNamespace(
+        auth_mode=AUTH_MODE_ATLASSIAN_OAUTH, auth_connection_id=connection_id, workspace_id=workspace_id,
+        user_id='user-1', token_version='1', cloud_id='cloud-1', project_access=(),
+    )
+
+
+class EpicLinkFieldPartitionCacheTests(unittest.TestCase):
+    """The lane resolves Epic Link from `/rest/api/3/field` (about 0.23 s); a signed-in user reads it once."""
+
+    def setUp(self):
+        jira_server.clear_auth_sensitive_caches('test')
+        self.addCleanup(jira_server.clear_auth_sensitive_caches, 'test')
+        self.calls = []
+
+    def _get(self, *responses):
+        from unittest.mock import Mock, patch
+        answers = list(responses)
+
+        def fake_get(path, **kwargs):
+            self.calls.append((path, kwargs.get('context')))
+            status, body = answers.pop(0) if len(answers) > 1 else answers[0]
+            response = Mock(status_code=status)
+            response.json.return_value = body
+            return response
+        return patch.object(jira_server, 'current_jira_get', side_effect=fake_get)
+
+    def test_repeat_resolution_in_one_partition_reads_jira_once(self):
+        context = _oauth_context()
+        with self._get((200, [{'id': 'customfield_14500', 'name': 'Epic Link'}])):
+            first = jira_server.resolve_epic_link_field_id(None, context=context)
+            second = jira_server.resolve_epic_link_field_id(None, context=context)
+        self.assertEqual(('customfield_14500', 'customfield_14500'), (first, second))
+        self.assertEqual(1, len(self.calls))
+
+    def test_partitions_do_not_share_the_field_id(self):
+        with self._get((200, [{'id': 'customfield_14500', 'name': 'Epic Link'}])):
+            jira_server.resolve_epic_link_field_id(None, context=_oauth_context())
+            jira_server.resolve_epic_link_field_id(None, context=_oauth_context(workspace_id='workspace-2'))
+            jira_server.resolve_epic_link_field_id(None, context=_oauth_context(connection_id='connection-2'))
+        self.assertEqual(3, len(self.calls))
+
+    def test_a_site_without_epic_link_is_remembered_but_a_failure_is_not(self):
+        context = _oauth_context()
+        with self._get((503, None), (200, [{'id': 'customfield_1', 'name': 'Team'}])):
+            self.assertIsNone(jira_server.resolve_epic_link_field_id(None, context=context))
+            self.assertIsNone(jira_server.resolve_epic_link_field_id(None, context=context))
+            self.assertIsNone(jira_server.resolve_epic_link_field_id(None, context=context))
+        self.assertEqual(2, len(self.calls))
+
+    def test_strict_failure_raises_and_is_not_cached(self):
+        context = _oauth_context()
+        with self._get((503, None), (200, [{'id': 'customfield_14500', 'name': 'Epic Link'}])):
+            with self.assertRaises(jira_server.epm_jira_strict.JiraReadError):
+                jira_server.resolve_epic_link_field_id(None, context=context, strict=True)
+            self.assertEqual('customfield_14500',
+                             jira_server.resolve_epic_link_field_id(None, context=context, strict=True))
+        self.assertEqual(2, len(self.calls))
+
+    def test_auth_and_configuration_retirement_drop_the_cached_field_id(self):
+        context = _oauth_context()
+        with self._get((200, [{'id': 'customfield_14500', 'name': 'Epic Link'}])):
+            jira_server.resolve_epic_link_field_id(None, context=context)
+            jira_server.clear_auth_sensitive_caches('test')
+            jira_server.resolve_epic_link_field_id(None, context=context)
+            jira_server.retire_work_configuration_caches('test')
+            jira_server.resolve_epic_link_field_id(None, context=context)
+        self.assertEqual(3, len(self.calls))
+
+    def test_the_jira_read_does_not_hold_the_process_cache_lock(self):
+        import threading
+        lock_free = []
+
+        def probe():
+            acquired = jira_server._cache_lock.acquire(timeout=1)
+            lock_free.append(acquired)
+            if acquired:
+                jira_server._cache_lock.release()
+
+        from unittest.mock import Mock, patch
+
+        def fake_get(path, **kwargs):
+            other = threading.Thread(target=probe)
+            other.start()
+            other.join(2)
+            response = Mock(status_code=200)
+            response.json.return_value = [{'id': 'customfield_14500', 'name': 'Epic Link'}]
+            return response
+
+        with patch.object(jira_server, 'current_jira_get', side_effect=fake_get):
+            jira_server.resolve_epic_link_field_id(None, context=_oauth_context())
+        self.assertEqual([True], lock_free)
+
+
 if __name__ == '__main__':
     unittest.main()

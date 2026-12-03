@@ -904,3 +904,67 @@ class EngBoardProgressiveLoadingTests(unittest.TestCase):
         progress = [frame for frame in frames if frame['type'] == 'progress']
         self.assertEqual(2, len(progress))
         self.assertEqual(5, progress[-1]['loadedChildren'])
+
+    def _column_with_batches(self, epic_count, on_child_search):
+        epics = [epic(f'ABC-{index}', 'To Do') for index in range(1, epic_count + 1)]
+
+        def search(payload, **kwargs):
+            if 'issuetype = Epic' in payload['jql']:
+                start = int(payload.get('nextPageToken') or 0)
+                end = start + payload['maxResults']
+                return FakeResponse({'issues': epics[start:end], 'isLast': end >= len(epics),
+                                     **({'nextPageToken': str(end)} if end < len(epics) else {})})
+            first = re.search(r'"(ABC-\d+)"', payload['jql']).group(1)
+            on_child_search()
+            return FakeResponse({'issues': [child(f'ABC-{1000 + int(first[4:])}', first)], 'isLast': True})
+
+        with patch.object(eng_board_routes, '_assert_current', return_value=db_context()):
+            return [json.loads(line) for line in eng_board_routes._frame_stream(
+                SimpleNamespace(current_jira_search=search), board_snapshot(), EngBoardRequestTransport(),
+            )]
+
+    def test_one_column_runs_its_child_batches_side_by_side(self):
+        both_batches = threading.Barrier(2, timeout=3)
+        broken = []
+
+        def meet():
+            try:
+                both_batches.wait()
+            except threading.BrokenBarrierError:
+                broken.append(True)
+
+        frames = self._column_with_batches(eng_board.MAX_BATCH_SIZE + 1, meet)
+
+        self.assertEqual([], broken, 'the second batch waited for the first')
+        column = next(frame for frame in frames if frame['type'] == 'column' and frame['columnId'] == 'todo')
+        self.assertEqual(2, len(column['children']))
+        self.assertEqual('success', frames[-1]['outcome'])
+        self.assertEqual(2, frames[-1]['diagnostics']['peakChildSearches'])
+
+    def test_column_batches_share_the_child_search_limit(self):
+        lock = threading.Lock()
+        in_flight = [0, 0]
+
+        def hold():
+            with lock:
+                in_flight[0] += 1
+                in_flight[1] = max(in_flight[1], in_flight[0])
+            threading.Event().wait(0.05)
+            with lock:
+                in_flight[0] -= 1
+
+        frames = self._column_with_batches(eng_board.MAX_BATCH_SIZE * 5 + 1, hold)
+
+        self.assertEqual('success', frames[-1].get('outcome'), frames[-1])
+        self.assertEqual(6, frames[-1]['childCount'])
+        self.assertEqual(4, in_flight[1])
+        self.assertEqual(4, frames[-1]['diagnostics']['peakChildSearches'])
+
+    def test_stream_logs_child_searches_and_freshness_time(self):
+        with self.assertLogs(eng_board_routes.LOGGER, level='INFO') as logs:
+            frames = self._column_with_batches(eng_board.MAX_BATCH_SIZE + 1, lambda: None)
+        self.assertEqual('success', frames[-1]['outcome'])
+        line = next(message for message in logs.output if 'ENG Board stream timings' in message)
+        self.assertIn('outcome=success', line)
+        self.assertIn('child_searches=2', line)
+        self.assertRegex(line, r'freshness_checks=\d+ freshness_ms=\d+\.\d')

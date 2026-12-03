@@ -808,7 +808,7 @@ class BoardSelectorTests(unittest.TestCase):
                  ('allocation', False, [{'value': 'Platform', 'type': 'tech'}], '',
                   'board_allocation_field_required', 409)]
         for scope, legacy, mapping, field, code, status in cases:
-            def capture(_server, query, transport, _secret):
+            def capture(_server, query, transport, _secret, _timings=None):
                 group = {'id': 'd', 'allocationTypes': mapping, 'missingInfoComponents': ['Unrelated Legacy']}
                 return eng_board_routes._capture_shape(server, query, transport, {}, group, group,
                     context=None, roles=SimpleNamespace(is_legacy=legacy, allocation_field_id=field))

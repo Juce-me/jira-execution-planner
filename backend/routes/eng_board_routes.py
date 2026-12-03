@@ -9,6 +9,7 @@ import json
 import logging
 import secrets
 import queue
+import threading
 import time
 
 from flask import Blueprint, Response, current_app, has_request_context, jsonify, request
@@ -405,7 +406,17 @@ def _capture_shape(server, query, transport, dashboard, group, raw_group, *, con
     }
 
 
-def _capture_snapshot(server, query, transport, secret_key):
+def _capture_snapshot(server, query, transport, secret_key, timings=None):
+    """``timings`` (ms by stage) feeds the response's ``Server-Timing``; the stream diagnostics stay unchanged."""
+    timings = {} if timings is None else timings
+    stage_started = time.perf_counter()
+
+    def lap(stage):
+        nonlocal stage_started
+        now = time.perf_counter()
+        timings[stage] = round((now - stage_started) * 1000, 1)
+        stage_started = now
+
     initial = server.current_request_auth_context()
     if not is_db_auth_context(initial) or not initial.browser_session_id:
         raise BoardRouteError('board_unavailable', 409)
@@ -413,16 +424,20 @@ def _capture_snapshot(server, query, transport, secret_key):
     context = server.current_request_auth_context()
     if not is_db_auth_context(context) or not context.browser_session_id:
         raise BoardRouteError('board_unavailable', 409)
+    lap('session')
     work_request, work_response = work_request_adapter.admit(
         request.args if has_request_context() else MultiDict(), context,
         sprint_id=str(query.sprint_id) if query.scope == 'sprint' else None)
     if work_response is not None:
         raise BoardWorkSelectorError(work_response)
     roles = work_request.roles if work_request is not None else None
+    lap('admission')
     authority, dashboard, group, raw_group, groups_revision, dashboard_revision = _load_authority(context, query)
+    lap('authority')
     shape = _capture_shape(
         server, query, transport, dashboard, group, raw_group, context=context, roles=roles,
     )
+    lap('catalog')
     fresh = server.current_request_auth_context()
     if not is_db_auth_context(fresh) or _auth_partition(fresh) != _auth_partition(context):
         raise BoardRouteError('scope_changed', 409)
@@ -434,6 +449,7 @@ def _capture_snapshot(server, query, transport, secret_key):
     scope_version = eng_board.build_scope_version(secret_key, authority, token_version=context.token_version)
     if fresh_version != scope_version:
         raise BoardRouteError('scope_changed', 409)
+    lap('recheck')
     cohort = eng_board.build_scope_cohort_digest(
         secret_key, workspace_id=context.workspace_id, site_id=context.cloud_id or context.site_url,
         user_id=context.user_id, department_id=query.department_id,
@@ -662,6 +678,17 @@ def _frame_stream(server, snapshot, transport, *, generation_id=None,
     generation_id = secrets.token_urlsafe(24) if generation_id is None else generation_id
     sequence = 0
     started = time.monotonic()
+    freshness = {'checks': 0, 'ms': 0.0}
+    freshness_lock = threading.Lock()
+
+    def assert_current():
+        check_started = time.perf_counter()
+        try:
+            return _assert_current(snapshot)
+        finally:
+            with freshness_lock:
+                freshness['checks'] += 1
+                freshness['ms'] += (time.perf_counter() - check_started) * 1000
     counters = eng_board.PagerCounters()
     scheduler = None
     index_ms = 0.0
@@ -780,13 +807,13 @@ def _frame_stream(server, snapshot, transport, *, generation_id=None,
                     team_field_id=snapshot.team_field_id, parent_clause=snapshot.parent_clause,
                     parent_fields=epic_fields, terminal_statuses=terminal_statuses,
                     retention_days=snapshot.board['doneEpicRetentionDays'] or 28, cohort=leaf_cohort,
-                    counters=counters, cancel_check=lambda: _assert_current(snapshot))
+                    counters=counters, cancel_check=assert_current)
             else:
                 component_batches = eng_board.iter_component_epic_batches(
                     search_page, projects=snapshot.projects, components=snapshot.components,
                     epic_fields=epic_fields, terminal_statuses=terminal_statuses,
                     retention_days=snapshot.board['doneEpicRetentionDays'] or 28,
-                    counters=counters, cancel_check=lambda: _assert_current(snapshot))
+                    counters=counters, cancel_check=assert_current)
             for epics, component_index_complete in component_batches:
                 final_membership = component_index_complete and not (
                     snapshot.query.scope == 'all_work' and snapshot.teams and leaf_cohort is None
@@ -804,7 +831,7 @@ def _frame_stream(server, snapshot, transport, *, generation_id=None,
             )
             epics = eng_board.strict_search(
                 search_page, index_jql, epic_fields, counters=counters,
-                cancel_check=lambda: _assert_current(snapshot), max_unique_keys=eng_board.MAX_EPICS,
+                cancel_check=assert_current, max_unique_keys=eng_board.MAX_EPICS,
             )
         else:
             epics = []
@@ -818,7 +845,7 @@ def _frame_stream(server, snapshot, transport, *, generation_id=None,
                     retention_days=snapshot.board['doneEpicRetentionDays'] or 28,
                     team_field_id=snapshot.team_field_id,
                     epic_link_field_id=snapshot.epic_link_field_id,
-                    counters=counters, cancel_check=lambda: _assert_current(snapshot),
+                    counters=counters, cancel_check=assert_current,
                     parent_clause=snapshot.parent_clause):
                 line = candidate_policy.offer(
                     epics, phase='team', phase_complete=team_index_complete,
@@ -868,20 +895,22 @@ def _frame_stream(server, snapshot, transport, *, generation_id=None,
 
         progress_queue = queue.Queue(maxsize=2)
 
-        def column_search(column_id, keys):
-            def run(timeout):
-                children = []
-                progress_by_epic = {key: {'epicKey': key, 'loadedChildren': 0, 'statusCounts': {}} for key in keys}
-                def publish_page(rows):
-                    projection = eng_board.project_board(
-                        [raw_by_key[key] for key in keys], rows,
-                        project_map=snapshot.projects, columns=snapshot.board['columns'],
-                        epic_link_field_id=snapshot.epic_link_field_id,
-                        story_points_field_id=snapshot.story_points_field_id,
-                        team_field_id=snapshot.team_field_id, sprint_field_id=snapshot.sprint_field_id,
-                        project_track_field_id=snapshot.project_track_field_id,
-                        delivery_owner_field_id=snapshot.delivery_owner_field_id, **allocation,
-                    )
+        def column_searches(column_id, keys):
+            """One search per 40-key child batch, so a large column shares the child-search slots."""
+            progress_lock = threading.Lock()
+            column_failed = threading.Event()
+            progress_by_epic = {key: {'epicKey': key, 'loadedChildren': 0, 'statusCounts': {}} for key in keys}
+            def publish_page(rows):
+                projection = eng_board.project_board(
+                    [raw_by_key[key] for key in keys], rows,
+                    project_map=snapshot.projects, columns=snapshot.board['columns'],
+                    epic_link_field_id=snapshot.epic_link_field_id,
+                    story_points_field_id=snapshot.story_points_field_id,
+                    team_field_id=snapshot.team_field_id, sprint_field_id=snapshot.sprint_field_id,
+                    project_track_field_id=snapshot.project_track_field_id,
+                    delivery_owner_field_id=snapshot.delivery_owner_field_id, **allocation,
+                )
+                with progress_lock:
                     for row in projection['epics']:
                         progress = progress_by_epic[row['key']]
                         for child in row['children']:
@@ -890,54 +919,62 @@ def _frame_stream(server, snapshot, transport, *, generation_id=None,
                             progress['loadedChildren'] += 1
                     by_epic = [{**row, 'statusCounts': dict(row['statusCounts'])}
                                for row in progress_by_epic.values()]
-                    update = (column_id, None, {
-                        'loadedChildren': sum(row['loadedChildren'] for row in by_epic), 'byEpic': by_epic,
-                    })
-                    # Progress is replaceable; final column frames carry every
-                    # child. A slow client must not accumulate a page backlog.
-                    while True:
+                update = (column_id, None, {
+                    'loadedChildren': sum(row['loadedChildren'] for row in by_epic), 'byEpic': by_epic,
+                })
+                # Progress is replaceable; final column frames carry every
+                # child. A slow client must not accumulate a page backlog.
+                while True:
+                    try:
+                        progress_queue.put_nowait(update)
+                        break
+                    except queue.Full:
                         try:
-                            progress_queue.put_nowait(update)
-                            break
-                        except queue.Full:
-                            try:
-                                progress_queue.get_nowait()
-                            except queue.Empty:
-                                pass
-                try:
-                    child_keys = leaf_cohort.leaf_keys_for(keys) if leaf_cohort is not None else keys
-                    for batch in eng_board.split_epic_batches(child_keys, child_jql, child_fields):
-                        _assert_current(snapshot)
-                        children.extend(eng_board.strict_search(
+                            progress_queue.get_nowait()
+                        except queue.Empty:
+                            pass
+
+            def batch_search(batch):
+                def run(timeout):
+                    if column_failed.is_set():
+                        return column_id, [], 'jira_unavailable'
+                    try:
+                        assert_current()
+                        return column_id, eng_board.strict_search(
                             lambda payload: _search_page(server, snapshot, transport, payload, timeout),
                             child_jql(batch), child_fields, counters=counters,
-                            cancel_check=lambda: _assert_current(snapshot), key_budget=child_budget,
+                            cancel_check=assert_current, key_budget=child_budget,
                             on_rows=publish_page,
-                        ))
-                    return column_id, children, None
-                except BoardJiraUnavailable:
-                    return column_id, [], 'jira_unavailable'
-            return run
+                        ), None
+                    except BoardJiraUnavailable:
+                        column_failed.set()
+                        return column_id, [], 'jira_unavailable'
+                return run
 
-        searches = [column_search(column_id, column_keys[column_id])
-                    for column_id in ordered_ids if column_keys[column_id]]
+            child_keys = leaf_cohort.leaf_keys_for(keys) if leaf_cohort is not None else keys
+            return [batch_search(batch) for batch in eng_board.split_epic_batches(child_keys, child_jql, child_fields)]
+
+        batch_searches = {column_id: column_searches(column_id, column_keys[column_id])
+                          for column_id in ordered_ids if column_keys[column_id]}
+        searches = [search for column_id in ordered_ids for search in batch_searches.get(column_id, ())]
         scheduler = EngBoardChildScheduler(searches, budget=transport.budget) if searches else None
         result_iterator = scheduler.results(progress_queue=progress_queue) if scheduler is not None else iter(())
         emitted_epics = 0
         emitted_children = 0
         failed = []
         for column_id in ordered_ids:
-            if column_keys[column_id]:
-                result_column_id, children, error = next(result_iterator)
-                while isinstance(error, dict):
-                    yield emit('progress', columnId=result_column_id, **error)
-                    result_column_id, children, error = next(result_iterator)
+            children, error = [], None
+            for _batch in batch_searches.get(column_id, ()):
+                result_column_id, batch_children, batch_error = next(result_iterator)
+                while isinstance(batch_error, dict):
+                    yield emit('progress', columnId=result_column_id, **batch_error)
+                    result_column_id, batch_children, batch_error = next(result_iterator)
                 if result_column_id != column_id:
                     raise eng_board.EngBoardError(
                         'board_projection_invalid', phase='shape', reason='scheduler.order',
                     )
-            else:
-                children, error = [], None
+                children.extend(batch_children)
+                error = error or batch_error
             if error:
                 failed.append(column_id)
                 yield emit('column_error', columnId=column_id, code=error, retryable=True)
@@ -970,7 +1007,13 @@ def _frame_stream(server, snapshot, transport, *, generation_id=None,
                     'board_projection_invalid', phase='shape', reason='scheduler.extra_result',
                 )
             peak = scheduler.peak_child_searches
-        _assert_current(snapshot)
+        assert_current()
+        LOGGER.info(
+            'ENG Board stream timings outcome=%s index_ms=%s focused_ms=%s duration_ms=%.1f child_searches=%s '
+            'peak_child_searches=%s freshness_checks=%s freshness_ms=%.1f',
+            'partial_error' if failed else 'success', index_ms, focused_ms,
+            (time.monotonic() - started) * 1000, len(searches), peak, freshness['checks'], freshness['ms'],
+        )
         if failed:
             yield emit(
                 'complete', outcome='partial_error', authoritative=False, failedColumnIds=failed,
@@ -1058,12 +1101,17 @@ def get_eng_board():
             return _unavailable()
         transport = EngBoardRequestTransport()
         secret_key = _secret_bytes(current_app.secret_key)
+        capture_started = time.perf_counter()
+        timings = {}
         if auth_mode == 'atlassian_oauth':
-            snapshot = _capture_snapshot(server, query, transport, secret_key)
+            snapshot = _capture_snapshot(server, query, transport, secret_key, timings)
         else:
             return _unavailable()
         generation_id = secrets.token_urlsafe(24)
+        preflight_started = time.perf_counter()
         _preflight_stream(snapshot, generation_id)
+        timings['preflight'] = round((time.perf_counter() - preflight_started) * 1000, 1)
+        timings['capture'] = round((time.perf_counter() - capture_started) * 1000, 1)
     except BoardWorkSelectorError as error:
         return error.response
     except BoardRouteError as error:
@@ -1097,4 +1145,5 @@ def get_eng_board():
     )
     response.headers['Cache-Control'] = 'no-store'
     response.headers['X-Accel-Buffering'] = 'no'
+    response.headers['Server-Timing'] = ', '.join(f'{stage};dur={value}' for stage, value in timings.items())
     return response

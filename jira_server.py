@@ -1241,6 +1241,9 @@ def _build_epic_cohort_cache_key(start_quarter, end_quarter, team_ids, projects,
 TEAM_FIELD_CACHE = None
 PARENT_NAME_FIELD_CACHE = None
 EPIC_LINK_FIELD_CACHE = None
+# Per OAuth partition: {'fieldId': id or None, 'timestamp': t}; the lane reads it on every request.
+EPIC_LINK_FIELD_PARTITION_CACHE = {}
+EPIC_LINK_FIELD_CACHE_TTL_SECONDS = 60 * 60
 CAPACITY_FIELD_CACHE = None
 
 
@@ -1279,48 +1282,55 @@ def resolve_team_field_id(headers, context=None):
         return None
 
 
-def resolve_epic_link_field_id(headers, names_map=None, context=None, strict=False):
-    """Resolve the Jira custom field ID for Epic Link; `strict` (EPM OAuth) raises typed failures instead of None."""
+def _remember_epic_link_field_id(cache_enabled, partition_key, generation, field_id):
     global EPIC_LINK_FIELD_CACHE
-    cache_enabled = jira_home_process_cache_enabled(_cache_policy_context(context))
+    with _cache_lock:
+        if cache_enabled and field_id:
+            EPIC_LINK_FIELD_CACHE = field_id
+        # A retirement during the Jira read bumps the generation; its answer is not kept.
+        if partition_key is not None and generation == JIRA_ISSUE_CACHE_GENERATION:
+            EPIC_LINK_FIELD_PARTITION_CACHE[partition_key] = {'fieldId': field_id, 'timestamp': time.time()}
+    return field_id
+
+
+def resolve_epic_link_field_id(headers, names_map=None, context=None, strict=False):
+    """Resolve the Jira custom field ID for Epic Link; `strict` (EPM OAuth) raises typed failures instead of None.
+
+    An OAuth partition keeps the answer, including "no Epic Link field", for an hour; a failed read is not kept.
+    """
+    policy_context = _cache_policy_context(context)
+    cache_enabled = jira_home_process_cache_enabled(policy_context)
+    partition_key = (build_jira_home_process_cache_key(policy_context, 'epic-link-field')
+                     if jira_home_partitioned_process_cache_enabled(policy_context) else None)
     with _cache_lock:
         if cache_enabled and EPIC_LINK_FIELD_CACHE:
             return EPIC_LINK_FIELD_CACHE
+        cached = EPIC_LINK_FIELD_PARTITION_CACHE.get(partition_key) if partition_key is not None else None
+        if cached is not None and time.time() - cached['timestamp'] < EPIC_LINK_FIELD_CACHE_TTL_SECONDS:
+            return cached['fieldId']
+        generation = JIRA_ISSUE_CACHE_GENERATION
 
-        if names_map:
-            for field_id, field_name in (names_map or {}).items():
-                if str(field_name).strip().lower() == 'epic link':
-                    if cache_enabled:
-                        EPIC_LINK_FIELD_CACHE = field_id
-                        return EPIC_LINK_FIELD_CACHE
-                    return field_id
+    for field_id, field_name in (names_map or {}).items():
+        if str(field_name).strip().lower() == 'epic link':
+            return _remember_epic_link_field_id(cache_enabled, partition_key, generation, field_id)
 
-        try:
-            response = current_jira_get('/rest/api/3/field', timeout=20, context=context)
-            if strict:
-                epm_jira_strict.raise_for_jira_status(response)
-            elif response.status_code != 200:
-                return None
-
-            fields = response.json() or []
-            for field in fields:
-                name = str(field.get('name', '')).strip().lower()
-                if name == 'epic link':
-                    field_id = field.get('id')
-                    if cache_enabled:
-                        EPIC_LINK_FIELD_CACHE = field_id
-                        return EPIC_LINK_FIELD_CACHE
-                    return field_id
-        except (AuthError, epm_jira_strict.JiraReadError):
-            if strict:
-                raise
+    try:
+        response = current_jira_get('/rest/api/3/field', timeout=20, context=context)
+        if strict:
+            epm_jira_strict.raise_for_jira_status(response)
+        elif response.status_code != 200:
             return None
-        except Exception:
-            if strict:
-                raise epm_jira_strict.JiraReadError(epm_jira_strict.JIRA_READ_FAILED) from None
-            return None
-
+        field_id = next((field.get('id') for field in response.json() or []
+                         if str(field.get('name', '')).strip().lower() == 'epic link'), None)
+    except (AuthError, epm_jira_strict.JiraReadError):
+        if strict:
+            raise
         return None
+    except Exception:
+        if strict:
+            raise epm_jira_strict.JiraReadError(epm_jira_strict.JIRA_READ_FAILED) from None
+        return None
+    return _remember_epic_link_field_id(cache_enabled, partition_key, generation, field_id)
 
 
 def resolve_capacity_field_id(headers, context=None, *, capacity_config):
@@ -1985,6 +1995,7 @@ def clear_auth_sensitive_caches(reason='auth_context_change'):
         TEAM_FIELD_CACHE = None
         PARENT_NAME_FIELD_CACHE = None
         EPIC_LINK_FIELD_CACHE = None
+        EPIC_LINK_FIELD_PARTITION_CACHE.clear()
         CAPACITY_FIELD_CACHE = None
     clear_epm_caches()
     if local_file_state_enabled():
@@ -2019,6 +2030,7 @@ def retire_work_configuration_caches(reason='work_configuration_change', workspa
         TEAM_FIELD_CACHE = None
         PARENT_NAME_FIELD_CACHE = None
         EPIC_LINK_FIELD_CACHE = None
+        EPIC_LINK_FIELD_PARTITION_CACHE.clear()
     if workspace_id is None:
         SCOPED_SPRINT_CATALOGS.clear()
     else:

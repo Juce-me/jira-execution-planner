@@ -7,7 +7,7 @@ const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 
 // Markup probes for the Department editor's Department, Teams, Data and Delete sections (plan
-// EXEC-department-editor-layout-copy-clarity, Task 3). TeamGroupsSettings is rendered with the reference props
+// DONE-department-editor-layout-copy-clarity, Task 3). TeamGroupsSettings is rendered with the reference props
 // (tests/fixtures/departmentEditorReference.mjs) through a server render, so every visible sentence is asserted
 // as text rather than as a title or aria attribute.
 const componentPath = path.join(__dirname, '../frontend/src/settings/TeamGroupsSettings.jsx');

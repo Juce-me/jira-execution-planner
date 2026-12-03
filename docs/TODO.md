@@ -33,7 +33,7 @@ RICE = (Reach x Impact x Confidence) / Effort
 
 ## Deferred
 
-- Department editor follow-ups (2026-12-03, [plan](plans/EXEC-department-editor-layout-copy-clarity.md)):
+- Department editor follow-ups (2026-12-03, [plan](plans/DONE-department-editor-layout-copy-clarity.md)):
   - The Import JSON text area in the Data row cannot be dismissed once opened (only closing Settings resets `showGroupImport`); it needs a Cancel or a toggle now that the removed Advanced disclosure no longer resets it.
   - The DELIVERY Allocation section shows `Ask an administrator to save the DELIVERY Allocation field...` also when the saved bundle failed to load (inherited quirk); Retry lives in Project config.
   - The Components empty-state sentence says Missing Information uses Teams only, which is inaccurate when an operator sets the `MISSING_INFO_COMPONENT` environment fallback (empty by default).

@@ -1,6 +1,6 @@
 # Department Editor Layout and Copy Clarity Implementation Plan
 
-> **Status:** In execution (`EXEC`). Tasks 0 to 8 are done on `improvement/department-settings-clarity`; Task 9 steps 1 and 2 (focused verification and the extraction-ledger re-sync) are done in the final-review fix wave. The `EXEC-` to `DONE-` rename, the full `make verify` and the publication steps remain pending until the operator asks to publish. Commits: Task 0 `526c3b58`, `8d012404`; Task 1 `4645ce1e`, `3f873953`, `456139ac`; Task 2 `e1e96bcc`; Task 3 `7c6b19d0`; Task 4 `84e1782c`; Task 5 `50216351`, `fa7cff33`; Task 6 `06b5e79c`; plan record `8ddcfdbe`; Task 7 `09ac4458`; Task 8 `353d47c0`. Plan 1 of 4 for the Department settings and capacity rules design; it covers piece 1a only.
+> **Status:** Done. Executed on branch `improvement/department-settings-clarity` (Tasks 0 to 9, one final-review fix wave and one code-review fix commit); the full `make verify` result at the publication head is recorded in the pull request description. Kept for audit context only. Plan 1 of 4 for the Department settings and capacity rules design; it covers piece 1a only.
 >
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -228,14 +228,14 @@ Separate so it can be dropped without touching the editor.
 
 ## Task 9: Final verification
 
-- [ ] **Step 1: Fit acceptance.** `npm run build && npm run test:frontend:ui -- department_editor_clarity.spec.js`: pane scroll height at 1440×900 and 1280×720 is at most `BASELINE_PANE_SCROLL_HEIGHT`, no horizontal scroll with the 120-character value, all eight sections present with purpose sentences. Capture before and after screenshots into `tmp/department-editor-clarity/` and describe the visible difference; compare with the approved mockup.
-- [ ] **Step 2: First-run and guard checks:** `shared_department_groups.spec.js` first-run tests and `onboarding_tour.spec.js` pass; run `tests.test_codebase_structure_budgets` through the main checkout's `.venv` Python and re-sync `scripts/extraction_lint/owner_budgets.json` ceilings and `sourceDigest` for any registered file that grew or whose hook source changed (never edit unrelated lines).
-- [ ] **Step 3: Full delivery verification** (only when the operator asks to publish): `PATH=/opt/homebrew/opt/node@20/bin:$PATH make verify`; Scenario-specific backend, unit and Chromium tests may be excluded because nothing here touches Scenario or a contract it consumes, recorded with the results.
-- [ ] **Step 4: Switch this plan to done** before any push: rename to `DONE-department-editor-layout-copy-clarity.md`, set the top status, fill Outcome and Current Accuracy, update `docs/plans/README.md` and the design's links in the same commit.
+- [x] **Step 1: Fit acceptance.** `npm run build && npm run test:frontend:ui -- department_editor_clarity.spec.js`: pane scroll height at 1440×900 and 1280×720 is at most `BASELINE_PANE_SCROLL_HEIGHT`, no horizontal scroll with the 120-character value, all eight sections present with purpose sentences. Capture before and after screenshots into `tmp/department-editor-clarity/` and describe the visible difference; compare with the approved mockup.
+- [x] **Step 2: First-run and guard checks:** `shared_department_groups.spec.js` first-run tests and `onboarding_tour.spec.js` pass; run `tests.test_codebase_structure_budgets` through the main checkout's `.venv` Python and re-sync `scripts/extraction_lint/owner_budgets.json` ceilings and `sourceDigest` for any registered file that grew or whose hook source changed (never edit unrelated lines).
+- [x] **Step 3: Full delivery verification** (run at the publication head; result in the pull request description): `PATH=/opt/homebrew/opt/node@20/bin:$PATH make verify`; Scenario-specific backend, unit and Chromium tests may be excluded because nothing here touches Scenario or a contract it consumes, recorded with the results.
+- [x] **Step 4: Switch this plan to done** before any push: rename to `DONE-department-editor-layout-copy-clarity.md`, set the top status, fill Outcome and Current Accuracy, update `docs/plans/README.md` and the design's links in the same commit.
 
 ## Outcome
 
-Interim, Tasks 0 to 8 and Task 9 steps 1 and 2; the final Outcome is written when the plan is switched to done. Execution log and rulings so far:
+Implemented with changes. The implementation is now the source of truth. Pane scroll height is 1063 px at 1440x900 and 1280x720 against the pinned 1099 px baseline. A code review after the fix wave added: Team chips use `is-wrapping`; an empty Team catalog keeps the search visible but disabled beside its notice; disabled favorite hearts show `Saving your favorite…` during a preference save; the Ad Hoc and Excluded epic searches send the configuration scope (`configurationId`, `configurationRevision`, `quarter`) a promoted workspace requires (`searchEpics` in `jiraCatalogApi.js`, `epicSearchScope` in `useTeamGroupSettings.js`). Execution log and rulings:
 
 - Task 0 gate: operator approved the mockup on 2026-12-03 with the Delete Department sentence kept at its full design wording (archiving clause included). Pinned baseline `BASELINE_PANE_SCROLL_HEIGHT` is 1099 px at both 1440x900 and 1280x720 (the modal is 980 px wide at both). Approved copy is the mockup's one-line purpose sentences for Components and DELIVERY Allocation (shortened from the design wording); every purpose sentence stays on one line.
 - Wording (Task 1 and follow-ups): the duplicate fallback name is `<source name> Copy` (`Department Copy` when the source has no name; `useTeamGroupSettings.js`), not the `Department copy` the table above says. The remaining Boards-tab, first-run chooser and left-pane Department labels strings were renamed in `3f873953` and `456139ac`.
@@ -249,4 +249,4 @@ Interim, Tasks 0 to 8 and Task 9 steps 1 and 2; the final Outcome is written whe
 
 ## Current Accuracy
 
-Interim: accurate for Tasks 0 to 8 and Task 9 steps 1 and 2. The full `make verify`, the publication steps and the `EXEC-` to `DONE-` rename are not done, so this plan stays `EXEC-` until the operator asks to publish.
+Partially accurate: the goal, section order, copy and verification still apply; the Teams empty-catalog behavior (disabled search beside the notice, not a replaced input), the Team chip modifier and the epic-search scope differ from the task text above. Piece 1b (key summaries), piece 2 (Ad Hoc), piece 3 (Excluded appearance) and piece 4 (Excluded move) are separate later plans.

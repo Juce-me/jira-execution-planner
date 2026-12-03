@@ -2,7 +2,7 @@
 
 > **Status:** Design direction approved by the operator (2026-12-03); revision 14 after ten independent review rounds. The last round reviewed pieces 1 and 3 and pieces 2 and 4 each READY for implementation plans (the plans must absorb the reviewers' remaining P2 items, folded into this revision). Operator decisions of 2026-12-03: Scenario out of scope, Excluded by key list only, Ad Hoc cascade, always-visible search on every list, and "Department" wherever it fits. Nothing implemented. Branch `improvement/department-settings-clarity`. Operator-stated meanings and decisions of 2026-12-03 are marked as such; everything else is the author's call, listed under "Calls to confirm".
 
-> **Implementation:** Piece 1a (editor layout and copy) is implemented on branch `improvement/department-settings-clarity` under [the editor clarity plan](EXEC-department-editor-layout-copy-clarity.md) (its header gear label and final verification are pending). Piece 1b (key summaries) remains: it needs the by-key read route and its own plan.
+> **Implementation:** Piece 1a (editor layout and copy) is implemented on branch `improvement/department-settings-clarity` under [the editor clarity plan](DONE-department-editor-layout-copy-clarity.md) (its header gear label and final verification are pending). Piece 1b (key summaries) remains: it needs the by-key read route and its own plan.
 
 Glossary: **Department** is the UI noun for a stored "group". **Configuration** is one of the two work configuration entries (Legacy, DELIVERY). **Excluded rule** is the per-configuration Excluded capacity setting. **Ad Hoc** is Ad Hoc capacity.
 

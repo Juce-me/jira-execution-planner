@@ -5,7 +5,7 @@ const esbuild = require('esbuild');
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 
-// Markup probes for the Ad Hoc and Excluded key pickers (plan EXEC-department-editor-layout-copy-clarity, Task 4):
+// Markup probes for the Ad Hoc and Excluded key pickers (plan DONE-department-editor-layout-copy-clarity, Task 4):
 // GroupEpicSelector renders on the shared Department editor picker classes.
 const code = esbuild.buildSync({
     entryPoints: [path.join(__dirname, '../frontend/src/settings/GroupEpicSelector.jsx')],

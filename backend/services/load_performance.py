@@ -27,6 +27,8 @@ TOP_KEYS = {'loadId', 'groupId', 'sprintId', 'surface', 'outcome', 'durationMs',
 LANE_KEYS = {'project', 'durationMs', 'issueCount', 'epicCount', 'storyCount',
              'payloadBytes', 'cacheState', 'completeness', 'stages',
              'jiraRequests', 'jiraPages', 'jiraRetries'}
+# A Legacy Catch Up load has a product and a tech lane; a DELIVERY load has one lane whose request is project=all.
+CATCH_UP_LANE_SETS = (frozenset({'product', 'tech'}), frozenset({'all'}))
 BOARD_KEYS = {
     'schemaVersion', 'loadId', 'groupId', 'sprintId', 'surface', 'scopeType', 'outcome',
     'durationMs', 'indexMs', 'firstFocusedContentMs', 'focusedCompleteMs',
@@ -177,7 +179,7 @@ def validate_load(payload):
         if not isinstance(lane, dict) or set(lane) != LANE_KEYS:
             raise ValueError('Invalid lane fields')
         project = lane['project']
-        if project not in ('product', 'tech') or project in projects:
+        if not any(project in lane_set for lane_set in CATCH_UP_LANE_SETS) or project in projects:
             raise ValueError('Invalid lane project')
         projects.add(project)
         _number(lane['durationMs'], 3600000)
@@ -196,8 +198,10 @@ def validate_load(payload):
         for key in ('jiraRequests', 'jiraPages', 'jiraRetries'):
             if lane[key] is not None:
                 _number(lane[key], 100000, integer=True)
-    if payload['outcome'] == 'success' and projects != {'product', 'tech'}:
-        raise ValueError('Successful group load requires both lanes')
+    if not any(projects <= lane_set for lane_set in CATCH_UP_LANE_SETS):
+        raise ValueError('Invalid lane project')
+    if payload['outcome'] == 'success' and projects not in CATCH_UP_LANE_SETS:
+        raise ValueError('Successful group load requires every lane')
     return payload
 
 
@@ -343,7 +347,7 @@ def _catch_up_capped(row):
 
 
 def catch_up_list_ms(row):
-    """Time until both issue lists arrived (the slower lane), or None when a lane failed, was aborted or capped.
+    """Time until every issue list arrived (the slower lane), or None when a lane failed, was aborted or capped.
 
     A failed or aborted lane is recorded with no body, so `payloadBytes > 0` separates a list that arrived from one
     that did not; the dependency tail and the load outcome do not matter.
@@ -351,7 +355,7 @@ def catch_up_list_ms(row):
     if row.outcome not in ('success', 'error', 'cancelled') or _catch_up_capped(row):
         return None
     lanes = {lane.get('project'): lane for lane in _lane_dicts(row)}
-    if set(lanes) != {'product', 'tech'}:
+    if set(lanes) not in CATCH_UP_LANE_SETS:
         return None
     for lane in lanes.values():
         payload_bytes = lane.get('payloadBytes')

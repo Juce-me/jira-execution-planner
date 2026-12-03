@@ -165,8 +165,8 @@ class CloudSqlIamConfigTests(unittest.TestCase):
 
     def test_requirements_pin_google_auth_and_retain_psycopg(self):
         requirements = (ROOT / "requirements.txt").read_text(encoding="utf8").splitlines()
-        self.assertIn("google-auth==2.56.2", requirements)
-        self.assertIn("psycopg[binary]==3.2.13", requirements)
+        self.assertIn("google-auth==2.63.2", requirements)
+        self.assertIn("psycopg[binary]==3.3.9", requirements)
 
 
 class _FakeCredentials:
@@ -398,7 +398,7 @@ class CloudSqlScopeGuardTests(unittest.TestCase):
         self.assertNotIn("cloud-sql-python-connector", requirements)
         self.assertNotIn("pg8000", requirements)
         self.assertNotIn("asyncpg", requirements)
-        self.assertIn("psycopg[binary]==3.2.13", requirements)
+        self.assertIn("psycopg[binary]==3.3.9", requirements)
 
     def test_database_runtime_has_no_connector_or_proxy_imports(self):
         source = "\n".join(

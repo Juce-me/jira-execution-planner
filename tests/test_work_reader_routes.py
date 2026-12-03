@@ -15,14 +15,19 @@ SPRINT_FIELD, POINTS_FIELD, TEAM_FIELD = 'customfield_26', 'customfield_211', 'c
 
 
 class FakeSearch:
-    """Scripted ``jira_search_request``: first matching responder wins; every JQL is recorded."""
+    """Scripted ``jira_search_request``: first matching responder wins; every JQL is recorded.
+
+    ``story_searches`` keeps the request thread's reads; the reads beside them carry a captured context."""
 
     def __init__(self, *responders):
         self.responders = list(responders)
         self.calls = []
+        self.story_searches = []
 
     def __call__(self, payload, *args, **kwargs):
         self.calls.append(payload['jql'])
+        if 'context' not in kwargs:
+            self.story_searches.append(payload['jql'])
         for pattern, rows in self.responders:
             if re.search(pattern, payload['jql']):
                 rows = rows(payload) if callable(rows) else rows
@@ -187,7 +192,7 @@ class PromotedTasksTests(WorkStructureRouteBase):
         search = FakeSearch((r'type = "Story"', []),)
         response = self.run_tasks({'quarter': '2026Q4', 'sprint': '5'}, search)
         self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
-        main = search.calls[0]
+        main = search.story_searches[0]
         self.assertIn('type = "Story"', main)
         self.assertIn('project in ("OLD", "OLDB")', main)
         self.assertIn('Sprint = 5', main)
@@ -284,9 +289,9 @@ class PromotedTasksTests(WorkStructureRouteBase):
         search = FakeSearch()
         response = self.run_tasks({'quarter': '2026Q4', 'sprint': '5'}, search)
         self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
-        self.assertNotIn('type =', search.calls[0])
-        self.assertNotIn('type in', search.calls[0])
-        self.assertNotIn('issuetype', search.calls[0])
+        self.assertNotIn('type =', search.story_searches[0])
+        self.assertNotIn('type in', search.story_searches[0])
+        self.assertNotIn('issuetype', search.story_searches[0])
 
 
 ALLOCATION_FIELD = 'customfield_40001'
@@ -803,7 +808,7 @@ class BoardSelectorTests(unittest.TestCase):
                  ('allocation', False, [{'value': 'Platform', 'type': 'tech'}], '',
                   'board_allocation_field_required', 409)]
         for scope, legacy, mapping, field, code, status in cases:
-            def capture(_server, query, transport, _secret):
+            def capture(_server, query, transport, _secret, _timings=None):
                 group = {'id': 'd', 'allocationTypes': mapping, 'missingInfoComponents': ['Unrelated Legacy']}
                 return eng_board_routes._capture_shape(server, query, transport, {}, group, group,
                     context=None, roles=SimpleNamespace(is_legacy=legacy, allocation_field_id=field))

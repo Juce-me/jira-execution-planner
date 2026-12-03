@@ -35,7 +35,7 @@ class TestProjectAccess(unittest.TestCase):
         ])
         calls = []
 
-        def jira_search(payload):
+        def jira_search(payload, **_options):  # the real jira_search_request also takes context/timeout
             calls.append(payload)
             return jira_server.SyntheticJiraResponse(200, {
                 'issues': [],
@@ -64,7 +64,7 @@ class TestProjectAccess(unittest.TestCase):
         context = self.auth_context(project_access=[])
         calls = []
 
-        def jira_search(payload):
+        def jira_search(payload, **_options):  # the real jira_search_request also takes context/timeout
             calls.append(payload)
             return jira_server.SyntheticJiraResponse(200, {
                 'issues': [],

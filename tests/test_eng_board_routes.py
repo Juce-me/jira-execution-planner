@@ -202,6 +202,25 @@ class EngBoardRouteContractTests(unittest.TestCase):
         self.assertEqual('no-store', response.headers['Cache-Control'])
         self.assertEqual('no', response.headers['X-Accel-Buffering'])
 
+    def test_success_reports_pre_stream_stages_in_server_timing(self):
+        install_oauth_session(self.client)
+
+        def capture(_server, _query, _transport, _secret, timings):
+            timings.update(session=1.5, catalog=12.5)
+            return board_snapshot()
+
+        with patch.object(jira_server, 'JIRA_AUTH_MODE', 'atlassian_oauth'), patch.object(
+            eng_board_routes, 'database_storage_enabled', return_value=True,
+        ), patch.object(eng_board_routes, '_capture_snapshot', side_effect=capture), patch.object(
+            eng_board_routes, '_frame_stream', return_value=iter((b'{"type":"start"}\n',)),
+        ):
+            response = self.client.get(BOARD_PATH, query_string=VALID_QUERY)
+
+        self.assertEqual(200, response.status_code, response.get_data(as_text=True))
+        stages = [part.split(';dur=')[0] for part in response.headers['Server-Timing'].split(', ')]
+        self.assertEqual(['session', 'catalog', 'preflight', 'capture'], stages)
+        self.assertIn('catalog;dur=12.5', response.headers['Server-Timing'])
+
     def test_real_board_stream_ignores_gzip(self):
         install_oauth_session(self.client)
         frames = tuple(b'{"type":"start","note":"' + b'x' * 1500 + b'"}\n' for _ in range(3))

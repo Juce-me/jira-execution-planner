@@ -2518,8 +2518,9 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             const sprintCatalogReady = sprintCatalogState.authority === 'validated'
                 && availableSprints.length > 0
                 && availableSprints.some(sprint => String(sprint.id) === String(selectedSprint));
-            // The viewed quarter's own state, independent of a physical Sprint (quarter mode only).
-            const quarterCatalogSettled = quarterMode && sprintCatalogState.status !== 'unknown' && sprintCatalogState.status !== 'loading' && !sprintsLoading;
+            // The viewed quarter's own state, independent of a physical Sprint (quarter mode only); a catalog still held for the previous configuration (it adopts a new one in an effect) is not settled, or a Board scope starts and is cancelled.
+            const quarterCatalogSettled = quarterMode && catalogContextKey(sprintCatalogState.context) === catalogContextKey(workContext)
+                && sprintCatalogState.status !== 'unknown' && sprintCatalogState.status !== 'loading' && !sprintsLoading;
             const quarterAdmission = quarterMode ? resolveQuarterAdmission({
                 quarter: activeQuarter, summaries: workBootstrap.summaries, missingByConfiguration: workBootstrap.missingByConfiguration,
                 sprints: availableSprints, catalogSettled: quarterCatalogSettled, retainedSprintId: selectedSprint,

@@ -290,7 +290,7 @@ When the user corrects your approach, append a one-line rule here before ending 
 - Local OAuth token stores must require both a local/dev environment key and an explicit allow flag at startup.
 - Any application API `401` must terminally lock the mounted app behind one sanitized same-tab sign-in recovery screen; preserve mounted feature state, never render local recovery UI or raw `401`, and never unlock in place or replay the failed request after reauthentication.
 - Browser-focus auth refresh is an optimization only; keep the visible expired-auth recovery path as the fallback.
-- Keep local task changes in the checkout the user is actively viewing; use a secondary worktree only when the user explicitly asks for one.
+- Keep local task changes in the checkout the user is actively viewing; use a secondary worktree only when the user explicitly asks for one, or when that checkout is on another task's branch (never edit, build or test an unrelated task there): then use a worktree and a new branch from freshly fetched `origin/main`.
 - For shared header/menu UI changes, add or update Playwright assertions for menu layering and icon/control geometry before reporting visual verification.
 - Before merging backend dependency or startup-path changes, launch `.venv/bin/python jira_server.py` and verify `/api/test`.
 - Before presenting a local build, verify the process listening on its port belongs to the intended checkout and serves its current bundle.

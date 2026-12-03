@@ -172,11 +172,27 @@ export function isCapacityTotalAvailable(entries = []) {
     return judged.length > 0 && judged.every(entry => entry.hasCapacityValue);
 }
 
+// Lays the saves still open (`{ issueKey, teamName, capacity }`) back on a fresh capacity read, so a read that resolves while a
+// ticket write is open cannot show Jira's old number. Entries whose ticket the read does not carry are dropped.
+export function overlayPendingCapacity(payload, pending = []) {
+    if (!pending.length || payload?.enabled !== true || !Array.isArray(payload.entries)) return payload;
+    const capacities = { ...(payload.capacities || {}) };
+    const entries = payload.entries.map((entry) => {
+        const open = pending.find(item => item.issueKey === entry?.issueKey);
+        if (!open) return entry;
+        capacities[entry.teamName] = open.capacity;
+        return { ...entry, capacity: open.capacity };
+    });
+    return { ...payload, capacities, entries };
+}
+
 export function applyCapacitySaveResult(state, result) {
     if (!state || !result || typeof result.issueKey !== 'string' || typeof result.teamName !== 'string') {
         return state;
     }
-    if (typeof result.capacity !== 'number' || !Number.isFinite(result.capacity) || result.capacity < 0) {
+    // A refused save of a blank ticket hands back "no value" (`reverted`, null); every other result carries a number.
+    const blankAgain = result.result === 'reverted' && result.capacity === null;
+    if (!blankAgain && (typeof result.capacity !== 'number' || !Number.isFinite(result.capacity) || result.capacity < 0)) {
         return state;
     }
     const key = normalizeCapacityKey(result.teamName);
@@ -188,9 +204,11 @@ export function applyCapacitySaveResult(state, result) {
     ) {
         return state;
     }
+    const capacityByTeam = { ...state.capacityByTeam, [key]: result.capacity };
+    if (blankAgain) delete capacityByTeam[key];
     return {
         ...state,
-        capacityByTeam: { ...state.capacityByTeam, [key]: result.capacity },
+        capacityByTeam,
         capacityTargetsByTeam: {
             ...state.capacityTargetsByTeam,
             [key]: { ...target, capacity: result.capacity },

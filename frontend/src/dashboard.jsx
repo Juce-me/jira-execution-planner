@@ -4970,12 +4970,12 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 // A confirmed Planning priority edit moves its Story to where a reload would place it, unless an open editor holds the order.
                 if (meta?.reorder && !deferReorder(issueKey)) reorderLanesFor(issueKey);
                 if (meta?.reveal) { if (meta.phase === 'optimistic') noteEditStart(issueKey); else if (meta.phase === 'confirmed') noteConfirmed(issueKey); }
-                invalidateEngIssueFieldSources({ field: fieldName });
+                if (meta?.phase !== 'optimistic' && meta?.phase !== 'rejected') invalidateEngIssueFieldSources({ field: fieldName });
                 applyLocalSubtaskField(issueKey, fieldName, fieldValue, meta?.expected);
             }, [applyLocalSubtaskField, strictBoard, storyReadiness.applyIssueField, deferReorder, reorderLanesFor, noteEditStart, noteConfirmed]);
             const strictBoardMutationProps = strictEngBoardMutationProps({ active: boardScopeRequested, scopeType: strictBoardData.scope?.type, coordinator: strictBoard.mutationCoordinator, refresh: refreshAfterStrictBoardMutation, sourceSurface: statusTransitionSourceSurface, loadLegacy: refreshLegacyBoardTasks, retrySubtasks: retryStorySubtasks });
             const issueFieldEdits = useEngIssueFieldEdits({ backendUrl: BACKEND_URL, issueEditState: issueEditStateRef.current, getContextKey: () => `${authMode}|${jiraUrl}|${authResumeStagedRevision}|${workContextKey}`,
-                onAuthRecoveryRequired: () => trackAppError('auth', 'session_recovery', 'reauth'), onActiveEditorChange: editor => holdEditor('fields', editor?.issueKey), onAction: (workflowAction, editor, result) => trackIssueFieldEditAction(workflowAction, { fieldName: editor.field === 'deliveryOwner' ? 'delivery_owner' : editor.field === 'storyPoints' ? 'story_points' : editor.field, issueKind: editor.issueKind, sourceSurface: editor.sourceSurface, result }), onConfirm: edit => strictBoardMutationProps.onFieldConfirmed(edit, applyLocalEngIssueField) });
+                onAuthRecoveryRequired: () => trackAppError('auth', 'session_recovery', 'reauth'), onActiveEditorChange: editor => holdEditor('fields', editor?.issueKey), onAction: (workflowAction, editor, result) => trackIssueFieldEditAction(workflowAction, { fieldName: editor.field === 'deliveryOwner' ? 'delivery_owner' : editor.field === 'storyPoints' ? 'story_points' : editor.field, issueKind: editor.issueKind, sourceSurface: editor.sourceSurface, result }), onConfirm: edit => strictBoardMutationProps.onFieldConfirmed(edit, applyLocalEngIssueField), onOptimistic: edit => edit.field === 'storyPoints' && edit.sourceSurface === 'planning' && (applyLocalEngIssueField(edit.issueKey, 'customfield_10004', edit.value, { phase: 'optimistic' }), true), onRevert: edit => edit.field === 'storyPoints' && edit.sourceSurface === 'planning' && applyLocalEngIssueField(edit.issueKey, 'customfield_10004', edit.value, { phase: 'rejected' }) });
             const issueFieldEditsEnabled = authMode === 'atlassian_oauth' && statusTransitionEnabled; React.useEffect(() => { issueFieldEdits.contextChanged(); }, [selectedSprint, activeGroupId, statusTransitionSourceSurface, issueFieldEditsEnabled]);
             const engMutationScopeKey = buildMutationScopeKey({ boardScopeType: strictBoardData.scope?.type, boardScopeSprintId: strictBoardData.scope?.sprintId, selectedSprint, activeGroupId, sourceSurface: statusTransitionSourceSurface });
             mutationScopeRef.current = engMutationScopeKey;
@@ -6203,7 +6203,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                             updateCapacityRequest={(issueKey, payload, options) =>
                                 updateCapacity(BACKEND_URL, issueKey, payload, options)}
                             onInteractionChange={value => { if (capacityInteractionRef.current === Boolean(value)) return; capacityInteractionRef.current = Boolean(value); notifyPlanningInteraction(previous => previous + 1); }}
-                            onCapacitySaved={handleCapacitySaved}
+                            onCapacitySaved={handleCapacitySaved} onCapacityPending={handleCapacitySaved} onCapacityRevert={handleCapacitySaved}
                             onAnalyticsAction={trackPlanningCapacityAction}
                             resolveTeamColor={resolveTeamColor}
                             getTeamCapacityMeta={getTeamCapacityMeta}

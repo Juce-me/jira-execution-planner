@@ -21,6 +21,7 @@ import {
     isUnresolvedCapacityTeam,
     normalizeCapacityKey,
     normalizeCapacityTeamName,
+    overlayPendingCapacity,
     reduceCapacityReadLifecycle,
     resolvePlannedCapacity,
     resolveUniqueCapacityValue,
@@ -218,8 +219,13 @@ export function useEngCapacity({
     const { capacityByTeam, capacityTargetsByTeam } = effectiveCapacityState;
     const capacityMutationEnabled = effectiveCapacityState.mutationEnabled === true;
 
+    // Ticket saves still open, per scope and Team: every capacity read lays them back on top until the write settles.
+    const pendingCapacityRef = useRef(new Map());
     const handleCapacitySaved = React.useCallback((result) => {
         if (result.scopeSignature !== activeCapacityScopeRef.current) return;
+        const pendingKey = `${result.scopeSignature}|${normalizeCapacityKey(result.teamName)}`;
+        if (result.result === 'pending') pendingCapacityRef.current.set(pendingKey, { issueKey: result.issueKey, teamName: result.teamName, capacity: result.capacity });
+        else pendingCapacityRef.current.delete(pendingKey);
         setCapacityState((previous) => {
             const nextState = applyCapacitySaveResultForScope(
                 previous,
@@ -255,7 +261,8 @@ export function useEngCapacity({
         try {
             const response = await requestCapacity(BACKEND_URL, { sprintName, teams, signal });
             if (!response.ok) throw Object.assign(new Error(`capacity_read_${response.status}`), { status: response.status });
-            const data = await response.json();
+            // Saves still open for this scope are laid back on top of what Jira returned.
+            const data = overlayPendingCapacity(await response.json(), [...pendingCapacityRef.current].filter(([key]) => key.startsWith(`${scopeSignature}|`)).map(([, entry]) => entry));
             if (!current()) return;
             outcome = { status: 'ok' };
             commitCapacityReadLifecycle({ type: 'success', scopeSignature, payload: data });

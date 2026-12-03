@@ -26,6 +26,17 @@ test('parallel lanes use group wall time and emit only after render', async () =
     assert.equal(samples[0].outcome, 'success');
 });
 
+test('the DELIVERY combined lane is recorded once under project all', async () => {
+    const samples = [];
+    const measurement = createGroupLoadMeasurement({ enabled: true, groupId: 'synthetic', sprintId: '7',
+        emit: sample => samples.push(sample), afterPaint: () => Promise.resolve() });
+    measurement.lane(laneMetrics('all', { issues: [{ key: 'S-1', fields: { issuetype: { name: 'Story' } } }] }, null, 80, 120));
+    await measurement.finish(['applied']);
+    assert.equal(samples.length, 1);
+    assert.equal(samples[0].outcome, 'success');
+    assert.deepEqual(samples[0].lanes.map(lane => lane.project), ['all']);
+});
+
 test('cancellation beats late paint and does not emit twice', async () => {
     let paint;
     const samples = [];

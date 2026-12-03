@@ -196,7 +196,7 @@ test('each chart plots its own metric under its own heading, weeks in order', ()
     for (const svg of [list, full]) assert.deepEqual([...svg.matchAll(/data-week-hit="([\d-]+)"/g)].map(match => match[1]), ['2026-10-12', '2026-10-19']);
     assert.ok(list.includes('14 loads') && list.includes('5 loads') && !list.includes('12 loads'), 'the list chart labels list loads');
     assert.ok(full.includes('12 loads') && full.includes('4 loads') && !full.includes('14 loads'), 'the full chart labels full loads');
-    const listNote = 'Time until both the Product and Tech issue lists arrive';
+    const listNote = 'Time until the issue list arrives: the single DELIVERY list, or the slower of the Product and Tech lists.';
     const fullNote = 'Time until the issue lists and the requested dependencies have loaded and painted.';
     assert.ok(html.indexOf('List loaded, by week') < html.indexOf(listNote) && html.indexOf(listNote) < html.indexOf(list), 'the list note sits under the list heading');
     assert.ok(html.indexOf('Fully loaded, by week') < html.indexOf(fullNote) && html.indexOf(fullNote) < html.indexOf(full), 'the full note sits under the full heading');

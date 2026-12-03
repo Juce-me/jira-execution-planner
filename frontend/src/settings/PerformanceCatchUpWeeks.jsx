@@ -20,7 +20,7 @@ export const METRICS = [
 ];
 export const PRELIMINARY_LOADS = 20;
 const NOTES = {
-    listLoaded: 'Time until both the Product and Tech issue lists arrive (the slower of the two). Counts a load even when its dependency request failed or it was cancelled afterwards. Measured from the start of the data requests; downloading and starting the app is not included.',
+    listLoaded: 'Time until the issue list arrives: the single DELIVERY list, or the slower of the Product and Tech lists. Counts a load even when its dependency request failed or it was cancelled afterwards. Measured from the start of the data requests; downloading and starting the app is not included.',
     fullyLoaded: 'Time until the issue lists and the requested dependencies have loaded and painted. Successful loads only.',
 };
 const ABOUT = [

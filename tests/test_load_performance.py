@@ -39,6 +39,16 @@ def catch_up_load(product_ms, tech_ms, total_ms, *, cache='miss', group='departm
     return payload
 
 
+def delivery_load(lane_ms, total_ms, *, outcome='success', completeness='unknown', failed=False):
+    """A DELIVERY-era Catch Up load: one combined lane whose request is project=all."""
+    payload = observation(total_ms, completeness=completeness, outcome=outcome)
+    payload['lanes'] = payload['lanes'][:1]
+    payload['lanes'][0].update(project='all', durationMs=lane_ms)
+    if failed:
+        payload['lanes'][0].update(payloadBytes=0, issueCount=0, epicCount=0, storyCount=0)
+    return payload
+
+
 WEEK_KEYS = ['cacheHitShare', 'cancelled', 'capped', 'errors', 'fullyLoaded', 'listLoaded', 'listLoads', 'loads',
              'partial', 'weekStart']
 
@@ -104,6 +114,24 @@ class LoadPerformanceTests(unittest.TestCase):
         payload = observation(outcome='cancelled')
         payload['lanes'] = []
         performance.validate_load(payload)
+
+    def test_delivery_success_is_one_all_lane_and_never_mixes_with_legacy_lanes(self):
+        performance.validate_load(delivery_load(800, 1000))
+        self.assertTrue(self.save(delivery_load(800, 1000)))
+        sample = performance.load_report(self.session, 'workspace-a')['samples'][0]
+        self.assertEqual(['all'], [lane['project'] for lane in sample['lanes']])
+        error = delivery_load(800, 1000, outcome='error')
+        error['lanes'] = []
+        performance.validate_load(error)
+        for projects in (('all', 'product'), ('tech', 'all'), ('all', 'all'), ('legacy',), ('product',)):
+            payload = observation()
+            payload['lanes'] = [dict(payload['lanes'][0], project=project) for project in projects]
+            with self.subTest(projects=projects), self.assertRaises(ValueError):
+                performance.validate_load(payload)
+        payload = observation(outcome='error')
+        payload['lanes'] = [dict(payload['lanes'][0], project=project) for project in ('all', 'tech')]
+        with self.assertRaises(ValueError):
+            performance.validate_load(payload)
 
     def test_local_revision_changes_when_the_served_bundle_changes(self):
         from backend.routes import performance_routes
@@ -601,6 +629,19 @@ class LoadPerformanceTests(unittest.TestCase):
         self.assertEqual((1, 3, 2, 2, 1), (week['loads'], week['listLoads'], week['errors'], week['cancelled'], week['capped']))
         self.assertEqual({'avgMs': 766.67, 'medianMs': 800, 'p95Ms': 890}, week['listLoaded'])
         self.assertEqual({'avgMs': 1000, 'medianMs': 1000, 'p95Ms': 1000}, week['fullyLoaded'])
+
+    def test_catch_up_weekly_counts_a_delivery_all_lane_as_the_whole_list(self):
+        hours = iter(range(4, 0, -1))
+        def at():
+            return self.NOW - timedelta(hours=next(hours))
+        self.save(delivery_load(700, 1000), now=at())                                # success: list 700, full 1000
+        self.save(delivery_load(900, 3000, outcome='error'), now=at())               # dependency failed: list 900
+        self.save(delivery_load(500, 2000, outcome='error', failed=True), now=at())  # lane failed: nothing
+        self.save(catch_up_load(500, 600, 2000), now=at())                           # Legacy: list 600, full 2000
+        week, = performance.load_report(self.session, 'workspace-a', now=self.NOW)['catchUpWeekly']['weeks']
+        self.assertEqual((2, 3, 2), (week['loads'], week['listLoads'], week['errors']))
+        self.assertEqual({'avgMs': 733.33, 'medianMs': 700, 'p95Ms': 880}, week['listLoaded'])
+        self.assertEqual({'avgMs': 1500, 'medianMs': 1500, 'p95Ms': 1950}, week['fullyLoaded'])
 
     def test_catch_up_weekly_keeps_empty_weeks_and_ignores_malformed_lanes(self):
         self.save(phased_board(10000, 1000, 7000, 3000), now=self.NOW - timedelta(hours=1))

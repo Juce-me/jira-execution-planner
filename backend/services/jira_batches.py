@@ -228,6 +228,25 @@ class _Run:
         return BatchOutcome(list(self.results), self.failure, self.deadline_exceeded, self.rate_limited)
 
 
+def start_beside(function, *args, **kwargs):
+    """Start ``function`` on a helper while the caller does other work; ``None`` when no process-wide slot is
+    free or a rate-limit cooldown is active, so the caller runs it inline instead.  The slot is released when
+    the call finishes; the caller collects it with ``result()``."""
+    if not _ADMISSION.try_acquire_helper():
+        return None
+
+    def run():
+        try:
+            return function(*args, **kwargs)
+        finally:
+            _ADMISSION.release_helper()
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='jira-beside')
+    try:
+        return pool.submit(run)
+    finally:
+        pool.shutdown(wait=False)  # the submitted call still runs; nothing else can be queued
+
+
 def run_batches(batches, fetch_batch, *, max_concurrency=JIRA_BATCH_CONCURRENCY, deadline=None, cancel_check=None):
     """Run ``fetch_batch`` over ``batches``; results keep batch order (``None`` where a batch did not finish)."""
     run = _Run(list(batches), fetch_batch, max(1, int(max_concurrency)), deadline, cancel_check)

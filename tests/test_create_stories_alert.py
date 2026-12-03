@@ -989,7 +989,7 @@ class TestTaskRouteTeamLabelAliases(unittest.TestCase):
                 db.add(row)
             row.payload = self._dashboard()['teamGroups']
 
-    def _search(self, payload):
+    def _search(self, payload, **_options):  # the real jira_search_request also takes context/timeout
         self.search_payloads.append(dict(payload))
         if 'type = "Epic"' in payload['jql']:
             page = self.epic_pages[payload.get('nextPageToken')]
@@ -1062,8 +1062,9 @@ class TestTaskRouteTeamLabelAliases(unittest.TestCase):
         with self._route():
             response = self.client.get(self.QUERY)
         self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
-        self.assertEqual(len(self._epic_jqls()), 1)
-        self.assertEqual(self.search_payloads[-1]['maxResults'], 250)
+        epic_payloads = [payload for payload in self.search_payloads if 'type = "Epic"' in payload['jql']]
+        self.assertEqual(len(epic_payloads), 1)
+        self.assertEqual(epic_payloads[0]['maxResults'], 250)
 
     def test_saved_alias_change_with_identical_query_misses_cache_and_reaches_jql(self):
         with self._route():
@@ -1127,7 +1128,7 @@ class TestTaskRouteTeamLabelAliases(unittest.TestCase):
         first_page = {'issues': [{'key': 'PROJ-1', 'fields': {'labels': ['label_team_a']}}],
                       'isLast': False, 'nextPageToken': 'page-2'}
 
-        def search(payload):
+        def search(payload, **_options):
             if payload.get('nextPageToken') == 'page-2':
                 self.search_payloads.append(dict(payload))
                 return _mock_response(503)

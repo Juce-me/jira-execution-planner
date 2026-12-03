@@ -40,19 +40,24 @@ def current_observer():
     return _observer.get()
 
 
-def submit_with_performance(pool, function, *args, **kwargs):
-    """Carry only the observer to workers, never the Flask request context."""
+def carry_performance(function):
+    """``function`` bound to the caller's observer for another thread; never the Flask request context."""
     observer = current_observer()
     if observer is None:
-        return pool.submit(function, *args, **kwargs)
+        return function
 
-    def run():
+    def run(*args, **kwargs):
         token = _observer.set(observer)
         try:
             return function(*args, **kwargs)
         finally:
             _observer.reset(token)
-    return pool.submit(run)
+    return run
+
+
+def submit_with_performance(pool, function, *args, **kwargs):
+    """Carry only the observer to workers, never the Flask request context."""
+    return pool.submit(carry_performance(function), *args, **kwargs)
 
 
 def mark_task_cache_hit(completeness):
@@ -73,6 +78,7 @@ def measure_task_load(function):
         started = time.perf_counter()
         try:
             response = make_response(function(*args, **kwargs))
+            serialize_started = time.perf_counter()
             data = response.get_json(silent=True)
             if isinstance(data, dict):
                 if len(data.get('issues') or []) >= 250:
@@ -82,8 +88,10 @@ def measure_task_load(function):
                 from flask import current_app
                 response.set_data(current_app.json.dumps(data))
             existing = response.headers.get('Server-Timing', '')
-            total = f'total;dur={round((time.perf_counter() - started) * 1000, 1)}'
-            response.headers['Server-Timing'] = ', '.join(part for part in (existing, total) if part)
+            finished = time.perf_counter()
+            metrics = f'metrics-serialize;dur={round((finished - serialize_started) * 1000, 1)}'
+            total = f'total;dur={round((finished - started) * 1000, 1)}'
+            response.headers['Server-Timing'] = ', '.join(part for part in (existing, metrics, total) if part)
             return response
         finally:
             _observer.reset(token)

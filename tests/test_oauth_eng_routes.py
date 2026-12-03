@@ -1,4 +1,5 @@
 import os
+import re
 import threading
 import time
 import unittest
@@ -512,7 +513,8 @@ class OAuthEngRouteTests(DbOAuthFixture, unittest.TestCase):
         epic = _synthetic_epic()
 
         def fake_search(payload, *args, **kwargs):
-            if threading.get_ident() != main_thread_id:
+            # Workers have no Flask request, so they must carry the captured OAuth context explicitly.
+            if threading.get_ident() != main_thread_id and not is_db_auth_context(kwargs.get("context")):
                 raise jira_server.AuthError("auth_required", "Atlassian authentication is required.")
             calls.append(payload.get("jql", ""))
             jql = payload.get("jql", "")
@@ -546,6 +548,175 @@ class OAuthEngRouteTests(DbOAuthFixture, unittest.TestCase):
         self.assertEqual(response.get_json()["issues"][0]["fields"]["epicKey"], "PROD-EPIC")
         self.assertTrue(any("issueKey in" in jql for jql in calls))
         self.assertTrue(any("type = Epic" in jql for jql in calls))
+
+    def test_tasks_lane_overlaps_independent_jira_reads_through_the_real_auth_wrapper(self):
+        # The epicsInScope query needs only the lane JQL, so it runs beside the story search, and the
+        # epic-detail batches run beside each other; workers carry the captured context, not the request.
+        epic_keys = [f"PROD-E{index}" for index in range(41)]  # detail batches of 40 and 1
+        stories = []
+        for index, epic_key in enumerate(epic_keys):
+            story = _synthetic_issue()
+            story.update(id=str(10001 + index), key=f"PROD-{index + 1}")
+            story["fields"] = dict(story["fields"], customfield_epic=epic_key)
+            stories.append(story)
+        search_beside_scope = threading.Barrier(2, timeout=5)
+        detail_batches = threading.Barrier(2, timeout=5)
+        broken, request_contexts = [], []
+
+        def overlap(barrier, label):
+            try:
+                barrier.wait()
+            except threading.BrokenBarrierError:
+                broken.append(label)
+
+        def response(payload):
+            return SimpleNamespace(status_code=200, headers={}, text="", content=b"{}", json=lambda: payload)
+
+        def fake_get(url, *args, params=None, **kwargs):
+            from flask import has_request_context
+            jql = (params or {}).get("jql", "")
+            request_contexts.append(has_request_context())
+            if "issueKey in" in jql:
+                overlap(detail_batches, "epic details")
+                keys = re.search(r"issueKey in \(([^)]*)\)", jql).group(1).split(",")
+                return response({"issues": [{"id": key, "key": key, "fields": {"summary": key, "status": {"name": "To Do"}}}
+                                            for key in keys], "isLast": True})
+            if "type = Epic" in jql:
+                overlap(search_beside_scope, "epics in scope")
+                return response({"issues": [_synthetic_epic()], "isLast": True})
+            overlap(search_beside_scope, "story search")
+            return response({"issues": stories, "isLast": True})
+
+        with patch.dict(os.environ, {"APP_PERFORMANCE_DEBUG": "true"}), \
+             patch.object(jira_server, "HTTP_SESSION", SimpleNamespace(get=fake_get, post=None)), \
+             patch.object(jira_server, "JIRA_SEARCH_CIRCUIT_BREAKER", jira_server._jira_client.JiraCircuitBreaker()), \
+             patch.object(jira_server, "build_base_jql", return_value='project = "PROD"'), \
+             patch.object(jira_server, "get_selected_projects_typed", return_value=[]), \
+             patch.object(jira_server, "get_configured_issue_types", return_value=[]), \
+             patch.object(jira_server, "resolve_team_field_id", return_value="customfield_team"), \
+             patch.object(jira_server, "resolve_epic_link_field_id", return_value="customfield_epic"), \
+             patch.object(jira_server, "get_sprint_field_id", return_value="customfield_sprint"), \
+             patch.object(jira_server, "get_story_points_field_id", return_value="customfield_sp"):
+            result = self.client.get("/api/tasks-with-team-name?sprint=2026Q2&project=all&refresh=true&debugTimings=1")
+
+        self.assertEqual(result.status_code, 200, result.get_data(as_text=True))
+        self.assertEqual([], broken, "independent lane reads ran one after another")
+        self.assertIn(False, request_contexts, "worker reads must reach the real Jira wrapper off the request")
+        body = result.get_json()
+        self.assertEqual(sorted(epic_keys), sorted(body["epics"]))
+        self.assertEqual(["PROD-EPIC"], [epic["key"] for epic in body["epicsInScope"]])
+        self.assertEqual(4, body["loadMetrics"]["jiraRequests"], "worker reads must be counted")
+        stages = {token.split(";")[0].strip() for token in result.headers["Server-Timing"].split(",")}
+        self.assertLessEqual({"auth-context", "admission", "groups", "build-jql", "field-ids", "jira-search",
+                              "epic-enrichment", "build-response", "serialize", "metrics-serialize", "total"}, stages)
+
+    def _lane_with_held_jira_reads(self, query, epic_key="PROD-EPIC"):
+        """Hold each worker's Jira read until three are in flight (or five seconds pass) and record the peak.
+
+        A barrier, not a fixed hold: a worker's first read opens its own database connection, which on a loaded
+        machine can outlast any short hold. Reads on the request thread are not held; serial reads never reach three.
+        """
+        child = _synthetic_issue()
+        child.update(id="30001", key="PROD-C1")
+        child["fields"] = dict(child["fields"], customfield_epic=epic_key)
+        lock, in_flight, peak, request_contexts, jqls = threading.Lock(), [0], [0], [], []
+        overlapped = threading.Event()
+
+        def response(payload):
+            return SimpleNamespace(status_code=200, headers={}, text="", content=b"{}", json=lambda: payload)
+
+        def answer(jql):
+            if "issueKey in" in jql:
+                keys = [key.strip(' "') for key in re.search(r"issueKey in \(([^)]*)\)", jql).group(1).split(",")]
+                return {"issues": [dict(_synthetic_epic(), key=key) for key in keys], "isLast": True}
+            if "type = Epic" in jql:
+                return {"issues": [_synthetic_epic()], "isLast": True}
+            return {"issues": [child], "isLast": True}
+
+        def fake_get(url, *args, params=None, **kwargs):
+            from flask import has_request_context
+            jql = (params or {}).get("jql", "")
+            on_request_thread = has_request_context()
+            with lock:
+                request_contexts.append(on_request_thread)
+                jqls.append(jql)
+                in_flight[0] += 1
+                peak[0] = max(peak[0], in_flight[0])
+                if peak[0] >= 3:
+                    overlapped.set()
+            try:
+                if not on_request_thread:
+                    overlapped.wait(5.0)
+                return response(answer(jql))
+            finally:
+                with lock:
+                    in_flight[0] -= 1
+
+        with patch.dict(os.environ, {"APP_PERFORMANCE_DEBUG": "true"}), \
+             patch.object(jira_server, "HTTP_SESSION", SimpleNamespace(get=fake_get, post=None)), \
+             patch.object(jira_server, "JIRA_SEARCH_CIRCUIT_BREAKER", jira_server._jira_client.JiraCircuitBreaker()), \
+             patch.object(jira_server, "build_base_jql", return_value='project = "PROD"'), \
+             patch.object(jira_server, "get_selected_projects_typed", return_value=[]), \
+             patch.object(jira_server, "get_configured_issue_types", return_value=[]), \
+             patch.object(jira_server, "resolve_team_field_id", return_value="customfield_team"), \
+             patch.object(jira_server, "resolve_epic_link_field_id", return_value="customfield_epic"), \
+             patch.object(jira_server, "get_sprint_field_id", return_value="customfield_sprint"), \
+             patch.object(jira_server, "get_story_points_field_id", return_value="customfield_sp"):
+            result = self.client.get(f"/api/tasks-with-team-name?{query}")
+        self.assertEqual(result.status_code, 200, result.get_data(as_text=True))
+        return result.get_json(), peak[0], request_contexts, jqls
+
+    def test_alerts_lane_reads_child_counts_and_distribution_side_by_side(self):
+        body, peak, request_contexts, jqls = self._lane_with_held_jira_reads(
+            "sprint=2026Q2&project=all&refresh=true&purpose=alerts&debugTimings=1")
+
+        # Story search beside epicsInScope reaches two; the counts and distribution queries add the rest.
+        self.assertGreaterEqual(peak, 3, "the alert child queries ran one after another")
+        self.assertIn(False, request_contexts, "worker reads must reach the real Jira wrapper off the request")
+        epic = next(epic for epic in body["epicsInScope"] if epic["key"] == "PROD-EPIC")
+        self.assertEqual((1, 1, 1), (epic["totalStories"], epic["futureOpenStories"], epic["openStoriesOutsideSelected"]))
+        self.assertEqual(len(jqls), body["loadMetrics"]["jiraRequests"], "worker reads must be counted")
+
+    def test_ready_to_close_lane_reads_epics_and_open_children_side_by_side(self):
+        body, peak, request_contexts, jqls = self._lane_with_held_jira_reads(
+            "sprint=2026Q2&project=all&refresh=true&purpose=ready-to-close&epicKeys=PROD-900&debugTimings=1",
+            epic_key="PROD-900")
+
+        self.assertGreaterEqual(peak, 3, "the Epic lookup and open-child queries ran one after another")
+        self.assertIn(False, request_contexts, "worker reads must reach the real Jira wrapper off the request")
+        epic = next(epic for epic in body["epicsInScope"] if epic["key"] == "PROD-900")
+        self.assertEqual(1, epic["openChildCount"])
+        self.assertEqual(len(jqls), body["loadMetrics"]["jiraRequests"], "worker reads must be counted")
+
+    def test_lane_joins_its_beside_read_when_the_story_search_fails(self):
+        started, finished = threading.Event(), threading.Event()
+
+        def fake_get(url, *args, params=None, **kwargs):
+            jql = (params or {}).get("jql", "")
+            if "type = Epic" in jql:
+                started.set()
+                threading.Event().wait(0.3)
+                finished.set()
+                return SimpleNamespace(status_code=200, headers={}, text="", content=b"{}",
+                                       json=lambda: {"issues": [], "isLast": True})
+            started.wait(5)
+            return SimpleNamespace(status_code=400, headers={}, text="bad", content=b"bad", json=lambda: {})
+
+        with patch.object(jira_server, "HTTP_SESSION", SimpleNamespace(get=fake_get, post=None)), \
+             patch.object(jira_server, "JIRA_SEARCH_CIRCUIT_BREAKER", jira_server._jira_client.JiraCircuitBreaker()), \
+             patch.object(jira_server, "build_base_jql", return_value='project = "PROD"'), \
+             patch.object(jira_server, "get_selected_projects_typed", return_value=[]), \
+             patch.object(jira_server, "get_configured_issue_types", return_value=[]), \
+             patch.object(jira_server, "resolve_team_field_id", return_value="customfield_team"), \
+             patch.object(jira_server, "resolve_epic_link_field_id", return_value="customfield_epic"), \
+             patch.object(jira_server, "get_sprint_field_id", return_value="customfield_sprint"), \
+             patch.object(jira_server, "get_story_points_field_id", return_value="customfield_sp"):
+            result = self.client.get("/api/tasks-with-team-name?sprint=2026Q2&project=all&refresh=true")
+            joined = finished.is_set()
+
+        self.assertTrue(started.is_set(), "epicsInScope must start beside the story search")
+        self.assertEqual(result.status_code, 400, result.get_data(as_text=True))
+        self.assertTrue(joined, "the lane responded while its epicsInScope read was still running")
 
     def test_missing_info_route_is_oauth_ready(self):
         with patch.object(jira_server, "JIRA_AUTH_MODE", "atlassian_oauth"), \
@@ -2358,3 +2529,39 @@ class BasicEngRouteTests(DbOAuthFixture, unittest.TestCase):
 
         self.assertEqual(response.status_code, 503, response.get_data(as_text=True))
         self.assertEqual(response.get_json()["error"], "runtime_auth_unsupported")
+
+
+class LaneWorkerTransportTests(unittest.TestCase):
+    """Lane workers read Jira through the bound diagnostic campaign transport, never around it."""
+
+    def test_batch_and_beside_workers_carry_the_bound_transport(self):
+        from backend.services.eng_board_measurement_runtime import bind_diagnostic_transport, current_diagnostic_transport
+        context = SimpleNamespace(browser_session_id="browser-1")
+        seen = []
+
+        def record(*args, **kwargs):
+            seen.append(current_diagnostic_transport())
+            return SimpleNamespace(status_code=200, json=lambda: {"issues": [], "isLast": True})
+
+        transport = object()
+        with bind_diagnostic_transport(transport), \
+             patch.object(jira_server, "jira_search_request", side_effect=record), \
+             patch.object(jira_server, "get_project_track_field_id", return_value=None), \
+             patch.object(jira_server, "get_delivery_owner_field_id", return_value=None), \
+             patch.object(jira_server, "get_team_field_id", return_value=None):
+            jira_server._read_child_queries([("project = A", ["key"]), ("project = B", ["key"])],
+                                            context=context, max_concurrency=2)
+            jira_server.fetch_epic_details_bulk([f"PROD-{n}" for n in range(1, 82)], {}, None,
+                                                context=context, max_concurrency=3)
+            self.assertEqual(len(seen), 5)
+            self.assertTrue(all(value is transport for value in seen), "a batch worker read Jira without the transport")
+            helpers = []
+            future = jira_server.start_lane_helper(helpers, context, current_diagnostic_transport)
+            beside = future.result(5) if future is not None else transport
+
+        self.assertIs(beside, transport)
+        self.assertEqual(helpers, [future] if future is not None else [])
+
+
+if __name__ == "__main__":
+    unittest.main()

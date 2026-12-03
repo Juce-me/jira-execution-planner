@@ -189,6 +189,26 @@ class RuntimeAuthCutoverTests(unittest.TestCase):
                     server.current_jira_get('/rest/api/3/myself', context=captured)
             self.assertEqual(caught.exception.code, 'auth_connection_stale')
 
+    def test_legacy_context_keeps_parallel_lane_reads_on_the_request_thread(self):
+        self.seed(legacy=True)
+        with self.client.session_transaction() as cookie:
+            payload = dict(cookie['db_oauth_session'])
+        with server.app.test_request_context('/'):
+            session['db_oauth_session'] = payload
+            with patch.object(server, 'create_browser_session', side_effect=OperationalError('synthetic', {}, Exception())):
+                captured = server.current_request_auth_context()
+            self.assertFalse(captured.browser_session_id)
+            page = Mock(status_code=200, **{'json.return_value': {'issues': [], 'isLast': True}})
+            with patch.object(server, 'resilient_jira_get', return_value=page) as provider:
+                # Off the request the signed cookie is unreadable, so these reads would fail as auth_required.
+                rows = server._read_child_queries([('project = A', ['key']), ('project = B', ['key'])],
+                                                  context=captured, max_concurrency=4)
+                self.assertEqual(provider.call_count, 2)
+                started = []
+                self.assertIsNone(server.start_lane_helper(started, captured, lambda: 'beside'))
+                self.assertEqual(started, [])
+        self.assertEqual(rows, [([], None), ([], None)])
+
     def test_browserless_unbound_or_forged_context_has_no_legacy_bypass(self):
         original = self.captured_context()
         captured = replace(original, browser_session_id='')

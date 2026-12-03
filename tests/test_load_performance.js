@@ -26,6 +26,17 @@ test('parallel lanes use group wall time and emit only after render', async () =
     assert.equal(samples[0].outcome, 'success');
 });
 
+test('the DELIVERY combined lane is recorded once under project all', async () => {
+    const samples = [];
+    const measurement = createGroupLoadMeasurement({ enabled: true, groupId: 'synthetic', sprintId: '7',
+        emit: sample => samples.push(sample), afterPaint: () => Promise.resolve() });
+    measurement.lane(laneMetrics('all', { issues: [{ key: 'S-1', fields: { issuetype: { name: 'Story' } } }] }, null, 80, 120));
+    await measurement.finish(['applied']);
+    assert.equal(samples.length, 1);
+    assert.equal(samples[0].outcome, 'success');
+    assert.deepEqual(samples[0].lanes.map(lane => lane.project), ['all']);
+});
+
 test('cancellation beats late paint and does not emit twice', async () => {
     let paint;
     const samples = [];
@@ -61,6 +72,14 @@ test('lane counts deduplicate identities and do not claim complete legacy data',
     assert.equal(result.completeness, 'unknown');
     assert.equal(result.stages['jira-search'], 45);
     assert.equal(result.jiraRequests, null);
+});
+
+test('lane stages keep the request-preparation and serialization timers', () => {
+    const header = 'auth-context;dur=11, admission;dur=12, groups;dur=13, build-jql;dur=14, field-ids;dur=15, '
+        + 'work-types;dur=16, serialize;dur=17, metrics-serialize;dur=18, total;dur=200';
+    const result = laneMetrics('tech', { issues: [] }, new Headers({ 'Server-Timing': header }), 250, 10);
+    assert.deepEqual(result.stages, { 'auth-context': 11, admission: 12, groups: 13, 'build-jql': 14, 'field-ids': 15,
+        'work-types': 16, serialize: 17, 'metrics-serialize': 18, total: 200 });
 });
 
 test('first lane render is separate from complete group render', async () => {

@@ -1430,7 +1430,7 @@ def save_groups_config():
         dashboard_config['teamGroups'] = normalized
         save_dashboard_config(dashboard_config)
     except Exception as e:
-        return jsonify({'error': 'Failed to save groups config', 'message': str(e)}), 500
+        return jsonify({'error': 'Failed to save Departments config', 'message': str(e)}), 500
 
     if warnings:
         normalized['warnings'] = warnings

@@ -162,7 +162,7 @@ test('validationMessages: workspace conflict, group conflict with pending sectio
     const departmentError = (await modalProps({ groupManageTab: 'teams', settingsSaveError: 'boom' })).props.validationMessages;
     assert.deepEqual(departmentError, [], 'the save error shows for shared-configuration tabs only');
     const pendingEpm = (await modalProps({ groupsConfigConflict: groups, isEpmConfigDirty: true, canEditEpmConfiguration: true, isGroupVisibilityDraftDirty: true })).props.validationMessages;
-    assert.ok(pendingEpm.some((message) => /EPM settings/.test(message)) && pendingEpm.some((message) => /group visibility preferences/.test(message)));
+    assert.ok(pendingEpm.some((message) => /EPM settings/.test(message)) && pendingEpm.some((message) => /Department visibility preferences/.test(message)));
     const noEpmGrant = (await modalProps({ groupsConfigConflict: groups, isEpmConfigDirty: true, canEditEpmConfiguration: false })).props.validationMessages;
     assert.equal(noEpmGrant.some((message) => /EPM settings/.test(message)), false, 'an EPM draft without its grant is not listed as pending');
     const boardDraft = (await modalProps({ groupsConfigConflict: groups, isGroupBoardDraftDirty: true })).props.validationMessages;

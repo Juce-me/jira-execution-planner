@@ -243,13 +243,16 @@ test('selecting a group in the Boards tab scopes the composer, and switching gro
     const dialog = page.getByRole('dialog').first();
     await openBoardsTab(page, dialog);
 
+    await expect(dialog.locator('.group-pane-left .group-pane-title')).toHaveText('Departments');
+    await expect(dialog.getByPlaceholder('Search Departments...')).toBeVisible();
+
     // Northwind (the default active group) has the 7-column reference board.
     await expect(dialog.locator('.board-column')).toHaveCount(7);
 
     await dialog.locator('.group-pane-list .group-list-item', { hasText: 'Southridge' }).click();
     // Southridge has no board: zero columns, and the composer's own empty-board message.
     await expect(dialog.locator('.board-column')).toHaveCount(0);
-    await expect(dialog.getByText('This group has no board configured. Add a column to compose one.')).toBeVisible();
+    await expect(dialog.getByText('This Department has no board configured. Add a column to compose one.')).toBeVisible();
 
     await dialog.locator('.group-pane-list .group-list-item', { hasText: 'Northwind' }).click();
     await expect(dialog.locator('.board-column')).toHaveCount(7);
@@ -285,7 +288,7 @@ test('a group with no board configured renders honestly in Department setup and 
 
     await openBoardsTab(page, dialog);
     await expect(dialog.locator('.board-column')).toHaveCount(0);
-    await expect(dialog.getByText('This group has no board configured. Add a column to compose one.')).toBeVisible();
+    await expect(dialog.getByText('This Department has no board configured. Add a column to compose one.')).toBeVisible();
 });
 
 test('an empty column blocks Save with the validation banner; a Min/Max breach does not', async ({ page }) => {

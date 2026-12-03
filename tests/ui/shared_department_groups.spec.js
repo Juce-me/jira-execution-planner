@@ -509,7 +509,7 @@ async function openFirstRunCreateDepartment(page) {
     await picker.getByRole('button', { name: 'Add Department' }).click();
     const choice = page.getByRole('dialog', { name: 'Add a Department' });
     await choice.getByRole('radio', { name: 'Create clean Department' }).check();
-    await choice.getByRole('button', { name: 'Continue to Team Groups' }).click();
+    await choice.getByRole('button', { name: 'Continue to Departments' }).click();
 }
 
 async function openFirstRunDuplicateDepartment(page, sourceGroupId) {
@@ -518,7 +518,7 @@ async function openFirstRunDuplicateDepartment(page, sourceGroupId) {
     const choice = page.getByRole('dialog', { name: 'Add a Department' });
     await choice.getByRole('radio', { name: 'Duplicate existing Department' }).check();
     await choice.getByRole('combobox', { name: 'Department to duplicate' }).selectOption(sourceGroupId);
-    await choice.getByRole('button', { name: 'Continue to Team Groups' }).click();
+    await choice.getByRole('button', { name: 'Continue to Departments' }).click();
 }
 
 async function finishFirstRunConfigurationGuide(page) {
@@ -831,7 +831,7 @@ test('Add Department stages create clean and duplicate existing choices without 
     await expect(createChoice).toBeChecked();
     await expect(createChoice).toBeFocused();
     await page.keyboard.press('Shift+Tab');
-    await expect(choice.getByRole('button', { name: 'Continue to Team Groups' })).toBeFocused();
+    await expect(choice.getByRole('button', { name: 'Continue to Departments' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(createChoice).toBeFocused();
     await expect(choice.getByRole('radio', { name: 'Duplicate existing Department' })).toBeEnabled();
@@ -840,8 +840,8 @@ test('Add Department stages create clean and duplicate existing choices without 
     await expect(choice.getByRole('combobox', { name: 'Department to duplicate' })).toBeVisible();
     await expect(choice.getByRole('checkbox', { name: 'Remove existing teams' })).not.toBeChecked();
     await expect(choice.getByRole('checkbox', { name: 'Remove existing components' })).not.toBeChecked();
-    await expect(choice.getByRole('button', { name: 'Continue to Team Groups' })).toBeEnabled();
-    await choice.getByRole('button', { name: 'Continue to Team Groups' }).click();
+    await expect(choice.getByRole('button', { name: 'Continue to Departments' })).toBeEnabled();
+    await choice.getByRole('button', { name: 'Continue to Departments' }).click();
     await expect(choice.getByRole('alert')).toHaveText('Choose a Department to duplicate.');
     await expect(choice.getByRole('alert')).toBeFocused();
     await choice.getByRole('combobox', { name: 'Department to duplicate' }).selectOption('platform');
@@ -887,7 +887,7 @@ test('create clean Department ignores the empty-search query when staging its dr
     await picker.getByRole('searchbox', { name: 'Search Departments' }).fill('Secret raw query');
     await picker.getByRole('button', { name: 'Add Department' }).click();
     const choice = page.getByRole('dialog', { name: 'Add a Department' });
-    await choice.getByRole('button', { name: 'Continue to Team Groups' }).click();
+    await choice.getByRole('button', { name: 'Continue to Departments' }).click();
 
     const nameInput = page.locator('.group-modal').getByPlaceholder('Department name');
     await expect(nameInput).toHaveValue('New Department');
@@ -921,7 +921,7 @@ test('duplicate existing Department stages one cleaned copy and preserves its so
     await choice.getByRole('combobox', { name: 'Department to duplicate' }).selectOption('source');
     await choice.getByRole('checkbox', { name: 'Remove existing teams' }).check();
     await choice.getByRole('checkbox', { name: 'Remove existing components' }).check();
-    await choice.getByRole('button', { name: 'Continue to Team Groups' }).click();
+    await choice.getByRole('button', { name: 'Continue to Departments' }).click();
 
     const settings = page.locator('.group-modal');
     await expect(settings.getByPlaceholder('Department name')).toHaveValue('Source Copy');

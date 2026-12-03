@@ -48,7 +48,7 @@ export const committedSectionLabels = (committed = {}) => SECTION_LABELS
 // Named here so "nothing else was saved" never gets said while one of these is still dirty.
 const PENDING_SECTION_LABELS = [
     ['epm', 'EPM settings'],
-    ['groupVisibility', 'group visibility preferences']
+    ['groupVisibility', 'Department visibility preferences']
 ];
 
 export const pendingSectionLabels = (pending = {}) => PENDING_SECTION_LABELS

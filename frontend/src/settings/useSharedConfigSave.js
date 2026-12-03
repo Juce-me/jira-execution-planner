@@ -348,7 +348,7 @@ export function useSharedConfigSave({
         const pendingSections = { admin: savingAdminSettings, groups: sharedGroupsChanged, epm: false, preference: false };
         if (!groupDraft) {
             void recoverCatalogsAfterRejectedBoardSave();
-            return buildSettingsSaveOutcome({ pendingSections, pendingAdminSections: adminSectionsToSave, error: 'Group settings are unavailable.' });
+            return buildSettingsSaveOutcome({ pendingSections, pendingAdminSections: adminSectionsToSave, error: 'Department settings are unavailable.' });
         }
         if (groupConfigValidationErrors.length > 0) {
             setGroupDraftError(groupConfigValidationErrors[0]);

@@ -1243,7 +1243,9 @@ PARENT_NAME_FIELD_CACHE = None
 EPIC_LINK_FIELD_CACHE = None
 # Per OAuth partition: {'fieldId': id or None, 'timestamp': t}; the lane reads it on every request.
 EPIC_LINK_FIELD_PARTITION_CACHE = {}
+EPIC_LINK_FIELD_READS = {}  # partition key -> Event while that partition's Jira read is in flight
 EPIC_LINK_FIELD_CACHE_TTL_SECONDS = 60 * 60
+_EPIC_LINK_READ_FAILED = object()
 CAPACITY_FIELD_CACHE = None
 
 
@@ -1293,10 +1295,38 @@ def _remember_epic_link_field_id(cache_enabled, partition_key, generation, field
     return field_id
 
 
+def _cached_epic_link_field(partition_key):
+    """``(hit, field id)`` from the partition cache; call with ``_cache_lock`` held."""
+    cached = EPIC_LINK_FIELD_PARTITION_CACHE.get(partition_key) if partition_key is not None else None
+    if cached is not None and time.time() - cached['timestamp'] < EPIC_LINK_FIELD_CACHE_TTL_SECONDS:
+        return True, cached['fieldId']
+    return False, None
+
+
+def _read_epic_link_field_id(context, strict):
+    try:
+        response = current_jira_get('/rest/api/3/field', timeout=20, context=context)
+        if strict:
+            epm_jira_strict.raise_for_jira_status(response)
+        elif response.status_code != 200:
+            return _EPIC_LINK_READ_FAILED
+        return next((field.get('id') for field in response.json() or []
+                     if str(field.get('name', '')).strip().lower() == 'epic link'), None)
+    except (AuthError, epm_jira_strict.JiraReadError):
+        if strict:
+            raise
+        return _EPIC_LINK_READ_FAILED
+    except Exception:
+        if strict:
+            raise epm_jira_strict.JiraReadError(epm_jira_strict.JIRA_READ_FAILED) from None
+        return _EPIC_LINK_READ_FAILED
+
+
 def resolve_epic_link_field_id(headers, names_map=None, context=None, strict=False):
     """Resolve the Jira custom field ID for Epic Link; `strict` (EPM OAuth) raises typed failures instead of None.
 
     An OAuth partition keeps the answer, including "no Epic Link field", for an hour; a failed read is not kept.
+    A caller that finds the partition's read already in flight waits for it, and reads itself only if it failed.
     """
     policy_context = _cache_policy_context(context)
     cache_enabled = jira_home_process_cache_enabled(policy_context)
@@ -1305,32 +1335,36 @@ def resolve_epic_link_field_id(headers, names_map=None, context=None, strict=Fal
     with _cache_lock:
         if cache_enabled and EPIC_LINK_FIELD_CACHE:
             return EPIC_LINK_FIELD_CACHE
-        cached = EPIC_LINK_FIELD_PARTITION_CACHE.get(partition_key) if partition_key is not None else None
-        if cached is not None and time.time() - cached['timestamp'] < EPIC_LINK_FIELD_CACHE_TTL_SECONDS:
-            return cached['fieldId']
+        hit, field_id = _cached_epic_link_field(partition_key)
+        if hit:
+            return field_id
         generation = JIRA_ISSUE_CACHE_GENERATION
 
     for field_id, field_name in (names_map or {}).items():
         if str(field_name).strip().lower() == 'epic link':
             return _remember_epic_link_field_id(cache_enabled, partition_key, generation, field_id)
 
+    own_read = None
+    with _cache_lock:
+        pending = EPIC_LINK_FIELD_READS.get(partition_key) if partition_key is not None else None
+        if partition_key is not None and pending is None:
+            own_read = EPIC_LINK_FIELD_READS[partition_key] = threading.Event()
+    if pending is not None:
+        pending.wait(25)
+        with _cache_lock:
+            hit, field_id = _cached_epic_link_field(partition_key)
+        if hit:
+            return field_id
     try:
-        response = current_jira_get('/rest/api/3/field', timeout=20, context=context)
-        if strict:
-            epm_jira_strict.raise_for_jira_status(response)
-        elif response.status_code != 200:
+        field_id = _read_epic_link_field_id(context, strict)
+        if field_id is _EPIC_LINK_READ_FAILED:
             return None
-        field_id = next((field.get('id') for field in response.json() or []
-                         if str(field.get('name', '')).strip().lower() == 'epic link'), None)
-    except (AuthError, epm_jira_strict.JiraReadError):
-        if strict:
-            raise
-        return None
-    except Exception:
-        if strict:
-            raise epm_jira_strict.JiraReadError(epm_jira_strict.JIRA_READ_FAILED) from None
-        return None
-    return _remember_epic_link_field_id(cache_enabled, partition_key, generation, field_id)
+        return _remember_epic_link_field_id(cache_enabled, partition_key, generation, field_id)
+    finally:
+        if own_read is not None:
+            with _cache_lock:
+                EPIC_LINK_FIELD_READS.pop(partition_key, None)
+            own_read.set()
 
 
 def resolve_capacity_field_id(headers, context=None, *, capacity_config):
@@ -3187,72 +3221,78 @@ def fetch_backlog_epics_for_alert(jql, headers, team_field_id, sprint_field_id, 
     return epics
 
 
-def fetch_story_counts_for_epics(epic_keys, headers, epic_link_field, failures=None, roles=None):
+def _paged_child_rows(search, jql, fields):
+    """Every row of one child query as ``(rows, failed_status)``; a non-200 page keeps the rows read before it."""
+    rows, next_page_token = [], None
+    while True:
+        payload = {'jql': jql, 'maxResults': 250, 'fields': fields}
+        if next_page_token:
+            payload['nextPageToken'] = next_page_token
+        resp = search(payload)
+        if resp.status_code != 200:
+            return rows, resp.status_code
+        data = resp.json() or {}
+        issues = data.get('issues', []) or []
+        if not issues:
+            return rows, None
+        rows.extend(issues)
+        next_page_token = data.get('nextPageToken')
+        if data.get('isLast', not next_page_token) or not next_page_token:
+            return rows, None
+
+
+def _read_child_queries(queries, context=None, max_concurrency=1):
+    """``(jql, fields)`` queries read in query order; side by side only with a captured auth ``context``."""
+    search = jira_search_request if context is None else partial(jira_search_request, context=context)
+    outcome = run_batches(queries, carry_performance(lambda query: _paged_child_rows(search, *query)),
+                          max_concurrency=max_concurrency if context is not None else 1)
+    outcome.raise_if_failed()
+    return outcome.results
+
+
+def _child_epic_key(issue, epic_link_field):
+    fields_obj = issue.get('fields', {}) or {}
+    epic_key = fields_obj.get(epic_link_field) if epic_link_field else None
+    return epic_key or (fields_obj.get('parent') or {}).get('key')
+
+
+def fetch_story_counts_for_epics(epic_keys, headers, epic_link_field, failures=None, roles=None, context=None,
+                                 max_concurrency=1):
     """Return total Story counts for each epic key.
 
     Prefer counting via the Epic Link field (company-managed Jira). If that yields zero for an epic,
     fall back to counting via `parent` (team-managed projects / some Jira configs).
     A non-200 page appends its status to `failures` (when given) so callers can refuse the partial counts.
+    With a captured auth `context` the 40-key batches run side by side, up to `max_concurrency`.
     """
     failures = [] if failures is None else failures
     epic_keys = [k for k in (epic_keys or []) if k]
     if not epic_keys:
         return {}
 
-    def count_by_query(batch_keys, jql, fields):
-        next_page_token = None
-        max_results = 250
-        local_counts = {k: 0 for k in batch_keys}
-
-        while True:
-            payload = {
-                'jql': jql,
-                'maxResults': max_results,
-                'fields': fields
-            }
-            if next_page_token:
-                payload['nextPageToken'] = next_page_token
-            resp = jira_search_request(payload)
-            if resp.status_code != 200:
-                failures.append(resp.status_code)
-                return local_counts
-
-            data = resp.json() or {}
-            issues = data.get('issues', []) or []
-            if not issues:
-                break
-
-            for issue in issues:
-                fields_obj = issue.get('fields', {}) or {}
-                epic_key = fields_obj.get(epic_link_field) if epic_link_field else None
-                if not epic_key:
-                    epic_key = (fields_obj.get('parent') or {}).get('key')
-                if epic_key in local_counts:
-                    local_counts[epic_key] += 1
-
-            next_page_token = data.get('nextPageToken')
-            if data.get('isLast', not next_page_token) or not next_page_token:
-                break
-
-        return local_counts
-
     counts = {k: 0 for k in epic_keys}
     batch_size = 40
-
+    batches, queries = [], []
+    non_parent = roles.non_parent_clause() if roles is not None else 'issuetype != Epic'
     for start in range(0, len(epic_keys), batch_size):
         batch = epic_keys[start:start + batch_size]
         quoted_keys = ', '.join(f'"{k}"' for k in batch)
-        non_parent = roles.non_parent_clause() if roles is not None else 'issuetype != Epic'
         if epic_link_field:
             combined_jql = f'(("Epic Link" in ({quoted_keys})) OR (parent in ({quoted_keys}))) AND {non_parent}'
             fields = [epic_link_field, 'parent']
         else:
             combined_jql = f'parent in ({quoted_keys}) AND {non_parent}'
             fields = ['parent']
+        batches.append(set(batch))
+        queries.append((combined_jql, fields))
 
-        batch_counts = count_by_query(batch, combined_jql, fields)
-        for k, v in batch_counts.items():
-            counts[k] += v
+    for batch, (rows, failed_status) in zip(batches, _read_child_queries(queries, context, max_concurrency)):
+        if failed_status is not None:
+            failures.append(failed_status)
+        for issue in rows:
+            epic_key = _child_epic_key(issue, epic_link_field)
+            if epic_key in batch:
+                counts[epic_key] += 1
 
     return counts
 
@@ -3267,13 +3307,15 @@ def mark_child_data_completeness(epic, roles, failures):
         epic['childDataComplete'] = not failures
 
 
-def fetch_story_distribution_for_epics(epic_keys, headers, epic_link_field, selected_sprint, team_field_id=None, failures=None, roles=None):
+def fetch_story_distribution_for_epics(epic_keys, headers, epic_link_field, selected_sprint, team_field_id=None, failures=None, roles=None,
+                                      context=None, max_concurrency=1):
     """Return selected/future not-completed story counts for each epic key.
 
     selectedActionableByTeam breaks the selected-sprint open count down by the
     story's Team[Team] id so the Needs Stories alert can tell which labeled teams
     are still missing a sprint story even when other teams already created one.
     A non-200 page appends its status to `failures` (when given) so callers can refuse the partial counts.
+    With a captured auth `context` the per-batch queries run side by side, up to `max_concurrency`.
     """
     failures = [] if failures is None else failures
     epic_keys = [k for k in (epic_keys or []) if k]
@@ -3296,105 +3338,34 @@ def fetch_story_distribution_for_epics(epic_keys, headers, epic_link_field, sele
         name = str(raw_status or '').strip().lower()
         return name not in ('blocked', 'done', 'killed', 'incomplete')
 
-    def count_for_batch(batch_keys, where_clause, bucket_name):
-        if not where_clause:
-            return
+    def child_query(where_clause, batch_keys, fields):
         quoted_keys = ', '.join(f'"{k}"' for k in batch_keys)
-
-        def run_query(jql, fields):
-            next_page_token = None
-            max_results = 250
-            while True:
-                payload = {
-                    'jql': jql,
-                    'maxResults': max_results,
-                    'fields': fields
-                }
-                if next_page_token:
-                    payload['nextPageToken'] = next_page_token
-                resp = jira_search_request(payload)
-                if resp.status_code != 200:
-                    failures.append(resp.status_code)
-                    return
-                data = resp.json() or {}
-                issues = data.get('issues', []) or []
-                if not issues:
-                    break
-                for issue in issues:
-                    fields_obj = issue.get('fields', {}) or {}
-                    epic_key = fields_obj.get(epic_link_field) if epic_link_field else None
-                    if not epic_key:
-                        epic_key = (fields_obj.get('parent') or {}).get('key')
-                    if epic_key in distribution:
-                        distribution[epic_key][bucket_name] += 1
-                next_page_token = data.get('nextPageToken')
-                if data.get('isLast', not next_page_token) or not next_page_token:
-                    break
-
         if epic_link_field:
-            combined_jql = (
-                f'{where_clause} AND (("Epic Link" in ({quoted_keys})) OR (parent in ({quoted_keys})))'
-            )
-            run_query(combined_jql, [epic_link_field, 'parent'])
-        else:
-            jql_parent = f'{where_clause} AND parent in ({quoted_keys})'
-            run_query(jql_parent, ['parent'])
+            return f'{where_clause} AND (("Epic Link" in ({quoted_keys})) OR (parent in ({quoted_keys})))', fields
+        return f'{where_clause} AND parent in ({quoted_keys})', fields
 
-    def count_selected_for_batch(batch_keys):
-        if not selected_sprint:
-            return
-        quoted_keys = ', '.join(f'"{k}"' for k in batch_keys)
-        where_clause = f'{roles.sprint_clause(selected_sprint) if roles is not None else "Sprint = " + str(selected_sprint)} AND {non_parent}'
+    def count_selected(rows):
+        for issue in rows:
+            fields_obj = issue.get('fields', {}) or {}
+            epic_key = _child_epic_key(issue, epic_link_field)
+            if epic_key not in distribution:
+                continue
+            distribution[epic_key]['selectedStories'] += 1
+            status_name = ((fields_obj.get('status') or {}).get('name') if isinstance(fields_obj.get('status'), dict) else None)
+            if is_actionable_selected_status(status_name):
+                distribution[epic_key]['selectedActionableStories'] += 1
+                if team_field_id:
+                    by_team = distribution[epic_key]['selectedActionableByTeam']
+                    for team_id in extract_team_ids(fields_obj.get(team_field_id)):
+                        by_team[team_id] = by_team.get(team_id, 0) + 1
 
-        def run_query(jql, fields):
-            next_page_token = None
-            max_results = 250
-            while True:
-                payload = {
-                    'jql': jql,
-                    'maxResults': max_results,
-                    'fields': fields
-                }
-                if next_page_token:
-                    payload['nextPageToken'] = next_page_token
-                resp = jira_search_request(payload)
-                if resp.status_code != 200:
-                    failures.append(resp.status_code)
-                    return
-                data = resp.json() or {}
-                issues = data.get('issues', []) or []
-                if not issues:
-                    break
-                for issue in issues:
-                    fields_obj = issue.get('fields', {}) or {}
-                    epic_key = fields_obj.get(epic_link_field) if epic_link_field else None
-                    if not epic_key:
-                        epic_key = (fields_obj.get('parent') or {}).get('key')
-                    if epic_key not in distribution:
-                        continue
-                    distribution[epic_key]['selectedStories'] += 1
-                    status_name = ((fields_obj.get('status') or {}).get('name') if isinstance(fields_obj.get('status'), dict) else None)
-                    if is_actionable_selected_status(status_name):
-                        distribution[epic_key]['selectedActionableStories'] += 1
-                        if team_field_id:
-                            by_team = distribution[epic_key]['selectedActionableByTeam']
-                            for team_id in extract_team_ids(fields_obj.get(team_field_id)):
-                                by_team[team_id] = by_team.get(team_id, 0) + 1
-                next_page_token = data.get('nextPageToken')
-                if data.get('isLast', not next_page_token) or not next_page_token:
-                    break
-
-        selected_fields = [epic_link_field, 'parent', 'status'] if epic_link_field else ['parent', 'status']
-        if team_field_id:
-            selected_fields.append(team_field_id)
-        if epic_link_field:
-            combined_jql = (
-                f'{where_clause} AND (("Epic Link" in ({quoted_keys})) OR (parent in ({quoted_keys})))'
-            )
-            run_query(combined_jql, selected_fields)
-        else:
-            jql_parent = f'{where_clause} AND parent in ({quoted_keys})'
-            run_query(jql_parent, selected_fields)
+    def count_bucket(bucket_name):
+        def count(rows):
+            for issue in rows:
+                epic_key = _child_epic_key(issue, epic_link_field)
+                if epic_key in distribution:
+                    distribution[epic_key][bucket_name] += 1
+        return count
 
     sprint_ref = 'Sprint'
     if roles is not None and not roles.is_legacy:
@@ -3411,12 +3382,25 @@ def fetch_story_distribution_for_epics(epic_keys, headers, epic_link_field, sele
         f'{non_parent} AND status not in ("Done","Killed","Incomplete")'
     )
 
+    child_fields = [epic_link_field, 'parent'] if epic_link_field else ['parent']
+    selected_fields = child_fields + ['status'] + ([team_field_id] if team_field_id else [])
+    selected_where = (f'{roles.sprint_clause(selected_sprint) if roles is not None else "Sprint = " + str(selected_sprint)} AND {non_parent}'
+                      if selected_sprint else '')
+    counters, queries = [], []
     for start in range(0, len(epic_keys), batch_size):
         batch = epic_keys[start:start + batch_size]
         if selected_clause:
-            count_selected_for_batch(batch)
-        count_for_batch(batch, future_clause, 'futureOpenStories')
-        count_for_batch(batch, outside_selected_clause, 'openStoriesOutsideSelected')
+            counters.append(count_selected)
+            queries.append(child_query(selected_where, batch, selected_fields))
+        counters.append(count_bucket('futureOpenStories'))
+        queries.append(child_query(future_clause, batch, child_fields))
+        counters.append(count_bucket('openStoriesOutsideSelected'))
+        queries.append(child_query(outside_selected_clause, batch, child_fields))
+
+    for count, (rows, failed_status) in zip(counters, _read_child_queries(queries, context, max_concurrency)):
+        if failed_status is not None:
+            failures.append(failed_status)
+        count(rows)
 
     return distribution
 
@@ -3820,13 +3804,15 @@ def fetch_tasks(include_team_name=False):
         elif lightweight_ready_to_close:
             epic_details = {}
             if epic_keys_filter:
-                epics_in_scope = fetch_epics_by_keys_for_alert_service(
+                # The Epic lookup and the open-child queries are independent: read them side by side.
+                fetch_epics_by_keys = carry_performance(partial(
+                    fetch_epics_by_keys_for_alert_service,
                     epic_keys_filter,
                     jql,
                     team_field_id,
                     epic_name_field,
                     sprint_field_id,
-                    search_request=jira_search_request,
+                    search_request=partial(jira_search_request, context=auth_context),
                     derive_epic_jql=scoped_derive_epic_jql,
                     remove_team_filter_from_jql=remove_team_filter_from_jql,
                     add_clause_to_jql=add_clause_to_jql,
@@ -3834,7 +3820,8 @@ def fetch_tasks(include_team_name=False):
                     build_team_value=build_team_value,
                     extract_team_name=extract_team_name,
                     log_warning_fn=log_warning,
-                )
+                ))
+                epics_future = start_beside(fetch_epics_by_keys)
                 # Authoritative open-child signal for the ready-to-close rule.
                 # fetch_story_distribution_for_epics paginates to completion, so it
                 # cannot silently drop children the way the 250-capped task list can.
@@ -3843,8 +3830,10 @@ def fetch_tasks(include_team_name=False):
                 # future-sprint story therefore keeps the epic out of "Ready to Close".
                 child_read_failures = []
                 open_child_distribution = scoped_distribution_fetcher(
-                    epic_keys_filter, headers, epic_link_field, '', failures=child_read_failures
+                    epic_keys_filter, headers, epic_link_field, '', failures=child_read_failures,
+                    context=auth_context, max_concurrency=JIRA_BATCH_CONCURRENCY,
                 )
+                epics_in_scope = epics_future.result() if epics_future is not None else fetch_epics_by_keys()
                 for epic in epics_in_scope:
                     counts = open_child_distribution.get(epic.get('key')) or {}
                     epic['openChildCount'] = int(counts.get('openStoriesOutsideSelected', 0) or 0)
@@ -3870,11 +3859,17 @@ def fetch_tasks(include_team_name=False):
             epic_scope_keys = [e.get('key') for e in epics_in_scope]
             child_read_failures = []
             if JIRA_AUTH_MODE == AUTH_MODE_ATLASSIAN_OAUTH:
-                epic_story_counts = (
-                    scoped_counts_fetcher(epic_scope_keys, headers, epic_link_field, failures=child_read_failures)
-                    if (epic_link_field or scoped_counts_available) else None
-                )
-                epic_story_distribution = scoped_distribution_fetcher(epic_scope_keys, headers, epic_link_field, sprint, team_field_id=team_field_id, failures=child_read_failures)
+                # Counts beside the distribution; each runs its own batches side by side with the captured context.
+                read_counts = (partial(carry_performance(scoped_counts_fetcher), epic_scope_keys, headers, epic_link_field,
+                                       failures=child_read_failures, context=auth_context,
+                                       max_concurrency=JIRA_BATCH_CONCURRENCY)
+                               if (epic_link_field or scoped_counts_available) else None)
+                counts_future = start_beside(read_counts) if read_counts is not None else None
+                epic_story_distribution = scoped_distribution_fetcher(
+                    epic_scope_keys, headers, epic_link_field, sprint, team_field_id=team_field_id,
+                    failures=child_read_failures, context=auth_context, max_concurrency=JIRA_BATCH_CONCURRENCY)
+                epic_story_counts = (counts_future.result() if counts_future is not None else
+                                     read_counts() if read_counts is not None else None)
             else:
                 with ThreadPoolExecutor(max_workers=2) as pool:
                     future_epic_story_counts = (

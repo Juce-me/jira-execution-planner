@@ -194,6 +194,59 @@ class EpicLinkFieldPartitionCacheTests(unittest.TestCase):
             jira_server.resolve_epic_link_field_id(None, context=context)
         self.assertEqual(3, len(self.calls))
 
+    def _held_get(self, *statuses):
+        """`current_jira_get` that holds each read until `release` is set; answers in `statuses` order."""
+        import threading
+        from unittest.mock import Mock, patch
+        started, release, answers = threading.Event(), threading.Event(), list(statuses)
+
+        def fake_get(path, **kwargs):
+            self.calls.append((path, kwargs.get('context')))
+            started.set()
+            release.wait(5)
+            response = Mock(status_code=answers.pop(0) if len(answers) > 1 else answers[0])
+            response.json.return_value = [{'id': 'customfield_14500', 'name': 'Epic Link'}]
+            return response
+        return patch.object(jira_server, 'current_jira_get', side_effect=fake_get), started, release
+
+    def test_a_resolution_during_an_in_flight_read_joins_it(self):
+        import threading
+        context, results = _oauth_context(), []
+        patcher, started, release = self._held_get(200)
+        with patcher:
+            first = threading.Thread(target=lambda: results.append(
+                jira_server.resolve_epic_link_field_id(None, context=context)))
+            first.start()
+            self.assertTrue(started.wait(2))
+            second = threading.Thread(target=lambda: results.append(
+                jira_server.resolve_epic_link_field_id(None, context=context)))
+            second.start()
+            threading.Event().wait(0.1)
+            release.set()
+            first.join(2)
+            second.join(2)
+        self.assertEqual(['customfield_14500', 'customfield_14500'], results)
+        self.assertEqual(1, len(self.calls))
+
+    def test_a_joined_read_that_fails_is_retried_by_the_waiter(self):
+        import threading
+        context, results = _oauth_context(), []
+        patcher, started, release = self._held_get(503, 200)
+        with patcher:
+            first = threading.Thread(target=lambda: results.append(
+                ('first', jira_server.resolve_epic_link_field_id(None, context=context))))
+            first.start()
+            self.assertTrue(started.wait(2))
+            second = threading.Thread(target=lambda: results.append(
+                ('second', jira_server.resolve_epic_link_field_id(None, context=context))))
+            second.start()
+            threading.Event().wait(0.1)
+            release.set()
+            first.join(2)
+            second.join(2)
+        self.assertEqual({('first', None), ('second', 'customfield_14500')}, set(results))
+        self.assertEqual(2, len(self.calls))
+
     def test_the_jira_read_does_not_hold_the_process_cache_lock(self):
         import threading
         lock_free = []

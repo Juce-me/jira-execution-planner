@@ -226,6 +226,10 @@ class SharedGroupConfigRouteTests(unittest.TestCase):
         self.assertIs(True, saved.get_json()['groups'][0]['board']['inheritColumnColours'])
         self.assertEqual(stale.status_code, 409, stale.get_data(as_text=True))
         self.assertEqual(stale.get_json()['error'], 'group_config_conflict')
+        self.assertEqual(
+            stale.get_json()['message'],
+            'Departments were changed by another user. Reload the latest Departments before saving.',
+        )
         self.assertIn('current', stale.get_json())
         self.assertEqual(stale.get_json()['current']['groups'][0]['adHocCapacityEpics'], [])
         self.assertIs(True, stale.get_json()['current']['groups'][0]['board']['inheritColumnColours'])
@@ -259,7 +263,7 @@ class SharedGroupConfigRouteTests(unittest.TestCase):
         self.assertEqual(warned.status_code, 200, warned.get_data(as_text=True))
         self.assertNotIn('inheritColumnColours', warned.get_json()['groups'][0]['board'])
         self.assertEqual(
-            ['Group "Platform" board.inheritColumnColours must be true or false; treating it as off.'],
+            ['Department "Platform" board.inheritColumnColours must be true or false; treating it as off.'],
             warned.get_json()['warnings'],
         )
 

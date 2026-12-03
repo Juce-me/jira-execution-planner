@@ -170,7 +170,8 @@ test('draft mutators update the draft through functional updaters and keep Team 
     result.addGroupDraftRow();
     const added = apply();
     assert.equal(added.groups.length, 3);
-    assert.equal(added.groups[2].name, 'New Group');
+    assert.equal(added.groups[2].name, 'New Department');
+    assert.equal(added.groups[2].id, 'new-department');
     result.removeGroupDraft('g1');
     assert.deepEqual(apply().groups.map((group) => group.id), ['g2']);
     assert.equal(setterCalls.some(([name]) => name === 'setActiveGroupDraftId'), true, 'removing the active group re-selects through the active-id setter');
@@ -246,7 +247,7 @@ test('export and import stay scoped to the selected group', async () => {
         global.URL = Object.assign(function URLShim() {}, { createObjectURL: (blob) => { blobs.push(blob); return 'blob:x'; }, revokeObjectURL() {} });
         const none = renderHook();
         await none.result.exportGroupsConfig();
-        assert.equal(none.calls.some(([name, value]) => name === 'setGroupDraftError' && value === 'Select a group before exporting.'), true);
+        assert.equal(none.calls.some(([name, value]) => name === 'setGroupDraftError' && value === 'Select a Department before exporting.'), true);
         const exported = renderHook({ state: { groupDraft: DRAFT, activeGroupDraftId: 'g2' } });
         await exported.result.exportGroupsConfig();
         const payload = JSON.parse(await blobs[0].text());

@@ -35,7 +35,7 @@ test('the conflict banner states the conflict and which sections already committ
     const messages = groupConfigConflictMessages({ current: {}, savedSections: ['Capacity', 'Issue types'] }, { isBoardDraftDirty: true });
     assert.equal(messages[0], GROUP_CONFIG_CONFLICT_MESSAGE);
     assert.match(messages[1], /already saved: Capacity, Issue types/);
-    assert.match(messages[1], /not saved/);
+    assert.match(messages[1], /Departments and boards were not saved/);
 });
 
 test('the partial-save banner names saved sections and pending EPM and visibility sections', () => {
@@ -95,7 +95,7 @@ test('groupConfigConflictHeadline says board layout only when the board draft is
     const { GROUP_CONFIG_CONFLICT_MESSAGE, groupConfigConflictHeadline } = loadGroupsConfigConflict();
     assert.equal(groupConfigConflictHeadline(true), GROUP_CONFIG_CONFLICT_MESSAGE);
     assert.match(groupConfigConflictHeadline(true), /board layout/);
-    assert.equal(groupConfigConflictHeadline(false), 'Team groups changed while you were editing. Your changes are unsaved.');
+    assert.equal(groupConfigConflictHeadline(false), 'Departments changed while you were editing. Your changes are unsaved.');
     assert.doesNotMatch(groupConfigConflictHeadline(false), /board layout/);
 });
 

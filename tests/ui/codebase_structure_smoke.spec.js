@@ -6395,7 +6395,7 @@ test('Admin settings lazy Retry refetches the chunk after one abort and keeps th
     await page.getByRole('button', { name: 'Manage team groups', exact: true }).click();
     const dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
-    await dialog.getByPlaceholder('Group name').fill('Draft Department Name');
+    await dialog.getByPlaceholder('Department name').fill('Draft Department Name');
     await page.addStyleTag({ content: '* { transition: none !important; animation: none !important; }' });
     await dialog.getByRole('button', { name: 'Admin', exact: true }).click();
     // The modal also carries its own validation alert, so the lazy notice is addressed by its shared class.
@@ -6409,7 +6409,7 @@ test('Admin settings lazy Retry refetches the chunk after one abort and keeps th
     await dialog.screenshot({ path: path.join(repoRoot, 'tmp/lazy-admin-settings/admin-retry.png'), animations: 'disabled' });
     // The rest of Settings is unaffected while Admin is failed.
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
-    await expect(dialog.getByPlaceholder('Group name')).toHaveValue('Draft Department Name');
+    await expect(dialog.getByPlaceholder('Department name')).toHaveValue('Draft Department Name');
     await dialog.getByRole('button', { name: 'Admin', exact: true }).click();
     await expect(notice).toContainText('This view could not be loaded.');
     expect(requestsFor(requested, manifest.views.adminSettings.path)).toHaveLength(1);
@@ -6431,7 +6431,7 @@ test('Admin settings lazy Retry refetches the chunk after one abort and keeps th
     await tabs.getByRole('tab', { name: 'Performance', exact: true }).click();
     await expect(dialog.getByRole('status')).toContainText('No loads recorded in this selection yet.');
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
-    await expect(dialog.getByPlaceholder('Group name')).toHaveValue('Draft Department Name');
+    await expect(dialog.getByPlaceholder('Department name')).toHaveValue('Draft Department Name');
     expect(apiMocks.unexpectedCalls).toEqual([]);
 });
 
@@ -6444,7 +6444,7 @@ test('Admin settings lazy failure twice offers reload guidance and leaves the ot
     await page.goto(`${appBaseUrl}/`, { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Manage team groups', exact: true }).click();
     const dialog = page.getByRole('dialog').first();
-    await dialog.getByPlaceholder('Group name').fill('Draft Department Name');
+    await dialog.getByPlaceholder('Department name').fill('Draft Department Name');
     await dialog.getByRole('button', { name: 'Admin', exact: true }).click();
     await dialog.getByRole('button', { name: 'Retry', exact: true }).click();
     await expect(dialog.locator('.stats-note[role="alert"]')).toContainText('Reload the page to get the latest version');
@@ -6452,7 +6452,7 @@ test('Admin settings lazy failure twice offers reload guidance and leaves the ot
     await expect(dialog.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
     expect(requestsFor(requested, manifest.views.adminSettings.path).map(entry => entry.retry)).toEqual([null, '1']);
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
-    await expect(dialog.getByPlaceholder('Group name')).toHaveValue('Draft Department Name');
+    await expect(dialog.getByPlaceholder('Department name')).toHaveValue('Draft Department Name');
 });
 
 test('Admin settings lazy load survives closing Settings while the chunk is in flight', async ({ page }) => {

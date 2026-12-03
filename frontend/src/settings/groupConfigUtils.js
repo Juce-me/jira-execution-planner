@@ -293,7 +293,7 @@ export function buildGroupsConfigWithExcludedCapacityToggle(config, groupId, epi
             config,
             changed: false,
             nextExcluded: false,
-            error: `${normalizedEpicKey} is configured as Ad Hoc capacity for this group. Remove it from Ad Hoc capacity before excluding it.`
+            error: `${normalizedEpicKey} is configured as Ad Hoc capacity for this Department. Remove it from Ad Hoc capacity before excluding it.`
         };
     }
 
@@ -331,7 +331,7 @@ export function buildGroupsConfigWithExcludedCapacityToggle(config, groupId, epi
     };
 }
 
-// The one-line Board summary shared by the Team groups pointer entry and the Boards tab's own
+// The one-line Board summary shared by the Department setup pointer entry and the Boards tab's own
 // group list rows, so the two surfaces can never drift into different wording for the same group.
 export function formatGroupBoardSummary(board) {
     const columnCount = Array.isArray(board?.columns) ? board.columns.length : 0;
@@ -340,10 +340,10 @@ export function formatGroupBoardSummary(board) {
 }
 
 export function buildGroupId(name, existingIds) {
-    const base = String(name || 'group')
+    const base = String(name || 'department')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
-        .replace(/(^-|-$)/g, '') || 'group';
+        .replace(/(^-|-$)/g, '') || 'department';
     let candidate = base;
     let index = 1;
     while (existingIds.has(candidate)) {

@@ -806,7 +806,7 @@ class GroupBoardValidationRouteTests(unittest.TestCase):
     directly. The grammar-row tests above call normalize_group_board
     directly and would keep passing even if group_config.py's board-error
     propagation loop (the wiring that prefixes each board error/warning with
-    `Group "{name}" ...` and appends it to the caller's errors/warnings) were
+    `Department "{name}" ...` and appends it to the caller's errors/warnings) were
     removed or mis-prefixed into warnings; only a test that goes through
     validate_groups_config/the route catches that.
     """
@@ -831,7 +831,7 @@ class GroupBoardValidationRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400, response.get_data(as_text=True))
         self.assertEqual(response.get_json().get('error'), 'invalid_groups_config')
         self.assertEqual(response.get_json().get('errors'),
-                         ['Group "Default" board has more than one starred column.'])
+                         ['Department "Default" board has more than one starred column.'])
         self.assertEqual(client.get('/api/groups-config').get_json(), before)
 
 

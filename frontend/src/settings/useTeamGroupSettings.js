@@ -202,7 +202,7 @@ export function useTeamGroupSettings({
             if (reportServerConnectionError(err, { bootstrapPart: 'groups' })) {
                 setGroupsError('');
             } else {
-                setGroupsError(err.message || 'Failed to load groups config.');
+                setGroupsError(err.message || 'Failed to load Departments.');
             }
             return false;
         } finally {
@@ -275,10 +275,10 @@ export function useTeamGroupSettings({
         let nextId = '';
         handleGroupDraftChange(prev => {
             const existingIds = new Set((prev.groups || []).map(group => group.id));
-            nextId = buildGroupId('New Group', existingIds);
+            nextId = buildGroupId('New Department', existingIds);
             const nextGroup = {
                 id: nextId,
-                name: 'New Group',
+                name: 'New Department',
                 teamIds: [],
                 missingInfoComponents: [],
                 allocationTypes: [],
@@ -311,7 +311,7 @@ export function useTeamGroupSettings({
             const source = (prev.groups || []).find(group => group.id === groupId);
             if (!source) return prev;
             const existingIds = new Set((prev.groups || []).map(group => group.id));
-            const nextName = `${source.name || 'Group'} Copy`;
+            const nextName = `${source.name || 'Department'} Copy`;
             nextId = buildGroupId(nextName, existingIds);
             const nextGroup = {
                 ...structuredClone(source),
@@ -840,7 +840,7 @@ export function useTeamGroupSettings({
         try {
             const selectedGroupId = String(activeGroupDraftId || '').trim();
             if (!selectedGroupId) {
-                throw new Error('Select a group before exporting.');
+                throw new Error('Select a Department before exporting.');
             }
             const response = await requestGroupsConfig(BACKEND_URL);
             if (!response.ok) {
@@ -849,7 +849,7 @@ export function useTeamGroupSettings({
             const source = normalizeGroupsConfig(await response.json());
             const selectedGroup = source.groups.find(group => group.id === selectedGroupId);
             if (!selectedGroup) {
-                throw new Error('Save the selected group before exporting.');
+                throw new Error('Save the selected Department before exporting.');
             }
             const payload = {
                 version: GROUPS_CONFIG_VERSION,
@@ -869,7 +869,7 @@ export function useTeamGroupSettings({
                 URL.revokeObjectURL(objectUrl);
             }
         } catch (err) {
-            setGroupDraftError(err.message || 'Failed to export groups configuration.');
+            setGroupDraftError(err.message || 'Failed to export Department settings.');
         }
     };
 
@@ -879,7 +879,7 @@ export function useTeamGroupSettings({
             const selectedGroupId = String(activeGroupDraftId || '').trim();
             const selectedGroup = (groupDraft?.groups || []).find(group => group.id === selectedGroupId);
             if (!selectedGroup) {
-                throw new Error('Select a group before importing.');
+                throw new Error('Select a Department before importing.');
             }
             const parsed = JSON.parse(groupImportText);
             let importedGroup = parsed?.group;
@@ -890,7 +890,7 @@ export function useTeamGroupSettings({
                 }
             }
             if (!importedGroup || typeof importedGroup !== 'object') {
-                throw new Error('Imported JSON must contain one group or a group matching the selected group.');
+                throw new Error('Imported JSON must contain one Department or a Department matching the selected Department.');
             }
             const allocationError = validateAllocationTypes(importedGroup.allocationTypes).error;
             if (allocationError) throw new Error(allocationError);
@@ -903,7 +903,7 @@ export function useTeamGroupSettings({
                 groups: [importedGroup],
             });
             if (!normalized.groups.length) {
-                throw new Error('Imported config has no valid group.');
+                throw new Error('Imported config has no valid Department.');
             }
             const importedSettings = normalized.groups[0];
             handleGroupDraftChange(prev => ({

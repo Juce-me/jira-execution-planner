@@ -428,12 +428,12 @@ function holdResponse() {
     return { promise, release };
 }
 
-test('disabled Settings Group labels tab retains resting muted text with no groups', async ({ page }, testInfo) => {
+test('disabled Settings Department labels tab retains resting muted text with no groups', async ({ page }, testInfo) => {
     await installSurface(page, 'catch-up', { groups: [] });
     await page.getByRole('button', { name: /manage team groups/i }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
-    const labels = dialog.getByRole('tab', { name: 'Group labels', exact: true });
+    const labels = dialog.getByRole('tab', { name: 'Department labels', exact: true });
     await expect(labels).toBeDisabled();
     await surfaceHover(page, labels, testInfo, 'settings-disabled-group-labels', { disabled: true });
 });
@@ -530,7 +530,7 @@ test('Settings mounted action kinds preserve selected, passive and Board control
     await hoverEvidence(page,dialog.locator('.group-list-select').first(),testInfo,'settings-group-inline-select',{underline:true});
     await hoverEvidence(page,dialog.locator('button.group-list-star[aria-pressed="false"]').first(),testInfo,'settings-group-star',{icon:true});
     await hoverEvidence(page,dialog.locator('button.group-list-star[aria-pressed="true"]').first(),testInfo,'settings-selected-group-star',{pill:true,selected:true,iconOnly:true});
-    await dialog.getByRole('tab',{name:'Group labels',exact:true}).click();
+    await dialog.getByRole('tab',{name:'Department labels',exact:true}).click();
     await hoverEvidence(page,dialog.locator('button.group-list-item:not(.active)').first(),testInfo,'settings-labels-inactive-group',{foundation:true,readableDescendants:true});
     await dialog.getByRole('tab',{name:'Boards',exact:true}).click();
     const first=dialog.locator('.board-column').first();

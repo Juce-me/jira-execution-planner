@@ -28,8 +28,8 @@ function Harness() {
                 role="tablist"
                 aria-label="Departments settings sections"
             >
-                <button className="group-modal-tab active" role="tab" aria-selected="true" type="button">Team groups</button>
-                <button className="group-modal-tab" role="tab" aria-selected="false" type="button">Group labels</button>
+                <button className="group-modal-tab active" role="tab" aria-selected="true" type="button">Department setup</button>
+                <button className="group-modal-tab" role="tab" aria-selected="false" type="button">Department labels</button>
                 <button className="group-modal-tab" role="tab" aria-selected="false" type="button">Boards</button>
             </div>
             <div id="department-settings-teams-panel" role="tabpanel">

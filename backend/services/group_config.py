@@ -46,7 +46,7 @@ def find_comma_scalar_team_label_errors(payload, *, find_comma_scalar_team_label
             continue
         for team_id in find_comma_scalar_team_labels_fn(group.get('teamLabels')):
             errors.append(
-                f'Group "{name}" Team "{team_id}" has a Jira label containing a comma. '
+                f'Department "{name}" Team "{team_id}" has a Jira label containing a comma. '
                 'Reload the page and save again.'
             )
     return errors
@@ -79,30 +79,30 @@ def validate_groups_config(
     seen_names = set()
     for idx, group in enumerate(groups_raw):
         if not isinstance(group, dict):
-            errors.append(f'Group at index {idx} must be an object.')
+            errors.append(f'Department at index {idx} must be an object.')
             continue
         group_id = str(group.get('id') or '').strip()
         name = str(group.get('name') or '').strip()
         if not group_id:
-            errors.append(f'Group at index {idx} is missing id.')
+            errors.append(f'Department at index {idx} is missing id.')
             continue
         if not name:
-            errors.append(f'Group "{group_id}" is missing name.')
+            errors.append(f'Department "{group_id}" is missing name.')
             continue
         if group_id.lower() in seen_ids:
-            errors.append(f'Duplicate group id "{group_id}".')
+            errors.append(f'Duplicate Department id "{group_id}".')
             continue
         if name.lower() in seen_names:
-            errors.append(f'Duplicate group name "{name}".')
+            errors.append(f'Duplicate Department name "{name}".')
             continue
         seen_ids.add(group_id.lower())
         seen_names.add(name.lower())
 
         team_ids = normalize_team_ids_fn(group.get('teamIds') or [])
         if not team_ids and not allow_empty:
-            errors.append(f'Group "{name}" must include at least one team.')
+            errors.append(f'Department "{name}" must include at least one Team.')
         if len(team_ids) > groups_max_teams:
-            errors.append(f'Group "{name}" exceeds {groups_max_teams} teams.')
+            errors.append(f'Department "{name}" exceeds {groups_max_teams} Teams.')
         raw_components = group.get('missingInfoComponents')
         if isinstance(raw_components, list):
             missing_info_components = [str(c).strip() for c in raw_components if str(c).strip()]
@@ -128,21 +128,21 @@ def validate_groups_config(
         overlapping_epics = sorted(set(excluded_capacity_epics).intersection(ad_hoc_capacity_epics))
         if overlapping_epics:
             errors.append(
-                f'Group "{name}" has epic keys in both excludedCapacityEpics and adHocCapacityEpics: '
+                f'Department "{name}" has epic keys in both excludedCapacityEpics and adHocCapacityEpics: '
                 f'{", ".join(overlapping_epics)}.'
             )
         team_labels, team_label_errors = normalize_group_team_labels_fn(group.get('teamLabels') or {}, team_ids)
         for team_label_error in team_label_errors:
-            errors.append(f'Group "{name}" {team_label_error}')
+            errors.append(f'Department "{name}" {team_label_error}')
         board, board_errors, board_warnings = normalize_group_board_fn(group.get('board'))
         for board_error in board_errors:
-            errors.append(f'Group "{name}" {board_error}')
+            errors.append(f'Department "{name}" {board_error}')
         for board_warning in board_warnings:
-            warnings.append(f'Group "{name}" {board_warning}')
+            warnings.append(f'Department "{name}" {board_warning}')
         try:
             allocation_types = department_allocation_types(group)
         except ValueError as error:
-            errors.append(f'Group "{name}" allocationTypes {error}')
+            errors.append(f'Department "{name}" allocationTypes {error}')
             allocation_types = []
         normalized_group = {
             'id': group_id,
@@ -161,7 +161,7 @@ def validate_groups_config(
     default_group_id = str(payload.get('defaultGroupId') or '').strip()
     if default_group_id:
         if default_group_id not in {g['id'] for g in normalized_groups}:
-            errors.append('defaultGroupId must reference an existing group.')
+            errors.append('defaultGroupId must reference an existing Department.')
 
     normalized = {
         'version': groups_config_version,

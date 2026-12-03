@@ -122,23 +122,23 @@ export default function TeamGroupsSettings(props) {
                                     >
                                         <div className="group-pane-header">
                                             <div className="group-pane-header-row">
-                                                <div className="group-pane-title">Groups</div>
+                                                <div className="group-pane-title">Departments</div>
                                                 <button className="secondary compact group-add-button" onClick={addGroupDraftRow} type="button" disabled={firstRunConfigurationActive}>
-                                                    + Add group
+                                                    + Add Department
                                                 </button>
                                             </div>
                                             <div className="group-pane-search">
                                                 <input
                                                     type="text"
                                                     className="group-filter-input"
-                                                    placeholder="Search groups or teams..."
+                                                    placeholder="Search Departments or Teams..."
                                                     value={groupSearchQuery}
                                                     onChange={(event) => setGroupSearchQuery(event.target.value)}
                                                     disabled={firstRunConfigurationActive}
                                                 />
                                             </div>
                                             <div className="group-pane-count">
-                                                {filteredGroupDrafts.length} group{filteredGroupDrafts.length !== 1 ? 's' : ''}
+                                                {filteredGroupDrafts.length} Department{filteredGroupDrafts.length !== 1 ? 's' : ''}
                                             </div>
                                             <button
                                                 className="group-pane-mobile-close"
@@ -151,7 +151,7 @@ export default function TeamGroupsSettings(props) {
                                         </div>
                                         <div className="group-pane-list">
                                             {filteredGroupDrafts.length === 0 ? (
-                                                <div className="group-pane-empty">No groups match this search.</div>
+                                                <div className="group-pane-empty">No Departments match this search.</div>
                                             ) : filteredGroupDrafts.map(group => {
                                                 const teamCount = (group.teamIds || []).filter(teamId => String(teamId || '').trim()).length;
                                                 const hasGroupScope = groupHasScope(group);
@@ -179,7 +179,7 @@ export default function TeamGroupsSettings(props) {
                                                                 className="group-list-name-input"
                                                                 data-first-run-guide-target="name"
                                                                 value={group.name || ''}
-                                                                placeholder="Group name"
+                                                                placeholder="Department name"
                                                                 aria-label="Department name"
                                                                 aria-invalid={nameConflict || undefined}
                                                                 aria-describedby={nameConflict ? `group-name-error-${group.id}` : undefined}
@@ -218,7 +218,7 @@ export default function TeamGroupsSettings(props) {
                                                                 type="button"
                                                                 disabled={firstRunConfigurationActive}
                                                             >
-                                                                <span className="group-list-name">{group.name || 'Untitled group'}</span>
+                                                                <span className="group-list-name">{group.name || 'Untitled Department'}</span>
                                                             </button>
                                                         )}
                                                         <div className="group-list-line group-list-meta-line">
@@ -266,17 +266,17 @@ export default function TeamGroupsSettings(props) {
                                                 onClick={() => setShowGroupListMobile(true)}
                                                 type="button"
                                             >
-                                                Groups
+                                                Departments
                                             </button>
                                             <div className="group-pane-mobile-title">
-                                                {activeGroupDraft ? (activeGroupDraft.name || 'Untitled group') : 'No group selected'}
+                                                {activeGroupDraft ? (activeGroupDraft.name || 'Untitled Department') : 'No Department selected'}
                                             </div>
                                         </div>
                                         {firstRunConfigurationActive && (
                                             <div className="group-modal-meta">
                                                 {hasDuplicableGroup
-                                                    ? 'Easiest way to get started: duplicate an existing group, then adjust its teams.'
-                                                    : 'Create a Department group, add its teams, then save and choose it as your starting group.'}
+                                                    ? 'Easiest way to get started: duplicate an existing Department, then adjust its Teams.'
+                                                    : 'Create a Department, add its Teams, then save and choose it as your starting Department.'}
                                             </div>
                                         )}
                                         {groupsError && (
@@ -316,7 +316,7 @@ export default function TeamGroupsSettings(props) {
                                             </div>
                                         )}
                                         {(groupDraft?.groups || []).length === 0 && (
-                                            <div className="group-pane-empty">No groups yet. Click "Add group" to create one.</div>
+                                            <div className="group-pane-empty">No Departments yet. Click "Add Department" to create one.</div>
                                         )}
                                         {activeGroupDraft ? (
                                             <fieldset
@@ -405,7 +405,7 @@ export default function TeamGroupsSettings(props) {
                                                     )}
                                                     {(activeGroupDraft.teamIds || []).some(teamId => availableTeams.find(team => team.id === teamId)?.sameNameInSprint) && (
                                                         <div className="group-modal-warning" role="status">
-                                                            {availableTeams.filter(team => (activeGroupDraft.teamIds || []).includes(team.id) && team.sameNameInSprint).map(team => team.name).join(', ')}: this Team ID was not seen in the selected Sprint, but another ID with the same name was. Keep both IDs if this group needs work from both periods.
+                                                            {availableTeams.filter(team => (activeGroupDraft.teamIds || []).includes(team.id) && team.sameNameInSprint).map(team => team.name).join(', ')}: this Team ID was not seen in the selected Sprint, but another ID with the same name was. Keep both IDs if this Department needs work from both periods.
                                                         </div>
                                                     )}
                                                     {availableTeams.length === 0 && !loadingTeams ? (
@@ -618,12 +618,12 @@ export default function TeamGroupsSettings(props) {
                                                         onClick={() => removeGroupDraft(activeGroupDraft.id)}
                                                         type="button"
                                                     >
-                                                        Delete group
+                                                        Delete Department
                                                     </button>
                                                 </div>
                                             </fieldset>
                                         ) : (
-                                            <div className="group-pane-empty">Select a group to edit, or add a new one.</div>
+                                            <div className="group-pane-empty">Select a Department to edit, or add a new one.</div>
                                         )}
                                     </div>
                                 </div>

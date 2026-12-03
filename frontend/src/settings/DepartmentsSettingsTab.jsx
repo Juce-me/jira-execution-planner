@@ -166,7 +166,7 @@ export default function DepartmentsSettingsTab({
                 aria-controls="department-settings-teams-panel"
                 id="department-settings-teams-tab"
                 type="button"
-            >Team groups</button>
+            >Department setup</button>
             <button
                 className={`group-modal-tab ${groupManageTab === 'labels' ? 'active' : ''}`}
                 onClick={() => selectDepartmentSettingsTab('labels')}
@@ -176,8 +176,7 @@ export default function DepartmentsSettingsTab({
                 id="department-settings-labels-tab"
                 type="button"
                 disabled={!labelsTabEnabled}
-                title={labelsTabEnabled ? '' : 'Save at least one group first'}
-            >Group labels</button>
+            >Department labels</button>
             <button
                 className={`group-modal-tab ${groupManageTab === 'boards' ? 'active' : ''}`}
                 onClick={() => selectDepartmentSettingsTab('boards')}
@@ -338,7 +337,7 @@ export default function DepartmentsSettingsTab({
                                 type="button"
                             >
                                 <div className="group-list-line">
-                                    <span className="group-list-name">{group.name || 'Untitled group'}</span>
+                                    <span className="group-list-name">{group.name || 'Untitled Department'}</span>
                                     <span className="group-list-dot">·</span>
                                     <span className="group-list-meta">{teamCount} team{teamCount !== 1 ? 's' : ''}</span>
                                 </div>
@@ -353,9 +352,9 @@ export default function DepartmentsSettingsTab({
                     <div className="group-pane-subtitle">Map up to three Jira Epic labels per Team; any of them matches the Team. Use labels only this Team applies.</div>
                 </div>
                 {!activeGroupDraft ? (
-                    <div className="group-pane-empty">Select a group to edit its team label mappings.</div>
+                    <div className="group-pane-empty">Select a Department to edit its Team label mappings.</div>
                 ) : (activeGroupDraft.teamIds || []).length === 0 ? (
-                    <div className="group-pane-empty">Add teams in Team groups first, then return here to map labels.</div>
+                    <div className="group-pane-empty">Add Teams in Department setup first, then return here to map labels.</div>
                 ) : (
                     <div className="group-pane-list">
                         {(activeGroupDraft.teamIds || []).map((teamId) => {

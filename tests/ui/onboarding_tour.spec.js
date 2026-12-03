@@ -1220,7 +1220,7 @@ async function completeConfigurationModule(page, inputPath, { screenshot = false
     await expectSingleLauncherTransition(page, 'configuration', () => activateLauncher(settingsLauncher, inputPath));
     await expect(page.locator('[data-onboarding-module="configuration"]')).toBeVisible();
     await expect(page.locator('.group-modal > .group-modal-tabs > .group-modal-tab.active')).toHaveText('Departments');
-    await expect(page.getByRole('tab', { name: 'Team groups' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: 'Department setup' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('[data-onboarding-target="configuration-team-add"]')).toBeVisible();
     if (screenshot) await captureSettledOnboardingScreenshot(page, 'context-configuration.png');
     await page.getByRole('button', { name: 'Next' }).click();
@@ -1787,7 +1787,7 @@ test('contextual Configuration routes editable unconfigured workspaces to the re
     await settingsLauncher.click();
     await expect(page.locator('[data-onboarding-module="configuration"]')).toBeVisible();
     await expect(page.locator('.group-modal > .group-modal-tabs > .group-modal-tab.active')).toHaveText('Departments');
-    await expect(page.getByRole('tab', { name: 'Team groups' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: 'Department setup' })).toHaveAttribute('aria-selected', 'true');
     const teamTarget = page.locator('[data-onboarding-target="configuration-team-add"]');
     await expect(teamTarget).toBeVisible();
     await expect(teamTarget).toBeFocused();

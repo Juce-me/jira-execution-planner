@@ -592,7 +592,7 @@ test('Departments are unchanged: the shared drawer rules do not touch their moda
     await mockApp(page, { promoted: true, revision: 6, bundle: promotedBundle() });
     const dialog = await openSettings(page);
     await dialog.getByRole('button', { name: 'Departments' }).click();
-    await expect(dialog.getByRole('tab', { name: 'Team groups' })).toBeVisible();
+    await expect(dialog.getByRole('tab', { name: 'Department setup' })).toBeVisible();
     const departmentBox = await page.locator('.group-modal').boundingBox();
     expect(Math.abs(departmentBox.width - 980)).toBeLessThan(1);
     expect(departmentBox.height).toBeLessThanOrEqual(720 + 1);
@@ -1211,7 +1211,7 @@ test('Discard acknowledges uncaptured type names for the session: reopening asks
     await page.getByRole('button', { name: 'Manage team groups' }).click();
     const reopened = page.getByRole('dialog').first();
     await reopened.getByRole('button', { name: 'Departments' }).click();
-    await expect(reopened.getByRole('tab', { name: 'Team groups' })).toBeVisible();
+    await expect(reopened.getByRole('tab', { name: 'Department setup' })).toBeVisible();
     await expect(saveButton(reopened)).toBeDisabled();
     await expect(reopened.locator('.group-modal-dirty')).toHaveCount(0);
     await expect(reopened.locator('[data-settings-save-note]')).toHaveCount(0);

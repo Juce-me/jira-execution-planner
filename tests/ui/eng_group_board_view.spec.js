@@ -1336,7 +1336,7 @@ test('selector blocked state: All work requires Department membership', async ({
     );
 });
 
-test('selector blocked state: Component setup opens Department Team groups', async ({ page }) => {
+test('selector blocked state: Component setup opens Department setup', async ({ page }) => {
     await openBoard(page, {
         strictBoard: true,
         sourceBundle: true,
@@ -1355,10 +1355,10 @@ test('selector blocked state: Component setup opens Department Team groups', asy
     const dialog = page.getByRole('dialog').first();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Departments', exact: true })).toHaveClass(/active/);
-    await expect(dialog.getByRole('tab', { name: 'Team groups', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(dialog.getByRole('tab', { name: 'Department setup', exact: true })).toHaveAttribute('aria-selected', 'true');
 });
 
-test('selector blocked state: zero Departments action opens Department Team groups', async ({ page }) => {
+test('selector blocked state: zero Departments action opens Department setup', async ({ page }) => {
     await openBoard(page, { strictBoard: true, sourceBundle: true, groups: [] });
     await page.getByRole('button', { name: /^Select (?:scope|sprint)$/ }).first().click();
     await page.getByRole('option', { name: 'Component', exact: true }).click();
@@ -1367,7 +1367,7 @@ test('selector blocked state: zero Departments action opens Department Team grou
     const dialog = page.getByRole('dialog').first();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Departments', exact: true })).toHaveClass(/active/);
-    await expect(dialog.getByRole('tab', { name: 'Team groups', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(dialog.getByRole('tab', { name: 'Department setup', exact: true })).toHaveAttribute('aria-selected', 'true');
 });
 
 test('selector compact surface: remount closes stale panel and preserves geometry and hit testing', async ({ page }) => {
@@ -2809,7 +2809,7 @@ for (const postSaveConfigRead of [
             await page.getByRole('button', { name: 'Manage team groups', exact: true }).click();
             const dialog = page.getByRole('dialog').first();
             if (postSaveConfigRead.status === 200) {
-                await dialog.getByRole('tab', { name: 'Team groups', exact: true }).click();
+                await dialog.getByRole('tab', { name: 'Department setup', exact: true }).click();
                 await dialog.getByRole('button', { name: 'Second', exact: true }).click();
                 const visibility = dialog.getByRole('checkbox', { name: 'Show in Department selector', exact: true });
                 await expect(visibility).toBeChecked();
@@ -3300,7 +3300,7 @@ test('selector scheduling: revoked configuration blocks and repaired configurati
     await page.getByRole('button', { name: 'Manage team groups', exact: true }).click();
     let dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
-    await dialog.getByRole('tab', { name: 'Team groups', exact: true }).click();
+    await dialog.getByRole('tab', { name: 'Department setup', exact: true }).click();
     await dialog.locator('.component-chip', { hasText: 'Platform' }).getByRole('button').click();
     await dialog.getByRole('button', { name: /^Save$/ }).click();
 

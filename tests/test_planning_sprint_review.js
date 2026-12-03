@@ -826,12 +826,12 @@ test('a save refused by a per-group column limit keeps the draft and says "per g
 test('a group re-created from the default flow reuses the deleted group id, so its review data reattaches (#267 AC 14)', async () => {
     const { buildGroupId } = await import('../frontend/src/settings/groupConfigUtils.js');
     let groups = [{ id: 'group-alpha', name: 'Alpha' }];
-    const created = buildGroupId('New Group', new Set(groups.map(group => group.id)));
-    groups = [...groups, { id: created, name: 'New Group' }];
+    const created = buildGroupId('New Department', new Set(groups.map(group => group.id)));
+    groups = [...groups, { id: created, name: 'New Department' }];
     groups = groups.map(group => group.id === created ? { ...group, name: 'Platform' } : group);   // rename keeps the id
-    assert.deepEqual(groups.map(group => group.id), ['group-alpha', 'new-group']);
+    assert.deepEqual(groups.map(group => group.id), ['group-alpha', 'new-department']);
     groups = groups.filter(group => group.id !== created);   // delete
-    assert.equal(buildGroupId('New Group', new Set(groups.map(group => group.id))), created, 'the next default group takes the same creation-slot id');
+    assert.equal(buildGroupId('New Department', new Set(groups.map(group => group.id))), created, 'the next default group takes the same creation-slot id');
 });
 
 // ---- Combined (rnd_2027) namespace: native initiative/epic kinds, independent per-configuration state ----------------

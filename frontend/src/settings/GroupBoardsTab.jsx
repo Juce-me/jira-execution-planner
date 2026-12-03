@@ -3,7 +3,7 @@ import GroupBoardSettings from './GroupBoardSettings.jsx';
 import { formatGroupBoardSummary } from './groupConfigUtils.js';
 
 // The Boards sub-tab under Departments (§5.1, D23): the same group-list-left, composer-right split
-// as Team groups, so the group is always the composer's visible scope. Presentation only — dashboard
+// as Department setup, so the group is always the composer's visible scope. Presentation only — dashboard
 // keeps ownership of the group draft and board-config state and passes it in.
 
 export default function GroupBoardsTab(props) {

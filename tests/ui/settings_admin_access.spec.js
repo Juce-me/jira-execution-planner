@@ -312,7 +312,7 @@ test('the post-save config refresh revokes administrator editing when the grant 
     const dialog = await openSettings(page);
     await expect(dialog.getByRole('button', { name: 'Admin', exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
-    await dialog.getByPlaceholder('Group name').fill('Renamed Department');
+    await dialog.getByPlaceholder('Department name').fill('Renamed Department');
     await dialog.getByRole('button', { name: /^Save$/ }).click();
     await expect.poll(() => calls.filter(call => call.method === 'POST' && call.pathname === '/api/groups-config').length).toBe(1);
     await expect(dialog).toHaveCount(0);
@@ -331,7 +331,7 @@ test('a valid non-admin still saves shared Department groups and private EPM set
     const dialog = await openSettings(page);
     await expect(dialog.getByRole('button', { name: 'Admin', exact: true })).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
-    await dialog.getByPlaceholder('Group name').fill('Renamed Department');
+    await dialog.getByPlaceholder('Department name').fill('Renamed Department');
     await dialog.getByRole('button', { name: 'EPM', exact: true }).click();
     await dialog.getByRole('tab', { name: 'Scope' }).click();
     await dialog.locator('[data-epm-scope-field="labelPrefix"]').fill('rnd_project_core_');

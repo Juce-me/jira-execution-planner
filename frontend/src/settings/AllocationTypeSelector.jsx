@@ -48,7 +48,7 @@ export default function AllocationTypeSelector({ backendUrl, group, savedWorkCon
         setQuery(''); setOpen(false);
     };
     const helper = source
-        ? "Initiative Allocation values that define this Department's DELIVERY Board, each classified Product or Tech. Blank or unmapped values are No Allocation."
+        ? "Initiative Allocation values defining this Department's DELIVERY Board, each Product or Tech; unmapped is No Allocation."
         : bundleLoading ? '' : 'Ask an administrator to save the DELIVERY Allocation field in Project config → Field mapping to list its values.';
     return <div className="group-projects-subsection" data-allocation-types>
         <div className="team-selector-label">DELIVERY Allocation</div>

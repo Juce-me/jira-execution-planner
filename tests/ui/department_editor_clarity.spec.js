@@ -406,9 +406,8 @@ test.describe('Department editor sections', () => {
                 if (sentence.inDanger) expect(sentence.lines, sentence.text).toBeLessThanOrEqual(2);
             });
             const wrapped = sentences.filter((sentence) => !sentence.inDanger && sentence.lines > 1).map((sentence) => sentence.text);
-            // Every Department, Teams, Components, Ad Hoc, Excluded and Data sentence must be single-line; the saved-field
-            // Allocation sentence is asserted by its own interim test.fail case in the Allocation describe block.
-            expect(wrapped.filter((text) => !text.startsWith('Initiative Allocation values that define')), 'wrapped sentences').toEqual([]);
+            // Every Department, Teams, Components, Allocation, Ad Hoc, Excluded and Data sentence must be single-line.
+            expect(wrapped, 'wrapped sentences').toEqual([]);
             const metrics = await paneMetrics(page);
             expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
             await page.close();
@@ -710,7 +709,7 @@ test.describe('Department editor Components, Ad Hoc and Excluded sections', () =
 });
 
 // Task 5 section: DELIVERY Allocation.
-const ALLOCATION_SOURCE_SENTENCE = "Initiative Allocation values that define this Department's DELIVERY Board, each classified Product or Tech. Blank or unmapped values are No Allocation.";
+const ALLOCATION_SOURCE_SENTENCE = "Initiative Allocation values defining this Department's DELIVERY Board, each Product or Tech; unmapped is No Allocation.";
 const ALLOCATION_ADMIN_SENTENCE = 'Ask an administrator to save the DELIVERY Allocation field in Project config → Field mapping to list its values.';
 
 function allocationEditorProps(department, extra = {}) {
@@ -752,14 +751,20 @@ async function allocationGeometry(page) {
 }
 
 test.describe('Department editor DELIVERY Allocation section', () => {
-    // Interim: the approved copy is 655.5 px wide at the fallback serif the harness measures with, against 652.6 px
-    // available (2.9 px over) at both viewports, so it wraps to two lines. Copy is the controller's call; test.fail
-    // turns red the moment the sentence fits, which is the signal to delete the annotation.
     test('the saved-field purpose sentence is one line at 1440x900 and 1280x720', async ({ context }) => {
-        test.fail(true, 'approved copy is 2.9 px wider than the editor at the fallback serif');
         for (const viewport of VIEWPORTS) {
             const page = await context.newPage();
             await openHarness(page, viewport);
+            const measured = await page.locator('[data-allocation-types] > .group-field-helper').evaluate((node) => {
+                const clone = node.cloneNode(true);
+                Object.assign(clone.style, { whiteSpace: 'nowrap', display: 'inline-block', width: 'max-content', position: 'absolute' });
+                node.parentNode.append(clone);
+                const natural = clone.getBoundingClientRect().width;
+                clone.remove();
+                return { natural, available: node.getBoundingClientRect().width };
+            });
+            // eslint-disable-next-line no-console
+            console.log(`allocation sentence ${viewport.width}x${viewport.height}: ${measured.natural.toFixed(1)}px in a ${measured.available.toFixed(1)}px line`);
             expect((await allocationGeometry(page)).helperLines, 'purpose sentence is one line').toBe(1);
             await page.close();
         }

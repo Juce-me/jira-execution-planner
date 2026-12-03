@@ -21,7 +21,7 @@ test('Department picker catalog source uses saved DELIVERY Initiative metadata',
 
 const element = (props) => React.createElement(Selector, { backendUrl: 'http://example.test', setGroupDraft() {}, promoted: true, ...props });
 const ADMIN_SENTENCE = 'Ask an administrator to save the DELIVERY Allocation field in Project config → Field mapping to list its values.';
-const SOURCE_SENTENCE = 'Initiative Allocation values that define this Department&#x27;s DELIVERY Board, each classified Product or Tech. Blank or unmapped values are No Allocation.';
+const SOURCE_SENTENCE = 'Initiative Allocation values defining this Department&#x27;s DELIVERY Board, each Product or Tech; unmapped is No Allocation.';
 
 test('Department picker renders only its Department classification', () => {
     const group = { id: 'g1', allocationTypes: [{ value: 'Growth', type: 'tech' }] };

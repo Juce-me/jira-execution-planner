@@ -439,6 +439,29 @@ test('disabled Settings Department labels tab retains resting muted text with no
     await expect(dialog.locator('#department-labels-reason')).toHaveText('Save a Department first');
     await expect(labels).toHaveAttribute('aria-describedby', 'department-labels-reason');
     await expect(labels).not.toHaveAttribute('title', /.+/);
+    // The real inline style keeps the reason on one line, inside the tab bar and centred on the tab row.
+    const reason = dialog.locator('#department-labels-reason');
+    await expect(reason).toBeVisible();
+    const geometry = await page.evaluate(() => {
+        const node = document.getElementById('department-labels-reason');
+        const bar = node.closest('.work-config-tabbar');
+        const rect = (target) => { const r = target.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height }; };
+        const style = getComputedStyle(node);
+        const tab = bar.querySelector('[role="tab"]');
+        return {
+            reason: rect(node), bar: rect(bar), tab: rect(tab),
+            lineHeight: parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.4,
+            whiteSpace: style.whiteSpace,
+            scrollWidth: node.scrollWidth, clientWidth: node.clientWidth,
+        };
+    });
+    expect(geometry.whiteSpace).toBe('nowrap');
+    expect(geometry.reason.height).toBeLessThan(geometry.lineHeight * 1.6);
+    expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.clientWidth);
+    expect(geometry.reason.top).toBeGreaterThanOrEqual(geometry.bar.top - 1);
+    expect(geometry.reason.bottom).toBeLessThanOrEqual(geometry.bar.bottom + 1);
+    expect(geometry.reason.right).toBeLessThanOrEqual(geometry.bar.right + 1);
+    expect(Math.abs((geometry.reason.top + geometry.reason.bottom) / 2 - (geometry.tab.top + geometry.tab.bottom) / 2)).toBeLessThanOrEqual(1);
     await surfaceHover(page, labels, testInfo, 'settings-disabled-group-labels', { disabled: true });
 });
 

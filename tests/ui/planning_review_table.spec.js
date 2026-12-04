@@ -13,7 +13,7 @@ test.beforeAll(() => {
         import PlanningReviewTable, { PlanningReviewScopeDialog } from './frontend/src/eng/PlanningReviewTable.jsx';
         import { createPlanningSprintReviewController } from './frontend/src/eng/usePlanningSprintReview.js';
         import { recordInheritedHintDismissal } from './frontend/src/eng/usePlanningGroupScope.js';
-        const stories = Array.from({length:window.longReview?60:3},(_,i)=>i+1).map(id => ({id:String(id),key:'DEMO-'+id,fields:{summary:'Story '+id,customfield_10004:window.zeroStory&&id===3?null:id,teamId:'alpha',teamName:window.longNames?(id===1?'Research Long Named Alpha Engineering Team':'Research Long Named Beta Engineering Team'):'Alpha',projectKey:'DEMO',status:{name:'To Do'},priority:{name:'High'}}}));
+        const stories = Array.from({length:window.longReview?60:3},(_,i)=>i+1).map(id => ({id:String(id),key:'DEMO-'+id,fields:{summary:'Story '+id,customfield_10004:window.zeroStory&&id===3||window.harnessOptions?.zeroChild===id?null:id,teamId:'alpha',teamName:window.longNames?(id===1?'Research Long Named Alpha Engineering Team':'Research Long Named Beta Engineering Team'):'Alpha',projectKey:'DEMO',status:{name:'To Do'},priority:{name:'High'}}}));
         const epics=[{key:'DEMO-10',epic:{id:'10',key:'DEMO-10',summary:window.longNames?'Automate detailed calculations and adjustments across multiple supported integrations':'Epic summary',status:{name:'To Do'},priority:{name:'High'},teamName:'Own Team',deliveryOwner:{accountId:'owner-1',displayName:'Delivery Owner One'}},tasks:stories.slice(0,2),requirements:[]},{key:'DEMO-20',epic:{id:'20',key:'DEMO-20',summary:window.longNames?'Readiness Epic with a deliberately long title that must truncate beside its chip':'Readiness Epic'},tasks:[],requirements:[{id:'required',team:{name:'Beta'}}]}];
         const columns=Array.from({length:8},(_,i)=>({id:'cost'+i,rowKind:'story',label:'Cost '+i,type:'number',aggregation:'sum',archived:false,order:i}));
         // Synthetic group-scoped review server: one schema per Department group (the second has no columns), values only for the
@@ -46,7 +46,8 @@ test.beforeAll(() => {
             // Stand-in for the App: a priority edit is pending (originals project the old value) until confirm() commits the new one and raises the confirmed-edit event.
             const [prio,setPrio]=React.useState({});const [pending,setPending]=React.useState(new Map());const [confirmed,setConfirmed]=React.useState(null);
             React.useEffect(()=>{window.heldRows=0;window.priorityEdit={start:(key,name)=>{setPending(map=>new Map(map).set(key,{priority:{name:'High'}}));setPrio(map=>({...map,[key]:name}))},confirm:(key,scrolled=false)=>{setPending(map=>{const next=new Map(map);next.delete(key);return next});setConfirmed(event=>({keys:[...new Set([...(event?.keys||[]),key])],latest:key,scrolled:new Set([...(event?.scrolled||[]),...(scrolled?[key]:[])])}))}}},[]);
-            const withPrio=task=>prio[task.key]?{...task,fields:{...task.fields,priority:{name:prio[task.key]}}}:task;
+            const [points,setPoints]=React.useState({});
+            const withPrio=task=>prio[task.key]||points[task.key]!==undefined?{...task,fields:{...task.fields,...(prio[task.key]?{priority:{name:prio[task.key]}}:{}),...(points[task.key]!==undefined?{customfield_10004:points[task.key]}:{})}}:task;
             const shown=stories.map(withPrio);const shownEpics=epics.map(group=>({...group,tasks:group.tasks.map(withPrio)}));
             const [scope,setScope]=React.useState({sprintId:String(options.sprintId||'100'),groupId:options.groupId||'group-alpha'});setHarnessScope=setScope;
             // Hint dismissals live in App state, as in the dashboard, so they survive Sprint and group switches.
@@ -54,7 +55,7 @@ test.beforeAll(() => {
             React.useEffect(()=>{controller.setScope({sprintId:scope.sprintId,groupId:scope.groupId,contextKey:'actor',active:options.active!==false,rows:[...stories.map(task=>({issueId:task.id,rowKind:'story'})),...epics.map(group=>({issueId:group.epic.id,rowKind:'epic'}))],planScope:{workspaceId:'workspace-test',groupId:scope.groupId,sprintId:scope.sprintId,namespaceId:null}});},[scope.sprintId,scope.groupId]);
             // Group and Sprint props for the table; derived columns stay off unless a test opts in.
             const groupProps={groupName:'groupName' in options?options.groupName:groupNames[scope.groupId],resolveSprintName:sprintId=>sprintNames?.[String(sprintId)],derived:options.derived===true,inheritedHintDismissals:dismissals,onDismissInheritedHint:hint=>setDismissals(map=>recordInheritedHintDismissal(map,hint))};
-            return <div className="container"><div id="reference">Header reference</div><button id="layout" onClick={()=>setVisible(!visible)}>Layout</button>{visible&&<PlanningReviewTable epicGroups={shownEpics} visibleTasks={shown} pendingOriginals={pending} confirmedEdit={confirmed} onConfirmedEditHandled={handled=>setConfirmed(event=>{const left=(event?.keys||[]).filter(key=>!handled.includes(key));return left.length?{...event,keys:left}:null})} isRowHeld={()=>window.heldRows>0} selectedStoryKeys={selected} onToggleStory={task=>setSelected(previous=>{const next=new Set(previous);if(next.has(task.key))next.delete(task.key);else next.add(task.key);return next})} onSelectStories={(tasks,on)=>setSelected(previous=>{const next=new Set(previous);tasks.forEach(task=>on?next.add(task.key):next.delete(task.key));return next})} jiraUrl="https://jira.example" review={{...state,...controller}} {...groupProps} onReviewAction={action=>window.reviewActions.push(action)} onHoldRow={key=>window.holdCalls.push(key)} admittedTeamCount={2} admittedProjectCount={2} renderFieldEditor={({row,field,value})=>field==='assignee'?<input className="issue-person-editor-trigger" aria-label={'assignee for '+row.key} defaultValue={String(value)} />:field==='team'||field==='inclusion'?<button className={field==='inclusion'?'epic-stat-toggle '+(row.key==='DEMO-2'?'':'active'):'planning-action-button'} aria-label={field+' for '+row.key}>{field==='inclusion'?(row.key==='DEMO-2'?'Excluded':'Included'):row.team?.name||'Unknown Team'}</button>:value}/>}<PlanningReviewScopeDialog review={{...state,...controller}}/></div>
+            return <div className="container"><div id="reference">Header reference</div><button id="layout" onClick={()=>setVisible(!visible)}>Layout</button>{visible&&<PlanningReviewTable epicGroups={shownEpics} visibleTasks={shown} pendingOriginals={pending} confirmedEdit={confirmed} onConfirmedEditHandled={handled=>setConfirmed(event=>{const left=(event?.keys||[]).filter(key=>!handled.includes(key));return left.length?{...event,keys:left}:null})} isRowHeld={()=>window.heldRows>0} selectedStoryKeys={selected} onToggleStory={task=>setSelected(previous=>{const next=new Set(previous);if(next.has(task.key))next.delete(task.key);else next.add(task.key);return next})} onSelectStories={(tasks,on)=>setSelected(previous=>{const next=new Set(previous);tasks.forEach(task=>on?next.add(task.key):next.delete(task.key));return next})} jiraUrl="https://jira.example" review={{...state,...controller}} {...groupProps} onReviewAction={action=>window.reviewActions.push(action)} onHoldRow={key=>window.holdCalls.push(key)} admittedTeamCount={2} admittedProjectCount={2} renderFieldEditor={({row,field,value})=>field==='storyPoints'&&row.rowKind==='story'&&options.pointsEditor?<span className="story-points-editor-wrap"><input className="story-points-editor" aria-label={'points for '+row.key} defaultValue={String(value)} onKeyDown={event=>{if(event.key==='Enter')setPoints(map=>({...map,[row.key]:event.target.value===''?null:Number(event.target.value)}))}} /></span>:field==='assignee'?<input className="issue-person-editor-trigger" aria-label={'assignee for '+row.key} defaultValue={String(value)} />:field==='team'||field==='inclusion'?<button className={field==='inclusion'?'epic-stat-toggle '+(row.key==='DEMO-2'?'':'active'):'planning-action-button'} aria-label={field+' for '+row.key}>{field==='inclusion'?(row.key==='DEMO-2'?'Excluded':'Included'):row.team?.name||'Unknown Team'}</button>:value}/>}<PlanningReviewScopeDialog review={{...state,...controller}}/></div>
         }
         createRoot(document.getElementById('root')).render(<App/>);
     ` }, bundle: true, write: false, format: 'iife', define: { 'process.env.NODE_ENV': '"test"' } }).outputFiles[0].text;
@@ -345,21 +346,124 @@ for (const mode of ['Epics', 'Stories']) test(`every ${mode} column shares one e
     await page.screenshot({path:path.join(root,`tmp/217-ui/column-alignment-${mode}.png`)});
 });
 
-test('real Epic and Story rows without points tint their Summary and points cells red; placeholders and groups are not', async ({page}) => {
+test('only Story-kind rows without points tint their Summary and points cells red; parents, placeholders and groups never do', async ({page}) => {
     await install(page,false,false,true);
     const tint='rgb(255, 241, 240)';
     const state=()=>page.locator('tbody tr').evaluateAll(rows=>rows.map(row=>{const bg=cell=>cell?getComputedStyle(cell).backgroundColor:null;const marked=[...row.cells].filter(cell=>cell.classList.contains('planning-review-summary')||cell.classList.contains('planning-review-storyPoints'));return {text:row.textContent.slice(0,40),tinted:bg(row.querySelector('td.planning-review-summary')),pointsTinted:bg(row.querySelector('td.planning-review-storyPoints')),othersPlain:[...row.cells].filter(cell=>!marked.includes(cell)).every(cell=>bg(cell)!=="rgb(255, 241, 240)"),synthetic:row.classList.contains('planning-review-synthetic')};}));
-    // Epics: DEMO-10 has points, the readiness Epic has none, the No Epic group is synthetic.
+    // Epics: DEMO-10 has points, the readiness Epic rolls up 0 and the No Epic group is synthetic; none of these is an error the row can fix.
     let rows=await state();
-    expect(rows.map(row=>row.tinted===tint),JSON.stringify(rows)).toEqual([false,true,false]);
-    expect(rows.filter(row=>row.tinted===tint).every(row=>row.pointsTinted===tint),JSON.stringify(rows)).toBe(true);
-    expect(rows.every(row=>row.othersPlain),JSON.stringify(rows)).toBe(true);
+    expect(rows.map(row=>row.tinted===tint),JSON.stringify(rows)).toEqual([false,false,false]);
+    expect(rows.every(row=>row.pointsTinted!==tint&&row.othersPlain),JSON.stringify(rows)).toBe(true);
     await page.getByRole('radio',{name:'Stories',exact:true}).click();
     rows=await state();
     const tinted=rows.filter(row=>row.tinted===tint);
     expect(tinted.map(row=>row.text.includes('DEMO-3')),JSON.stringify(rows)).toEqual([true]);
+    expect(tinted.every(row=>row.pointsTinted===tint&&row.othersPlain),JSON.stringify(rows)).toBe(true);
     expect(rows.filter(row=>row.synthetic).every(row=>row.tinted!==tint),JSON.stringify(rows)).toBe(true);
     await page.screenshot({path:path.join(root,'tmp/217-ui/zero-sp-tint.png'),fullPage:false});
+});
+
+// Children of a parent (Epics view): its points value is the one toggle; DEMO-10 owns DEMO-1 and DEMO-2, DEMO-20 has none, DEMO-3 is the No Epic group.
+const openToggle = (page,key='DEMO-10') => page.getByRole('button',{name:`Show Stories of ${key}`,exact:true});
+const closeToggle = (page,key='DEMO-10') => page.getByRole('button',{name:`Hide Stories of ${key}`,exact:true});
+const reviewRows = page => page.locator('tbody tr').evaluateAll(rows=>rows.map(row=>row.dataset.reviewRow));
+const textLeft = (row,selector) => row.locator(selector).first().evaluate(node=>{const range=document.createRange();range.selectNodeContents(node);return range.getBoundingClientRect().left;});
+
+test('a parent\'s points value toggles its children open in the same table, indented, with one affordance', async ({page}) => {
+    await page.setViewportSize({width:1440,height:900});await install(page);
+    const parent=page.locator('tbody tr[data-review-row="epic:10"]');
+    await expect(openToggle(page)).toHaveAttribute('aria-expanded','false');
+    expect(await openToggle(page).innerText()).toBe('3');
+    expect(await reviewRows(page)).toEqual(['epic:10','epic:20','group:no-epic']);
+    await openToggle(page).click();
+    await expect(closeToggle(page)).toHaveAttribute('aria-expanded','true');
+    expect(await closeToggle(page).innerText()).toBe('3');
+    expect(await reviewRows(page)).toEqual(['epic:10','story:1','story:2','epic:20','group:no-epic']);
+    const children=page.locator('tbody tr.planning-review-child-row');
+    await expect(children).toHaveCount(2);
+    expect(await children.evaluateAll(rows=>rows.map(row=>[row.dataset.rowKind,row.dataset.epicKey,row.dataset.issueKey,row.dataset.planningRowKey]))).toEqual([['story','DEMO-10','DEMO-1',undefined],['story','DEMO-10','DEMO-2',undefined]]);
+    // Children are indented by the Summary cell's padding: the title ink starts to the right of the parent's.
+    const parentLeft=await textLeft(parent,'td.planning-review-summary .planning-review-truncated-value');
+    for (const index of [0,1]) expect(await textLeft(children.nth(index),'td.planning-review-summary .planning-review-truncated-value')-parentLeft).toBeGreaterThanOrEqual(12);
+    // One affordance: the points value is the only toggle in the table; there is no row-start chevron and rows without children have none.
+    await page.screenshot({path:path.join(root,'tmp/217-ui/children-open.png')});
+    await expect(page.locator('tbody .planning-review-expand')).toHaveCount(1);
+    await expect(page.locator('tbody td.planning-review-selection button')).toHaveCount(0);
+    await expect(page.locator('tbody tr[data-review-row="epic:20"] button.planning-review-expand')).toHaveCount(0);
+    // Child rows are the Stories rows: key link, Status pill, selection, plain points; only native columns carry values.
+    const first=children.first();
+    await expect(first.locator('.planning-review-key a')).toHaveText('DEMO-1');
+    await expect(first.locator('.planning-review-status .status-pill')).toHaveText('To Do');
+    await expect(first.getByRole('checkbox',{name:'Select DEMO-1',exact:true})).toBeVisible();
+    expect(await first.locator('td.planning-review-storyPoints').innerText()).toBe('1');
+    await expect(first.getByLabel('team for DEMO-1')).toHaveCount(0);
+    expect((await first.locator('td.planning-review-teamsInScope').innerText()).trim()).toBe('');
+    await closeToggle(page).click();
+    await expect(openToggle(page)).toHaveAttribute('aria-expanded','false');
+    expect(await reviewRows(page)).toEqual(['epic:10','epic:20','group:no-epic']);
+});
+
+test('a child without points tints its Summary and points cells while its parent does not; its hover names the problem only', async ({page}) => {
+    await install(page,false,false,false,false,{zeroChild:2});
+    const tint='rgb(255, 241, 240)';
+    await openToggle(page).click();
+    const bg=(row,selector)=>row.locator(selector).evaluate(node=>getComputedStyle(node).backgroundColor);
+    const parent=page.locator('tbody tr[data-review-row="epic:10"]'),zero=page.locator('tbody tr[data-review-row="story:2"]'),normal=page.locator('tbody tr[data-review-row="story:1"]');
+    expect(await bg(zero,'td.planning-review-summary')).toBe(tint);expect(await bg(zero,'td.planning-review-storyPoints')).toBe(tint);
+    expect(await zero.locator('td').evaluateAll(cells=>cells.filter(cell=>!cell.classList.contains('planning-review-summary')&&!cell.classList.contains('planning-review-storyPoints')).every(cell=>getComputedStyle(cell).backgroundColor!=='rgb(255, 241, 240)'))).toBe(true);
+    for (const row of [parent,normal]) { expect(await bg(row,'td.planning-review-summary')).not.toBe(tint);expect(await bg(row,'td.planning-review-storyPoints')).not.toBe(tint); }
+    await expect(zero).toHaveClass(/planning-review-zero-sp/);await expect(parent).not.toHaveClass(/planning-review-zero-sp/);
+});
+
+test('editing a child\'s points updates its parent\'s number; totals count parents only, collapsed or open', async ({page}) => {
+    await install(page,false,false,false,false,{pointsEditor:true});
+    const total=()=>page.locator('tfoot td.planning-review-storyPoints:not(.planning-review-docked-table *)').first().innerText();
+    expect(await total()).toBe('6');   // DEMO-10 (3) + readiness Epic (0) + No Epic group (3)
+    await openToggle(page).click();
+    expect(await total()).toBe('6');
+    const points=page.getByLabel('points for DEMO-1',{exact:true});
+    await points.fill('5');await points.press('Enter');
+    expect(await closeToggle(page).innerText()).toBe('7');
+    expect(await total()).toBe('10');
+    await closeToggle(page).click();
+    expect(await openToggle(page).innerText()).toBe('7');
+    expect(await total()).toBe('10');
+});
+
+test('a child\'s checkbox selects that Story alone; the parent checkbox still selects all its children', async ({page}) => {
+    await install(page);await openToggle(page).click();
+    const box=key=>page.getByRole('checkbox',{name:`Select ${key}`,exact:true});
+    await box('DEMO-1').check();
+    await expect(box('DEMO-2')).not.toBeChecked();
+    expect(await box('DEMO-10').evaluate(node=>node.indeterminate)).toBe(true);
+    await box('DEMO-10').check();
+    await expect(box('DEMO-1')).toBeChecked();await expect(box('DEMO-2')).toBeChecked();
+});
+
+test('sorting keeps each open parent\'s children right under it, in the sorted child order', async ({page}) => {
+    await install(page);await openToggle(page).click();
+    await page.getByRole('button',{name:/^Sprint SP/}).first().click();
+    expect(await reviewRows(page)).toEqual(['epic:20','epic:10','story:1','story:2','group:no-epic']);
+    await page.getByRole('button',{name:/^Sprint SP/}).first().click();
+    expect(await reviewRows(page)).toEqual(['epic:10','story:2','story:1','group:no-epic','epic:20']);
+});
+
+test('opening children changes neither the header, nor any row height, nor the table or page width', async ({page}) => {
+    await page.setViewportSize({width:1440,height:900});await install(page);
+    const measureAll=()=>page.evaluate(()=>{const table=document.querySelector('.planning-review-table:not(.planning-review-docked-table)');const rect=node=>node.getBoundingClientRect();
+        return {head:rect(table.tHead).height,headerCells:[...table.tHead.rows[0].cells].map(cell=>Math.round(rect(cell).width)),parent:rect(table.querySelector('tr[data-review-row="epic:10"]')).height,plain:rect(table.querySelector('tr[data-review-row="epic:20"]')).height,
+            table:rect(table).width,scroll:document.querySelector('.planning-review-scroll').scrollWidth,page:document.documentElement.scrollWidth,children:[...table.querySelectorAll('tr.planning-review-child-row')].map(row=>rect(row).height)};});
+    const before=await measureAll();
+    expect(before.parent).toBe(before.plain);
+    await openToggle(page).click();
+    const after=await measureAll();
+    expect({...after,children:[]}).toEqual({...before,children:[]});
+    for (const height of after.children) expect(height).toBeLessThanOrEqual(before.parent);
+    // Hover paints inside the control's own box: an inset ring, no transform, no layout change.
+    await closeToggle(page).hover();await page.waitForTimeout(300);
+    const hover=await closeToggle(page).evaluate(node=>{const style=getComputedStyle(node);return {shadow:style.boxShadow,transform:style.transform,transition:style.transitionProperty};});
+    expect(hover.shadow).toContain('inset');expect(hover.transform).toBe('none');expect(hover.transition).not.toBe('all');
+    expect(await measureAll()).toEqual(after);
 });
 
 test('Add column popover is a compact form in the shared popover grammar with a single-line Show hidden list', async ({page}) => {

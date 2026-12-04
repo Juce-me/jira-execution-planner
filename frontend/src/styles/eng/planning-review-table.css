@@ -18,6 +18,14 @@
 .planning-review-table .planning-review-storyPoints { text-align: right; font-variant-numeric: tabular-nums; }
 /* 127px = the 107px editor column plus the 20px the lane adds, so the widest valid value still fits its field. */
 .planning-review-table .planning-review-custom { width: 127px; min-width: 127px; max-width: 200px; }
+/* A parent's points value is the toggle that opens its children in place: chevron plus number, in the box of the inline points editor so the number aligns with the children's. */
+.planning-review-storyPoints .planning-review-expand { display: flex; align-items: center; gap: 3px; width: fit-content; min-height: 0; height: 15px; margin: 0 0 0 auto; padding: 2px 4px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: inherit; font: inherit; line-height: 1; letter-spacing: normal; text-transform: none; font-variant-numeric: tabular-nums; box-sizing: content-box; cursor: pointer; box-shadow: none; }
+.planning-review-expand svg { width: 10px; height: 10px; flex: none; }
+.planning-review-expand:focus-visible { outline: 2px solid #93c5fd; outline-offset: 1px; }
+@media (hover: hover) { .planning-review-storyPoints .planning-review-expand:hover:where(:not(:disabled)):where(:not([aria-disabled="true"])) { box-shadow: var(--hover-overlay), var(--hover-ring-inset); } }
+/* Open children sit slightly right of their parent; the Summary line gives up the same width, so the column does not grow. */
+.planning-review-table tr.planning-review-child-row td.planning-review-summary { padding-left: 21px; }
+.planning-review-table tr.planning-review-child-row td.planning-review-summary:not(.planning-review-sized) > :is(.planning-review-summary-line, .planning-review-truncated-value) { width: 272px; max-width: 272px; }
 .planning-review-input { box-sizing: border-box; width: 100%; min-width: 0; height: 21px; margin: 0; vertical-align: middle; line-height: 1; box-shadow: none; transition: border-color 0.15s, background-color 0.15s; padding: 2px 4px; border: 1px solid transparent; border-radius: 4px; font: inherit; color: inherit; background: transparent; }
 .planning-review-input:focus { border-color: var(--text-secondary); background: #fff; box-shadow: none; }
 @media (hover: hover) { .planning-review-input:hover:where(:not(:disabled)):where(:not([aria-disabled="true"])) { border-bottom-color: currentColor; box-shadow: none; } }
@@ -25,7 +33,7 @@
 .planning-review-validation { display: block; white-space: normal; max-width: 180px; color: #b91c1c; font-size: 0.7rem; }
 .planning-review-requirement { display: block; color: var(--text-secondary); font-size: 0.7rem; margin-top: 2px; }
 .planning-review-synthetic td { background: var(--bg-primary); color: var(--text-secondary); }
-/* Real Epics and Stories without points: the Summary and points cells get the same red tint the alerts and board use. */
+/* Real Stories without points: the Summary and points cells get the same red tint the alerts and board use. A parent's points are a read-only rollup and never tint. */
 .planning-review-table tbody tr.planning-review-zero-sp td.planning-review-summary,
 .planning-review-table tbody tr.planning-review-zero-sp td.planning-review-storyPoints,
 .planning-review-table tbody tr[data-assignee-key].planning-review-zero-sp td { background: #fff1f0; }

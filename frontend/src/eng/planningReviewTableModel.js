@@ -98,17 +98,31 @@ export function buildPlanningReviewRows({ epicGroups = [], visibleTasks = [], mo
     return rows;
 }
 
+// The columns a child row shows when a parent's children open beneath it in the Epics view: the native Story columns. Everything else
+// (Teams in scope, the parent's Team, Delivery Owner, Capacity, Project Track, custom and derived columns) stays blank on a child.
+export const PLANNING_REVIEW_CHILD_COLUMNS = ['key', 'summary', 'status', 'priority', 'storyPoints', 'accepted', 'project', 'assignee', 'components'];
+
+// The Stories-view rows of one parent's visible children, built on demand from the same rows path.
+export function planningReviewChildRows(parent, getTeamInfo = getTaskTeamInfo) {
+    return (parent.children || []).map(task => ({ ...issueRow(task, 'story', getTeamInfo), epicKey: parent.key, epicIssueId: parent.issueId || null, epic: parent.summary, projectTrack: parent.projectTrack, childRow: true }));
+}
+
 export function reviewSelectionState(row, selectedKeys = new Set()) {
     const tasks = row.rowKind === 'story' && !row.synthetic ? [row.issue] : row.synthetic ? [] : row.children;
     const selected = tasks.filter(task => selectedKeys.has(task.key)).length;
     return { checked: tasks.length > 0 && selected === tasks.length, mixed: selected > 0 && selected < tasks.length, disabled: tasks.length === 0, tasks };
 }
 
-// A real Epic or Story with no points (a null Jira value counts as 0). Placeholders and group rows never qualify.
-export function hasZeroStoryPoints(row) {
-    if (row.synthetic || !['epic', 'story'].includes(row.rowKind)) return false;
-    const parsed = parseReviewNumber(row.storyPoints);
+export function isZeroStoryPoints(value) {
+    const parsed = parseReviewNumber(value);
     return parsed.valid && (parsed.scaled ?? 0n) === 0n;
+}
+
+// A real Story-kind row with no points (a null Jira value counts as 0). A parent's points are a read-only rollup, so it never qualifies;
+// neither do placeholders and group rows.
+export function hasZeroStoryPoints(row) {
+    if (row.synthetic || row.rowKind !== 'story') return false;
+    return isZeroStoryPoints(row.storyPoints);
 }
 
 // Points of the rows the user has ticked: a Story counts itself; an Epic or the No Epic group counts its ticked children.

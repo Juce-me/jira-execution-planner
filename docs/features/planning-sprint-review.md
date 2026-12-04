@@ -62,10 +62,25 @@ the compact header. The first document scroll brings that stack into its sticky
 position. The shared `EngFilterControls` module occupies the second dashboard controls row,
 before Catch Up alerts and Planning capacity content.
 Numeric headings, cells, editors and totals align right; text aligns left.
-A real Epic or Story row with 0 SP (a missing Jira value counts as 0) has its Summary and
-Sprint SP / Story Points cells tinted red, with the same `#fff1f0` the alerts and board use; the row's
-info hover says "Missing Story Points". Awaiting-creation
+A real Story-kind row with 0 SP (a missing Jira value counts as 0) has its Summary and
+Story Points cells tinted red, with the same `#fff1f0` the alerts and board use; the row's
+info hover says "Missing Story Points". A parent's (Epic's) Sprint SP is a read-only rollup of its
+children, so it is never tinted: when it has children but totals 0, its info hover starts with the next
+action ("Set points on its Stories: click the number to open them"). Awaiting-creation
 placeholders and the No Epic group row are never tinted.
+In the Epics view a parent that has children shows its Sprint SP value as a native button (a chevron plus the number,
+`aria-expanded`, class `planning-review-expand`), the only affordance. Clicking it inserts that parent's children directly
+beneath it in the same table, in the sorted Stories-view order and indented by the Summary cell's padding (class
+`planning-review-child-row`); clicking again hides them. Children are the Stories-view rows built on demand from the
+same row path (`planningReviewChildRows`): Key, Summary, Status, Priority, Story Points, Planned SP, Project, Assignee and
+Component carry values with the same editors, and every other column (Teams in scope, the parent's Team, Delivery Owner,
+Capacity, Project Track, custom and derived columns) is blank. A child's checkbox toggles that Story alone; editing its
+points saves through the Story path and the parent's rollup follows. Totals count parents only, so opening children never
+double counts. Expansion is component state for the session (not persisted) and drops only for a parent that leaves
+the row set. A parent without children, a readiness-only Epic and the No Epic group have no toggle, and
+awaiting-creation placeholders are never shown as children. Child rows carry `data-epic-key` of their parent and
+no `data-planning-row-key`, so the reading anchor and share-focus capture keep working on parent rows only. Creating a
+missing child from the row is not offered yet (the Jira create-link URL is unverified).
 Rows scroll with the page; column headings dock below the shared controls and totals remain visible at the viewport bottom until their natural row enters view.
 Stories expose the parent Epic summary in the Epic column, linked to that Epic in Jira (falling back to the key when its summary is missing). Assignee is a visible
 column, without a Fields menu; its cell and the Delivery Owner cell lead with the shared person mark (`PersonAvatarSlot`, photo or glyph, #336). Delivery Owner (Epic rows only, read-only, "Not set" when empty), Component, Project, Capacity and Project Track are optional and

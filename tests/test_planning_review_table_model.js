@@ -28,10 +28,26 @@ test('review numbers accept at most one decimal place and display without traili
     for (const [stored, shown] of [['12.000', '12'], ['55000.000', '55000'], ['12.500', '12.5'], ['-0.000', '0'], ['0.001', '0.001'], ['999999999.900', '999999999.9'], [null, ''], ['', ''], ['not a number', 'not a number']]) assert.equal(formatReviewDisplay(stored), shown, String(stored));
 });
 
-test('only real Epic and Story rows without points count as zero SP', async () => {
+test('only real Story-kind rows without points count as zero SP; a parent rollup never does', async () => {
     const { hasZeroStoryPoints } = await model();
-    for (const row of [{ rowKind: 'story', storyPoints: 0 }, { rowKind: 'story', storyPoints: null }, { rowKind: 'story', storyPoints: '0.0' }, { rowKind: 'epic', storyPoints: '0' }, { rowKind: 'epic', storyPoints: '0.000' }]) assert.equal(hasZeroStoryPoints(row), true, JSON.stringify(row));
-    for (const row of [{ rowKind: 'story', storyPoints: 0.5 }, { rowKind: 'story', storyPoints: 3 }, { rowKind: 'epic', storyPoints: '2.5' }, { rowKind: 'epic', storyPoints: 'n/a' }, { rowKind: 'requirement', synthetic: true, storyPoints: 0 }, { rowKind: 'group', synthetic: true, storyPoints: '0' }]) assert.equal(hasZeroStoryPoints(row), false, JSON.stringify(row));
+    for (const row of [{ rowKind: 'story', storyPoints: 0 }, { rowKind: 'story', storyPoints: null }, { rowKind: 'story', storyPoints: '0.0' }]) assert.equal(hasZeroStoryPoints(row), true, JSON.stringify(row));
+    for (const row of [{ rowKind: 'story', storyPoints: 0.5 }, { rowKind: 'story', storyPoints: 3 }, { rowKind: 'epic', storyPoints: '2.5' }, { rowKind: 'epic', storyPoints: 'n/a' }, { rowKind: 'epic', storyPoints: '0' }, { rowKind: 'epic', storyPoints: '0.000' }, { rowKind: 'story', synthetic: true, storyPoints: 0 }, { rowKind: 'story', storyPoints: 'n/a' }, { rowKind: 'requirement', synthetic: true, storyPoints: 0 }, { rowKind: 'group', synthetic: true, storyPoints: '0' }]) assert.equal(hasZeroStoryPoints(row), false, JSON.stringify(row));
+});
+
+test('a parent opens into the Stories-view rows of its visible children, tied to it', async () => {
+    const { buildPlanningReviewRows, planningReviewChildRows, PLANNING_REVIEW_CHILD_COLUMNS } = await model();
+    const stories = [story('1', 'DEMO-1', 0.1), story('2', 'DEMO-2', null), story('3', 'DEMO-3', 3)];
+    const epicGroups = [{ key: 'DEMO-10', epic: { id: '10', key: 'DEMO-10', summary: 'Epic', projectTrack: 'Product' }, tasks: stories.slice(0, 2), requirements: [{ id: 'req', team: { name: 'Beta' } }] }];
+    const [parent] = buildPlanningReviewRows({ epicGroups, visibleTasks: stories });
+    const getTeamInfo = task => ({ id: task.fields.teamId, name: task.fields.teamName });
+    const children = planningReviewChildRows(parent, getTeamInfo);
+    assert.deepEqual(children.map(row => [row.rowKind, row.key, row.epicKey, row.epicIssueId, row.childRow, row.synthetic]), [['story', 'DEMO-1', 'DEMO-10', '10', true, false], ['story', 'DEMO-2', 'DEMO-10', '10', true, false]]);
+    assert.deepEqual(children.map(row => row.storyPoints), [0.1, 0]);
+    assert.equal(parent.storyPoints, '0.1');   // the parent's rollup is unchanged by building its children
+    assert.equal(children[0].epic, 'Epic');
+    assert.equal(children[0].projectTrack, 'Product');
+    assert.deepEqual(planningReviewChildRows({ children: [] }, getTeamInfo), []);
+    for (const id of ['teamsInScope', 'team', 'deliveryOwner', 'capacity', 'projectTrack']) assert.equal(PLANNING_REVIEW_CHILD_COLUMNS.includes(id), false, id);
 });
 
 test('hierarchy projection keeps readiness-only Epics, orphan Stories and synthetic requirements', async () => {

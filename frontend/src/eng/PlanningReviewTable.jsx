@@ -26,7 +26,7 @@ import { getIssueStatusClassName } from '../issues/issueViewUtils.js';
 import { reviewLabels, reviewRowIssueKind } from './planningReviewKinds.js';
 import { resolveEntityNames } from './engWorkModel.js';
 import { planningRelatedKeys, PLANNING_DETAILS_CATEGORIES } from './planningRowDetailsModel.js';
-import { buildPlanningReviewRows, buildPlanningReviewColumns, hasZeroStoryPoints, reviewSelectionState, reviewValue, selectedStoryPoints, sortPlanningReviewRows, planningReviewTotals } from './planningReviewTableModel.js';
+import { buildPlanningReviewRows, buildPlanningReviewColumns, planningReviewChildRows, PLANNING_REVIEW_CHILD_COLUMNS, hasZeroStoryPoints, isZeroStoryPoints, reviewSelectionState, reviewValue, selectedStoryPoints, sortPlanningReviewRows, planningReviewTotals } from './planningReviewTableModel.js';
 
 // Column widths a user drags to; the server stores them in the layout and rejects anything outside this range.
 const MIN_COLUMN_WIDTH = 80;
@@ -80,6 +80,7 @@ function missingChildrenSentence(requirements, labels) {
 }
 function planningRowInfoLines(row, labels, dependencyData, dependencyIncomplete) {
     const lines = [];
+    if (row.rowKind === 'epic' && !row.synthetic && row.children?.length && isZeroStoryPoints(row.storyPoints)) lines.push(`Set points on its ${labels.childPlural}: click the number to open them`);
     if (row.rowKind === 'epic' && row.requirements?.length) lines.push(missingChildrenSentence(row.requirements, labels));
     if (hasZeroStoryPoints(row)) lines.push('Missing Story Points');
     const related = [];
@@ -112,6 +113,14 @@ function PlanningRowInfo({ row, labels, dependencyData = {}, dependencyIncomplet
                 </IconButton>
             </span>}
     </EpicHeaderValueReadout>;
+}
+
+// A parent's read-only points rollup is also the toggle that opens its children beneath it: a chevron plus the number, one control.
+function ChildrenToggle({ row, open, onToggle, labels }) {
+    return <button type="button" className="planning-review-expand" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} ${labels.childPlural} of ${row.key}`} onClick={() => onToggle(row.key)}>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={open ? 'M4 6l4 4 4-4' : 'M6 4l4 4-4 4'} /></svg>
+        {row.storyPoints ?? 0}
+    </button>;
 }
 
 function Selection({ row, selectedKeys, onToggleStory, onSelectStories, disabled = false }) {
@@ -203,6 +212,15 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
     // The dashboard passes a fresh Set every render; key the memo on its content instead.
     const selectionSignature = Array.from(selectedStoryKeys).sort().join('|');
     const rows = React.useMemo(() => buildPlanningReviewRows({ epicGroups, visibleTasks, mode, getTeamInfo, names }).map(row => ({ ...row, accepted: selectedStoryPoints(row, selectedStoryKeys), capacity: row.synthetic ? '' : excludedEpicSet.has(String(row.rowKind === 'epic' ? row.key : row.epicKey || '').toUpperCase()) ? 'Excluded' : 'Included' })), [epicGroups, visibleTasks, mode, getTeamInfo, excludedEpicSet, selectionSignature, names]);
+    // Parents whose children are open beneath them (Epics view); session-only, pruned when a parent leaves the row set.
+    const [expanded, setExpanded] = React.useState(() => new Set());
+    const toggleExpanded = key => setExpanded(previous => { const next = new Set(previous); if (!next.delete(key)) next.add(key); return next; });
+    const expandableKeys = mode === 'epic' ? rows.filter(row => row.rowKind === 'epic' && !row.synthetic && row.children.length).map(row => row.key).join('|') : null;
+    React.useEffect(() => {
+        if (expandableKeys === null) return;
+        const live = new Set(expandableKeys.split('|'));
+        setExpanded(previous => { const next = new Set([...previous].filter(key => live.has(key))); return next.size === previous.size ? previous : next; });
+    }, [expandableKeys]);
     const scroller = React.useRef(null);
     const dockedHeader = React.useRef(null), dockedFooter = React.useRef(null);
     const [dock, setDock] = React.useState(null);
@@ -268,11 +286,18 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
     if (!editing) stableOrder.current = sorted.map(row => row.id);
     const ordered = editing && stableOrder.current ? [...rows].sort((a, b) => stableOrder.current.indexOf(a.id) - stableOrder.current.indexOf(b.id)) : sorted;
     const displayed = editing || isRowHeld?.() || confirmedEdit?.keys?.length ? ordered : projectEngTableReadingOrder(ordered, readingPresentation, mode);
+    // An open parent's children follow it in the Stories-view order; the reading anchor and the totals keep working on the parents alone.
+    const childColumns = columns.filter(column => PLANNING_REVIEW_CHILD_COLUMNS.includes(column.id));
+    const tableRows = mode === 'epic' && expanded.size ? displayed.flatMap(row => {
+        if (row.synthetic || row.rowKind !== 'epic' || !row.children?.length || !expanded.has(row.key)) return [row];
+        const children = planningReviewChildRows(row, getTeamInfo).map(child => ({ ...child, accepted: selectedStoryPoints(child, selectedStoryKeys) }));
+        return [row, ...sortPlanningReviewRows(children, sort, childColumns, review.cells, pendingOriginals, derivedContext)];
+    }) : displayed;
     React.useLayoutEffect(() => { setEngReadingTableRows(displayed); }, [displayed]);
     React.useEffect(() => () => { setEngReadingTableRows([]); releaseEngReadingContext(); }, []);
     React.useLayoutEffect(() => { if (confirmedEdit?.keys?.length) releaseEngReadingContext(); }, [confirmedEdit]);
     const tbodyRef = React.useRef(null);
-    usePlanningRowMotion({ tbodyRef, orderSignature: displayed.map(row => `${row.rowKind}:${row.id || row.key}`).join('|'), pendingCount: pendingOriginals?.size || 0, confirmedEdit, ackConfirmed: onConfirmedEditHandled || (() => {}), isHeld: isRowHeld || (() => false) });
+    usePlanningRowMotion({ tbodyRef, orderSignature: tableRows.map(row => `${row.rowKind}:${row.id || row.key}`).join('|'), pendingCount: pendingOriginals?.size || 0, confirmedEdit, ackConfirmed: onConfirmedEditHandled || (() => {}), isHeld: isRowHeld || (() => false) });
     const totals = planningReviewTotals(rows, columns, review.cells, derivedContext);
     const editable = review.capabilities?.canSave && !review.saving && !review.discarding;
     const trackedAction = (action, params = {}) => onReviewAction?.(action, { mode, ...params });
@@ -473,17 +498,18 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
         </div>}
         <div ref={scroller} className="planning-review-scroll" tabIndex={0} aria-label="Planning review spreadsheet">
             <table className={`planning-review-table${keyHidden ? ' planning-review-key-hidden' : ''}${dock?.header ? ' planning-review-header-docked' : ''}${dock?.footer ? ' planning-review-footer-docked' : ''}`}>{header()}
-            <tbody ref={tbodyRef}>{displayed.map(row => <tr key={`${row.rowKind}:${row.id || row.key}`} data-planning-row-key={row.id || row.key} data-row-kind={row.rowKind} data-epic-key={row.synthetic ? undefined : row.rowKind === 'epic' ? row.key : row.epicKey} data-review-row={`${row.rowKind}:${row.id || row.key}`} data-issue-key={row.synthetic ? undefined : row.key} className={row.synthetic ? 'planning-review-synthetic' : hasZeroStoryPoints(row) ? 'planning-review-zero-sp' : ''}>
+            <tbody ref={tbodyRef}>{tableRows.map(row => <tr key={`${row.rowKind}:${row.id || row.key}`} data-planning-row-key={row.childRow ? undefined : row.id || row.key} data-row-kind={row.rowKind} data-epic-key={row.synthetic ? undefined : row.rowKind === 'epic' ? row.key : row.epicKey} data-review-row={`${row.rowKind}:${row.id || row.key}`} data-issue-key={row.synthetic ? undefined : row.key} className={row.synthetic ? 'planning-review-synthetic' : [row.childRow && 'planning-review-child-row', hasZeroStoryPoints(row) && 'planning-review-zero-sp'].filter(Boolean).join(' ')}>
                 {row.readingDeparture ? <td colSpan={columns.length + 1}><IssueCard task={row.issue} jiraUrl={jiraUrl} teamLabel={row.issue.fields?.teamName || ''} readingDeparture entityNames={names} /></td> : <>
                 <td className="planning-review-selection"><Selection row={row} selectedKeys={selectedStoryKeys} onToggleStory={onToggleStory} onSelectStories={onSelectStories} disabled={Boolean(review.discarding || review.unconfirmed || review.loading || review.planReady === false || review.capabilities?.canSave === false || row.rowKind === 'story' && review.unavailableIssueIds?.includes(row.issueId))} /></td>
                 {columns.map(column => <td key={column.id} style={sizeStyle(column)} className={`planning-review-${column.id}${column.custom || column.derived ? ' planning-review-custom' : ''} planning-review-${column.type === 'number' ? 'numeric' : 'text'}${movable(column)}${widthOf(column.id) ? ' planning-review-sized' : ''}`}>
-                    {column.derived ? <PlanningReviewDerivedCell row={row} column={column} review={review} derivedContext={derivedContext} />
+                    {row.childRow && !PLANNING_REVIEW_CHILD_COLUMNS.includes(column.id) ? null
+                        : column.derived ? <PlanningReviewDerivedCell row={row} column={column} review={review} derivedContext={derivedContext} />
                         : column.custom ? <CustomCell row={row} column={column} review={review} editing={editing === row.id} setEditing={setEditing} onHold={onHoldRow} focusNew={newColumnId === column.id && row === displayed.find(item => !item.synthetic && item.issueId)} />
                         : column.id === 'key' ? (row.synthetic ? row.rowKind === 'requirement' ? 'Not created' : '—' : <TrackedExternalLink href={`${jiraUrl.replace(/\/+$/, '')}/browse/${encodeURIComponent(row.key)}`} className="task-key-link" target="_blank" rel="noopener noreferrer" analyticsMeta={buildJiraBrowseLinkAnalytics({ issueKind: kindOf(row.rowKind), sourceSurface: 'planning' })}>{row.key}</TrackedExternalLink>)
                         : column.id === 'summary' ? summaryCell(row)
                         : column.id === 'priority' ? field(row, 'priority', <span>{withoutReadout(renderPriorityIcon?.(row.priority))} {row.priority || '—'}</span>)
                         : column.id === 'accepted' ? row.accepted ?? ''
-                        : column.id === 'storyPoints' ? (row.rowKind === 'requirement' ? '—' : row.rowKind === 'story' ? field(row, 'storyPoints', row.storyPoints ?? 0) : row.storyPoints ?? 0)
+                        : column.id === 'storyPoints' ? (row.rowKind === 'requirement' ? '—' : row.rowKind === 'story' ? field(row, 'storyPoints', row.storyPoints ?? 0) : row.rowKind === 'epic' && !row.synthetic && row.children.length ? <ChildrenToggle row={row} open={expanded.has(row.key)} onToggle={toggleExpanded} labels={labels} /> : row.storyPoints ?? 0)
                         : column.id === 'teamsInScope' ? <TrimmedValue value={reviewValue(row, column, review.cells) || '—'} />
                         : column.id === 'team' ? field(row, 'team', row.team?.name || 'Unknown Team')
                         : column.id === labels.parentColumnId ? (row.epicKey ? <TrackedExternalLink href={`${jiraUrl.replace(/\/+$/, '')}/browse/${encodeURIComponent(row.epicKey)}`} className="task-key-link" target="_blank" rel="noopener noreferrer" analyticsMeta={buildJiraBrowseLinkAnalytics({ issueKind: kindOf('epic'), sourceSurface: 'planning' })}>{row.epic || row.epicKey}</TrackedExternalLink> : row.epic || '—')

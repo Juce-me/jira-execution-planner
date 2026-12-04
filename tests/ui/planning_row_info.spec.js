@@ -72,7 +72,7 @@ test('every real row carries exactly one trigger: the pill for missing children,
     for (const key of ['SYN-1', 'SYN-2', 'SYN-3']) await expect(rowOf(page, key).locator('[data-planning-row-info]')).toHaveCount(1);
 });
 
-test('Epic readouts name the missing Teams, the red reason and the loaded facts', async ({ page }) => {
+test('Epic readouts name the missing Teams, the next action and the loaded facts', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await install(page);
     await trigger(page, 'SYN-300').hover();
@@ -80,14 +80,14 @@ test('Epic readouts name the missing Teams, the red reason and the loaded facts'
     await expect(trigger(page, 'SYN-300')).toHaveAttribute('aria-label', (await readoutLines(page)).join('. '));
     expect(await readoutLines(page)).toEqual([
         '7 Stories missing: Team A, Team B, Team C, Team D, Team E +2 more',
-        'Missing Story Points',
         `Updated: ${await dateOf(page, '2026-03-03T12:00:00Z')}`,
     ]);
     await page.screenshot({ path: path.join(SHOTS, 'missing-children-readout.png') });
     await page.mouse.move(0, 0);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
+    // A parent whose children add up to 0 says where to act; the red reason belongs to the child row.
     await trigger(page, 'SYN-200').hover();
-    expect(await readoutLines(page)).toEqual(['Missing Story Points']);
+    expect(await readoutLines(page)).toEqual(['Set points on its Stories: click the number to open them']);
     await page.mouse.move(0, 0);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
     await expect(page.getByRole('tooltip')).toHaveCount(0);

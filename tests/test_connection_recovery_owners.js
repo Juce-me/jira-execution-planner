@@ -137,3 +137,41 @@ test('a Scenario owner already restored once is not reapplied while Planning rem
         assert.equal(h.values.has('jira_dashboard_connection_recovery_v1'), true);
     } finally { runtime.unmount(); h.close(); }
 });
+
+function mountEpmScenarioRecovery({ selectedView, engMode = 'scenario', epmScenarioUnavailable, droppedSettings = false }) {
+    const h = browserStorage(), notices = [];
+    const pendingRecoveryRef = { current: { ...recovery({ planning: false }), droppedSettings,
+        view: { selectedView, activeGroupId: 'g', selectedSprint: '17', engMode, scrollX: 0, scrollY: 0 } } };
+    const hook = mountBundledHook({ entry: path.resolve('frontend/src/scenario/connectionScenarioRecovery.js'), exportName: 'useConnectionScenarioRecovery', makeProps: () => ({
+        activeGroupId: 'g', selectedSprint: '17', availableSprints: [{ id: '17' }], visibleControlGroups: [{ id: 'g' }],
+        groupsLoading: false, sprintsLoading: false, pendingRecoveryRef, pendingShellRef: { current: null },
+        runScenario: async () => { throw new Error('Scenario must not run'); }, releaseOwnership: status => h.released.push(status),
+        scenarioScopeKey: '', scenarioStartedRef: { current: false }, setNotice: notice => notices.push(notice), setStatus() {},
+        showScenario: false, epmScenarioUnavailable, stagedRevision: 1,
+    }) });
+    return { h, hook, notices, pendingRecoveryRef };
+}
+
+test('a dirty EPM Scenario capsule whose surface cannot open raises the blocked_scope notice instead of waiting silently', () => {
+    const { h, hook, notices, pendingRecoveryRef } = mountEpmScenarioRecovery({ selectedView: 'epm', epmScenarioUnavailable: true, droppedSettings: true });
+    try {
+        hook.render();
+        assert.deepEqual(h.released, ['blocked_scope']);
+        assert.equal(notices.length, 1);
+        assert.equal(notices[0].kind, 'blocked_scope');
+        assert.match(notices[0].message, /^Unsaved configuration changes were discarded\. /);
+        assert.ok(pendingRecoveryRef.current, 'the recovery copy is kept for Recover or Discard');
+        assert.equal(h.values.has('jira_dashboard_connection_recovery_v1'), true);
+    } finally { hook.unmount(); h.close(); }
+});
+
+test('an EPM Scenario capsule waits while the surface may still open, and an ENG capsule keeps today\'s wait', () => {
+    for (const options of [{ selectedView: 'epm', epmScenarioUnavailable: false }, { selectedView: 'eng', epmScenarioUnavailable: true }]) {
+        const { h, hook, notices } = mountEpmScenarioRecovery(options);
+        try {
+            hook.render();
+            assert.deepEqual(h.released, []);
+            assert.deepEqual(notices, []);
+        } finally { hook.unmount(); h.close(); }
+    }
+});

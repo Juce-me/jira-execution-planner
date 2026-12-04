@@ -1727,6 +1727,9 @@ test('dashboard pageviews name each visible ENG mode and subview once', async ()
         render({ showScenario: false, showStats: true });
         for (const statsView of ['teams', 'priority', 'burnout', 'excludedCapacity', 'monoCrossShare', 'projectTrack']) render({ statsView });
         render({ selectedView: 'epm' });
+        render({ selectedView: 'epm', scenarioSurfaceActive: true });
+        render({ selectedView: 'epm', scenarioSurfaceActive: false, showScenario: true });
+        render({ showScenario: false });
         render({ statsView: 'teams' });
         render({ selectedView: 'eng' });
         render({ showStats: false });
@@ -1736,9 +1739,11 @@ test('dashboard pageviews name each visible ENG mode and subview once', async ()
             'eng/statistics/lead_times', 'eng/statistics/teams', 'eng/statistics/priority',
             'eng/statistics/burndown', 'eng/statistics/excluded_capacity',
             'eng/statistics/mono_cross_share', 'eng/statistics/project_track',
-            'epm', 'eng/statistics/teams', 'eng/catch_up',
+            'epm', 'epm/scenario', 'epm', 'eng/statistics/teams', 'eng/catch_up',
         ]);
         assert.equal(views()[11].eng_mode, undefined, 'EPM does not carry hidden ENG state');
+        assert.equal(views()[12].eng_mode, undefined, 'EPM Scenario carries no ENG mode');
+        assert.equal(views()[13].page_name, 'epm', 'a stale ENG showScenario does not rename EPM Projects');
         for (const entry of views()) {
             assert.equal(entry.trigger, 'pageview');
             assert.equal(entry.event_type, 'pageview');
@@ -1756,7 +1761,7 @@ test('dashboard pageviews name each visible ENG mode and subview once', async ()
 
 test('hierarchical page names allow only the fixed product taxonomy', async () => {
     const { sanitizeAnalyticsParams } = await loadEvents();
-    for (const pageName of ['eng/catch_up', 'eng/planning/table', 'eng/statistics/lead_times', 'epm', 'dashboard']) {
+    for (const pageName of ['eng/catch_up', 'eng/planning/table', 'eng/statistics/lead_times', 'eng/scenario', 'epm', 'epm/scenario', 'dashboard']) {
         assert.deepEqual(sanitizeAnalyticsParams({ page_name: pageName }, 'page_view'), { page_name: pageName });
     }
     for (const pageName of ['eng/statistics/secret', 'eng/planning/list', 'eng/planning/table/TEST-123', 'eng/catch_up?find=secret', 'https://example.invalid/eng', '/Users/local/path', 'eng/board/free text']) {

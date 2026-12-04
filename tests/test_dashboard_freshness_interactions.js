@@ -296,9 +296,11 @@ for (const [flag, value] of Object.entries({
 });
 
 for (const [surfaceFlags, busy] of [
-    [{ selectedView: 'epm', showPlanning: true, showStats: true, showScenario: true, scenarioLoading: true,
+    [{ selectedView: 'epm', showPlanning: true, showStats: true, scenarioLoading: true,
         statsLoading: true, capacityLoading: true, planningReview: { getState: () => ({ loading: true }) }, alertCohortRef: { current: {} } }, false],
     [{ selectedView: 'eng', epmLoading: true }, false],
+    [{ selectedView: 'epm', showScenario: true, scenarioLoading: true, epmLoading: false }, true],
+    [{ selectedView: 'epm', showScenario: true, scenarioLoading: false, epmLoading: true, loading: true }, false],
     [{ selectedView: 'eng', showPlanning: true, planningReview: { getState: () => ({ loading: true }) } }, true],
     [{ selectedView: 'eng', showPlanning: true, capacityLoading: true }, true],
     [{ selectedView: 'eng', showStats: true, statsLoading: true }, true],
@@ -402,4 +404,28 @@ test('a saved Department Allocation edit retires the old classified load even wh
     assert.equal(h.calls[0].shouldApplyResult(), true);
     cleanup();
     assert.equal(h.calls[0].shouldApplyResult(), false);
+});
+
+test('EPM Scenario issues no ENG, capacity, alert or EPM freshness request on focus or return, and a dirty draft still blocks', async () => {
+    const { createDashboardFreshnessOwners, readFreshnessEnvironment } = await import('../frontend/src/dashboardFreshnessAdapters.js');
+    const { createDashboardFreshnessController } = await import('../frontend/src/dashboardFreshnessController.js');
+    const input = freshnessInput({ showScenario: true, scenarioDraftMeta: {}, scenarioDragStateRef: { current: null }, sourceScope: '' });
+    const calls = [];
+    for (const name of ['refreshEpmView', 'refreshCapacity', 'loadSprints', 'refreshDueSprintCatalog']) input[name] = async () => { calls.push(name); return []; };
+    input.epicRefresh = { readState: () => { calls.push('epicRefresh'); return {}; }, applyScopeSnapshot: () => { calls.push('epicRefresh'); return {}; } };
+    const freshness = { automaticRefreshRef: {}, ownersRef: { current: null }, acceptChecks() {} };
+    const owners = freshness.ownersRef.current = createDashboardFreshnessOwners(freshness, input);
+    assert.equal(owners.resolveFreshnessSurface(), 'epm_scenario');
+    assert.deepEqual(owners.readAdapter('epm_scenario').sources(), []);
+    const controller = createDashboardFreshnessController({
+        readEnvironment: () => ({ ...readFreshnessEnvironment(input), focused: true, authReady: true, sessionEpoch: 0 }),
+        readAdapter: surface => owners.readAdapter(surface),
+    });
+    await controller.request({ reason: 'bfcache' });
+    await controller.request({ reason: 'focus', absenceStartedAtMs: Date.now() - 3_600_000 });
+    await controller.update();
+    assert.deepEqual(calls, []);
+    assert.equal(controller.getState().pending, false);
+    input.scenarioHasUnsavedChanges = true;
+    assert.equal(readFreshnessEnvironment(input).blocked, true, 'a dirty draft holds automatic refresh on epm_scenario');
 });

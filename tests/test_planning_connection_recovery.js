@@ -678,3 +678,27 @@ test('preservation failure exposes an explicit Reload and discard action', () =>
     action.props.onClick();
     assert.equal(discards, 1);
 });
+
+test('the EPM access hold notice has fixed copy, always offers Discard and offers Save only when a handler is given', () => {
+    const { default: renderNotice, EPM_ACCESS_HOLD_KIND, EPM_ACCESS_HOLD_MESSAGE } = (() => {
+        const esbuild = require('esbuild');
+        const code = esbuild.buildSync({ entryPoints: [path.resolve('frontend/src/components/ConnectionRecoveryNotice.jsx')], bundle: true, write: false, format: 'cjs', platform: 'node', external: ['react'] }).outputFiles[0].text;
+        const module = { exports: {} };
+        new Function('module', 'exports', 'require', code)(module, module.exports, () => ({ createElement: (type, props, ...children) => ({ type, props: { ...props, children } }) }));
+        return module.exports;
+    })();
+    assert.equal(EPM_ACCESS_HOLD_MESSAGE, 'EPM access was lost. Your unsaved Scenario changes are still here. Save or discard them to continue.');
+    const nodes = node => !node || typeof node !== 'object' ? [] : [node, ...(node.props?.children || []).flat(Infinity).flatMap(nodes)];
+    const buttons = tree => nodes(tree).filter(node => node.type === 'button');
+    const label = button => button.props.children.join('');
+    const notice = { kind: EPM_ACCESS_HOLD_KIND, message: EPM_ACCESS_HOLD_MESSAGE };
+    const calls = [];
+    const withSave = renderNotice({ notice, onSaveDraft: () => calls.push('save'), onDiscardDraft: () => calls.push('discard') });
+    assert.deepEqual(buttons(withSave).map(label), ['Save draft', 'Discard changes']);
+    assert.ok(nodes(withSave).some(node => node.type === 'p' && node.props.children.join('') === EPM_ACCESS_HOLD_MESSAGE));
+    buttons(withSave).forEach(button => button.props.onClick());
+    assert.deepEqual(calls, ['save', 'discard']);
+    const withoutSave = renderNotice({ notice, onDiscardDraft: () => calls.push('discard') });
+    assert.deepEqual(buttons(withoutSave).map(label), ['Discard changes']);
+    assert.deepEqual(buttons(renderNotice({ notice: { kind: 'blocked_scope', message: 'x' }, onSaveDraft() {}, onDiscardDraft() {} })).map(label), ['Recover', 'Discard recovery copy'], 'existing kinds are unchanged');
+});

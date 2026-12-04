@@ -76,12 +76,22 @@ test('compact EPM sticky controls keep project picker but omit settings and stat
     );
     assert.ok(epmControlsSource.includes('{renderEpmProjectCollapseAllButton?.(surface)}'), 'Expected EpmControls to keep the collapse-all action on each surface');
     assert.ok(!compactEpmControls.includes('Open EPM settings'), 'Expected compact EPM sticky controls to omit the settings gear');
+    assert.ok(compactEpmControls.includes('renderEpmSurfaceControl()'), 'Expected compact EPM sticky controls to carry the Projects/Scenario switch');
+});
+
+test('EPM Scenario headers show Sprint, Group, Team and the switch, and none of the Projects-only controls', () => {
+    const mainScenarioHeader = getSnippetBetween(dashboardSource, 'scenarioSurfaceActive ? (\n                                        <>\n                                            {renderSprintControl(\'main\')}', '</>\n                                    ) : (');
+    assert.ok(mainScenarioHeader.includes("renderGroupControl('main')") && mainScenarioHeader.includes("renderTeamControl('main')") && mainScenarioHeader.includes('renderEpmSurfaceControl()'), 'Expected the main Scenario header to render Sprint, Group, Team and the switch');
+    assert.ok(!mainScenarioHeader.includes('renderEpmControls'), 'Expected the main Scenario header to omit the Project picker, Sort, Sub-goals, collapse-all and state tabs');
+    const compactScenarioHeader = getSnippetBetween(dashboardSource, ') : scenarioSurfaceActive ? (', ') : (\n                                        <>\n                                            {shouldUseEpmSprint(epmTab) && renderSprintControl(\'compact\')}');
+    assert.ok(compactScenarioHeader.includes("renderTeamControl('compact')") && compactScenarioHeader.includes('renderEpmSurfaceControl()'), 'Expected the compact Scenario header to render Sprint, Team and the switch');
+    assert.ok(!compactScenarioHeader.includes('renderGroupControl') && !compactScenarioHeader.includes('renderEpmControls'), 'Expected the compact Scenario header to omit Group and the Projects-only controls');
 });
 
 test('dashboard source wires EPM rollup loading and metadata-only rendering', () => {
     assert.ok(fs.existsSync(epmViewDataPath), 'Expected useEpmViewData.js to own EPM view data state');
     assert.ok(epmViewDataSource.includes("if (selectedView !== 'epm') return;"), 'Expected EPM-only project loading effect in useEpmViewData.js');
-    assert.ok(epmViewDataSource.includes('const payload = await fetchEpmProjects(backendUrl, { tab, subGoalKeys: runtimeEpmSubGoalKeys });'), 'Expected EPM hook to load EPM projects through tab and sub-goal scoped wrapper');
+    assert.ok(epmViewDataSource.includes('const payload = await fetchEpmProjects(backendUrl, { tab, subGoalKeys: runtimeEpmSubGoalKeys, signal: readController.signal, suppressAbortResult: true });'), 'Expected EPM hook to load EPM projects through tab and sub-goal scoped wrapper');
     assert.ok(epmApiSource.includes('const query = params.toString();'), 'Expected EPM projects wrapper to build tab query string');
     assert.ok(epmApiSource.includes('const url = query ? `${backendUrl}/api/epm/projects?${query}` : `${backendUrl}/api/epm/projects`;'), 'Expected EPM projects wrapper to preserve scoped and unscoped project URLs');
     assert.ok(epmApiSource.includes("getEpmJson(url, 'EPM projects', {"), 'Expected EPM projects fetch to use the tab-scoped wrapper URL');

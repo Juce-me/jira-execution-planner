@@ -3,7 +3,7 @@ import { fetchDependencies as requestDependencies } from './api/engApi.js';
 import { AuthenticationRequiredError, isAuthenticationRequiredError } from './api/authRequired.js';
 
 export function resolveFreshnessSurface(input) {
-    if (input.selectedView === 'epm') return 'epm';
+    if (input.selectedView === 'epm') return input.showScenario ? 'epm_scenario' : 'epm';
     if (input.showScenario) return 'scenario';
     if (input.showStats) return 'stats';
     if (input.showBoard) return input.strictBoardActive ? 'strict_board' : 'board';
@@ -27,6 +27,7 @@ export function readFreshnessScopeGuards(input) {
 export function readFreshnessEnvironment(input) {
     const surface = resolveFreshnessSurface(input);
     const surfaceLoading = surface === 'epm' ? input.epmLoading
+        : surface === 'epm_scenario' ? input.scenarioLoading
         : input.loading || input.productTasksLoading || input.techTasksLoading || input.alertCohortRef.current
             || (surface === 'scenario' && input.scenarioLoading)
             || (surface === 'planning' && (input.planningReview?.getState().loading || input.capacityLoading))
@@ -251,6 +252,12 @@ export function createEpmFreshnessAdapter(readCurrent) {
         } };
 }
 
+// EPM Scenario owns no automatic checks: it has no sources, so focus and return never issue a request; a dirty draft still blocks via readFreshnessScopeGuards.
+// It does not join the refreshDueSprintCatalog follow-up loop below, which only runs after a source check succeeded.
+export function createEpmScenarioFreshnessAdapter() {
+    return { sources: () => [], captureAnchor: () => null, refreshAnchor: async () => [], followUp: async () => [], refreshScope: async () => [] };
+}
+
 export function createDashboardFreshnessOwners(freshness, inputs) {
     const readCurrent = () => freshness.ownersRef.current.inputs;
     freshness.automaticRefreshRef.createExplicitRecorder = source => {
@@ -269,7 +276,7 @@ export function createDashboardFreshnessOwners(freshness, inputs) {
     const adapter = createCatchUpFreshnessAdapter(readCurrent);
     const planning = createPlanningFreshnessAdapter(readCurrent, freshness.automaticRefreshRef), scenario = createScenarioFreshnessAdapter(readCurrent);
     const board = createCatchUpFreshnessAdapter(readCurrent, { board: true });
-    const stats = createStatsFreshnessAdapter(readCurrent, board), epm = createEpmFreshnessAdapter(readCurrent);
+    const stats = createStatsFreshnessAdapter(readCurrent, board), epm = createEpmFreshnessAdapter(readCurrent), epmScenario = createEpmScenarioFreshnessAdapter();
     const strict = { sources: () => ['eng_board'], captureAnchor: () => null, refreshAnchor: async () => [], followUp: async () => [],
         async refreshScope(job) {
             const started = Date.now();
@@ -289,7 +296,7 @@ export function createDashboardFreshnessOwners(freshness, inputs) {
         };
     }
     return { inputs, readEnvironment: () => readFreshnessEnvironment(readCurrent()), resolveFreshnessSurface: () => resolveFreshnessSurface(readCurrent()),
-        readAdapter: surface => ({ catch_up: adapter, planning, scenario, board, strict_board: strict, stats, epm })[surface] || null,
+        readAdapter: surface => ({ catch_up: adapter, planning, scenario, board, strict_board: strict, stats, epm, epm_scenario: epmScenario })[surface] || null,
         recordManualEpicRefresh(result) {
             const contextKey = readFreshnessEnvironment(readCurrent()).contextKey;
             void result.then(outcome => {

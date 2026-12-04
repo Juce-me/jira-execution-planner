@@ -697,3 +697,27 @@ test('Planning follow-up starts the assignee capacity re-read before the review 
     await adapter.refreshScope(next, null); await adapter.followUp(next);
     assert.deepEqual(order, ['review', 'capacity'], 'a busy strip is not read');
 });
+
+test('resolveFreshnessSurface: EPM Scenario has its own surface id and a stale ENG flag never selects the ENG Scenario adapter in EPM', async () => {
+    const { resolveFreshnessSurface } = await import('../frontend/src/dashboardFreshnessAdapters.js');
+    assert.equal(resolveFreshnessSurface({ selectedView: 'epm', showScenario: true }), 'epm_scenario');
+    assert.equal(resolveFreshnessSurface({ selectedView: 'epm', showScenario: false }), 'epm');
+    assert.equal(resolveFreshnessSurface({ selectedView: 'epm', showScenario: false, showStats: true, showPlanning: true, showBoard: true }), 'epm');
+    assert.equal(resolveFreshnessSurface({ selectedView: 'eng', showScenario: true }), 'scenario');
+    assert.equal(resolveFreshnessSurface({ selectedView: 'eng', showScenario: true, showStats: true }), 'scenario');
+    assert.equal(resolveFreshnessSurface({ selectedView: 'eng', showStats: true }), 'stats');
+    assert.equal(resolveFreshnessSurface({ selectedView: 'eng', showBoard: true, strictBoardActive: true }), 'strict_board');
+    assert.equal(resolveFreshnessSurface({ selectedView: 'eng', showPlanning: true }), 'planning');
+    assert.equal(resolveFreshnessSurface({ selectedView: 'eng' }), 'catch_up');
+});
+test('EPM Scenario adapter has no sources, no ENG refresh, no anchor and no follow-up; the ENG Scenario key keeps its ENG sources', async () => {
+    const { createEpmScenarioFreshnessAdapter, createDashboardFreshnessOwners } = await import('../frontend/src/dashboardFreshnessAdapters.js');
+    const adapter = createEpmScenarioFreshnessAdapter();
+    assert.deepEqual(adapter.sources(), []); assert.equal(adapter.captureAnchor(), null);
+    assert.deepEqual(await adapter.refreshAnchor({}), []); assert.deepEqual(await adapter.followUp({}), []); assert.deepEqual(await adapter.refreshScope({}, null), []);
+    const owners = createDashboardFreshnessOwners({ automaticRefreshRef: {}, acceptChecks() {} }, {});
+    assert.deepEqual(owners.readAdapter('epm_scenario').sources(), []);
+    assert.deepEqual(owners.readAdapter('scenario').sources(), ['eng_product', 'eng_tech']);
+    assert.notEqual(owners.readAdapter('epm_scenario'), owners.readAdapter('scenario'));
+    assert.notEqual(owners.readAdapter('epm_scenario'), owners.readAdapter('epm'));
+});

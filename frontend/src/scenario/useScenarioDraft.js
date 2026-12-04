@@ -8,6 +8,7 @@ import { fetchCsrfToken } from '../api/authApi.js';
 import { analyticsToken, bucketCount } from '../analytics/dashboardAnalytics.js';
 import { isCombinedWorkModel } from '../eng/engWorkModel.js';
 import { buildScenarioDraftScopeKey } from './scenarioUtils.js';
+import { resolveScenarioTeamIds, SCENARIO_TEAMS_REQUIRED_MESSAGE } from './scenarioTeamScope.mjs';
 import { useEffect } from 'react';
 
 export function useScenarioDraft({
@@ -25,6 +26,7 @@ export function useScenarioDraft({
     groupsLoading,
     activeGroupId,
     showScenario,
+    epmScenarioUnavailable,
     pendingShellAuthResumeRef,
     selectedSprintInfo,
     trackScenarioAction,
@@ -34,6 +36,7 @@ export function useScenarioDraft({
     registerSprintFetch,
     cleanupSprintFetch,
     activeGroup,
+    activeGroupTeamIds,
     teamOptions,
     selectedTeamSet,
     isAllTeamsSelected,
@@ -63,6 +66,7 @@ export function useScenarioDraft({
         scenarioUndoStackRef,
         setScenarioUndoVersion,
     } = scenarioState;
+    const scenarioRunControllerRef = React.useRef(null);
     const fetchScenarioCsrfToken = () =>
         fetchCsrfToken(BACKEND_URL).then(({ csrfToken }) => csrfToken || '');
 
@@ -210,6 +214,11 @@ export function useScenarioDraft({
             if (!recovery) trackScenarioAction('compute_result', { result: 'failure', blocking_reason: 'completed_sprint' });
             return;
         }
+        if (!scenarioTeamIds.length) {
+            setScenarioError(SCENARIO_TEAMS_REQUIRED_MESSAGE);
+            if (!recovery) trackScenarioAction('compute_result', { result: 'failure', blocking_reason: 'missing_teams' });
+            return;
+        }
         if (!recovery && scenarioHasUnsavedChanges) {
             setScenarioDraftMeta(prev => ({
                 ...prev,
@@ -223,10 +232,14 @@ export function useScenarioDraft({
         setScenarioLoading(true);
         setScenarioError('');
         const controller = registerSprintFetch();
+        const startedScope = scenarioScopeSignature;
+        const isScopeCurrent = () => scenarioScopeSignatureRef.current === startedScope;
+        scenarioRunControllerRef.current = controller;
         try {
             const data = await requestScenarioRun(BACKEND_URL, buildScenarioPayload(), {
                 signal: controller.signal
             });
+            if (!isScopeCurrent()) return;
             const scopePayload = buildScenarioDraftScope();
             setScenarioOverrides({});
             setScenarioDraftEvents([]);
@@ -262,6 +275,7 @@ export function useScenarioDraft({
             if (scenarioScopeKey) {
                 try {
                     const draftData = await fetchScenarioDraft(scenarioScopeKey, controller.signal);
+                    if (!isScopeCurrent()) return;
                     const activeDraft = draftData.activeDraft || null;
                     const versions = Array.isArray(draftData.versions) ? draftData.versions : [];
                     if (recovery?.scenario) {
@@ -318,7 +332,7 @@ export function useScenarioDraft({
                     }
                 } catch (err) {
                     if (err.name === 'AbortError') throw err;
-                    if (isAuthenticationRequiredError(err)) return;
+                    if (isAuthenticationRequiredError(err) || !isScopeCurrent()) return;
                     setScenarioOverrides({});
                     setScenarioDraftMeta(prev => ({
                         ...prev,
@@ -343,24 +357,41 @@ export function useScenarioDraft({
             if (err.name === 'AbortError') {
                 return;
             }
-            if (isAuthenticationRequiredError(err)) return;
+            if (isAuthenticationRequiredError(err) || !isScopeCurrent()) return;
             setScenarioError(err.message || 'Failed to run scenario.');
             if (!recovery) trackScenarioAction('compute_result', { result: 'failure' });
         } finally {
             cleanupSprintFetch(controller);
-            setScenarioLoading(false);
+            if (scenarioRunControllerRef.current === controller) scenarioRunControllerRef.current = null;
+            // A scope change already cleared the loading flag; a newer run owns it afterwards.
+            if (isScopeCurrent()) setScenarioLoading(false);
         }
     };
 
     const scenarioTeamIds = React.useMemo(() => {
+        // A Department with configured Teams only ever posts its own ids; the task-derived list stays for the legacy ENG Scenario of a Department without any.
+        if (activeGroupTeamIds?.length) return resolveScenarioTeamIds({ isAllTeamsSelected, selectedTeamSet, activeGroupTeamIds });
         if (isAllTeamsSelected) {
             return teamOptions.filter(team => team.id !== 'all').map(team => team.id);
         }
         return Array.from(selectedTeamSet);
-    }, [isAllTeamsSelected, selectedTeamSet, teamOptions]);
+    }, [isAllTeamsSelected, selectedTeamSet, teamOptions, activeGroupTeamIds]);
     const scenarioScopeKey = React.useMemo(() => buildScenarioDraftScopeKey({
         sprintId: selectedSprint, groupId: activeGroupId, workModel, configurationId: workConfigurationId,
     }), [selectedSprint, activeGroupId, workModel, workConfigurationId]);
+    // Request-generation guard: any change of Department, Sprint, work configuration or effective Team ids (the draft key omits Teams)
+    // invalidates in-flight Scenario work. The ref follows the render, so a result arriving before the effect below still sees it.
+    const scenarioScopeSignatureRef = React.useRef('');
+    const scenarioScopeSignature = JSON.stringify([activeGroupId || '', selectedSprint || '', workModel || '', workConfigurationId || '', activeGroupTeamIds?.length ? scenarioTeamIds : null]);
+    scenarioScopeSignatureRef.current = scenarioScopeSignature;
+    const abortedScopeSignatureRef = React.useRef(scenarioScopeSignature);
+    useEffect(() => {
+        if (abortedScopeSignatureRef.current === scenarioScopeSignature) return;
+        abortedScopeSignatureRef.current = scenarioScopeSignature;
+        scenarioRunControllerRef.current?.abort();
+        scenarioRunControllerRef.current = null;
+        setScenarioLoading(false);
+    }, [scenarioScopeSignature]);
     const scenarioOverridesSignature = React.useMemo(
         () => scenarioDraftOverridesSignature(scenarioOverrides),
         [scenarioOverrides]
@@ -385,7 +416,7 @@ export function useScenarioDraft({
         releaseOwnership: releaseConnectionRecoveryOwnership,
         scenarioStartedRef: connectionRecoveryScenarioStartedRef,
         selectedSprint, setNotice: setConnectionRecoveryNotice,
-        setStatus: setConnectionRecoveryStatus, showScenario, sprintsLoading,
+        setStatus: setConnectionRecoveryStatus, showScenario, epmScenarioUnavailable, sprintsLoading,
         stagedRevision: connectionRecoveryStagedRevision, visibleControlGroups,
     });
     const scenarioHasStoredDraftScope = Boolean(

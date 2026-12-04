@@ -306,7 +306,7 @@ test('dashboard source includes the EPM settings tab and lazy-load flow', () => 
     assert.ok(epmSettingsHookSource.includes('const loadEpmConfig = () => fetchEpmConfig(BACKEND_URL);'), 'Expected EPM config loader wrapper');
     assert.ok(epmSettingsHookSource.includes('const loadEpmScopeMeta = () => fetchEpmScope(BACKEND_URL);'), 'Expected EPM scope metadata loader wrapper');
     assert.ok(epmSettingsHookSource.includes('const loadEpmGoals = (rootGoalKey = \'\') => fetchEpmGoals(BACKEND_URL, rootGoalKey);'), 'Expected EPM goals loader wrapper');
-    assert.ok(epmViewDataSource.includes('const payload = await fetchEpmProjects(backendUrl, { tab, subGoalKeys: runtimeEpmSubGoalKeys });'), 'Expected tab-scoped EPM projects loader');
+    assert.ok(epmViewDataSource.includes('const payload = await fetchEpmProjects(backendUrl, { tab, subGoalKeys: runtimeEpmSubGoalKeys, signal: readController.signal, suppressAbortResult: true });'), 'Expected tab-scoped EPM projects loader');
     assert.ok(epmSettingsHookSource.includes('const saveEpmConfig = async () => {'), 'Expected EPM config saver');
     assert.ok(epmSettingsHookSource.includes('const normalizeEpmConfigDraft = (config) => {'), 'Expected EPM config normalizer');
     assert.ok(epmSettingsHookSource.includes('const hasSavedEpmScopeConfig = (config) => {'), 'Expected saved-scope helper');
@@ -429,7 +429,8 @@ test('dashboard calls the EPM settings layers at their original effect positions
     const analyticsPosition = positionOf('} = useDashboardAnalytics(React,');
     const hookPosition = positionOf('} = useEpmSettings({');
     const firstEpmStateReaderPosition = positionOf('} = useFirstRunConfiguration({');
-    const navigationEffectEnd = positionOf('}, [epmHomeReadReady, showEpmNavigation, selectedView]);');
+    // The Home-loss eviction effect moved after useScenarioPlanner (D1a); the surface switch now ends the EPM navigation block.
+    const navigationEffectEnd = positionOf('}, [epmSurface, trackSelectContent]);');
     const labelMenuEffectsPosition = positionOf('useEpmLabelMenuEffects({');
     const modalOpenEffectEnd = positionOf('setTeamNameInputs(loadTeamsFromCurrentView());\n            }, [showGroupManage]);');
     const loadEffectPosition = positionOf('useEpmSettingsLoadEffect({');

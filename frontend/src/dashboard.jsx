@@ -33,7 +33,7 @@ import { isEngOnboardingModuleSurface } from './onboarding/onboardingModules.js'
 import { deriveOnboardingEngReadiness, isOnboardingAvailable } from './onboarding/onboardingSteps.js';
 import { useOnboardingController } from './onboarding/useOnboardingTour.js';
 import AuthRequiredGate from './components/AuthRequiredGate.jsx';
-import ConnectionRecoveryNotice from './components/ConnectionRecoveryNotice.jsx';
+import ConnectionRecoveryNotice, { EPM_ACCESS_HOLD_KIND, EPM_ACCESS_HOLD_MESSAGE } from './components/ConnectionRecoveryNotice.jsx';
 import { AUTH_REQUIRED_EVENT, AUTHENTICATION_REQUIRED_CODE, isAuthenticationRequiredError, readPendingAuthenticationRequired } from './api/authRequired.js';
 import { completeAuthRecovery, getAuthRecoveryStores, registerAuthResumeCapture } from './api/authRecoveryCoordinator.js';
 import { getAuthResumeStorage, readAuthResumeState, writeAuthResumeState } from './api/authResumeState.js';
@@ -149,6 +149,10 @@ import { ADMIN_SETTINGS_TAB_IDS, DEPARTMENT_SETTINGS_TAB_IDS, effectiveAdminTab 
 
 import { fetchIssuesLookup as requestIssuesLookup } from './api/issuesApi.js';
 import { EpmControls } from './epm/EpmControls.jsx';
+import { EpmSurfaceControl } from './epm/EpmSurfaceControl.jsx';
+import { getScenarioSurfaceAvailability, isEpmScenarioUnavailable } from './epm/epmSurfaceAvailability.mjs';
+import { reconcileScenarioTeamSelection } from './scenario/scenarioTeamScope.mjs';
+import { decideEpmAccessEviction } from './epm/epmAccessEviction.mjs';
 import EpmProjectCollapseAllButton from './epm/EpmProjectCollapseAllButton.jsx';
 import { EpmView } from './epm/EpmView.jsx';
 import EpmSettingsTab from './epm/EpmSettingsTab.jsx';
@@ -890,6 +894,10 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             const [teamsEffortExpanded, setTeamsEffortExpanded] = useState(savedPrefsRef.current.planningTeamsEffortExpanded === true);
             const [showStats, setShowStats] = useState(savedPrefsRef.current.showStats ?? false);
             const [showScenario, setShowScenario] = useState(savedPrefsRef.current.showScenario ?? false);
+            // EPM Projects/Scenario surface: never persisted, so a reload opens Projects. The ternary (not an OR) keeps a stale ENG showScenario from making EPM Projects Scenario-active.
+            const [epmSurface, setEpmSurface] = useState('projects');
+            const scenarioSurfaceActive = selectedView === 'epm' && epmSurface === 'scenario';
+            const scenarioActive = selectedView === 'epm' ? scenarioSurfaceActive : showScenario;
             const [showBoard, setShowBoard] = useState(savedPrefsRef.current.showBoard ?? false);
             const [boardAllWorkAvailable, setBoardAllWorkAvailable] = useState(null);
             const [boardBootstrapStatus, setBoardBootstrapStatus] = useState('loading');
@@ -1080,7 +1088,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 currentDashboardView, trackAppError, trackApiResult, trackEpmAction, trackFilterChanged,
                 trackIssueStatusAction, trackIssuePriorityAction, trackIssueProjectTrackAction, trackIssueFieldEditAction, trackEpicRefreshAction, trackPlanningCapacityAction, trackPlanningSelection, trackScenarioAction, trackSearch, trackSelectContent,
                 trackSettingsAction, trackSortChanged, trackStatsAction, trackProductEvent, trackShareViewAction, analyticsReady,
-            } = useDashboardAnalytics(React, { authMode, selectedView, showPlanning, showStats, showScenario, showBoard, statsView, serverConnectionError });
+            } = useDashboardAnalytics(React, { authMode, selectedView, showPlanning, showStats, showScenario, scenarioSurfaceActive, showBoard, statsView, serverConnectionError });
             const epmViewPreference = useEpmViewPreference({ BACKEND_URL, savedViewEnabled: epmCapabilities?.viewEnabled, trackSettingsAction });
             const epmViewPreferenceDirty = epmViewPreference.isDirty;
             const {
@@ -1450,19 +1458,19 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 workConfigDraft: workConfig.bundle,
                 workspaceConfigConflict,
             });
+            // Every exit from EPM (view switch, auth resume, share link, onboarding, eviction) lands on Projects.
             useEffect(() => {
-                if (!epmHomeReadReady) return;
-                if (showEpmNavigation) {
-                    if (!restoredInitialEpmViewRef.current && savedInitialViewRef.current === 'epm') {
-                        restoredInitialEpmViewRef.current = true;
-                        setSelectedView('epm');
-                    }
-                    return;
-                }
-                if (selectedView === 'epm') {
-                    setSelectedView('eng');
-                }
-            }, [epmHomeReadReady, showEpmNavigation, selectedView]);
+                if (selectedView !== 'epm') setEpmSurface('projects');
+            }, [selectedView]);
+            const epmAccessHoldRef = React.useRef(false);
+            const switchEpmSurface = React.useCallback((next) => {
+                if (next === epmSurface) return;
+                if (epmAccessHoldRef.current && epmSurface === 'scenario') return;
+                setEpmSurface(next);
+                setSearchInput('');
+                setSearchQuery('');
+                trackSelectContent('epm_surface', next, { from_mode: analyticsToken(epmSurface), dashboard_view: 'epm' });
+            }, [epmSurface, trackSelectContent]);
             useEpmLabelMenuEffects({
                 epmLabelMenuAnchor,
                 epmLabelMenuInputRef,
@@ -1923,7 +1931,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     searchInput,
                     showPlanning,
                     showStats,
-                    showScenario,
+                    scenarioActive,
                     showDependencies: true,
                     engStatusFilter,
                     loading,
@@ -1959,7 +1967,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 searchInput,
                 showPlanning,
                 showStats,
-                showScenario,
+                scenarioActive,
                 showDependencies,
                 engStatusFilter,
                 loading,
@@ -2037,6 +2045,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 initialEpmTab: savedPrefsRef.current.epmTab ?? 'active',
                 initialEpmSelectedProjectId: savedPrefsRef.current.epmSelectedProjectId ?? '',
                 selectedView: showEpmNavigation ? selectedView : 'eng',
+                enabled: !scenarioSurfaceActive,
                 epmConfigLoaded,
                 hasSavedEpmScope,
                 savedEpmSubGoalKeys,
@@ -2656,7 +2665,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     selectedView,
                     activeGroupId,
                     selectedSprint: selectedSprint === null ? '' : String(selectedSprint),
-                    engMode: showPlanning ? 'planning' : showStats ? 'statistics' : showScenario ? 'scenario' : showBoard ? 'board' : 'catch-up',
+                    engMode: showPlanning ? 'planning' : showStats ? 'statistics' : scenarioActive ? 'scenario' : showBoard ? 'board' : 'catch-up',
                     settingsOpen: showGroupManage,
                     settingsTab: groupManageTab,
                 },
@@ -3026,12 +3035,15 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
 
                 const nextView = resume.selectedView === 'epm' && showEpmNavigation ? 'epm' : 'eng';
                 const unavailableMode = (resume.engMode === 'planning' && isCompletedSprintSelected)
-                    || (resume.engMode === 'scenario' && isCompletedSprintSelected);
+                    || (resume.engMode === 'scenario' && isCompletedSprintSelected)
+                    // An EPM Scenario capsule never becomes ENG Scenario when EPM navigation is unavailable.
+                    || (resume.engMode === 'scenario' && resume.selectedView === 'epm' && nextView !== 'epm');
                 const nextMode = unavailableMode ? 'catch-up' : resume.engMode;
                 setSelectedView(nextView);
                 setShowPlanning(nextMode === 'planning');
                 setShowStats(nextMode === 'statistics');
-                setShowScenario(nextMode === 'scenario');
+                setShowScenario(nextView === 'eng' && nextMode === 'scenario');
+                setEpmSurface(nextView === 'epm' && nextMode === 'scenario' ? 'scenario' : 'projects');
                 setShowBoard(nextMode === 'board');
 
                 const settingsTabPermitted = resume.settingsTab === 'connections'
@@ -3139,15 +3151,26 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 }
             }, [isCompletedSprintSelected, scenarioPlannerAvailable, showScenario]);
 
+            // Scope as the Scenario run sees it; team ids compare by value, not array identity.
+            const scenarioScopeSignature = JSON.stringify([activeGroupId, selectedSprint, workContext?.id || '', selectedTeams.filter(id => id !== 'all').map(String).sort()]);
+            const scenarioLastLeftScopeRef = useRef(null), scenarioWasSurfaceActiveRef = useRef(false);
             useEffect(() => {
-                if (showScenario && !restoringGroupRef.current) {
-                    setScenarioData(null);
-                    setScenarioError('');
+                if (scenarioActive) {
+                    // Returning to the EPM surface in the scope it was left in keeps the rendered data (a dirty draft stays on screen).
+                    const scopeUnchanged = scenarioSurfaceActive && scenarioLastLeftScopeRef.current === scenarioScopeSignature;
+                    if (!restoringGroupRef.current && !scopeUnchanged) {
+                        setScenarioData(null);
+                        setScenarioError('');
+                    }
+                    scenarioLastLeftScopeRef.current = null;
+                } else if (scenarioWasSurfaceActiveRef.current) {
+                    scenarioLastLeftScopeRef.current = scenarioScopeSignature;
                 }
-            }, [showScenario]);
+                scenarioWasSurfaceActiveRef.current = scenarioSurfaceActive;
+            }, [scenarioActive]);
 
             useEffect(() => {
-                if (showScenario) return;
+                if (scenarioActive) return;
                 scenarioIssueRefMap.current.clear();
                 scenarioEdgeUpdatePendingRef.current = false;
                 if (scenarioEdgeFrameRef.current) {
@@ -3168,7 +3191,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 setScenarioFlashKey(null);
                 setScenarioTooltip(prev => (prev.visible ? { ...prev, visible: false } : prev));
                 setScenarioLayout({ width: 0, height: 0 });
-            }, [showScenario]);
+            }, [scenarioActive]);
 
             useEffect(() => {
                 const handleClickOutside = (event) => {
@@ -4202,6 +4225,14 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 activeGroupTeamIds.join('|')
             ]);
 
+            // D2: the EPM Scenario surface never loads ENG tasks, so the `tasksFetched`-gated hydration above never runs there; this view-independent
+            // pass keeps the Team selection inside the current Department on every Department switch.
+            useEffect(() => {
+                if (!scenarioSurfaceActive || groupsLoading || !activeGroupId) return;
+                const reconciled = reconcileScenarioTeamSelection(selectedTeams, activeGroupTeamIds);
+                if (!selectedTeamSelectionsEqual(selectedTeams, reconciled)) setSelectedTeams(reconciled);
+            }, [scenarioSurfaceActive, groupsLoading, activeGroupId, selectedTeams, activeGroupTeamIds.join('|')]);
+
             useEffect(() => {
                 if (!teamSelectionScopeKey) return;
                 if (teamSelectionHydratedScopeRef.current !== teamSelectionScopeKey) return;
@@ -4309,6 +4340,9 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 adminSettingsGate, availableSprints, groupPreferences, issueEditStateRef, showStats: showStats && !shareViewHold, trackApiResult
             });
 
+            const engWorkspaceConfigured = adminSettingsGate.status !== 'missing';
+            const scenarioSurfaceAvailability = getScenarioSurfaceAvailability({ engWorkspaceConfigured, scenarioPlannerAvailable, sprintCatalogReady, selectedSprint, isCompletedSprintSelected, activeGroupTeamIds });
+            const epmScenarioUnavailable = isEpmScenarioUnavailable({ epmReadReady: epmHomeReadReady, epmNavigationVisible: showEpmNavigation, scenarioAvailability: scenarioSurfaceAvailability });
             const scenario = useScenarioPlanner({
                 scenarioState,
                 BACKEND_URL,
@@ -4328,7 +4362,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 groupsLoading,
                 activeGroupId,
                 jiraUrl,
-                showScenario,
+                showScenario: scenarioActive,
+                epmScenarioUnavailable,
                 searchQuery,
                 pendingShellAuthResumeRef,
                 selectedSprintInfo,
@@ -4340,6 +4375,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 registerSprintFetch,
                 cleanupSprintFetch,
                 activeGroup,
+                activeGroupTeamIds,
                 teamOptions,
                 selectedTeamSet,
                 isAllTeamsSelected,
@@ -4350,9 +4386,41 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             const {
                 runScenario,
                 scenarioHasUnsavedChanges,
+                scenarioCanSaveDraft,
                 scenarioJiraEpicKeys,
                 scenarioJiraStoryKeys,
             } = scenario;
+            // D1a: losing EPM access evicts a clean view to Catch Up but holds a dirty Scenario draft on the Scenario surface.
+            const epmAccessDecision = decideEpmAccessEviction({
+                epmReadReady: epmHomeReadReady, epmNavigationVisible: showEpmNavigation,
+                inEpmView: selectedView === 'epm', dirty: scenarioHasUnsavedChanges, canSave: scenarioCanSaveDraft,
+            });
+            const epmAccessHold = epmAccessDecision.action === 'hold';
+            epmAccessHoldRef.current = epmAccessHold;
+            useEffect(() => {
+                if (!epmHomeReadReady) return;
+                if (showEpmNavigation) {
+                    if (!restoredInitialEpmViewRef.current && savedInitialViewRef.current === 'epm') {
+                        restoredInitialEpmViewRef.current = true;
+                        setSelectedView('epm');
+                    }
+                    return;
+                }
+                if (epmAccessDecision.action === 'hold') {
+                    setEpmSurface('scenario');
+                } else if (epmAccessDecision.action === 'evict') {
+                    setShowPlanning(false);
+                    setShowStats(false);
+                    setShowBoard(false);
+                    setShowScenario(false);
+                    setSelectedView('eng');
+                }
+            }, [epmHomeReadReady, showEpmNavigation, selectedView, epmSurface, epmAccessDecision.action]);
+            // A completed Sprint or an unavailable planner takes the EPM surface back to Projects; a hold wins and keeps Scenario.
+            useEffect(() => {
+                if (!scenarioSurfaceActive || epmAccessHold) return;
+                if (isCompletedSprintSelected || scenarioPlannerAvailable === false || !selectedSprint) setEpmSurface('projects');
+            }, [scenarioSurfaceActive, epmAccessHold, isCompletedSprintSelected, scenarioPlannerAvailable, selectedSprint]);
 
             // Planning selects from this set, so it stays no narrower than the Done and Killed
             // Display toggles were: closed work leaves when the Status facet *excludes* it, and no
@@ -4411,7 +4479,6 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             const { priorityTeamIds, isLeadTimesFocusMode } = statsC;
             // Catch Up is the all-false fallthrough of the ENG mode booleans, so Board has to opt
             // out here explicitly or the whole task list renders underneath the board.
-            const engWorkspaceConfigured = adminSettingsGate.status !== 'missing';
             const quarterNoticeScope = engWorkspaceConfigured && quarterUnavailable
                 && (selectedView === 'epm' || (selectedView === 'eng' && !showStats && !(showBoard && boardStrictScope)))
                 ? {
@@ -4453,7 +4520,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 statusNeutral: showPlanning ? true : engCatchUpFilters.facetViews?.[0]?.isNeutral && !burnoutTaskFilter,
                 priorityNeutral: showPlanning ? true : engCatchUpFilters.facetViews?.[1]?.isNeutral && !burnoutTaskFilter,
                 admitsEpicProjectTrack: engCatchUpFilters.admitsEpicProjectTrack, admitsAllocation: engCatchUpFilters.admitsAllocation,
-                engEpicSort, groupByInitiativeChoice, readingScopeKey: JSON.stringify([selectedView, showBoard, showStats, showScenario, authResumeStagedRevision, loadEpochRef.current, authResumePrincipalRef.current, connectionRecoveryPrincipalRef.current, sharedConfigRevision, groupsConfig?.configRevision, jiraUrl, engStatusFilter, engPriorityFilter, engProjectTrackFilter, engAllocationFilter]),
+                engEpicSort, groupByInitiativeChoice, readingScopeKey: JSON.stringify([selectedView, epmSurface, showBoard, showStats, scenarioActive, authResumeStagedRevision, loadEpochRef.current, authResumePrincipalRef.current, connectionRecoveryPrincipalRef.current, sharedConfigRevision, groupsConfig?.configRevision, jiraUrl, engStatusFilter, engPriorityFilter, engProjectTrackFilter, engAllocationFilter]),
                 planningOriginals: showPlanning ? planningOriginals : null,
             });
             const planningReviewRows = React.useMemo(() => [
@@ -4586,19 +4653,19 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 [epmRollupExportBoards]
             );
             const activeJiraExportEpicKeys = React.useMemo(() => {
+                if (scenarioActive) return scenarioJiraEpicKeys;
                 if (selectedView === 'epm') return epmJiraEpicKeys;
-                if (showScenario) return scenarioJiraEpicKeys;
                 // Board shows one card per epic, so it exports its own epic set rather than the
                 // epics implied by the Catch Up story list.
                 if (showBoard) return boardJiraEpicKeys;
                 return visibleTaskJiraEpicKeys;
-            }, [selectedView, showScenario, showBoard, epmJiraEpicKeys, scenarioJiraEpicKeys, boardJiraEpicKeys, visibleTaskJiraEpicKeys]);
+            }, [selectedView, scenarioActive, showBoard, epmJiraEpicKeys, scenarioJiraEpicKeys, boardJiraEpicKeys, visibleTaskJiraEpicKeys]);
             const activeJiraExportStoryKeys = React.useMemo(() => {
+                if (scenarioActive) return scenarioJiraStoryKeys;
                 if (selectedView === 'epm') return epmJiraStoryKeys;
-                if (showScenario) return scenarioJiraStoryKeys;
                 if (showBoard) return boardJiraStoryKeys;
                 return visibleTaskJiraStoryKeys;
-            }, [selectedView, showScenario, showBoard, epmJiraStoryKeys, scenarioJiraStoryKeys, boardJiraStoryKeys, visibleTaskJiraStoryKeys]);
+            }, [selectedView, scenarioActive, showBoard, epmJiraStoryKeys, scenarioJiraStoryKeys, boardJiraStoryKeys, visibleTaskJiraStoryKeys]);
             const epmDependencyTasks = React.useMemo(() => {
                 const boards = epmRollupExportBoards;
                 return flattenEpmRollupBoardsForDependencies(boards);
@@ -5733,6 +5800,10 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 />
             );
 
+            const renderEpmSurfaceControl = () => (
+                <EpmSurfaceControl activeSurface={epmSurface} onChange={switchEpmSurface} scenarioAvailability={scenarioSurfaceAvailability} accessHold={epmAccessHold} />
+            );
+
             const renderEpmProjectCollapseAllButton = (_surface) => showEpmProjectCollapseAllButton ? (
                 <EpmProjectCollapseAllButton label={epmProjectCollapseAllLabel} onClick={toggleAllVisibleEpmProjectsCollapsed} pressed={allVisibleEpmProjectsCollapsed} />
             ) : null;
@@ -5797,7 +5868,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     showTeamDropdown={showTeamDropdown}
                     isAllTeamsSelected={isAllTeamsSelected}
                     tasks={tasks}
-                    loading={loading}
+                    loading={loading && !scenarioSurfaceActive}
                     applyExclusiveDropdownState={applyExclusiveDropdownState}
                     teamDropdownQuery={teamDropdownQuery}
                     setTeamDropdownQuery={setTeamDropdownQuery}
@@ -5905,7 +5976,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                         scrollTop: Math.max(0, scenarioTimelineRef.current?.scrollTop || 0),
                         scrollLeft: Math.max(0, scenarioTimelineRef.current?.scrollLeft || 0),
                     } : null,
-                    viewMode: showPlanning ? 'planning' : showStats ? 'statistics' : showScenario ? 'scenario' : showBoard ? 'board' : 'catch-up',
+                    viewMode: showPlanning ? 'planning' : showStats ? 'statistics' : scenarioActive ? 'scenario' : showBoard ? 'board' : 'catch-up',
                 });
             };
 
@@ -5947,6 +6018,11 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             const refreshActiveViewFromJira = ({ operator = false } = {}) => {
                 if (operator) freshness.supersedeManual({ scope: 'all' });
                 const recordExplicitRefresh = promise => { if (operator) freshness.ownersRef.current?.recordExplicitRefresh?.(freshness.ownersRef.current?.resolveFreshnessSurface?.(), promise); return promise; };
+                // The EPM Scenario surface refreshes Scenario only (a compute, refused while dirty); never EPM reads, Sprint or ENG loaders.
+                if (scenarioSurfaceActive) {
+                    void recordExplicitRefresh(runScenario());
+                    return;
+                }
                 if (selectedView === 'epm') {
                     void recordExplicitRefresh(refreshEpmView());
                     return;
@@ -5985,6 +6061,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             const manualRefreshDisabled = connectionRecoveryBlocksRefresh || (selectedView === 'eng' ? !engWorkspaceConfigured || (strictBoardActive ? strictBoardData.status === 'loading' || strictBoardData.scope?.type === 'uninitialized'
                 : boardScopeRequested ? ['loading', 'catalog_pending', 'unsupported'].includes(selectedScopeReadiness)
                 : loading || groupsLoading || groupPreferences.onboardingRequired)
+                : scenarioSurfaceActive ? (scenarioState.scenarioLoading || !selectedSprint)
                 : (epmProjectsLoading || epmRollupLoading));
             const epicInteractionActiveFor = (epicKey) => statusTransitionActiveKey === epicKey || priorityTransitionActiveKey === epicKey
                 || projectTrackTransitionActiveKey === epicKey || issueFieldEdits.activeEditor?.issueKey === epicKey;
@@ -6042,7 +6119,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
 
             boardFreshnessRef.current.getViewport = epicRefresh.getViewport;
             boardFreshnessRef.current.pendingKeys = () => new Set([...statusTransitions.pendingIssueKeys, ...priorityTransitions.pendingIssueKeys, ...projectTrackTransitions.pendingProjectTrackIssueKeys, ...issueFieldEdits.pendingIssueKeys]);
-            freshness.ownersRef.current = createDashboardFreshnessOwners(freshness, { selectedView, showPlanning, showStats, showScenario, showBoard, strictBoardActive: strictBoardOwnerActive, strictBoard, boardFreshnessRef, planningReview, planningInteractionRef, capacityInteractionRef, capacityScopeHoldRef, planningAutomaticReadRef, refreshCapacity, capacityLoading, sourceScope: boardStrictScope, surfaceBusy: strictBoardData.status === 'loading' || (selectedView === 'eng' && !sprintCatalogReady),
+            freshness.ownersRef.current = createDashboardFreshnessOwners(freshness, { selectedView, showPlanning, showStats, showScenario: scenarioActive, showBoard, strictBoardActive: strictBoardOwnerActive, strictBoard, boardFreshnessRef, planningReview, planningInteractionRef, capacityInteractionRef, capacityScopeHoldRef, planningAutomaticReadRef, refreshCapacity, capacityLoading, sourceScope: boardStrictScope, surfaceBusy: strictBoardData.status === 'loading' || (selectedView === 'eng' && !sprintCatalogReady),
                 scenarioHasUnsavedChanges, scenarioEditMode, scenarioDraftMeta, scenarioDragState: scenarioState.scenarioDragState, scenarioDragStateRef: scenarioState.scenarioDragStateRef, scenarioLoading: scenarioState.scenarioLoading,
                 showGroupManage, isGroupDraftDirty, groupSaving, epmConfigSaving, groupVisibilitySaving, workspaceConfigConflict, groupsConfigConflict, onboardingActive: onboarding.run || onboarding.pending,
                 sharedConfigReady, acceptedBoardConfigRef, engWorkspaceConfigured, connectionRecoveryBlocksRefresh, connectionUnavailableRef, terminalAuth: readPendingAuthenticationRequired(),
@@ -6276,17 +6353,17 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                             storyKeys={activeJiraExportStoryKeys}
                                             workItemKeys={strictBoardActive ? activeJiraExportWorkItemKeys : undefined}
                                             className="jira-export-header"
-                                            sourceSurface={selectedView === 'epm' ? 'epm' : (showScenario ? 'scenario' : showStats ? 'stats' : showPlanning ? 'planning' : showBoard ? 'board' : 'catch_up')}
+                                            sourceSurface={scenarioActive ? 'scenario' : selectedView === 'epm' ? 'epm' : (showStats ? 'stats' : showPlanning ? 'planning' : showBoard ? 'board' : 'catch_up')}
                                         />
                                     )}
                                     <IconButton
                                         variant="secondary compact"
                                         className="header-icon-button refresh-icon"
-                                        isLoading={selectedView === 'epm' && epmProjectsLoading}
+                                        isLoading={scenarioSurfaceActive ? scenarioState.scenarioLoading : selectedView === 'epm' && epmProjectsLoading}
                                         onClick={() => refreshActiveViewFromJira({ operator: true })}
                                         disabled={manualRefreshDisabled}
-                                        title={selectedView === 'eng' ? 'Refresh tasks and sprints from Jira' : 'Refresh EPM projects and issues from Jira'}
-                                        aria-label={selectedView === 'eng' ? 'Refresh tasks and sprints from Jira' : 'Refresh EPM projects and issues from Jira'}
+                                        title={scenarioSurfaceActive ? 'Run the scenario from Jira' : selectedView === 'eng' ? 'Refresh tasks and sprints from Jira' : 'Refresh EPM projects and issues from Jira'}
+                                        aria-label={scenarioSurfaceActive ? 'Run the scenario from Jira' : selectedView === 'eng' ? 'Refresh tasks and sprints from Jira' : 'Refresh EPM projects and issues from Jira'}
                                         data-onboarding-target="refresh"
                                         data-onboarding-surface="main"
                                     >
@@ -6348,10 +6425,20 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                     </>
                                 )}
                                 {selectedView === 'epm' && (
-                                    <>
-                                        {shouldUseEpmSprint(epmTab) && renderSprintControl('main')}
-                                        {renderEpmControls('main')}
-                                    </>
+                                    scenarioSurfaceActive ? (
+                                        <>
+                                            {renderSprintControl('main')}
+                                            {renderGroupControl('main')}
+                                            {renderTeamControl('main')}
+                                            {renderEpmSurfaceControl()}
+                                        </>
+                                    ) : (
+                                        <>
+                                            {shouldUseEpmSprint(epmTab) && renderSprintControl('main')}
+                                            {renderEpmControls('main')}
+                                            {renderEpmSurfaceControl()}
+                                        </>
+                                    )
                                 )}
                             </div>
                         </div>
@@ -6378,10 +6465,17 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                             {renderTeamControl('compact')}
                                             {renderEngModeControl()}
                                         </>
+                                    ) : scenarioSurfaceActive ? (
+                                        <>
+                                            {renderSprintControl('compact')}
+                                            {renderTeamControl('compact')}
+                                            {renderEpmSurfaceControl()}
+                                        </>
                                     ) : (
                                         <>
                                             {shouldUseEpmSprint(epmTab) && renderSprintControl('compact')}
                                             {renderEpmControls('compact', { showProjectPicker: true, showStateControl: false })}
+                                            {renderEpmSurfaceControl()}
                                         </>
                                     )}
                                 </div>
@@ -6413,6 +6507,13 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                         onDismiss={() => setConnectionRecoveryNotice(null)}
                         onReloadDiscard={() => recoverServerConnection({ manual: true, discardUnsaved: true })}
                     />
+                    {epmAccessHold && (
+                        <ConnectionRecoveryNotice
+                            notice={{ kind: EPM_ACCESS_HOLD_KIND, message: EPM_ACCESS_HOLD_MESSAGE }}
+                            onSaveDraft={epmAccessDecision.offerSave ? scenario.saveScenarioDraft : undefined}
+                            onDiscardDraft={scenario.discardScenarioOverrides}
+                        />
+                    )}
                     {planningRecoveryError && <div className="planning-review-guidance" role="alert">
                         {planningRecoveryError}
                         <button type="button" className="planning-action-button" onClick={() => {
@@ -7014,6 +7115,18 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                     openEpmSettingsTab={openEpmSettingsTab}
                                     jiraUrl={jiraUrl}
                                     InitiativeIcon={InitiativeIcon}
+                                    scenarioSlot={scenarioSurfaceActive ? (engWorkspaceConfigured && scenarioPlannerAvailable === true ? (
+                                        <LazyViewBoundary load={loadScenarioView} fallback={scenarioLoadingFallback}>
+                                        {ScenarioView => <ScenarioView
+                                            scenario={scenario}
+                                            scenarioState={scenarioState}
+                                            selectedSprint={selectedSprint}
+                                            normalizeEpicKey={normalizeEpicKey}
+                                            excludedEpicSet={excludedEpicSet}
+                                            workModel={workModel} entityNames={entityNames}
+                                        />}
+                                        </LazyViewBoundary>
+                                    ) : <div className="stats-note">Scenario is not available right now.</div>) : null}
                                 />
                             </IssueCardContext.Provider>
                         </>

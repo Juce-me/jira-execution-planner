@@ -1,6 +1,6 @@
 # Scenario Planner Moves From ENG To The EPM View
 
-> **Status:** Proposed, revision 2 (two independent reviews folded in, re-review pending). Not executable until the operator records decisions D1 to D5 below. Planned on `improvement/planning-missing-epics-pill-compact-details` at the operator's request; execution uses its own branch named for this capability, cut from freshly fetched `origin/main`.
+> **Status:** Proposed, revision 2 (two independent reviews folded in, re-review pending). Not executable until the operator records decisions D1 to D4 below (D5 recorded 2026-12-04: extract Scenario from `App()`). Planned on `improvement/planning-missing-epics-pill-compact-details` at the operator's request; execution uses its own branch named for this capability, cut from freshly fetched `origin/main`.
 
 Verified against the working tree on 2026-12-04. Inventories were taken read-only by three agents and then reviewed by two more; line numbers are from that tree and must be re-grepped before editing. Items marked "probe" were not run in a browser.
 
@@ -49,15 +49,17 @@ Scenario Planner is reached from the EPM view, not from the ENG mode control, in
 
 **D4. Analytics continuity.** `page_name eng/scenario` becomes `epm/scenario`; `eng_mode` is not sent for it; feature names `scenario`, `scenario_drafts` and all `scenario_action` workflows are unchanged; the Projects/Scenario switch gets its own `userevent` (`feature_name epm_surface`, typed param `surface`). Old `eng/scenario` pageviews stop (#323 precedent).
 
-**D5. Where Scenario state lives.**
-- A (recommended): hooks (`useScenarioState`, `useScenarioPlanner`) stay in `App()`; the EPM-mounted container is only a mount point that receives the same seven props. The draft survives the Projects/Scenario toggle and every App-level consumer keeps working. Cost: `dashboard.jsx` grows by the new `epmSurface` state and its wiring, so only that file's `lineCeiling` and `hookCeilings` are re-synced deliberately in the same commit (root learning on owner budgets), offset where possible by deleting the ENG mount and effects.
-- B: move the hooks into a lazy container under `EpmView`. Every App-level consumer listed under Current state needs a new owner and a toggle destroys the draft unless it is lifted again. Not recommended.
+**D5. Where Scenario state lives.** Operator direction (2026-12-04): take Scenario out of `App()`.
+- B (chosen, replaces the earlier recommendation of keeping the hooks in `App()`): a `ScenarioHost` component owns `useScenarioState`, `useScenarioPlanner` and every Scenario effect and ref; `App()` renders it with the shared inputs it already has (Sprint, Sprint list, active group, Teams, `excludedEpicSet`, `searchQuery`, work model, connection-recovery refs, analytics tracker) and keeps none of the Scenario state. The 35 inputs become props; `dashboard.jsx` loses the roughly 170 Scenario references, so its ceilings drop instead of growing.
+- App-level consumers get an explicit seam, a ref handle the host exposes (`hasUnsavedChanges()`, `jiraEpicKeys()`, `jiraStoryKeys()`, `runScenario()`, `clearScope()`, `snapshotGroupState()`, `applyGroupState()`, `recoveryOwnership`): connection-recovery snapshot (5885-5908), freshness guards (6045, `dashboardFreshnessAdapters.js:15`), export keys (4589-4601), group-state snapshot and restore (2753, 2808, 2864-2871, 2924), config-save rerun (3969), `useDashboardAnalytics` and `shareView` reads of `showScenario`. Each consumer is migrated in its own commit with its tests; none keeps a second copy of Scenario state.
+- Draft survival: the host stays mounted while `selectedView === 'epm'` (hidden when `epmSurface === 'projects'`), so a Projects/Scenario toggle keeps the draft. Leaving EPM for ENG with a dirty draft shows the existing unsaved-changes guard instead of silently unmounting; a clean host unmounts and drops its polling.
+- Cost: the host handle is a new seam, and `useScenarioPlanner` depends on App-owned values (above), so extraction is a real refactor, not a move. The earlier option A (hooks stay in `App()`) is dropped; it grows `dashboard.jsx` and keeps the App re-render cost.
 
 ## Design
 
 State. Remove `showScenario` from the ENG booleans and `engModeState`. Add `epmSurface` (`projects` | `scenario`) beside `epmTab`. Replace every `showScenario` read with one derived boolean `scenarioSurfaceActive = selectedView === 'epm' && epmSurface === 'scenario' && showEpmNavigation` (exported from one place and used by all call sites; no module re-derives it). `epmSurface` is not persisted: `loadUiPrefs` returns `projects` (the existing "Scenario never opens on load" behavior), so no saved-pref contradiction exists. Old persisted `showScenario` values are ignored.
 
-Mount. `EpmView` renders either the project rollup or a lazy Scenario container; `EpmView` receives it as a prop/slot so EPM modules still import no Scenario symbol and call no `/api/scenario` (guards keep a negative assertion). The `engWorkspaceConfigured` condition stays in the mount condition. Polling (`useScenarioRealtime`) is gated on `scenarioSurfaceActive` so it pauses when the surface is hidden.
+Mount. `App()` renders `ScenarioHost` (D5-B); `EpmView` renders either the project rollup or a lazy Scenario container; `EpmView` receives it as a prop/slot so EPM modules still import no Scenario symbol and call no `/api/scenario` (guards keep a negative assertion). The `engWorkspaceConfigured` condition stays in the mount condition. Polling (`useScenarioRealtime`) is gated on `scenarioSurfaceActive` so it pauses when the surface is hidden.
 
 Shared state in EPM. `searchQuery` is shared by EPM project filtering and Scenario: it is cleared on every surface switch (decided here, pinned by a test). EPM project reads run only when `epmSurface === 'projects'`.
 
@@ -67,7 +69,7 @@ Scope. D2. Existing scope-key, drift behavior (Sprint/Team change nulls `scenari
 
 | Flow | Required behavior |
 | --- | --- |
-| Dirty draft, Projects/Scenario toggle | Draft and overrides survive (D5-A). Toggle does not require confirm. |
+| Dirty draft, Projects/Scenario toggle | Draft and overrides survive (D5-B: the host stays mounted). Toggle does not require confirm. |
 | Dirty draft, Group switch | Same guard model as Planning's `guardedSetActiveGroupId`: a confirm before discarding. This is new because EPM now exposes the selector. |
 | Dirty draft, Sprint or Team change | Existing drift behavior kept and documented; a Team change keeps the draft id (existing); no new data-loss path. |
 | Sprint becomes completed or none | Scenario surface shows its existing blocked notice and the control disables; it does not navigate away; the dirty draft stays. |
@@ -89,6 +91,8 @@ No route, method, auth mode, CSRF, request or response shape changes. The existi
 ## Tasks (execute in order; each is its own commit and must leave the build and its named tests green)
 
 **T0. Probes and baseline (no commit).** (a) Whether the ENG list and capacity panel render beneath Scenario today and what `ScenarioView.jsx:867` (scroll to `[data-task-key]`) depends on; remove or replace the scroll if it only worked with the list mounted. (b) With `selectedView === 'epm'`, confirm group config and Team catalog are loaded and an all-teams run works for both a group with configured Team ids and one without. (c) Whether a Department save can set `refreshTarget === 'scenario'` from EPM. (d) `rg` sweep (below) with counts. (e) Baseline run of Verification with counts. A failing probe changes D2 or the state table; stop and report.
+
+**T1a. Extract `ScenarioHost` (behavior-neutral, ENG mode unchanged).** Create `scenario/ScenarioHost.jsx` owning the hooks, effects and refs (3100-3115, 3135-3171, 3721-3724, 3969-3990 re-homed, not deleted) and the handle in D5-B; migrate each App-level consumer to the handle, one commit each; `showScenario` stays the ENG flag in this task. Acceptance: Scenario specs and `app_render_counts` pass unchanged (ceilings may only drop), `dashboard.jsx` Scenario references fall to the host props and its ceilings are re-synced down, a source guard fails if `useScenarioState`/`useScenarioPlanner` are imported by `dashboard.jsx` again.
 
 **T1. Additive EPM surface.** Add `epmSurface`, `scenarioSurfaceActive`, the Projects|Scenario control (hidden or disabled for no Sprint, completed Sprint, `scenarioPlannerAvailable !== true`), mount the container from `EpmView` via slot, gate EPM reads and `useScenarioRealtime` on the surface, clear `searchQuery` on switch, add the D1a eviction protection. The ENG Scenario mode still works in this commit (both mounts read the same App state). Rewrite the three source guards to the new boundary here, with negative assertions.
 Files: `dashboard.jsx`, `dashboardRuntime.js`, `epm/EpmView.jsx`, `epm/EpmControls.jsx`, `epm/useEpmNavigationState.js` only if the eviction guard needs it, new `scenario/ScenarioSurface.jsx` (mount point), `scripts/extraction_lint/owner_budgets.json` (dashboard `lineCeiling`/`hookCeilings` only), the three guard tests.
@@ -126,7 +130,7 @@ Backend, schema and migrations; Jira write-back; the deferred history, save and 
 ## Risks
 
 - Users lose Scenario if they lack EPM (D1); mitigation: operator decision, Admin copy, release note.
-- `dashboard.jsx` grows under D5-A; ceilings are re-synced deliberately, nothing else is golfed.
+- The handle seam in D5-B can leak: a consumer that reads Scenario state outside the handle recreates the coupling; the T1a source guard and per-consumer tests are the control.
 - Header geometry and sticky offsets are test-pinned and the compact EPM header differs from ENG; screenshots plus element assertions are required, not screenshots alone.
 - `app_render_counts` ceilings may shift once state placement is implemented.
 - Wide source-guard rewrites can mask a real regression; every rewritten guard keeps a negative assertion that fails if the old coupling returns.

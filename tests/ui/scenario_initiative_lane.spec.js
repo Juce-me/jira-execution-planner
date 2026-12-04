@@ -1,4 +1,4 @@
-// Scenario planner admin lock and new-model Scenario, against mocked routes. Every value is synthetic.
+// New-model Scenario (Epics in Initiative lanes), against mocked routes. Every value is synthetic.
 // The dashboard is bundled from source so the production components run.
 const fs = require('fs');
 const path = require('path');
@@ -8,7 +8,7 @@ const { installDashboardShell } = require('./epm_view_fixture');
 const { epmScenarioConfig, epmSurfaceControl } = require('./epm_scenario_entry');
 
 const baseUrl = process.env.JEP_TEST_BASE_URL || 'http://localhost:5954';
-const shotDir = path.join(__dirname, '..', '..', 'tmp', 'scenario-admin-lock');
+const shotDir = path.join(__dirname, '..', '..', 'tmp', 'scenario-initiative-lane');
 let sourceDashboardJs;
 
 test.beforeAll(async () => {
@@ -41,7 +41,7 @@ const scenarioPayload = () => ({
     ],
 });
 
-async function mockApp(page, { editor, workspace, prefs = { selectedView: 'eng' } }) {
+async function mockApp(page, { workspace, prefs = { selectedView: 'eng' } }) {
     await installDashboardShell(page);
     await page.route('**/frontend/dist/dashboard.js', route => route.fulfill({ status: 200, contentType: 'application/javascript', body: sourceDashboardJs }));
     await page.addInitScript(({ stored }) => {
@@ -55,39 +55,25 @@ async function mockApp(page, { editor, workspace, prefs = { selectedView: 'eng' 
         const json = (payload, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(payload) });
         if (p === '/api/auth/refresh') return route.fulfill({ status: 204, body: '' });
         if (p === '/api/auth/csrf') return json({ csrfToken: 'csrf-token' });
-        if (p === '/api/admin/users') return json({ users: [{
-            id: 'synthetic-admin', externalSubject: 'synthetic-admin-account',
-            displayName: 'Synthetic Admin', accountType: 'admin', status: 'active',
-            authConnections: [], projectAccess: [],
-        }] });
         if (p === '/api/analytics/context' || p === '/api/version') return json({ enabled: false });
         if (p === '/api/config') {
             const epm = { version: 2, labelPrefix: 'rnd_project_', scope: { rootGoalKey: 'ROOT-100', subGoalKeys: ['CHILD-200'] }, projects: {} };
             return json({
                 jiraUrl: 'https://jira.example', authMode: 'atlassian_oauth', projectsConfigured: true, settingsAdminOnly: true,
-                userCanEditSettings: editor, userCanEditEpmConfig: true, adminUserManagementAvailable: true, userIsToolAdmin: editor,
-                scenarioPlannerForEveryone: workspace.forEveryone, ...epmScenarioConfig, epm,
+                userCanEditSettings: true, userCanEditEpmConfig: true, adminUserManagementAvailable: true, userIsToolAdmin: true,
+                ...epmScenarioConfig, epm,
                 viewConfig: { workspaceId: 'workspace-test', viewConfigId: 'view-test', view: { epm } },
                 sharedConfig: { version: 1, capacity: {}, statsPriorityWeights: [], epm }, sharedConfigRevision: workspace.revision,
                 workConfigurationsEnabled: true, workConfigurationsPromoted: true,
                 workConfigurationSummaries: SUMMARIES, adminSettingsMissingByConfiguration: { legacy: [], delivery: [] },
             });
         }
-        if (p === '/api/scenario-access/config' && request.method() === 'POST') {
-            if (!editor) return json({ error: 'admin_required' }, 403);
-            const body = request.postDataJSON();
-            if (body.baseRevision !== workspace.revision) return json({ error: 'workspace_config_conflict', currentRevision: workspace.revision }, 409);
-            workspace.forEveryone = body.enabledForEveryone === true;
-            workspace.revision += 1;
-            return json({ enabledForEveryone: workspace.forEveryone, configRevision: workspace.revision });
-        }
         if (p.startsWith('/api/scenario')) {
-            if (!editor && !workspace.forEveryone) return json({ error: 'scenario_locked' }, 403);
             if (p === '/api/scenario' && request.method() === 'POST') return json(scenarioPayload());
             if (p === '/api/scenario/drafts' && request.method() === 'GET') return json({ storage: 'db', activeDraft: null, versions: [] });
             return json({});
         }
-        if (p === '/api/work-structure/config') return json({ workConfigurations: { version: 1, promotionRevision: 6, configurations: [] }, configRevision: workspace.revision, promoted: true, userCanEditSettings: editor, featureEnabled: true });
+        if (p === '/api/work-structure/config') return json({ workConfigurations: { version: 1, promotionRevision: 6, configurations: [] }, configRevision: workspace.revision, promoted: true, userCanEditSettings: true, featureEnabled: true });
         if (p === '/api/groups-config' && request.method() === 'GET') {
             return json({
                 version: 1, groups: [{ id: 'platform', name: 'Platform', teamIds: ['team-platform'] }],
@@ -128,54 +114,9 @@ async function open(page, options) {
     await expect(modeControl(page).getByRole('radio', { name: 'Catch Up' })).toBeVisible();
 }
 
-test('locked: a non-admin has no Scenario entry and a restored Scenario view falls back to Catch Up', async ({ page }) => {
-    const workspace = { forEveryone: false, revision: 3, log: [] };
-    await open(page, { editor: false, workspace, prefs: { selectedView: 'eng', showScenario: true } });
-    await expect(modeControl(page).getByRole('radio', { name: 'Statistics' })).toBeVisible();
-    await expect(modeControl(page).getByRole('radio', { name: 'Scenario' })).toHaveCount(0);
-    await expect(modeControl(page).locator('[aria-checked="true"]')).toHaveText('Catch Up');
-    await expect(page.locator('.scenario-panel')).toHaveCount(0);
-    expect(workspace.log.filter(call => call.pathname.startsWith('/api/scenario'))).toEqual([]);
-    await modeControl(page).screenshot({ path: path.join(shotDir, 'locked-mode-control.png') });
-});
-
-test('an admin unlocks Scenario from the Access tab footer Save; a non-admin then sees it', async ({ browser }) => {
-    const workspace = { forEveryone: false, revision: 3, log: [] };
-    const adminContext = await browser.newContext();
-    const admin = await adminContext.newPage();
-    await open(admin, { editor: true, workspace });
-    await openEpmView(admin);
-    await expect(epmSurfaceControl(admin).getByRole('radio', { name: 'Scenario' })).toBeVisible();
-    await admin.getByRole('radiogroup', { name: 'Dashboard view' }).getByRole('radio', { name: 'ENG' }).click();
-    await admin.getByRole('button', { name: 'Manage Departments' }).click();
-    const dialog = admin.getByRole('dialog').first();
-    await dialog.getByRole('button', { name: 'Admin' }).click();
-    await dialog.getByRole('tab', { name: 'Access' }).click();
-    const toggle = dialog.getByRole('checkbox', { name: 'Scenario planner for everyone' });
-    await expect(toggle).not.toBeChecked();
-    await expect(toggle.locator('xpath=..')).toHaveClass('group-visible-control');
-    await toggle.check();
-    await dialog.locator('.admin-access-settings').screenshot({ path: path.join(shotDir, 'access-tab-switch.png') });
-    await dialog.getByRole('button', { name: /^Save$/ }).click();
-    await expect(dialog).toHaveCount(0);
-    // Its own section and payload: one admin write, nothing else from the administrator sections.
-    const writes = workspace.log.filter(call => call.method === 'POST' && !['/api/auth/csrf', '/api/auth/refresh', '/api/team-catalog'].includes(call.pathname));
-    expect(writes.map(call => call.pathname)).toEqual(['/api/scenario-access/config']);
-    expect(writes[0].body).toEqual({ enabledForEveryone: true, baseRevision: 3 });
-    expect(workspace.forEveryone).toBe(true);
-    await adminContext.close();
-
-    const memberContext = await browser.newContext();
-    const member = await memberContext.newPage();
-    await open(member, { editor: false, workspace });
-    await openEpmView(member);
-    await expect(epmSurfaceControl(member).getByRole('radio', { name: 'Scenario' })).toBeVisible();
-    await memberContext.close();
-});
-
 test('new-model Scenario schedules Epics in Initiative lanes under its own draft namespace', async ({ page }) => {
-    const workspace = { forEveryone: false, revision: 3, log: [] };
-    await open(page, { editor: true, workspace, prefs: { selectedView: 'eng', selectedQuarter: '2027Q1', sprintName: '2027Q1' } });
+    const workspace = { revision: 3, log: [] };
+    await open(page, { workspace, prefs: { selectedView: 'eng', selectedQuarter: '2027Q1', sprintName: '2027Q1' } });
     await expect(page.locator('.sprint-dropdown-toggle').first()).toHaveText('2027Q1');
     await openEpmView(page);
     await epmSurfaceControl(page).getByRole('radio', { name: 'Scenario' }).click();

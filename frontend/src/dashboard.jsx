@@ -663,8 +663,6 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 canEditSharedConfiguration,
                 performanceAdminAvailable,
                 preferredSettingsTab,
-                scenarioPlannerAccess,
-                scenarioPlannerAvailable,
                 setPerformanceAdminAvailable,
                 userCanEditSettings,
             } = useSettingsPermissions({
@@ -1406,7 +1404,6 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 activeGroupDraft,
                 activeGroupId,
                 adminAccess,
-                scenarioPlannerAccess,
                 boardIdDraft,
                 boardNameDraft,
                 capacityFieldIdDraft,
@@ -2203,7 +2200,6 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 saveSprintFieldConfig,
                 saveStoryPointsFieldConfig,
                 saveTeamFieldConfig,
-                scenarioPlannerAccess,
                 seedSharedFieldConfigs,
                 selectedProjectsDraft,
                 selectedSprint,
@@ -4324,7 +4320,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             });
 
             const engWorkspaceConfigured = adminSettingsGate.status !== 'missing';
-            const scenarioSurfaceAvailability = getScenarioSurfaceAvailability({ engWorkspaceConfigured, scenarioPlannerAvailable, sprintCatalogReady, selectedSprint, isCompletedSprintSelected, activeGroupTeamIds });
+            const scenarioSurfaceAvailability = getScenarioSurfaceAvailability({ engWorkspaceConfigured, sprintCatalogReady, selectedSprint, isCompletedSprintSelected, activeGroupTeamIds });
             const epmScenarioUnavailable = isEpmScenarioUnavailable({ epmReadReady: epmHomeReadReady, epmNavigationVisible: showEpmNavigation, scenarioAvailability: scenarioSurfaceAvailability });
             const scenario = useScenarioPlanner({
                 scenarioState,
@@ -4397,11 +4393,11 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     setSelectedView('eng');
                 }
             }, [epmHomeReadReady, showEpmNavigation, selectedView, epmSurface, epmAccessDecision.action]);
-            // A completed Sprint or an unavailable planner takes the EPM surface back to Projects; a hold wins and keeps Scenario.
+            // A completed Sprint or a missing Sprint takes the EPM surface back to Projects; a hold wins and keeps Scenario.
             useEffect(() => {
                 if (!scenarioSurfaceActive || epmAccessHold) return;
-                if (isCompletedSprintSelected || scenarioPlannerAvailable === false || !selectedSprint) setEpmSurface('projects');
-            }, [scenarioSurfaceActive, epmAccessHold, isCompletedSprintSelected, scenarioPlannerAvailable, selectedSprint]);
+                if (isCompletedSprintSelected || !selectedSprint) setEpmSurface('projects');
+            }, [scenarioSurfaceActive, epmAccessHold, isCompletedSprintSelected, selectedSprint]);
 
             // Planning selects from this set, so it stays no narrower than the Done and Killed
             // Display toggles were: closed work leaves when the Status facet *excludes* it, and no
@@ -7080,7 +7076,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                     openEpmSettingsTab={openEpmSettingsTab}
                                     jiraUrl={jiraUrl}
                                     InitiativeIcon={InitiativeIcon}
-                                    scenarioSlot={scenarioSurfaceActive ? (engWorkspaceConfigured && scenarioPlannerAvailable === true ? (
+                                    scenarioSlot={scenarioSurfaceActive ? (engWorkspaceConfigured ? (
                                         <LazyViewBoundary load={loadScenarioView} fallback={scenarioLoadingFallback}>
                                         {ScenarioView => <ScenarioView
                                             scenario={scenario}
@@ -7163,8 +7159,6 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                     addProjectSelection={addProjectSelection}
                                     adminAccess={adminAccess}
                                     adminAccessAvailable={adminAccessAvailable}
-                                    scenarioPlannerAccess={scenarioPlannerAccess}
-                                    canEditSharedConfiguration={canEditSharedConfiguration}
                                     adminUserManagementAvailable={adminUserManagementAvailable}
                                     authMode={authMode}
                                     boardIdDraft={boardIdDraft}

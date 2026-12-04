@@ -1,7 +1,6 @@
 // Why the EPM Scenario option is unavailable. The first matching reason wins; `disabled` is false only when none applies.
 export function getScenarioSurfaceAvailability({
     engWorkspaceConfigured,
-    scenarioPlannerAvailable,
     sprintCatalogReady,
     selectedSprint,
     isCompletedSprintSelected,
@@ -9,7 +8,6 @@ export function getScenarioSurfaceAvailability({
 }) {
     let reason = '';
     if (!engWorkspaceConfigured) reason = 'Scenario needs the workspace configured in Admin settings.';
-    else if (scenarioPlannerAvailable !== true) reason = 'The Scenario planner is not available for this workspace.';
     else if (!sprintCatalogReady) reason = 'Scenario is available once the Sprint catalog has loaded.';
     else if (!selectedSprint) reason = 'Select a Sprint to plan a Scenario.';
     else if (isCompletedSprintSelected) reason = 'Scenario plans an active or future Sprint; the selected Sprint is completed.';

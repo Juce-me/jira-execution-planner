@@ -13372,7 +13372,6 @@
             "saveSprintFieldConfig",
             "saveStoryPointsFieldConfig",
             "saveTeamFieldConfig",
-            "scenarioPlannerAccess",
             "scenarioSurfaceActive",
             "seedSharedFieldConfigs",
             "selectedProjectsDraft",
@@ -13542,10 +13541,6 @@
             "saveSprintFieldConfig",
             "saveStoryPointsFieldConfig",
             "saveTeamFieldConfig",
-            "scenarioPlannerAccess",
-            "scenarioPlannerAccess.isDirty",
-            "scenarioPlannerAccess.save",
-            "scenarioPlannerAccess.setEnabled",
             "scenarioSurfaceActive",
             "seedSharedFieldConfigs",
             "selectedProjectsDraft",
@@ -13616,11 +13611,11 @@
             "workspaceConfigConflict.workConfigurations"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 174,
+          "expandedInputCount": 170,
           "returnCount": 11,
           "propCount": 0,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 174,
+          "expandedInputCeiling": 170,
           "returnCeiling": 11,
           "propCeiling": 0,
           "unresolved": [
@@ -13645,7 +13640,7 @@
             "forwarded input workspaceConfigConflict"
           ],
           "inventory": {
-            "sourceDigest": "ccad7072bc1a089dd4dfb81c7015ca78eb78913ab8d1add3b274b65c8fa09314",
+            "sourceDigest": "06422181856fec5832792b17b0ac2dd32faae959270f197f07e0583845a2153b",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
@@ -13750,10 +13745,6 @@
               "saveSprintFieldConfig",
               "saveStoryPointsFieldConfig",
               "saveTeamFieldConfig",
-              "scenarioPlannerAccess",
-              "scenarioPlannerAccess.isDirty",
-              "scenarioPlannerAccess.save",
-              "scenarioPlannerAccess.setEnabled",
               "scenarioSurfaceActive",
               "seedSharedFieldConfigs",
               "selectedProjectsDraft",
@@ -13823,7 +13814,7 @@
               "workspaceConfigConflict.currentRevision",
               "workspaceConfigConflict.workConfigurations"
             ],
-            "rationale": "BACKEND_URL is the module-constant API base string forwarded to fetchAppConfig and the groups request wrapper; activeGroupId, groupDraft, groupsConfig, groupsConfigConflict, groupManageTab, favoriteGroupValidationError and priorityWeightsValidationError are values read by find, buildSharedGroupsPayload or errors.push and never spread; the ten set*FieldIdDraft/NameDraft inputs are state setters handed to the local restoreField(key, setId, setName) callback; isAdminAccessDirty is a boolean alias of adminAccess.isDirty. None is a dependency bag; the 123 inputs are the section hooks' drafts, dirty flags, setters and savers, the permission outputs, App cells and the later-declared bindings supplied through three getters. Added by the quarterly Project config change: workConfig/workConfigMode/workCatalogScope/catalogScope style inputs are closed read/forward values owned by the new editor hooks; no persistence or API call happens in this module. Re-reviewed 2026-10-31: restoreDraft is now a stable useCallback and the restore callback depends on it; no new members. Re-reviewed 2026-11-03: workConfig.namesOnly keeps a names-only bundle Save out of Board invalidation and admin analytics; the scenarioPlannerAccess members were already read here and are now registered. Re-reviewed 2026-11-10: Shared Department validation and snapshot invalidation include allocationTypes via pure group helpers. CAS errors preserve the draft; no administrator or private payload receives this mapping. Re-reviewed 2026-12-03 for the Department editor regroup: copy-only edit of the Department wording; every member is unchanged."
+            "rationale": "BACKEND_URL is the module-constant API base string forwarded to fetchAppConfig and the groups request wrapper; activeGroupId, groupDraft, groupsConfig, groupsConfigConflict, groupManageTab, favoriteGroupValidationError and priorityWeightsValidationError are values read by find, buildSharedGroupsPayload or errors.push and never spread; the ten set*FieldIdDraft/NameDraft inputs are state setters handed to the local restoreField(key, setId, setName) callback; isAdminAccessDirty is a boolean alias of adminAccess.isDirty. None is a dependency bag; the 122 inputs are the section hooks' drafts, dirty flags, setters and savers, the permission outputs, App cells and the later-declared bindings supplied through three getters. Added by the quarterly Project config change: workConfig/workConfigMode/workCatalogScope/catalogScope style inputs are closed read/forward values owned by the new editor hooks; no persistence or API call happens in this module. Re-reviewed 2026-10-31: restoreDraft is now a stable useCallback and the restore callback depends on it; no new members. Re-reviewed 2026-11-03: workConfig.namesOnly keeps a names-only bundle Save out of Board invalidation and admin analytics. Re-reviewed 2026-11-10: Shared Department validation and snapshot invalidation include allocationTypes via pure group helpers. CAS errors preserve the draft; no administrator or private payload receives this mapping. Re-reviewed 2026-12-03 for the Department editor regroup: copy-only edit of the Department wording; every member is unchanged. Re-reviewed 2026-12-04 for removing the Scenario access switch: the scenarioPlannerAccess input and its isDirty, save and setEnabled members are gone; no new member."
           },
           "callers": [
             {

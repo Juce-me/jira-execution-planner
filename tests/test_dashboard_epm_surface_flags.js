@@ -195,9 +195,9 @@ test('the Home-loss eviction decides after useScenarioPlanner, holds a dirty dra
     assert.match(dashboard, /setEpmSurface\('scenario'\);\n\s+\} else if \(epmAccessDecision\.action === 'evict'\) \{\n\s+setShowPlanning\(false\);\n\s+setShowStats\(false\);\n\s+setShowBoard\(false\);\n\s+setSelectedView\('eng'\);/);
     assert.match(dashboard, /\}, \[epmHomeReadReady, showEpmNavigation, selectedView, epmSurface, epmAccessDecision\.action\]\);/);
     assert.ok(dashboard.includes('restoredInitialEpmViewRef.current = true;') && dashboard.indexOf('restoredInitialEpmViewRef.current = true;') > planner, 'the restore branch moved with the effect');
-    // The completed-Sprint, unavailable-planner and no-selected-Sprint reset must not fire during a hold.
-    assert.match(dashboard, /if \(!scenarioSurfaceActive \|\| epmAccessHold\) return;\n\s+if \(isCompletedSprintSelected \|\| scenarioPlannerAvailable === false \|\| !selectedSprint\) setEpmSurface\('projects'\);/);
-    assert.match(dashboard, /\}, \[scenarioSurfaceActive, epmAccessHold, isCompletedSprintSelected, scenarioPlannerAvailable, selectedSprint\]\);/);
+    // The completed-Sprint and no-selected-Sprint reset must not fire during a hold.
+    assert.match(dashboard, /if \(!scenarioSurfaceActive \|\| epmAccessHold\) return;\n\s+if \(isCompletedSprintSelected \|\| !selectedSprint\) setEpmSurface\('projects'\);/);
+    assert.match(dashboard, /\}, \[scenarioSurfaceActive, epmAccessHold, isCompletedSprintSelected, selectedSprint\]\);/);
     // The hold makes the Projects segment unclickable and a switch away from Scenario a no-op.
     assert.match(dashboard, /const epmAccessHoldRef = React\.useRef\(false\);/);
     assert.match(dashboard, /if \(epmAccessHoldRef\.current && epmSurface === 'scenario'\) return;/);
@@ -208,7 +208,7 @@ test('the Home-loss eviction decides after useScenarioPlanner, holds a dirty dra
 });
 
 test('the Scenario surface never silently falls back to Projects: an unmountable surface shows a placeholder', () => {
-    assert.match(dashboard, /scenarioSlot=\{scenarioSurfaceActive \? \(engWorkspaceConfigured && scenarioPlannerAvailable === true \? \(/);
+    assert.match(dashboard, /scenarioSlot=\{scenarioSurfaceActive \? \(engWorkspaceConfigured \? \(/);
     assert.ok(dashboard.includes('<div className="stats-note">Scenario is not available right now.</div>'));
 });
 

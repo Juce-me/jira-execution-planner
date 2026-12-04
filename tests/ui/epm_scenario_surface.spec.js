@@ -24,13 +24,13 @@ const scenarioPayload = () => ({
 
 const GROUP_WITH_TEAMS = { id: 'platform', name: 'Platform', teamIds: ['team-platform'] };
 
-// `group` is the one active Department group; `sprintState` and `planner` drive the other disabled reasons.
-async function openEpm(page, { group = GROUP_WITH_TEAMS, groups = null, sprintState = 'active', planner = true, prefs = {}, extraSprints = [], waitForBoard = true, epmAccess = null, beforeGoto = null } = {}) {
+// `group` is the one active Department group; `sprintState` and `editor` drive the other disabled reasons.
+async function openEpm(page, { group = GROUP_WITH_TEAMS, groups = null, sprintState = 'active', editor = true, prefs = {}, extraSprints = [], waitForBoard = true, epmAccess = null, beforeGoto = null } = {}) {
     const fixture = await installDashboardFixture(page, {
         ...enabledEpmOptions(),
         settingsAdminOnly: true,
-        userCanEditSettings: planner,
-        configExtras: { userIsToolAdmin: planner, scenarioPlannerForEveryone: planner },
+        userCanEditSettings: editor,
+        configExtras: { userIsToolAdmin: editor },
         ...(epmAccess ? { epmAccess } : {}),
     });
     const log = [];
@@ -148,14 +148,13 @@ test('Scenario option is disabled with a reason, never hidden, and sends no scen
     await expect(surfaceRadio(page, 'Projects')).toBeEnabled();
     expect(scenarioCalls(completed.log)).toEqual([]);
 
-    // Planner unavailable.
-    const unavailableContext = await browser.newContext();
-    const unavailablePage = await unavailableContext.newPage();
-    const unavailable = await openEpm(unavailablePage, { planner: false });
-    await expect(surfaceRadio(unavailablePage, 'Scenario')).toBeDisabled();
-    await expect(surfaceRadio(unavailablePage, 'Scenario')).toHaveAttribute('title', /not available/i);
-    expect(scenarioCalls(unavailable.log)).toEqual([]);
-    await unavailableContext.close();
+    // A non-admin member needs no switch: Scenario is enabled for them like for an administrator.
+    const memberContext = await browser.newContext();
+    const memberPage = await memberContext.newPage();
+    const member = await openEpm(memberPage, { editor: false });
+    await expect(surfaceRadio(memberPage, 'Scenario')).toBeEnabled();
+    expect(scenarioCalls(member.log)).toEqual([]);
+    await memberContext.close();
 
     // Component-only and Allocation-only Departments have no Team ids.
     for (const extra of [{ components: ['Component A'] }, { allocationTypes: ['Allocation A'] }]) {

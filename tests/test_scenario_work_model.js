@@ -88,34 +88,34 @@ test('the ENG mode control renders no Scenario entry', () => {
     assert.match(html, />Statistics</);
 });
 
-test('the dashboard mounts Scenario only through the EPM slot, on an explicit grant', () => {
+test('the dashboard mounts Scenario only through the EPM slot of a configured workspace', () => {
     const dashboard = read('frontend/src/dashboard.jsx');
     assert.doesNotMatch(dashboard, /scenarioAvailable=/);
-    assert.match(dashboard, /scenarioSlot=\{scenarioSurfaceActive \? \(engWorkspaceConfigured && scenarioPlannerAvailable === true \? \(/);
+    assert.match(dashboard, /scenarioSlot=\{scenarioSurfaceActive \? \(engWorkspaceConfigured \? \(/);
     assert.doesNotMatch(dashboard, /showScenario/);
 });
 
-test('the Access tab renders the Scenario switch with the existing checkbox grammar', () => {
+test('the Access tab renders no Scenario control and its source names no access switch', () => {
     const AdminAccessSettings = loadComponent('frontend/src/settings/AdminAccessSettings.jsx').default;
-    const access = { enabled: true, setEnabled() {} };
-    for (const authMode of ['atlassian_oauth']) {
-        const html = renderToStaticMarkup(React.createElement(AdminAccessSettings, {
-            authMode, adminUserManagementAvailable: true, adminUsers: [], selectedAdminUserIds: [],
-            scenarioPlannerAccess: access, canEditScenarioPlannerAccess: true,
-        }));
-        assert.match(html, /<label class="group-visible-control"><input type="checkbox"[^>]*checked=""[^>]*\/><span>Scenario planner for everyone<\/span><\/label>/);
-        assert.match(html, /class="group-visible-helper"/);
-    }
+    const html = renderToStaticMarkup(React.createElement(AdminAccessSettings, {
+        authMode: 'atlassian_oauth', adminUserManagementAvailable: true, adminUsers: [], selectedAdminUserIds: [],
+    }));
+    assert.match(html, /App administrators/);
+    assert.doesNotMatch(html, /Scenario/);
     for (const [authMode, directory] of [['basic', true], ['atlassian_oauth', false]]) {
         const unsupported = renderToStaticMarkup(React.createElement(AdminAccessSettings, {
             authMode, adminUserManagementAvailable: directory, adminUsers: [], selectedAdminUserIds: [],
-            scenarioPlannerAccess: access, canEditScenarioPlannerAccess: true,
         }));
         assert.equal(unsupported, '');
     }
-    const readOnly = renderToStaticMarkup(React.createElement(AdminAccessSettings, {
-        authMode: 'atlassian_oauth', adminUserManagementAvailable: true, adminUsers: [], selectedAdminUserIds: [],
-        scenarioPlannerAccess: { enabled: false, setEnabled() {} }, canEditScenarioPlannerAccess: false,
-    }));
-    assert.match(readOnly, /<input type="checkbox" disabled=""[^>]*\/><span>Scenario planner for everyone/);
+    assert.doesNotMatch(read('frontend/src/settings/AdminAccessSettings.jsx'), /Scenario|scenarioPlanner/);
+});
+
+test('no frontend source posts to the removed Scenario access route or reads its config field', () => {
+    // A stale bundle that still posts there gets 501 route_not_oauth_ready (backend test); this bundle has no client for it.
+    const walk = (dir) => fs.readdirSync(path.join(root, dir), { withFileTypes: true })
+        .flatMap((entry) => (entry.isDirectory() ? walk(path.join(dir, entry.name)) : [path.join(dir, entry.name)]));
+    for (const file of walk('frontend/src').filter((name) => /\.(jsx?|mjs)$/.test(name))) {
+        assert.doesNotMatch(read(file), /scenario-access|scenarioPlannerForEveryone|saveScenarioAccessConfig/, file);
+    }
 });

@@ -4,7 +4,6 @@ const assert = require('node:assert/strict');
 const loadModule = () => import('../frontend/src/epm/epmSurfaceAvailability.mjs');
 const ready = {
     engWorkspaceConfigured: true,
-    scenarioPlannerAvailable: true,
     sprintCatalogReady: true,
     selectedSprint: 42,
     isCompletedSprintSelected: false,
@@ -20,8 +19,6 @@ test('each missing precondition disables Scenario with its own reason', async ()
     const { getScenarioSurfaceAvailability } = await loadModule();
     const cases = [
         [{ engWorkspaceConfigured: false }, /workspace configured/],
-        [{ scenarioPlannerAvailable: false }, /not available/],
-        [{ scenarioPlannerAvailable: null }, /not available/],
         [{ sprintCatalogReady: false }, /Sprint catalog/],
         [{ selectedSprint: '' }, /Select a Sprint/],
         [{ isCompletedSprintSelected: true }, /completed/],

@@ -4326,34 +4326,6 @@ def scenario_not_supported_response():
     }), 409
 
 
-SCENARIO_PLANNER_SECTION = 'scenarioPlanner'
-
-
-def scenario_planner_for_everyone(workspace_payload):
-    """Admin-owned workspace switch that unlocks Scenario for every user; off when absent."""
-    section = (workspace_payload or {}).get(SCENARIO_PLANNER_SECTION)
-    return isinstance(section, dict) and section.get('enabledForEveryone') is True
-
-
-def scenario_access_error(auth_context):
-    """``None`` when this user may use Scenario, else the 403 ``scenario_locked`` response.
-
-    Admins (the shared settings-edit grant) always may; everyone else only while the workspace switch
-    is on. Read from the workspace configuration before any Jira work.
-    """
-    if not SETTINGS_ADMIN_ONLY or bool(getattr(auth_context, 'is_admin', False)):
-        return None
-    try:
-        payload = load_dashboard_config_snapshot().payload
-    except (ConfigStorageError, DatabaseConfigurationError, WorkspaceConfigFenceUnavailable):
-        return jsonify({'error': 'config_storage_unavailable',
-                        'message': 'Configuration storage is temporarily unavailable.'}), 503
-    if scenario_planner_for_everyone(payload):
-        return None
-    return jsonify({'error': 'scenario_locked', 'status': 'error',
-                    'message': 'Scenario Planner is available to administrators only.'}), 403
-
-
 _SCENARIO_UNRESOLVED_CODES = frozenset({
     'sprint_catalog_mismatch', 'configuration_required', 'work_configuration_setup_required',
 })

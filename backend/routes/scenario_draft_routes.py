@@ -98,11 +98,6 @@ def _require_db_storage_and_auth_context():
 
 
 @bp.before_request
-def _require_scenario_access():
-    return scenario_access_error(g.auth_context)
-
-
-@bp.before_request
 def _deny_unsupported_scenario_context():
     """A request that names a selected quarter/configuration may only address a complete source."""
     body = request.get_json(force=True, silent=True) if request.method in UNSAFE_METHODS else None

@@ -567,7 +567,7 @@ test('EpmView renders Scenario only as an injected slot and imports no Scenario 
     assert.ok(surfaceControlSource.includes('className="eng-mode-control"'), 'Expected the EPM surface switch to reuse the eng-mode-control SegmentedControl class');
     assert.ok(!surfaceControlSource.includes('data-onboarding-target'), 'The EPM surface switch must not carry the ENG mode onboarding target');
     assert.ok(dashboardSource.includes('<EpmSurfaceControl activeSurface={epmSurface}'), 'Expected App() to render the EPM surface switch');
-    assert.ok(/scenarioSlot=\{scenarioSurfaceActive \? \(engWorkspaceConfigured && scenarioPlannerAvailable === true/.test(dashboardSource), 'Expected the Scenario slot to mount only on the Scenario surface of a configured workspace');
+    assert.ok(/scenarioSlot=\{scenarioSurfaceActive \? \(engWorkspaceConfigured \? \(/.test(dashboardSource), 'Expected the Scenario slot to mount only on the Scenario surface of a configured workspace');
 });
 
 test('ENG task fetching effects are unreachable in EPM view', () => {

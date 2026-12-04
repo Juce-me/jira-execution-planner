@@ -129,7 +129,7 @@ Backend other than T4b, schema and migrations; Jira write-back; the deferred his
 
 - Users lose Scenario if they lack EPM (D1); mitigation: operator decision, Admin copy, release note.
 - `dashboard.jsx` grows under D5-A; ceilings are re-synced deliberately, nothing else is golfed.
-- D6 widens server-side access: any authenticated workspace user can use the Scenario draft API, with EPM visibility enforced only in the UI. This is the operator's decision; Jira write-back stays blocked, so the exposure is shared draft data, as with Planning.
+- D6 widens server-side access: any authenticated workspace user can use the Scenario draft API, with EPM visibility enforced only in the UI. This is the operator's decision; Jira write-back stays blocked, so the exposure is shared draft data, as with Planning. Accepted by the operator on 2026-12-04 (the server does not also require EPM access).
 - Header geometry and sticky offsets are test-pinned and the compact EPM header differs from ENG; screenshots plus element assertions are required, not screenshots alone.
 - `app_render_counts` ceilings may shift once state placement is implemented.
 - Wide source-guard rewrites can mask a real regression; every rewritten guard keeps a negative assertion that fails if the old coupling returns.

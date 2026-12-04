@@ -2249,7 +2249,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 setWorkspaceConfigConflict,
                 sharedConfigReady,
                 sharedConfigRevisionRef,
-                showScenario,
+                showScenario: scenarioActive,
                 sprintCatalogControllerRef,
                 sprintFieldIdDraft,
                 storyPointsFieldIdDraft,
@@ -3991,18 +3991,20 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             }, [isCatchUpMode, activeGroupId, activeGroupTeamIds.join('|'), selectedSprint, selectedSprintInfo?.name, selectedSprintInfo?.state, groupsLoading, groupPreferences.onboardingRequired, tasksFetched, productTasksLoading, techTasksLoading, isFutureSprintSelected, configRefreshNonce, catchUpAlertRefreshNonce, combinedWorkModel]);
 
             useEffect(() => {
-                if (!showScenario) return;
+                if (!scenarioActive) return;
                 if (!selectedSprint) return;
                 if (groupsLoading) return;
                 if (groupPreferences.onboardingRequired) return;
                 if (configRefreshTargetRef.current !== 'scenario') return;
                 if (scenarioRefreshNonceRef.current === configRefreshNonce) return;
                 if (configRefreshNonce === 0) return;
-                if (!tasksFetched || productTasksLoading || techTasksLoading) return;
+                // The EPM Scenario surface never runs the ENG loaders, so only ENG Scenario waits for them.
+                if (!scenarioSurfaceActive && (!tasksFetched || productTasksLoading || techTasksLoading)) return;
                 scenarioRefreshNonceRef.current = configRefreshNonce;
                 runScenario();
             }, [
-                showScenario,
+                scenarioActive,
+                scenarioSurfaceActive,
                 selectedSprint,
                 groupsLoading,
                 configRefreshNonce,

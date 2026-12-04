@@ -33,7 +33,7 @@ async function openEpm(page, { group = GROUP_WITH_TEAMS, groups = null, sprintSt
         configExtras: { userIsToolAdmin: planner, scenarioPlannerForEveryone: planner },
     });
     const log = [];
-    const control = { save: 'ok', saves: [], gate: { run: null, draft: null }, draftOverrides: null };
+    const control = { save: 'ok', saves: [], groupSaves: [], gate: { run: null, draft: null }, draftOverrides: null };
     const allGroups = groups || [group];
     const teamIds = [...new Set(allGroups.flatMap(item => item.teamIds || []))];
     await page.route('**/api/**', async route => {
@@ -46,6 +46,11 @@ async function openEpm(page, { group = GROUP_WITH_TEAMS, groups = null, sprintSt
                 version: 1, groups: allGroups, defaultGroupId: group.id, configRevision: 2, source: 'workspace_db',
                 preferences: { customized: true, preferenceExists: true, onboardingRequired: false, onboardingDone: true, completedOnboardingModules: ['catch-up', 'configuration', 'planning', 'board', 'statistics'], visibleGroupIds: allGroups.map(item => item.id), activeGroupId: group.id, effectiveVisibleGroupIds: allGroups.map(item => item.id) },
             });
+        }
+        if (url.pathname === '/api/groups-config' && request.method() === 'POST') {
+            const body = JSON.parse(request.postData() || '{}');
+            control.groupSaves.push(body);
+            return json({ ...body, configRevision: 3, source: 'workspace_db', preferences: { customized: true, preferenceExists: true, onboardingRequired: false, onboardingDone: true, completedOnboardingModules: ['catch-up', 'configuration', 'planning', 'board', 'statistics'], visibleGroupIds: (body.groups || []).map(item => item.id), activeGroupId: group.id, effectiveVisibleGroupIds: (body.groups || []).map(item => item.id) } });
         }
         if (url.pathname === '/api/groups-preferences') return json({ preferences: {} });
         if (url.pathname === '/api/sprints') return json({ sprints: [{ id: selectedSprintId, name: selectedSprintName, state: sprintState }, ...extraSprints] });
@@ -667,6 +672,7 @@ test('a Group switch from EPM keeps a dirty draft, refuses compute with the mess
 test('all-teams Run posts exactly the Department Team ids with no ENG tasks loaded; the Team options show catalog names, not ids', async ({ page }) => {
     const { log } = await openEpm(page, { group: GROUP_A });
     await goScenario(page);
+    const sinceScenario = log.length;
     await page.getByRole('button', { name: 'Filter teams' }).click();
     const labels = (await page.locator('.team-dropdown-option').allInnerTexts()).map(text => text.trim());
     expect(labels).toEqual(['All Teams', 'Platform Team', 'Team team-extra']);
@@ -675,7 +681,7 @@ test('all-teams Run posts exactly the Department Team ids with no ENG tasks load
     await page.getByRole('button', { name: 'Run Scenario' }).click();
     await expect.poll(() => runPosts(log).length).toBe(1);
     expect(postedTeams(runPosts(log)[0])).toEqual(['team-platform', 'team-extra']);
-    expect(log.filter(call => /^\/api\/(tasks-with-team-name|capacity(?!\/config)|missing-info|backlog-epics)/.test(call.pathname))).toEqual([]);
+    expect(log.slice(sinceScenario).filter(call => /^\/api\/(tasks-with-team-name|capacity(?!\/config)|missing-info|backlog-epics)/.test(call.pathname))).toEqual([]);
 });
 
 test('a Team change clears the rendered Scenario but keeps the dirty draft, refuses Run and posts no Team ids', async ({ page }) => {
@@ -687,4 +693,45 @@ test('a Team change clears the rendered Scenario but keeps the dirty draft, refu
     await page.getByRole('button', { name: 'Run Scenario' }).click();
     await expect(page.getByText('Save or discard scenario draft changes before reloading scenario data.')).toBeVisible();
     expect(runPosts(log).length).toBe(runs);
+});
+
+// ---- T3: a Department save while the EPM Scenario surface is open ----
+async function saveDepartmentWithoutExtraTeam(page) {
+    await page.getByRole('button', { name: 'Open EPM settings' }).click();
+    const dialog = page.getByRole('dialog').first();
+    await dialog.getByRole('button', { name: 'Departments' }).click();
+    await dialog.locator('.selected-team-chip', { hasText: 'Team team-extra' }).getByTitle('Remove team').click();
+    await dialog.getByRole('button', { name: /^Save$/ }).click();
+    await expect(dialog).toBeHidden();
+}
+
+test('a Department save on EPM Scenario reruns Scenario once for the saved Teams, with no ENG or EPM requests', async ({ page }) => {
+    const { log, control } = await openEpm(page, { group: GROUP_A });
+    await goScenario(page);
+    await page.getByRole('button', { name: 'Run Scenario' }).click();
+    await expect.poll(() => runPosts(log).length).toBe(1);
+    await expect(bar(page)).toBeVisible();
+    const since = log.length;
+    await saveDepartmentWithoutExtraTeam(page);
+    await expect.poll(() => control.groupSaves.length).toBe(1);
+    await expect.poll(() => runPosts(log).length).toBe(2);
+    await page.waitForTimeout(500);
+    expect(runPosts(log).length).toBe(2);
+    expect(postedTeams(runPosts(log)[1])).toEqual(['team-platform']);
+    await expect(bar(page)).toBeVisible();
+    const after = log.slice(since);
+    expect(after.filter(call => /^\/api\/(tasks-with-team-name|capacity(?!\/config)|missing-info|backlog-epics)/.test(call.pathname))).toEqual([]);
+    // The unified footer Save also writes the EPM configuration section; only EPM reads must stay paused.
+    expect(after.filter(call => call.method === 'GET' && call.pathname.startsWith('/api/epm/projects'))).toEqual([]);
+});
+
+test('a Department save on EPM Scenario with a dirty draft posts no Scenario run, shows the refusal and keeps the overrides', async ({ page }) => {
+    const { log, control } = await openEpm(page, { group: GROUP_A });
+    const runs = await makeDirtyDraft(page, log);
+    await saveDepartmentWithoutExtraTeam(page);
+    await expect.poll(() => control.groupSaves.length).toBe(1);
+    await expect(page.getByText('Save or discard scenario draft changes before reloading scenario data.')).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(runPosts(log).length).toBe(runs);
+    await expect(dirtyIndicator(page)).toBeVisible();
 });

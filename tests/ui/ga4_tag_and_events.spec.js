@@ -333,3 +333,47 @@ test('logical navigation emits one page_view occurrence for each accepted view c
     }
     expect((await views()).at(-1).page_title).toBe('ENG / Planning / Table');
 });
+
+test('EPM Projects to Scenario emits one epm/scenario page_view and one epm_surface select_content, with no ENG mode', async ({ page }) => {
+    await installDashboardFixture(page, { ...enabledEpmOptions() });
+    await page.addInitScript(() => localStorage.setItem('jira_dashboard_ui_prefs_v1', JSON.stringify({ activeGroupId: 'analytics-group', selectedTeams: ['all'], selectedView: 'epm', epmTab: 'active', selectedSprint: 34625, sprintName: '2026Q2 Sprint 42' })));
+    await page.route('**/api/groups-config', route => route.fulfill({ json: {
+        version: 1, groups: [{ id: 'analytics-group', name: 'Synthetic Department', teamIds: ['analytics-team'], teamLabels: {} }], defaultGroupId: 'analytics-group', source: 'test',
+    } }));
+    await page.route('**/api/scenario/drafts**', route => route.fulfill({ json: { storage: 'db', versions: [], activeDraft: null } }));
+    await installAnalyticsRoutes(page, { enabled: true });
+    await page.goto(appBaseUrl, { waitUntil: 'domcontentloaded' });
+    const views = () => page.evaluate(() => (window.dataLayer || []).filter(entry => entry.event === 'pageview'));
+    const surfaceEvents = () => page.evaluate(() => (window.dataLayer || []).filter(entry => entry.event_name === 'select_content' && entry.content_type === 'epm_surface'));
+    const surface = page.locator('.view-filters .eng-mode-control');
+    // A saved EPM view first reports the ENG default and then the resolved EPM view, whatever the Scenario surface does.
+    await expect.poll(async () => (await views()).at(-1)?.page_name).toBe('epm');
+    const start = (await views()).length;
+    expect(await surfaceEvents()).toEqual([]);
+
+    await expect(surface.getByRole('radio', { name: 'Scenario' })).toBeEnabled();
+    await surface.getByRole('radio', { name: 'Scenario' }).click();
+    await expect.poll(async () => (await views()).length).toBe(start + 1);
+    await surface.getByRole('radio', { name: 'Projects' }).click();
+    await expect.poll(async () => (await views()).length).toBe(start + 2);
+    await page.waitForTimeout(300);
+    expect((await views()).length, 'no further pageview arrives after the sequence settles').toBe(start + 2);
+    const occurrences = (await views()).slice(start - 1);
+    expect(occurrences.map(entry => entry.page_name)).toEqual(['epm', 'epm/scenario', 'epm']);
+    expect(occurrences.map(entry => entry.dashboard_view)).toEqual(['epm', 'epm', 'epm']);
+    expect(occurrences.map(entry => entry.eng_mode)).toEqual([undefined, undefined, undefined]);
+    expect(occurrences[1].page_title).toBe('EPM / Scenario');
+    expect(occurrences[1].page_path).toBe('/epm/scenario');
+    expect(occurrences[1].page_location).toBe(`${new URL(appBaseUrl).origin}/epm/scenario`);
+    expect(occurrences[1].trigger).toBe('pageview');
+    expect(occurrences[1].event_type).toBe('pageview');
+    expect(occurrences[1].event_name).toBe('page_view');
+
+    const events = (await surfaceEvents()).map(entry => Object.fromEntries(Object.entries(entry).filter(([, value]) => value !== undefined && value !== null)));
+    expect(events).toHaveLength(2);
+    expect(events.map(entry => [entry.content_id, entry.from_mode])).toEqual([['scenario', 'projects'], ['projects', 'scenario']]);
+    for (const entry of events) {
+        expect(entry).toMatchObject({ event: 'userevent', trigger: 'userevent', event_type: 'event', event_name: 'select_content', feature_name: 'dashboard', content_type: 'epm_surface', dashboard_view: 'epm', source_surface: 'dashboard' });
+        expect(Object.keys(entry).filter(key => /^(event_group|ga4_event_name|eng_mode|page_name)$|^has_/.test(key))).toEqual([]);
+    }
+});

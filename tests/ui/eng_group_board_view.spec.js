@@ -4578,6 +4578,63 @@ test('switching view modes never moves the centred container or the header contr
     }
 });
 
+// T0 baseline of the ENG mode control before Scenario left it (origin/main bd98628b): five segments, 415.64px wide.
+const T0_ENG_SEGMENT_WIDTHS = { 'Catch Up': 81.36, Planning: 81.36, Board: 59.86, Statistics: 95.7 };
+const T0_ENG_SCENARIO_SEGMENT = 81.36;
+const ENG_SEGMENT_GAP = 2; // the control's inter-segment gap leaves with the segment
+const T0_ENG_MODE_CONTROL_WIDTH = 415.64;
+const T0_HEADER_HEIGHT = 111.02;
+// T0 ENG header boxes by viewport width: container left, title width, search left, ENG/EPM switch left.
+const T0_ENG_HEADER = {
+    1440: { containerLeft: 192.5, titleWidth: 475.02, searchLeft: 810.94, viewSwitchLeft: 703.52 },
+    1280: { containerLeft: 112.5, titleWidth: 475.02, searchLeft: 730.94, viewSwitchLeft: 623.52 },
+};
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+    test(`removing the Scenario segment narrows the ENG mode control by exactly that segment and its gap and moves no other header element at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+        await openBoard(page, { ...viewport, epmEnabled: true });
+        await page.locator('.view-selector .eng-mode-control').getByRole('radio', { name: 'Catch Up' }).click();
+        await page.evaluate(async () => {
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            await Promise.all(document.getAnimations({ subtree: true })
+                .filter(animation => animation.effect.getComputedTiming().iterations !== Infinity)
+                .map(animation => animation.finished.catch(() => undefined)));
+        });
+        await page.waitForTimeout(400);
+        const measured = await page.evaluate(() => {
+            const rect = element => { const box = element.getBoundingClientRect(); return { left: box.left, right: box.right, width: box.width, height: box.height }; };
+            const control = document.querySelector('.view-selector .eng-mode-control');
+            const segments = [...control.querySelectorAll('[role="radio"]')].map(node => ({ name: node.textContent.trim(), ...rect(node), clipped: node.scrollWidth > node.clientWidth + 1 }));
+            return {
+                segments, control: rect(control), filters: rect(document.querySelector('.view-filters')),
+                header: rect(document.querySelector('header')), below: rect(document.querySelector('.view-selector')),
+                container: rect(document.querySelector('.container')), title: rect(document.querySelector('.subtitle-main')),
+                search: rect(document.querySelector('.header-actions-row .control-search')), viewSwitch: rect(document.querySelector('.header-actions-row .view-mode-control')),
+                singleRow: new Set([...control.querySelectorAll('[role="radio"]')].map(node => Math.round(node.getBoundingClientRect().top))).size === 1,
+            };
+        });
+        expect(measured.segments.map(segment => segment.name), 'Scenario is no longer an ENG mode').toEqual(['Catch Up', 'Planning', 'Board', 'Statistics']);
+        expect(await page.locator('.view-selector .eng-mode-control').getByRole('radio', { name: 'Scenario' }).count()).toBe(0);
+        for (const segment of measured.segments) {
+            expect(segment.width, `${segment.name} keeps its own width`).toBeCloseTo(T0_ENG_SEGMENT_WIDTHS[segment.name], 1);
+            expect(segment.clipped, `${segment.name} is not clipped`).toBe(false);
+        }
+        // Deliberate change: the control is the old width minus the removed segment (intrinsic width, right-aligned in its row).
+        expect(measured.control.width, 'the ENG mode control narrowed by the Scenario segment').toBeCloseTo(T0_ENG_MODE_CONTROL_WIDTH - T0_ENG_SCENARIO_SEGMENT - ENG_SEGMENT_GAP, 1);
+        expect(measured.control.width).toBeLessThan(T0_ENG_MODE_CONTROL_WIDTH - 70);
+        expect(measured.control.height).toBeCloseTo(38, 0);
+        expect(measured.singleRow, 'one row of segments').toBe(true);
+        expect(measured.control.right, 'still right-aligned in its row').toBeCloseTo(measured.filters.right, 0);
+        expect(measured.header.height, 'the header did not change height').toBeCloseTo(T0_HEADER_HEIGHT, 1);
+        expect(measured.below.height).toBeCloseTo(61.64, 1);
+        const base = T0_ENG_HEADER[viewport.width];
+        expect(measured.container.left).toBeCloseTo(base.containerLeft, 1);
+        expect(measured.title.width).toBeCloseTo(base.titleWidth, 1);
+        expect(measured.search.left).toBeCloseTo(base.searchLeft, 1);
+        expect(measured.viewSwitch.left).toBeCloseTo(base.viewSwitchLeft, 1);
+    });
+}
+
 test('focusing the search field never moves the title block or the rows below the header', async ({ page }) => {
     await openBoard(page, { width: 1280, height: 900 });
     const frame = () => page.evaluate(() => {

@@ -205,12 +205,12 @@ Create these Data Layer Variables and map them as GA4 event parameters on that t
 
 | Data layer key | GA4 parameter | Notes |
 | --- | --- | --- |
-| `page_name` | `page_name` | Fixed logical hierarchy, for example `eng/planning/table` or `eng/statistics/lead_times`; EPM uses `epm`. See [Logical Page Names](../README_ANALYTICS.md#logical-page-names). |
+| `page_name` | `page_name` | Fixed logical hierarchy, for example `eng/planning/table` or `eng/statistics/lead_times`; EPM uses `epm`, and its Scenario surface `epm/scenario` (historical `eng/scenario` rows stop at the move; reports that filter on it need the new value, no admin change). See [Logical Page Names](../README_ANALYTICS.md#logical-page-names). |
 | `page_title` | `page_title` | DLV v2, no default; fixed title, e.g. `ENG / Planning / Table`. |
 | `page_location` | `page_location` | DLV v2, no default; current origin plus virtual path. |
 | `page_path` | Not sent | dataLayer inspection only; no GTM variable required. Derived from the fixed `page_name`. |
 | `dashboard_view` | `dashboard_view` | `eng` or `epm`. |
-| `eng_mode` | `eng_mode` | `catch_up`, `planning`, `board`, `statistics`, or `scenario` when applicable. |
+| `eng_mode` | `eng_mode` | `catch_up`, `planning`, `board`, or `statistics` when applicable (ENG only; EPM pageviews, including `epm/scenario`, carry none). |
 | `auth_mode` | `auth_mode` | Low-cardinality auth mode. |
 | `source_surface` | `source_surface` | Where the pageview was produced. |
 | `debug_mode` | `debug_mode` | Map only in debug environments; do not create a custom dimension. |
@@ -421,7 +421,7 @@ Representative events to verify:
 | Sign in and load dashboard | `login` | `method`, `auth_mode`, `result` | email, account ID, callback URL |
 | Basic/local dashboard reload | no `login` | n/a | repeated bootstrap login event |
 | Switch ENG to EPM | `select_content` | `content_type=dashboard_view`, `content_id=epm` | project names, Home URLs |
-| Change ENG mode to Scenario | `select_content` | `content_type=eng_mode`, `content_id=scenario` | issue keys |
+| Change EPM surface to Scenario or back to Projects | `select_content` | `content_type=epm_surface`, `content_id=scenario\|projects`, `from_mode`, `dashboard_view=epm` | issue keys, group, Team or Sprint names |
 | Search dashboard | `app_search` | `search_scope`, `query_length_bucket`, `result_count_bucket` | raw search text, `search_term` |
 | Select teams/groups | `filter_changed` | `filter_type`, `selection_count_bucket` | team names, group names, team IDs |
 | Sort EPM Projects table | `sort_changed` | `sort_scope=epm_settings_projects`, `sort_key=name|status|label`, `sort_direction=asc` | project names, Jira labels, Home IDs |

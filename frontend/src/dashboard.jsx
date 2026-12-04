@@ -7087,7 +7087,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                             workModel={workModel} entityNames={entityNames}
                                         />}
                                         </LazyViewBoundary>
-                                    ) : <div className="stats-note">Scenario is not available right now.</div>) : null}
+                                    ) : <div className="stats-note">Scenario lives in the EPM view and needs the workspace configured in Admin settings.</div>) : null}
                                 />
                             </IssueCardContext.Provider>
                         </>

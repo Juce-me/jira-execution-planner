@@ -209,7 +209,7 @@ test('the Home-loss eviction decides after useScenarioPlanner, holds a dirty dra
 
 test('the Scenario surface never silently falls back to Projects: an unmountable surface shows a placeholder', () => {
     assert.match(dashboard, /scenarioSlot=\{scenarioSurfaceActive \? \(engWorkspaceConfigured \? \(/);
-    assert.ok(dashboard.includes('<div className="stats-note">Scenario is not available right now.</div>'));
+    assert.ok(dashboard.includes('<div className="stats-note">Scenario lives in the EPM view and needs the workspace configured in Admin settings.</div>'));
 });
 
 test('returning to the EPM Scenario surface in the scope it was left in keeps the rendered data; ENG Scenario clears as before', () => {

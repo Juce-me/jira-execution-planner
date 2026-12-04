@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { test, expect } = require('@playwright/test');
 const { enabledEpmOptions, installDashboardFixture, selectedSprintId, selectedSprintName } = require('./epm_view_fixture');
+const { measure, contrast } = require('./design_system_hover_helpers');
 
 const shotDir = path.join(__dirname, '..', '..', 'tmp', 'epm-scenario-surface');
 const appBaseUrl = process.env.JEP_TEST_BASE_URL || 'http://localhost:5954';
@@ -34,7 +35,7 @@ async function openEpm(page, { group = GROUP_WITH_TEAMS, groups = null, sprintSt
         ...(epmAccess ? { epmAccess } : {}),
     });
     const log = [];
-    const control = { save: 'ok', saves: [], groupSaves: [], gate: { run: null, draft: null }, draftOverrides: null };
+    const control = { save: 'ok', saves: [], groupSaves: [], gate: { run: null, draft: null }, draftOverrides: null, payload: null };
     const allGroups = groups || [group];
     const teamIds = [...new Set(allGroups.flatMap(item => item.teamIds || []))];
     await page.route('**/api/**', async route => {
@@ -62,7 +63,7 @@ async function openEpm(page, { group = GROUP_WITH_TEAMS, groups = null, sprintSt
                 const held = control.gate.run;
                 control.gate.run = null;
                 if (held) await held;
-                return json(scenarioPayload());
+                return json(control.payload || scenarioPayload());
             }
             if (url.pathname === '/api/scenario/drafts' && request.method() === 'GET') {
                 const held = control.gate.draft, overrides = control.draftOverrides;
@@ -776,4 +777,363 @@ test('a Department save on EPM Scenario with a dirty draft posts no Scenario run
     await page.waitForTimeout(500);
     expect(runPosts(log).length).toBe(runs);
     await expect(dirtyIndicator(page)).toBeVisible();
+});
+
+/* ── T5 header frames: EPM Projects against EPM Scenario, main and compact, idle and search-focused ─────────────────── */
+
+// Recorded at T0 on the tree before this work (origin/main bd98628b), EPM Projects, same fixture shape. They pin "no EPM header drift".
+const T0_EPM_PROJECTS = {
+    1440: { containerLeft: 192.5, titleWidth: 519.41, searchLeft: 855.33, searchWidth: 220, viewSwitchLeft: 747.91, viewSwitchWidth: 101.03 },
+    1280: { containerLeft: 112.5, titleWidth: 519.41, searchLeft: 775.33, searchWidth: 220, viewSwitchLeft: 667.91, viewSwitchWidth: 101.03 },
+};
+const T0_HEADER_HEIGHT = 111.02;
+const T0_VIEW_SELECTOR_HEIGHT = 61.64;
+
+const settledFrames = async page => {
+    await page.evaluate(async () => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        await Promise.all(document.getAnimations({ subtree: true })
+            .filter(animation => animation.effect.getComputedTiming().iterations !== Infinity)
+            .map(animation => animation.finished.catch(() => undefined)));
+    });
+    await page.waitForTimeout(300);
+};
+
+// Boxes of the text-bearing header elements (tenths of a pixel), plus the painted right edge of the title text and clip checks.
+const headerFrame = page => page.evaluate(() => {
+    const tenth = value => Math.round(value * 10) / 10;
+    const box = selector => {
+        const element = document.querySelector(selector);
+        if (!element) return null;
+        const { left, right, top, bottom, width, height } = element.getBoundingClientRect();
+        return { left: tenth(left), right: tenth(right), top: tenth(top), bottom: tenth(bottom), width: tenth(width), height: tenth(height) };
+    };
+    const inkRight = (() => {
+        const walker = document.createTreeWalker(document.querySelector('.subtitle-main'), NodeFilter.SHOW_TEXT);
+        let right = 0;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.textContent.trim() || getComputedStyle(node.parentElement).visibility === 'hidden') continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const rect of range.getClientRects()) right = Math.max(right, rect.right);
+        }
+        return tenth(right);
+    })();
+    const switchEl = document.querySelector('.header-actions-row .view-mode-control');
+    const centre = switchEl.getBoundingClientRect();
+    const clipped = [...document.querySelectorAll('header .segmented-control-button, header .control-search input, header .sprint-dropdown-toggle > span, header .team-dropdown-selection-label')]
+        .filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.textContent.trim() || node.className);
+    return {
+        container: box('.container'), title: box('.subtitle-main'), titleInkRight: inkRight,
+        search: box('.header-actions-row .control-search'), viewSwitch: box('.view-mode-control'),
+        header: box('header'), below: box('.view-selector'), surfaceSwitch: box('.view-filters > .eng-mode-control'),
+        switchHit: switchEl.contains(document.elementFromPoint(centre.left + centre.width / 2, centre.top + centre.height / 2)),
+        clipped,
+    };
+});
+
+const compactFrame = page => page.evaluate(() => {
+    const tenth = value => Math.round(value * 10) / 10;
+    const box = selector => {
+        const element = document.querySelector(selector);
+        if (!element) return null;
+        const { left, right, top, width, height } = element.getBoundingClientRect();
+        return { left: tenth(left), right: tenth(right), top: tenth(top), width: tenth(width), height: tenth(height) };
+    };
+    const clipped = [...document.querySelectorAll('.compact-sticky-header .segmented-control-button, .compact-sticky-header .control-search input, .compact-sticky-header .sprint-dropdown-toggle > span, .compact-sticky-header .team-dropdown-selection-label')]
+        .filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.textContent.trim() || node.className);
+    const controls = box('.compact-sticky-header-controls');
+    const surfaceSwitch = box('.compact-sticky-header .eng-mode-control');
+    return {
+        compact: box('.compact-sticky-header'), controls, search: box('.compact-sticky-header-search .control-search'),
+        surfaceSwitch, clipped,
+        switchInsideControls: surfaceSwitch.left >= controls.left - 0.5 && surfaceSwitch.right <= controls.right + 0.5,
+    };
+});
+
+async function scrollToCompact(page) {
+    await page.evaluate(() => {
+        if (!document.getElementById('t5-spacer')) {
+            const spacer = document.createElement('div');
+            spacer.id = 't5-spacer';
+            spacer.style.height = '2500px';
+            document.querySelector('.container').appendChild(spacer);
+        }
+        window.scrollTo(0, 600);
+    });
+    await expect(page.locator('.compact-sticky-header.is-visible')).toBeVisible();
+    await settledFrames(page);
+}
+
+async function focusedMainSearch(page, width, idle, surface) {
+    await page.getByRole('textbox', { name: 'Find in view' }).first().focus();
+    await settledFrames(page);
+    const focused = await headerFrame(page);
+    const widens = width >= 1060;
+    expect(focused.search.left, `${surface} ${width}px: the focused field stays clear of the view switch`).toBeGreaterThanOrEqual(focused.viewSwitch.right);
+    expect(focused.switchHit, `${surface} ${width}px: the view switch is what sits at its own centre`).toBe(true);
+    expect(focused.search.right, `${surface} ${width}px: the focused field keeps its right edge`).toBe(idle.search.right);
+    expect(focused.search.width - idle.search.width, `${surface} ${width}px: the field widens`).toBeCloseTo(widens ? 140 : 0, 1);
+    expect(idle.viewSwitch.left - focused.viewSwitch.left, `${surface} ${width}px: the ENG/EPM switch gives way by exactly the widening`).toBeCloseTo(widens ? 140 : 0, 1);
+    if (widens) expect(focused.viewSwitch.left, `${surface} ${width}px: the switch does not cover the title text`).toBeGreaterThanOrEqual(idle.titleInkRight);
+    expect(focused.title, `${surface} ${width}px: the title block stays put`).toEqual(idle.title);
+    expect(focused.below, `${surface} ${width}px: the controls row stays put`).toEqual(idle.below);
+    expect(focused.header, `${surface} ${width}px: the header keeps its box`).toEqual(idle.header);
+    expect(focused.container, `${surface} ${width}px: the container keeps its box`).toEqual(idle.container);
+    expect(focused.clipped, `${surface} ${width}px: nothing clips while focused`).toEqual([]);
+    await page.getByRole('textbox', { name: 'Find in view' }).first().blur();
+    await settledFrames(page);
+}
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+    test(`EPM Projects to Scenario keeps the header, title, search and ENG/EPM switch put, idle and search-focused, at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+        await page.setViewportSize(viewport);
+        await openEpm(page);
+        await page.evaluate(() => document.fonts && document.fonts.ready);
+        await settledFrames(page);
+        const base = T0_EPM_PROJECTS[viewport.width];
+
+        const projects = await headerFrame(page);
+        // Against the T0 baseline: EPM Projects did not drift when the Projects | Scenario switch joined its row.
+        expect(projects.container.left).toBeCloseTo(base.containerLeft, 1);
+        expect(projects.container.width).toBe(1040);
+        expect(projects.title.width).toBeCloseTo(base.titleWidth, 1);
+        expect(projects.search.left).toBeCloseTo(base.searchLeft, 1);
+        expect(projects.search.width).toBeCloseTo(base.searchWidth, 1);
+        expect(projects.viewSwitch.left).toBeCloseTo(base.viewSwitchLeft, 1);
+        expect(projects.viewSwitch.width).toBeCloseTo(base.viewSwitchWidth, 1);
+        expect(projects.header.height).toBeCloseTo(T0_HEADER_HEIGHT, 1);
+        expect(projects.below.height, 'the controls row stays one row').toBeCloseTo(T0_VIEW_SELECTOR_HEIGHT, 1);
+        expect(projects.clipped).toEqual([]);
+        await focusedMainSearch(page, viewport.width, projects, 'Projects');
+        await page.locator('header').first().screenshot({ path: path.join(shotDir, `frame-projects-${viewport.width}.png`), animations: 'disabled' });
+
+        await goScenario(page);
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await settledFrames(page);
+        const scenario = await headerFrame(page);
+        // The container's height follows its content; every other box is the Projects box, to a tenth of a pixel.
+        expect({ ...scenario.container, bottom: 0, height: 0 }).toEqual({ ...projects.container, bottom: 0, height: 0 });
+        for (const key of ['title', 'titleInkRight', 'search', 'viewSwitch', 'header', 'below', 'surfaceSwitch']) {
+            expect(scenario[key], `${viewport.width}px: ${key} is where Projects has it`).toEqual(projects[key]);
+        }
+        expect(scenario.clipped).toEqual([]);
+        await focusedMainSearch(page, viewport.width, scenario, 'Scenario');
+        await page.locator('header').first().screenshot({ path: path.join(shotDir, `frame-scenario-${viewport.width}.png`), animations: 'disabled' });
+
+        // Compact sticky header: the same box and search field on both surfaces; the surface switch stays inside its row and unclipped.
+        await scrollToCompact(page);
+        const compactScenario = await compactFrame(page);
+        await surfaceRadio(page, 'Projects').click();
+        await scrollToCompact(page);
+        const compactProjects = await compactFrame(page);
+        // T0 compact box of EPM Projects (before the Projects | Scenario switch joined it): pinned, not just compared.
+        expect(compactProjects.compact.top).toBeCloseTo(0, 1);
+        expect(compactProjects.compact.height).toBeCloseTo(52.58, 1);
+        expect(compactProjects.compact.width).toBeCloseTo(992, 1);
+        expect(compactProjects.compact.left).toBeCloseTo(base.containerLeft + 24, 1);
+        // The controls row is one box on both surfaces; its contents differ (Project and Sort versus Teams), so the surface switch
+        // flows after them at a different left in the compact header (it is not right-aligned there, unlike the main header), but
+        // keeps its width class, top and height.
+        expect(compactScenario.controls).toEqual(compactProjects.controls);
+        expect(compactScenario.surfaceSwitch.top).toBe(compactProjects.surfaceSwitch.top);
+        expect(compactScenario.surfaceSwitch.height).toBe(compactProjects.surfaceSwitch.height);
+        expect(compactScenario.surfaceSwitch.width).toBe(compactProjects.surfaceSwitch.width);
+        for (const key of ['compact', 'search']) {
+            expect(compactScenario[key], `${viewport.width}px compact: ${key} is where Projects has it`).toEqual(compactProjects[key]);
+        }
+        for (const frame of [compactProjects, compactScenario]) {
+            expect(frame.clipped).toEqual([]);
+            expect(frame.switchInsideControls).toBe(true);
+        }
+        // Search focus in the compact header moves nothing.
+        for (const surface of ['Projects', 'Scenario']) {
+            if (surface === 'Scenario') { await surfaceRadio(page, 'Scenario').click(); await scrollToCompact(page); }
+            const idleCompact = await compactFrame(page);
+            await page.locator('.compact-sticky-header-search input').focus();
+            await settledFrames(page);
+            const focusedCompact = await compactFrame(page);
+            expect(focusedCompact.compact, `${surface} compact: header box while focused`).toEqual(idleCompact.compact);
+            expect(focusedCompact.search, `${surface} compact: search box while focused`).toEqual(idleCompact.search);
+            expect(focusedCompact.surfaceSwitch, `${surface} compact: surface switch while focused`).toEqual(idleCompact.surfaceSwitch);
+            expect(focusedCompact.clipped).toEqual([]);
+            await page.locator('.compact-sticky-header-search input').blur();
+            await page.locator('.compact-sticky-header.is-visible').screenshot({ path: path.join(shotDir, `frame-compact-${surface.toLowerCase()}-${viewport.width}.png`), animations: 'disabled' });
+        }
+    });
+}
+
+/* ── T5: coverage that left with the ENG Scenario specs, on the EPM surface ──────────────────────────────────────────── */
+
+// Many lanes so the timeline scroller (max-height 70vh) has something to scroll.
+const tallScenarioPayload = () => {
+    const base = scenarioPayload();
+    const teams = Array.from({ length: 14 }, (_, index) => (index === 0 ? 'Platform Team' : `Lane Team ${index + 1}`));
+    return {
+        ...base,
+        capacity_by_team: Object.fromEntries(teams.map(team => [team, { size: 3 }])),
+        issues: teams.map((team, index) => ({
+            key: `PLAN-${index + 1}`, summary: `Work item ${index + 1}`, type: 'Story', epicKey: 'PLAN-100', epicSummary: 'First epic',
+            team, assignee: 'Alex Example', sp: 3, start: '2026-04-01', end: '2026-04-17', scheduledReason: 'scheduled',
+        })),
+        dependencies: [],
+    };
+};
+
+async function runScenario(page) {
+    await page.getByRole('button', { name: 'Run Scenario' }).click();
+    await expect(page.locator('.scenario-axis')).toBeVisible();
+}
+
+test('the Scenario axis stays pinned to the top of its own scroller while the lanes scroll beneath it', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const { control } = await openEpm(page);
+    control.payload = tallScenarioPayload();
+    await goScenario(page);
+    await runScenario(page);
+    await page.evaluate(() => { window.scrollTo(0, 0); });
+    const axis = page.locator('.scenario-axis').first();
+    expect(await axis.evaluate(node => getComputedStyle(node).position)).toBe('sticky');
+    const scroll = await axis.evaluate(node => {
+        const scroller = node.closest('.scenario-timeline');
+        scroller.scrollTop = 0;
+        return { scrolls: scroller.scrollHeight > scroller.clientHeight, overflowY: getComputedStyle(scroller).overflowY };
+    });
+    expect(scroll.overflowY).toBe('auto');
+    expect(scroll.scrolls, 'the lanes overflow the timeline, so the pin is observable').toBe(true);
+    await axis.evaluate(node => { node.closest('.scenario-timeline').scrollTop = 160; });
+    await page.waitForTimeout(150);
+    const pinned = await axis.evaluate(node => {
+        const scroller = node.closest('.scenario-timeline');
+        const rect = node.getBoundingClientRect(), box = scroller.getBoundingClientRect();
+        return { scrollTop: scroller.scrollTop, offset: rect.top - box.top };
+    });
+    expect(pinned.scrollTop).toBeGreaterThan(0);
+    expect(pinned.offset, 'the axis stays inside the scroller top edge').toBeGreaterThanOrEqual(-1);
+    expect(pinned.offset, 'and no lower than the 0.5rem sticky inset plus border').toBeLessThanOrEqual(28);
+    expect(await axis.evaluate(node => { const r = node.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('.scenario-axis') !== null; }),
+        'nothing, including the header stack, sits over the pinned axis').toBe(true);
+});
+
+test('the Jira export menu opens the visible Scenario Epics and Stories, not EPM projects', async ({ page }) => {
+    const { log } = await openEpm(page);
+    await goScenario(page);
+    await runScenario(page);
+    await page.evaluate(() => { window.__opened = []; window.open = (...args) => { window.__opened.push(args[0]); return null; }; });
+    const trigger = page.getByRole('button', { name: 'Open Jira issue menu' });
+    await expect(trigger).toBeEnabled();
+    await trigger.click();
+    const menu = page.getByRole('menu');
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole('menuitem').first()).toContainText('1');
+    const items = await menu.getByRole('menuitem').evaluateAll(nodes => nodes.map(node => node.textContent.replace(/\s+/g, ' ').trim()));
+    expect(items.length).toBe(2);
+    expect(items[0]).toMatch(/1$/);
+    expect(items[1]).toMatch(/2$/);
+    await menu.getByRole('menuitem').nth(1).click();
+    const opened = await page.evaluate(() => window.__opened);
+    expect(opened.length).toBe(1);
+    const jql = new URL(opened[0]).searchParams.get('jql');
+    expect(jql).toBe('key in (PLAN-1, PLAN-2)');
+    expect(epmProjectCalls(log).filter(call => call.method === 'POST')).toEqual([]);
+    await expect(menu).toHaveCount(0);
+});
+
+test('an inactive Scenario toggle paints the shared hover ring with readable text and no transform', async ({ page }) => {
+    await openEpm(page);
+    await goScenario(page);
+    await runScenario(page);
+    const toggle = page.locator('.scenario-toggle:not(.active)').first();
+    await expect(toggle).toBeVisible();
+    await page.mouse.move(2, 2);
+    await toggle.hover();
+    await page.waitForTimeout(450);
+    const evidence = await measure(toggle);
+    expect(evidence.shadow, 'the ring is a visible inset frame').toContain('999px');
+    expect(evidence.shadow).toContain('rgb(47, 128, 237)');
+    expect(contrast(evidence.text, evidence.fill)).toBeGreaterThanOrEqual(4.5);
+    expect(evidence.transform).toBe('none');
+    await page.locator('header').first().screenshot({ path: path.join(shotDir, 'scenario-toggle-hover-context.png'), animations: 'disabled' });
+    await toggle.screenshot({ path: path.join(shotDir, 'scenario-toggle-hover.png'), animations: 'disabled' });
+});
+
+test('the Sprint selector works with the pointer on the Scenario surface and its panel is not under the timeline', async ({ page }) => {
+    const { log } = await openEpm(page, { extraSprints: [{ id: 34624, name: '2026Q2 Sprint 41', state: 'active' }] });
+    await goScenario(page);
+    await runScenario(page);
+    const trigger = page.locator('.view-filters').getByRole('button', { name: 'Select sprint' });
+    await expect(trigger).toBeEnabled();
+    await trigger.click();
+    const option = page.getByRole('option', { name: '2026Q2 Sprint 41', exact: true });
+    await expect(option).toBeVisible();
+    // The panel must be what the pointer reaches at the option's centre, not the Scenario timeline.
+    expect(await option.evaluate(node => { const r = node.getBoundingClientRect(); return node.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })).toBe(true);
+    await option.click();
+    await expect(trigger).toContainText('2026Q2 Sprint 41');
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('jira_dashboard_ui_prefs_v1') || '{}').selectedSprint)).toBe(34624);
+    // A Sprint change nulls the rendered Scenario and posts nothing by itself.
+    await expect(page.locator('.scenario-axis')).toHaveCount(0);
+    await expect.poll(async () => { await page.waitForTimeout(500); return runPosts(log).length; }).toBe(1);
+    await expect(page.locator('.scenario-title')).toBeVisible();
+});
+
+test('a delayed config bootstrap holds all Scenario and Jira work, then the EPM Scenario surface opens and its Sprint selector works', async ({ page }) => {
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const { log } = await openEpm(page, {
+        waitForBoard: false,
+        extraSprints: [{ id: 34624, name: '2026Q2 Sprint 41', state: 'active' }],
+        beforeGoto: async target => {
+            await target.route(/\/api\/config(\?.*)?$/, async route => { await gate; await route.fallback(); });
+        },
+    });
+    await page.waitForTimeout(600);
+    expect(log.filter(call => /^\/api\/(sprints|tasks-with-team-name|scenario|epm\/projects)/.test(call.pathname)), 'nothing loads before the bootstrap').toEqual([]);
+    const held = surfaceRadio(page, 'Scenario');
+    expect(await held.count() === 0 || await held.isDisabled(), 'Scenario cannot be entered before the bootstrap resolves').toBe(true);
+    release();
+    await expect(page.locator('.epm-project-board-name').first()).toBeVisible();
+    await goScenario(page);
+    await runScenario(page);
+    const trigger = page.locator('.view-filters').getByRole('button', { name: 'Select sprint' });
+    await expect(trigger).toBeEnabled();
+    await trigger.click();
+    await page.getByRole('option', { name: '2026Q2 Sprint 41', exact: true }).click();
+    await expect(trigger).toContainText('2026Q2 Sprint 41');
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('jira_dashboard_ui_prefs_v1') || '{}').selectedSprint)).toBe(34624);
+});
+
+test('--scenario-sticky-top on EPM is only the compact header offset: no Planning panel or ENG filter bar height leaks from ENG', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await openEpm(page, { waitForBoard: false, prefs: { selectedView: 'eng', showPlanning: true, activeGroupId: GROUP_WITH_TEAMS.id } });
+    const planning = page.locator('[data-onboarding-target="planning-overview"]');
+    await expect(planning).toBeVisible();
+    const stickyVars = () => page.evaluate(() => {
+        const holder = document.querySelector('.container');
+        return {
+            scenario: holder.style.getPropertyValue('--scenario-sticky-top'),
+            epic: holder.style.getPropertyValue('--epic-sticky-top'),
+            compact: document.querySelector('.compact-sticky-header.is-visible')?.getBoundingClientRect().height ?? 0,
+        };
+    });
+    expect((await stickyVars()).scenario, 'the Planning panel contributes on ENG, so the probe starts from a non-zero value').not.toBe('0px');
+
+    await page.getByRole('radio', { name: 'EPM', exact: true }).first().click();
+    await expect(page.locator('.epm-project-board-name').first()).toBeVisible();
+    await settledFrames(page);
+    expect(await stickyVars()).toMatchObject({ scenario: '0px', epic: '0px' });
+    await goScenario(page);
+    await settledFrames(page);
+    expect(await stickyVars(), 'EPM Scenario at the top of the page, arrived from ENG Planning').toMatchObject({ scenario: '0px', epic: '0px' });
+
+    // With the compact sticky header showing, the value is exactly that header's height and nothing else.
+    await scrollToCompact(page);
+    const compact = await stickyVars();
+    expect(compact.compact).toBeGreaterThan(0);
+    expect(Number.parseFloat(compact.scenario)).toBeCloseTo(compact.compact, 0);
+    expect(compact.epic).toBe(compact.scenario);
+    await surfaceRadio(page, 'Projects').click();
+    await scrollToCompact(page);
+    const projects = await stickyVars();
+    expect(projects.scenario).toBe(compact.scenario);
 });

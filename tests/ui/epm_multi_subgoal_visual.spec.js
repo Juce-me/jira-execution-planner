@@ -492,3 +492,105 @@ test('EPM compact sticky controls show project picker without settings or state 
     expect(projectPanelBox.x + projectPanelBox.width).toBeLessThanOrEqual(viewportWidth - 8);
     await page.screenshot({ path: `${screenshotDir}/compact-sticky-project-picker.png`, fullPage: false });
 });
+
+test('EPM Scenario surface hides the Project picker, Sort, Sub-goals, state tabs and collapse-all in the main and compact headers', async ({ page }) => {
+    await page.setViewportSize({ width: 1180, height: 680 });
+    await installDashboardShell(page);
+    await page.addInitScript(() => {
+        window.localStorage.setItem('jira_dashboard_ui_prefs_v1', JSON.stringify({
+            selectedView: 'epm', epmTab: 'active', epmSelectedProjectId: '', selectedSprint: 42, sprintName: '2026Q2',
+        }));
+    });
+    const projects = ['Alpha', 'Beta', 'Gamma', 'Delta'].map((label, index) => ({
+        ...project('active', index % 2 ? 'CHILD-B' : 'CHILD-A', label),
+        id: `active-${index}`, homeProjectId: `active-${index}`, displayName: `Active ${label}`, name: `Active ${label}`,
+    }));
+    const group = { id: 'platform', name: 'Platform', teamIds: ['team-platform'] };
+    await page.route('**/api/**', route => {
+        const url = new URL(route.request().url());
+        const json = (body) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+        if (url.pathname === '/api/config') {
+            return json({
+                jiraUrl: 'https://jira.example', projectsConfigured: true, settingsAdminOnly: false, userCanEditSettings: true,
+                authMode: 'atlassian_oauth', epmViewEnabled: true, epmHomeReadAvailable: true,
+                epm: {
+                    version: 2, labelPrefix: 'rnd_project_',
+                    scope: { rootGoalKey: 'ROOT-100', subGoalKeys: ['CHILD-A', 'CHILD-B'] },
+                    issueTypes: { initiative: ['Initiative'], epic: ['Epic'], leaf: ['Story', 'Task'] }, projects: {},
+                },
+            });
+        }
+        if (url.pathname === '/api/auth/refresh') return route.fulfill({ status: 204, body: '' });
+        if (url.pathname === '/api/epm/access') return json({ state: 'available', epmHomeReadAvailable: true });
+        if (url.pathname === '/api/groups-config') {
+            return json({
+                version: 1, groups: [group], defaultGroupId: group.id, configRevision: 2, source: 'workspace_db',
+                preferences: { customized: true, preferenceExists: true, onboardingRequired: false, onboardingDone: true, completedOnboardingModules: ['catch-up', 'configuration', 'planning', 'board', 'statistics'], visibleGroupIds: [group.id], activeGroupId: group.id, effectiveVisibleGroupIds: [group.id] },
+            });
+        }
+        if (url.pathname === '/api/team-catalog') return json({ catalog: { 'team-platform': { id: 'team-platform', name: 'Platform Team' } }, meta: {} });
+        if (url.pathname === '/api/teams') return json({ teams: [{ id: 'team-platform', name: 'Platform Team' }] });
+        if (url.pathname === '/api/sprints') return json({ sprints: [{ id: 43, name: '2026Q3', state: 'future' }, { id: 42, name: '2026Q2', state: 'active' }] });
+        if (url.pathname === '/api/epm/goals') return json({ goals: [{ key: 'CHILD-A', name: '[EPM] BidSwitch' }, { key: 'CHILD-B', name: '[EPM] AI Labs' }] });
+        if (url.pathname === '/api/epm/projects') return json({ projects });
+        if (url.pathname === '/api/epm/projects/rollup/all') {
+            return json({ projects: projects.map(emptyRollup), duplicates: {}, truncated: false, fallback: true });
+        }
+        return json({});
+    });
+    await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
+    const surface = page.locator('.view-filters .eng-mode-control');
+    await expect(page.locator('.epm-project-board')).toHaveCount(projects.length);
+
+    // Projects carries every control, in the main header and in the compact sticky header.
+    const main = page.locator('.view-filters').first();
+    for (const name of ['Select Project', 'Filter EPM sub-goals', 'Sort EPM projects']) {
+        await expect(main.getByRole('button', { name })).toBeVisible();
+    }
+    await expect(main.getByRole('radio', { name: 'Backlog' })).toBeVisible();
+    // Positive counts for every selector the absence check uses, so a zero count later cannot pass vacuously.
+    await expect(page.getByRole('radiogroup', { name: 'EPM project state' })).toHaveCount(1);
+    for (const selector of ['.epm-project-dropdown', '.epm-subgoal-dropdown', '.epm-sort-dropdown']) {
+        await expect(main.locator(selector)).toHaveCount(1);
+    }
+    await expect(main.getByRole('button', { name: /^(Expand|Collapse) all projects$/ })).toHaveCount(1);
+    await expect(main.locator('.epm-project-collapse-all-icon')).toHaveCount(1);
+
+    await surface.getByRole('radio', { name: 'Scenario' }).click();
+    await expect(page.locator('.scenario-title')).toBeVisible();
+    const gone = async scope => {
+        for (const name of ['Select Project', 'Filter EPM sub-goals', 'Sort EPM projects', /^(Expand|Collapse) all projects$/]) {
+            await expect(scope.getByRole('button', { name })).toHaveCount(0);
+        }
+        await expect(scope.getByRole('radiogroup', { name: 'EPM project state' })).toHaveCount(0);
+        await expect(scope.locator('.epm-project-dropdown, .epm-subgoal-dropdown, .epm-sort-dropdown, .epm-project-collapse-all-icon')).toHaveCount(0);
+    };
+    await gone(main);
+    await expect(main.getByRole('button', { name: 'Select sprint' })).toBeVisible();
+    await expect(main.getByRole('button', { name: 'Filter teams' })).toBeVisible();
+    await expect(surface.getByRole('radio', { name: 'Scenario' })).toBeChecked();
+
+    // The shared Sprint and Team controls and the surface switch stay clear of each other in the compact header.
+    await page.evaluate(() => {
+        const spacer = document.createElement('div');
+        spacer.style.height = '2500px';
+        document.querySelector('.container').appendChild(spacer);
+        window.scrollTo(0, 420);
+    });
+    const sticky = page.locator('.compact-sticky-header.is-visible');
+    await expect(sticky).toBeVisible();
+    await gone(sticky);
+    const sprint = await box(sticky.getByRole('button', { name: 'Select sprint' }));
+    const teams = await box(sticky.getByRole('button', { name: 'Filter teams' }));
+    const compactSwitch = await box(sticky.locator('.eng-mode-control'));
+    expect(boxesOverlap(sprint, teams)).toBe(false);
+    expect(boxesOverlap(teams, compactSwitch)).toBe(false);
+    expect(boxesOverlap(sprint, compactSwitch)).toBe(false);
+
+    // Back on Projects every control returns, in both headers.
+    await sticky.locator('.eng-mode-control').getByRole('radio', { name: 'Projects' }).click();
+    for (const name of ['Select Project', 'Filter EPM sub-goals', 'Sort EPM projects']) {
+        await expect(sticky.getByRole('button', { name })).toBeVisible();
+    }
+    await expect(sticky.getByRole('button', { name: 'Expand all projects' })).toBeVisible();
+});

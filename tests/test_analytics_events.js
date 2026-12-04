@@ -1757,6 +1757,54 @@ test('dashboard pageviews name each visible ENG mode and subview once', async ()
     }
 });
 
+test('the EPM Projects | Scenario switch sends one select_content with fixed typed params, and nothing else', async () => {
+    const { createRuntime } = require('./react_hook_harness');
+    const { useDashboardAnalytics } = await loadDashboardAnalytics();
+    resetDom();
+    const pushed = [];
+    global.window.dataLayer = capturingDataLayer(pushed);
+    global.fetch = async () => ({ ok: true, json: async () => ({ enabled: true }) });
+    const runtime = createRuntime();
+    const props = { authMode: 'oauth', selectedView: 'epm', showPlanning: false, showStats: false, scenarioSurfaceActive: false, showBoard: false, serverConnectionError: '' };
+    const render = () => {
+        runtime.begin();
+        const result = useDashboardAnalytics(runtime.react, props);
+        runtime.commit();
+        return result;
+    };
+    try {
+        render();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const hook = render();
+        const before = pushed.length;
+        // The call the switch makes (dashboard.jsx switchEpmSurface), in both directions.
+        hook.trackSelectContent('epm_surface', 'scenario', { from_mode: 'projects', dashboard_view: 'epm' });
+        hook.trackSelectContent('epm_surface', 'projects', { from_mode: 'scenario', dashboard_view: 'epm' });
+        const defined = entry => Object.fromEntries(Object.entries(entry).filter(([, value]) => value !== undefined && value !== null));
+        const entries = pushed.slice(before).map(defined);
+        const common = { event: 'userevent', trigger: 'userevent', event_type: 'event', event_name: 'select_content', feature_name: 'dashboard', content_type: 'epm_surface', source_surface: 'dashboard', dashboard_view: 'epm' };
+        assert.deepEqual(entries, [
+            { ...common, content_id: 'scenario', from_mode: 'projects' },
+            { ...common, content_id: 'projects', from_mode: 'scenario' },
+        ]);
+        for (const entry of entries) {
+            for (const forbidden of ['event_group', 'ga4_event_name', 'eng_mode', 'page_name']) assert.equal(forbidden in entry, false, `${forbidden} is not sent`);
+            assert.equal(Object.keys(entry).some(key => key.startsWith('has_')), false, 'no boolean presence dimension');
+        }
+    } finally {
+        runtime.unmount();
+        delete global.fetch;
+    }
+});
+
+test('Scenario compute refusals accept the missing_teams reason through the existing blocking_reason parameter', async () => {
+    const { sanitizeAnalyticsParams } = await loadEvents();
+    assert.deepEqual(
+        sanitizeAnalyticsParams({ feature_name: 'scenario', workflow_action: 'compute_result', result: 'failure', blocking_reason: 'missing_teams' }, 'scenario_action'),
+        { feature_name: 'scenario', workflow_action: 'compute_result', result: 'failure', blocking_reason: 'missing_teams' },
+    );
+});
+
 test('hierarchical page names allow only the fixed product taxonomy', async () => {
     const { sanitizeAnalyticsParams } = await loadEvents();
     for (const pageName of ['eng/catch_up', 'eng/planning/table', 'eng/statistics/lead_times', 'epm', 'epm/scenario', 'dashboard']) {

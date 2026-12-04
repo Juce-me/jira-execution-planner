@@ -18,14 +18,18 @@
 .planning-review-table .planning-review-storyPoints { text-align: right; font-variant-numeric: tabular-nums; }
 /* 127px = the 107px editor column plus the 20px the lane adds, so the widest valid value still fits its field. */
 .planning-review-table .planning-review-custom { width: 127px; min-width: 127px; max-width: 200px; }
-/* A parent's points value is the toggle that opens its children in place: chevron plus number, in the box of the inline points editor so the number aligns with the children's. */
-.planning-review-storyPoints .planning-review-expand { display: flex; align-items: center; gap: 3px; width: fit-content; min-height: 0; height: 15px; margin: 0 0 0 auto; padding: 2px 4px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: inherit; font: inherit; line-height: 1; letter-spacing: normal; text-transform: none; font-variant-numeric: tabular-nums; box-sizing: content-box; cursor: pointer; box-shadow: none; }
+/* A parent's expander starts its Summary line, like a tree row's: a 16px button whose 10px chevron (centred, so 3px in) sits flush with the column's text edge through a -3px margin. Parents without children keep the empty slot so titles align. */
+.planning-review-expand { display: flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; margin: 0 0 0 -3px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-secondary); line-height: 1; letter-spacing: normal; box-shadow: none; box-sizing: border-box; }
+button.planning-review-expand { cursor: pointer; }
 .planning-review-expand svg { width: 10px; height: 10px; flex: none; }
-.planning-review-expand:focus-visible { outline: 2px solid #93c5fd; outline-offset: 1px; }
-@media (hover: hover) { .planning-review-storyPoints .planning-review-expand:hover:where(:not(:disabled)):where(:not([aria-disabled="true"])) { box-shadow: var(--hover-overlay), var(--hover-ring-inset); } }
-/* Open children sit slightly right of their parent; the Summary line gives up the same width, so the column does not grow. */
-.planning-review-table tr.planning-review-child-row td.planning-review-summary { padding-left: 21px; }
-.planning-review-table tr.planning-review-child-row td.planning-review-summary:not(.planning-review-sized) > :is(.planning-review-summary-line, .planning-review-truncated-value) { width: 272px; max-width: 272px; }
+button.planning-review-expand:focus-visible { outline: 2px solid #93c5fd; outline-offset: 1px; }
+@media (hover: hover) { button.planning-review-expand:hover:where(:not(:disabled)):where(:not([aria-disabled="true"])) { box-shadow: var(--hover-overlay), var(--hover-ring-inset); } }
+/* Open children sit slightly right of their parent's title: the Summary cell pads in past the expander slot (13px net + 8px gap) plus 14px, and the line gives up the same 35px, so the column does not grow. */
+.planning-review-table tr.planning-review-child-row td.planning-review-summary { padding-left: 42px; }
+.planning-review-table tr.planning-review-child-row td.planning-review-summary:not(.planning-review-sized) > :is(.planning-review-summary-line, .planning-review-truncated-value) { width: 251px; max-width: 251px; }
+/* The Missing Story Points alert icon (the one the alerts panel uses) in its own ink: a circle washed in the alert tone, no new colours. */
+.planning-review-column-action.planning-review-alert { color: var(--alert-missing); border-color: color-mix(in srgb, var(--alert-missing) 36%, transparent); border-radius: 50%; background-color: color-mix(in srgb, var(--alert-missing) 10%, transparent); }
+@media (hover: hover) { .planning-review-column-action.planning-review-alert:hover:where(:not(:disabled)):where(:not([aria-disabled="true"])) { background-image: none; box-shadow: var(--hover-overlay), var(--hover-ring); } }
 .planning-review-input { box-sizing: border-box; width: 100%; min-width: 0; height: 21px; margin: 0; vertical-align: middle; line-height: 1; box-shadow: none; transition: border-color 0.15s, background-color 0.15s; padding: 2px 4px; border: 1px solid transparent; border-radius: 4px; font: inherit; color: inherit; background: transparent; }
 .planning-review-input:focus { border-color: var(--text-secondary); background: #fff; box-shadow: none; }
 @media (hover: hover) { .planning-review-input:hover:where(:not(:disabled)):where(:not([aria-disabled="true"])) { border-bottom-color: currentColor; box-shadow: none; } }
@@ -143,7 +147,7 @@
 }
 
 .planning-review-summary .issue-summary-editor-inline { position: relative; display: flex; flex-direction: column; width: 100%; min-width: 0; }
-.planning-review-summary-line:has(.issue-summary-editor-inline) > [data-planning-row-info] { display: none; }
+.planning-review-summary-line:has(.issue-summary-editor-inline) > :is([data-planning-row-info], .planning-review-expand) { display: none; }
 /* Loading and saving show a spinner inside the input's right edge, so the row never grows for a status line. */
 .planning-review-summary .issue-summary-editor-busy { position: absolute; top: 3px; right: 6px; display: inline-flex; pointer-events: none; }
 .planning-review-summary .issue-summary-editor-inline:has(.issue-summary-editor-busy) textarea.issue-summary-editor-input { padding-right: 26px; }
@@ -223,7 +227,7 @@
 .planning-review-teamsInScope .planning-review-truncated-value { width: 220px; max-width: 220px; }
 /* An Epic awaiting Stories: the chip sits beside the title instead of adding a second line. */
 .planning-review-summary-line { display: flex; align-items: center; gap: 8px; width: 286px; max-width: 286px; }
-.planning-review-summary .planning-review-summary-line .planning-review-truncated-value { flex: 0 1 auto; width: auto; min-width: 0; max-width: none; }
+.planning-review-summary .planning-review-summary-line .planning-review-truncated-value { flex: 1 1 auto; width: auto; min-width: 0; max-width: none; }
 .planning-review-awaiting-trigger { display: inline-flex; flex: none; }
 .planning-review-awaiting-trigger:focus-visible { outline: 2px solid #93c5fd; outline-offset: 1px; border-radius: 999px; }
 .planning-review-awaiting { flex: none; }

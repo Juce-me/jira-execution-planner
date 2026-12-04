@@ -63,21 +63,30 @@ position. The shared `EngFilterControls` module occupies the second dashboard co
 before Catch Up alerts and Planning capacity content.
 Numeric headings, cells, editors and totals align right; text aligns left.
 A real Story-kind row with 0 SP (a missing Jira value counts as 0) has its Summary and
-Story Points cells tinted red, with the same `#fff1f0` the alerts and board use; the row's
-info hover says "Missing Story Points". A parent's (Epic's) Sprint SP is a read-only rollup of its
-children, so it is never tinted: when it has children but totals 0, its info hover starts with the next
-action ("Set points on its Stories: click the number to open them"). Awaiting-creation
+Story Points cells tinted red, with the same `#fff1f0` the alerts and board use, and carries the alert
+trigger described below. A parent's (Epic's) Sprint SP is a read-only rollup of its children and is a plain number
+for every parent; it is never tinted, since the row cannot fix it. Awaiting-creation
 placeholders and the No Epic group row are never tinted.
-In the Epics view a parent that has children shows its Sprint SP value as a native button (a chevron plus the number,
-`aria-expanded`, class `planning-review-expand`), the only affordance. Clicking it inserts that parent's children directly
-beneath it in the same table, in the sorted Stories-view order and indented by the Summary cell's padding (class
-`planning-review-child-row`); clicking again hides them. Children are the Stories-view rows built on demand from the
-same row path (`planningReviewChildRows`): Key, Summary, Status, Priority, Story Points, Planned SP, Project, Assignee and
+Every real row has one trigger pinned to the right edge of its Summary cell (the title stays one ellipsized line; the copy-link icon
+that appears on hover sits directly left of the trigger): the `⚠️ N` pill for an Epic still missing Stories, else the Missing
+Story Points alert icon (the receipt icon and tone of the Missing Story Points alert category, `ALERT_CATEGORY_STYLE`) when the
+row needs points, else the (i). A Story-kind row without points shows the alert with the readout "Missing Story Points: type a
+number in this row"; clicking it focuses that row's points input (opening the inline editor) when it is editable, and does
+nothing otherwise. A parent with children whose children all lack points shows the alert with the readout "N Stories have no
+Story Points: click to show them" ("type a number in each row below" once they are open); clicking it opens the children and never
+collapses them, so a click on an already open parent only keeps the readout pinned. When the parent also has missing-children
+requirements the pill keeps the trigger slot, its readout starts with the same zero-points line, and clicking it also opens the
+children. The other readout lines (missing children, dependencies, subtasks, Updated) are unchanged.
+In the Epics view a parent that has children starts its Summary line with a chevron button (class `planning-review-expand`,
+`aria-expanded`), the only control for opening them; parents without children keep an empty slot of the same width so titles align.
+Clicking the chevron inserts that parent's children directly
+beneath it in the same table, in the sorted Stories-view order, with their titles indented slightly right of the parent's title
+(class `planning-review-child-row`); clicking again hides them. Children are the Stories-view rows built on demand (`planningReviewChildRows`): Key, Summary, Status, Priority, Story Points, Planned SP, Project, Assignee and
 Component carry values with the same editors, and every other column (Teams in scope, the parent's Team, Delivery Owner,
 Capacity, Project Track, custom and derived columns) is blank. A child's checkbox toggles that Story alone; editing its
 points saves through the Story path and the parent's rollup follows. Totals count parents only, so opening children never
 double counts. Expansion is component state for the session (not persisted) and drops only for a parent that leaves
-the row set. A parent without children, a readiness-only Epic and the No Epic group have no toggle, and
+the row set. A parent without children, a readiness-only Epic and the No Epic group have no chevron, and
 awaiting-creation placeholders are never shown as children. Child rows carry `data-epic-key` of their parent and
 no `data-planning-row-key`, so the reading anchor and share-focus capture keep working on parent rows only. Creating a
 missing child from the row is not offered yet (the Jira create-link URL is unverified).

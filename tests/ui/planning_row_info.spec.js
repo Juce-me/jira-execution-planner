@@ -68,8 +68,14 @@ test('every real row carries exactly one trigger: the pill for missing children,
         await expect(rowOf(page, key).locator('.planning-review-awaiting')).toHaveCount(0);
         await expect(rowOf(page, key).locator('.planning-review-column-action')).toHaveCount(1);
     }
+    // The parent whose children all lack points shows the alert icon (the Missing Story Points alert category's), never the (i) or the pill's warning sign.
+    await expect(rowOf(page, 'SYN-100').locator('[data-planning-row-info] svg')).toHaveCount(1);
+    await expect(rowOf(page, 'SYN-200').locator('[data-planning-row-info="alert"]')).toHaveText('🧾');
+    await expect(rowOf(page, 'SYN-200').locator('[data-planning-row-info] svg')).toHaveCount(0);
     await stories(page);
     for (const key of ['SYN-1', 'SYN-2', 'SYN-3']) await expect(rowOf(page, key).locator('[data-planning-row-info]')).toHaveCount(1);
+    for (const key of ['SYN-2', 'SYN-3']) await expect(rowOf(page, key).locator('[data-planning-row-info="alert"]')).toHaveText('🧾');
+    await expect(rowOf(page, 'SYN-1').locator('[data-planning-row-info="alert"]')).toHaveCount(0);
 });
 
 test('Epic readouts name the missing Teams, the next action and the loaded facts', async ({ page }) => {
@@ -85,9 +91,9 @@ test('Epic readouts name the missing Teams, the next action and the loaded facts
     await page.screenshot({ path: path.join(SHOTS, 'missing-children-readout.png') });
     await page.mouse.move(0, 0);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
-    // A parent whose children add up to 0 says where to act; the red reason belongs to the child row.
+    // A parent whose children add up to 0 says what is missing and what a click does; the Story row's own alert says where to type.
     await trigger(page, 'SYN-200').hover();
-    expect(await readoutLines(page)).toEqual(['Set points on its Stories: click the number to open them']);
+    expect(await readoutLines(page)).toEqual(['1 Story has no Story Points: click to show them']);
     await page.mouse.move(0, 0);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
@@ -112,7 +118,7 @@ test('Story readouts list loaded dependencies capped at five keys, subtasks and 
     await page.mouse.move(0, 0);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
     await trigger(page, 'SYN-2').hover();
-    expect(await readoutLines(page)).toEqual(['Missing Story Points']);
+    expect(await readoutLines(page)).toEqual(['Missing Story Points: type a number in this row']);
 });
 
 test('the incomplete note is absent when the dependency data is complete', async ({ page }) => {

@@ -7,6 +7,7 @@ import TrackedExternalLink from '../components/TrackedExternalLink.jsx';
 import JiraMarkIcon from '../ui/JiraMarkIcon.jsx';
 import { buildJiraBrowseLinkAnalytics } from '../analytics/externalLinks.js';
 import { reviewCellKey, newReviewColumnId, formatReviewDisplay, insertColumnId, nativeAnchorFor, DEFAULT_REVIEW_HIDDEN_COLUMNS, REVIEW_LIMIT_MESSAGES } from './planningReviewTableModel.js';
+import { ALERT_CATEGORY_STYLE } from './alertPin.js';
 import { isInheritedHintDismissed } from './usePlanningGroupScope.js';
 import SegmentedControl from '../ui/SegmentedControl.jsx';
 import IconButton from '../ui/IconButton.jsx';
@@ -26,7 +27,7 @@ import { getIssueStatusClassName } from '../issues/issueViewUtils.js';
 import { reviewLabels, reviewRowIssueKind } from './planningReviewKinds.js';
 import { resolveEntityNames } from './engWorkModel.js';
 import { planningRelatedKeys, PLANNING_DETAILS_CATEGORIES } from './planningRowDetailsModel.js';
-import { buildPlanningReviewRows, buildPlanningReviewColumns, planningReviewChildRows, PLANNING_REVIEW_CHILD_COLUMNS, hasZeroStoryPoints, isZeroStoryPoints, reviewSelectionState, reviewValue, selectedStoryPoints, sortPlanningReviewRows, planningReviewTotals } from './planningReviewTableModel.js';
+import { buildPlanningReviewRows, buildPlanningReviewColumns, planningReviewChildRows, PLANNING_REVIEW_CHILD_COLUMNS, hasZeroStoryPoints, planningReviewZeroChildren, reviewSelectionState, reviewValue, selectedStoryPoints, sortPlanningReviewRows, planningReviewTotals } from './planningReviewTableModel.js';
 
 // Column widths a user drags to; the server stores them in the layout and rejects anything outside this range.
 const MIN_COLUMN_WIDTH = 80;
@@ -67,22 +68,26 @@ function DerivedMarker({ column, docked }) {
     </EpicHeaderValueReadout>;
 }
 
-// The one Summary-line trigger of a row: its readout lists only what applies, from data already loaded (no request). An Epic still
-// waiting for children shows the warning pill instead of the (i) glyph, so a row never carries two controls.
+// The one Summary-line trigger of a row, pinned to the cell's right edge: its readout lists only what applies, from data already loaded
+// (no request). An Epic still waiting for children shows the warning pill; a parent whose children all lack points, or a Story without
+// points, shows the Missing Story Points alert icon (the same icon and ink as that alert category); every other row shows the (i) glyph.
+// A row never carries two triggers.
 const MISSING_TEAMS_SHOWN = 5;
 const RELATED_KEYS_SHOWN = 5;
 const RELATED_LABELS = { 'depends-on': 'Depends on', dependents: 'Dependents', 'blocked-by': 'Blocked by', blocks: 'Blocks' };
+const MISSING_POINTS_ALERT = ALERT_CATEGORY_STYLE['eng-alert-missing'].icon;
 function missingChildrenSentence(requirements, labels) {
     const count = requirements.length;
     const teams = [...new Set(requirements.map(item => item.team?.name || 'Unknown Team'))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     const shown = teams.slice(0, MISSING_TEAMS_SHOWN).join(', ');
     return `${count} ${count === 1 ? labels.child : labels.childPlural} missing: ${shown}${teams.length > MISSING_TEAMS_SHOWN ? ` +${teams.length - MISSING_TEAMS_SHOWN} more` : ''}`;
 }
-function planningRowInfoLines(row, labels, dependencyData, dependencyIncomplete) {
+function planningRowInfoLines(row, labels, dependencyData, dependencyIncomplete, expanded) {
     const lines = [];
-    if (row.rowKind === 'epic' && !row.synthetic && row.children?.length && isZeroStoryPoints(row.storyPoints)) lines.push(`Set points on its ${labels.childPlural}: click the number to open them`);
+    const zeroChildren = planningReviewZeroChildren(row);
+    if (zeroChildren) lines.push(`${zeroChildren} ${zeroChildren === 1 ? `${labels.child} has` : `${labels.childPlural} have`} no Story Points: ${expanded ? 'type a number in each row below' : 'click to show them'}`);
+    if (hasZeroStoryPoints(row)) lines.push('Missing Story Points: type a number in this row');
     if (row.rowKind === 'epic' && row.requirements?.length) lines.push(missingChildrenSentence(row.requirements, labels));
-    if (hasZeroStoryPoints(row)) lines.push('Missing Story Points');
     const related = [];
     for (const category of PLANNING_DETAILS_CATEGORIES) {
         const keys = planningRelatedKeys(dependencyData, row.key, category);
@@ -96,30 +101,42 @@ function planningRowInfoLines(row, labels, dependencyData, dependencyIncomplete)
     if (updated && !Number.isNaN(updated.getTime())) lines.push(`Updated: ${updated.toLocaleDateString('en-CA')}`);
     return lines;
 }
-function PlanningRowInfo({ row, labels, dependencyData = {}, dependencyIncomplete = false }) {
-    const lines = planningRowInfoLines(row, labels, dependencyData, dependencyIncomplete);
+// Clicking the alert acts on what the readout says: a parent shows its children (never hides them, so a second click only keeps the
+// readout pinned); a Story row focuses its own points input, which opens the same inline editor a click on the number does.
+function PlanningRowInfo({ row, labels, dependencyData = {}, dependencyIncomplete = false, expanded = false, onShowChildren }) {
+    const lines = planningRowInfoLines(row, labels, dependencyData, dependencyIncomplete, expanded);
     if (!lines.length) return null;
     const missing = row.rowKind === 'epic' && row.requirements?.length > 0;
+    const parentAlert = planningReviewZeroChildren(row) > 0;
+    const alert = parentAlert || hasZeroStoryPoints(row);
     const value = lines.map((line, index) => <React.Fragment key={index}>{index > 0 && <br />}{line}</React.Fragment>);
+    const act = event => {
+        if (parentAlert) onShowChildren?.(row.key);
+        else if (hasZeroStoryPoints(row)) {
+            const input = event.currentTarget.closest('tr')?.querySelector('td.planning-review-storyPoints input.story-points-editor');
+            if (input) { input.focus({ preventScroll: true }); input.select(); }
+        }
+    };
     return <EpicHeaderValueReadout value={value} alwaysOn>
         {({ triggerRef, pointerProps, focusProps, pinProps }) => missing
-            ? <span ref={triggerRef} data-planning-row-info className="planning-review-awaiting-trigger" tabIndex={0} aria-label={lines.join('. ')} {...pointerProps} {...focusProps} {...pinProps}>
+            ? <span ref={triggerRef} data-planning-row-info className="planning-review-awaiting-trigger" tabIndex={0} aria-label={lines.join('. ')} {...pointerProps} {...focusProps} {...pinProps}
+                onClick={event => { if (parentAlert) onShowChildren?.(row.key); pinProps.onClick?.(event); }}>
                 <StatusPill className={getIssueStatusClassName('Pending', 'planning-review-awaiting')} label={<><span className="planning-review-awaiting-icon" aria-hidden="true">⚠️</span>{row.requirements.length}</>} />
             </span>
-            : <span data-planning-row-info style={{ position: 'relative', height: 0, flex: '0 0 24px' }}>
-                <IconButton ref={triggerRef} size="sm" className="planning-review-column-action" style={{ position: 'absolute', top: -12, left: 0 }} aria-label={lines.join('. ')} {...pointerProps} {...focusProps} {...pinProps}
-                    onClick={event => { event.stopPropagation(); pinProps.onClick(event); }}>
-                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5" /><path d="M8 7.5v3M8 5.1v.1" /></svg>
+            : <span data-planning-row-info={alert ? 'alert' : ''} style={{ position: 'relative', height: 0, flex: '0 0 24px' }}>
+                <IconButton ref={triggerRef} size="sm" className={`planning-review-column-action${alert ? ' planning-review-alert' : ''}`} style={{ position: 'absolute', top: -12, left: 0 }} aria-label={lines.join('. ')} {...pointerProps} {...focusProps} {...pinProps}
+                    onClick={event => { event.stopPropagation(); if (alert) act(event); if (parentAlert || !alert) pinProps.onClick(event); }}>
+                    {alert ? <span aria-hidden="true">{MISSING_POINTS_ALERT}</span>
+                        : <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5" /><path d="M8 7.5v3M8 5.1v.1" /></svg>}
                 </IconButton>
             </span>}
     </EpicHeaderValueReadout>;
 }
 
-// A parent's read-only points rollup is also the toggle that opens its children beneath it: a chevron plus the number, one control.
+// A parent's expander at the start of its Summary line, like a tree row's: a native button, the only control for opening its children.
 function ChildrenToggle({ row, open, onToggle, labels }) {
     return <button type="button" className="planning-review-expand" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} ${labels.childPlural} of ${row.key}`} onClick={() => onToggle(row.key)}>
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={open ? 'M4 6l4 4 4-4' : 'M6 4l4 4-4 4'} /></svg>
-        {row.storyPoints ?? 0}
     </button>;
 }
 
@@ -214,6 +231,7 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
     const rows = React.useMemo(() => buildPlanningReviewRows({ epicGroups, visibleTasks, mode, getTeamInfo, names }).map(row => ({ ...row, accepted: selectedStoryPoints(row, selectedStoryKeys), capacity: row.synthetic ? '' : excludedEpicSet.has(String(row.rowKind === 'epic' ? row.key : row.epicKey || '').toUpperCase()) ? 'Excluded' : 'Included' })), [epicGroups, visibleTasks, mode, getTeamInfo, excludedEpicSet, selectionSignature, names]);
     // Parents whose children are open beneath them (Epics view); session-only, pruned when a parent leaves the row set.
     const [expanded, setExpanded] = React.useState(() => new Set());
+    const showChildren = key => setExpanded(previous => previous.has(key) ? previous : new Set(previous).add(key));
     const toggleExpanded = key => setExpanded(previous => { const next = new Set(previous); if (!next.delete(key)) next.add(key); return next; });
     const expandableKeys = mode === 'epic' ? rows.filter(row => row.rowKind === 'epic' && !row.synthetic && row.children.length).map(row => row.key).join('|') : null;
     React.useEffect(() => {
@@ -301,15 +319,17 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
     const totals = planningReviewTotals(rows, columns, review.cells, derivedContext);
     const editable = review.capabilities?.canSave && !review.saving && !review.discarding;
     const trackedAction = (action, params = {}) => onReviewAction?.(action, { mode, ...params });
-    // The one row-info trigger (a glyph, or the missing-children pill) sits beside the title, so the row keeps its one-line height.
+    // The one row-info trigger (the (i), the alert icon or the missing-children pill) is pinned to the right of the title's line, so the row keeps its one-line height.
+    // In the Epics view a parent's line starts with its expander (an empty slot when it has no children), so titles align and children indent past them.
     const summaryCell = row => {
         const title = <TrimmedValue value={row.summary}>{field(row, 'summary', row.summary)}</TrimmedValue>;
         // Without the Key column the Summary still reaches Jira: an icon link stands in for the key.
         const jiraLink = keyHidden && !row.synthetic ? <TrackedExternalLink href={`${jiraUrl.replace(/\/+$/, '')}/browse/${encodeURIComponent(row.key)}`} className="planning-review-jira-link" target="_blank" rel="noopener noreferrer" aria-label={`Open ${row.key} in Jira`} title={`Open ${row.key} in Jira`} analyticsMeta={buildJiraBrowseLinkAnalytics({ issueKind: kindOf(row.rowKind), sourceSurface: 'planning' })}><JiraMarkIcon /></TrackedExternalLink> : null;
         const share = !row.synthetic && (row.rowKind === 'epic' || row.rowKind === 'story') ? renderEpicShareControl?.(row.key, row.rowKind) : null;
-        const info = !row.synthetic && row.key ? <PlanningRowInfo row={row} labels={labels} dependencyData={rowDetailsContext.dependencyData} dependencyIncomplete={rowDetailsContext.dependencyIncomplete} /> : null;
-        if (!jiraLink && !share && !info) return title;
-        return <span className="planning-review-summary-line">{jiraLink}{title}{share}{info}</span>;
+        const info = !row.synthetic && row.key ? <PlanningRowInfo row={row} labels={labels} dependencyData={rowDetailsContext.dependencyData} dependencyIncomplete={rowDetailsContext.dependencyIncomplete} expanded={expanded.has(row.key)} onShowChildren={showChildren} /> : null;
+        const expander = mode === 'epic' && row.rowKind === 'epic' && !row.synthetic ? row.children.length ? <ChildrenToggle row={row} open={expanded.has(row.key)} onToggle={toggleExpanded} labels={labels} /> : <span className="planning-review-expand" aria-hidden="true" /> : null;
+        if (!jiraLink && !share && !info && !expander) return title;
+        return <span className="planning-review-summary-line">{expander}{jiraLink}{title}{share}{info}</span>;
     };
     const field = (row, fieldName, fallback) => !row.synthetic && renderFieldEditor ? (renderFieldEditor({ row, field: fieldName, value: fallback }) ?? fallback) : fallback;
     // The assignee capacity strip switches the rows through the same path without the analytics action (#323).
@@ -509,7 +529,7 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
                         : column.id === 'summary' ? summaryCell(row)
                         : column.id === 'priority' ? field(row, 'priority', <span>{withoutReadout(renderPriorityIcon?.(row.priority))} {row.priority || '—'}</span>)
                         : column.id === 'accepted' ? row.accepted ?? ''
-                        : column.id === 'storyPoints' ? (row.rowKind === 'requirement' ? '—' : row.rowKind === 'story' ? field(row, 'storyPoints', row.storyPoints ?? 0) : row.rowKind === 'epic' && !row.synthetic && row.children.length ? <ChildrenToggle row={row} open={expanded.has(row.key)} onToggle={toggleExpanded} labels={labels} /> : row.storyPoints ?? 0)
+                        : column.id === 'storyPoints' ? (row.rowKind === 'requirement' ? '—' : row.rowKind === 'story' ? field(row, 'storyPoints', row.storyPoints ?? 0) : row.storyPoints ?? 0)
                         : column.id === 'teamsInScope' ? <TrimmedValue value={reviewValue(row, column, review.cells) || '—'} />
                         : column.id === 'team' ? field(row, 'team', row.team?.name || 'Unknown Team')
                         : column.id === labels.parentColumnId ? (row.epicKey ? <TrackedExternalLink href={`${jiraUrl.replace(/\/+$/, '')}/browse/${encodeURIComponent(row.epicKey)}`} className="task-key-link" target="_blank" rel="noopener noreferrer" analyticsMeta={buildJiraBrowseLinkAnalytics({ issueKind: kindOf('epic'), sourceSurface: 'planning' })}>{row.epic || row.epicKey}</TrackedExternalLink> : row.epic || '—')

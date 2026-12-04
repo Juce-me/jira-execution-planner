@@ -125,6 +125,13 @@ export function hasZeroStoryPoints(row) {
     return isZeroStoryPoints(row.storyPoints);
 }
 
+// How many of a parent's children lack points when the parent's own rollup is 0 (it has children and every one of them is missing or 0);
+// 0 for every other row. This is the case where the parent's number cannot be fixed on its own row.
+export function planningReviewZeroChildren(row) {
+    if (row.synthetic || row.rowKind !== 'epic' || !row.children?.length || !isZeroStoryPoints(row.storyPoints)) return 0;
+    return row.children.filter(task => isZeroStoryPoints(task.fields?.customfield_10004 ?? task.fields?.storyPoints)).length;
+}
+
 // Points of the rows the user has ticked: a Story counts itself; an Epic or the No Epic group counts its ticked children.
 export function selectedStoryPoints(row, selectedKeys = new Set()) {
     if (row.rowKind === 'requirement') return null;

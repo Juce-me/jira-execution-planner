@@ -34,6 +34,15 @@ test('only real Story-kind rows without points count as zero SP; a parent rollup
     for (const row of [{ rowKind: 'story', storyPoints: 0.5 }, { rowKind: 'story', storyPoints: 3 }, { rowKind: 'epic', storyPoints: '2.5' }, { rowKind: 'epic', storyPoints: 'n/a' }, { rowKind: 'epic', storyPoints: '0' }, { rowKind: 'epic', storyPoints: '0.000' }, { rowKind: 'story', synthetic: true, storyPoints: 0 }, { rowKind: 'story', storyPoints: 'n/a' }, { rowKind: 'requirement', synthetic: true, storyPoints: 0 }, { rowKind: 'group', synthetic: true, storyPoints: '0' }]) assert.equal(hasZeroStoryPoints(row), false, JSON.stringify(row));
 });
 
+test('a parent whose children all lack points is flagged with their count; no other row is', async () => {
+    const { planningReviewZeroChildren } = await model();
+    const task = sp => ({ fields: { customfield_10004: sp } });
+    const parent = (storyPoints, children, extra = {}) => ({ rowKind: 'epic', storyPoints, children, ...extra });
+    assert.equal(planningReviewZeroChildren(parent('0', [task(null), task(0), task('0.0')])), 3);
+    assert.equal(planningReviewZeroChildren(parent('0', [task(0)])), 1);
+    for (const row of [parent('1.5', [task(1.5), task(null)]), parent('0', []), parent('0', [task(0)], { synthetic: true }), { rowKind: 'group', synthetic: true, storyPoints: '0', children: [task(0)] }, { rowKind: 'story', storyPoints: 0, children: [] }]) assert.equal(planningReviewZeroChildren(row), 0, JSON.stringify(row));
+});
+
 test('a parent opens into the Stories-view rows of its visible children, tied to it', async () => {
     const { buildPlanningReviewRows, planningReviewChildRows, PLANNING_REVIEW_CHILD_COLUMNS } = await model();
     const stories = [story('1', 'DEMO-1', 0.1), story('2', 'DEMO-2', null), story('3', 'DEMO-3', 3)];

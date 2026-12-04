@@ -8,6 +8,10 @@ Existing actions use the shared [hover vocabulary](../design-system.md): ordinar
 
 Scenario Planner is for administrators (the shared settings-edit grant, `userCanEditSettings`). One workspace switch, Settings -> Admin -> Access -> **Scenario planner for everyone**, unlocks it for every user of the environment. It is stored in the workspace administrator configuration (`scenarioPlanner.enabledForEveryone`, default off), written only by `POST /api/scenario-access/config` (`shared_admin_write`, its own footer-Save section) and exposed as `scenarioPlannerForEveryone` in `/api/config`. While it is off, a non-admin sees no Scenario mode entry (no disabled button and no notice), a saved or shared Scenario view falls back to the default mode, and every Scenario route (`/api/scenario*`, including drafts and overrides) answers `403 scenario_locked` before any Jira work. Admins are never locked.
 
+## Department Teams Requirement
+
+Scenario runs on the Department's configured Team ids and never sends an empty Team list: with "All teams" it posts exactly the active Department's Team ids, and it never falls back to Teams derived from loaded tasks for a Department that has configured Teams. A Department with no configured Teams (a Component-only or Allocation-only Department, which still exists elsewhere in the app) cannot run Scenario in the EPM view: the Projects | Scenario control's Scenario option is disabled with the reason and the action "Add Teams to this Department in Settings", and no request is sent. Global enforcement of "a Department has at least one Team" is a separate, open operator decision (D7 of [the Scenario-in-EPM plan](../plans/EXEC-scenario-planner-in-epm-view.md)).
+
 ## What It Uses
 
 - sprint-scoped Jira work

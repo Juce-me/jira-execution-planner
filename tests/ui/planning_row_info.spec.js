@@ -80,14 +80,14 @@ test('Epic readouts name the missing Teams, the red reason and the loaded facts'
     await expect(trigger(page, 'SYN-300')).toHaveAttribute('aria-label', (await readoutLines(page)).join('. '));
     expect(await readoutLines(page)).toEqual([
         '7 Stories missing: Team A, Team B, Team C, Team D, Team E +2 more',
-        'Red: its Stories in this view add up to 0 SP',
+        'Missing Story Points',
         `Updated: ${await dateOf(page, '2026-03-03T12:00:00Z')}`,
     ]);
     await page.screenshot({ path: path.join(SHOTS, 'missing-children-readout.png') });
     await page.mouse.move(0, 0);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
     await trigger(page, 'SYN-200').hover();
-    expect(await readoutLines(page)).toEqual(['Red: its Stories in this view add up to 0 SP']);
+    expect(await readoutLines(page)).toEqual(['Missing Story Points']);
     await page.mouse.move(0, 0);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
@@ -112,7 +112,7 @@ test('Story readouts list loaded dependencies capped at five keys, subtasks and 
     await page.mouse.move(0, 0);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
     await trigger(page, 'SYN-2').hover();
-    expect(await readoutLines(page)).toEqual(['Red: this Story has no Story Points (0 SP)']);
+    expect(await readoutLines(page)).toEqual(['Missing Story Points']);
 });
 
 test('the incomplete note is absent when the dependency data is complete', async ({ page }) => {

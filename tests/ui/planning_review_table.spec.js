@@ -345,14 +345,15 @@ for (const mode of ['Epics', 'Stories']) test(`every ${mode} column shares one e
     await page.screenshot({path:path.join(root,`tmp/217-ui/column-alignment-${mode}.png`)});
 });
 
-test('real Epic and Story rows without points are tinted red; placeholders and groups are not', async ({page}) => {
+test('real Epic and Story rows without points tint their Summary and points cells red; placeholders and groups are not', async ({page}) => {
     await install(page,false,false,true);
     const tint='rgb(255, 241, 240)';
-    const state=()=>page.locator('tbody tr').evaluateAll(rows=>rows.map(row=>({text:row.textContent.slice(0,40),tinted:getComputedStyle(row.cells[2]).backgroundColor,cells:[...row.cells].every(cell=>getComputedStyle(cell).backgroundColor===getComputedStyle(row.cells[0]).backgroundColor),synthetic:row.classList.contains('planning-review-synthetic')})));
+    const state=()=>page.locator('tbody tr').evaluateAll(rows=>rows.map(row=>{const bg=cell=>cell?getComputedStyle(cell).backgroundColor:null;const marked=[...row.cells].filter(cell=>cell.classList.contains('planning-review-summary')||cell.classList.contains('planning-review-storyPoints'));return {text:row.textContent.slice(0,40),tinted:bg(row.querySelector('td.planning-review-summary')),pointsTinted:bg(row.querySelector('td.planning-review-storyPoints')),othersPlain:[...row.cells].filter(cell=>!marked.includes(cell)).every(cell=>bg(cell)!=="rgb(255, 241, 240)"),synthetic:row.classList.contains('planning-review-synthetic')};}));
     // Epics: DEMO-10 has points, the readiness Epic has none, the No Epic group is synthetic.
     let rows=await state();
     expect(rows.map(row=>row.tinted===tint),JSON.stringify(rows)).toEqual([false,true,false]);
-    expect(rows.every(row=>row.cells),JSON.stringify(rows)).toBe(true);
+    expect(rows.filter(row=>row.tinted===tint).every(row=>row.pointsTinted===tint),JSON.stringify(rows)).toBe(true);
+    expect(rows.every(row=>row.othersPlain),JSON.stringify(rows)).toBe(true);
     await page.getByRole('radio',{name:'Stories',exact:true}).click();
     rows=await state();
     const tinted=rows.filter(row=>row.tinted===tint);

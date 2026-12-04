@@ -81,7 +81,7 @@ function missingChildrenSentence(requirements, labels) {
 function planningRowInfoLines(row, labels, dependencyData, dependencyIncomplete) {
     const lines = [];
     if (row.rowKind === 'epic' && row.requirements?.length) lines.push(missingChildrenSentence(row.requirements, labels));
-    if (hasZeroStoryPoints(row)) lines.push(row.rowKind === 'epic' ? `Red: its ${labels.childPlural} in this view add up to 0 SP` : `Red: this ${labels.child} has no Story Points (0 SP)`);
+    if (hasZeroStoryPoints(row)) lines.push('Missing Story Points');
     const related = [];
     for (const category of PLANNING_DETAILS_CATEGORIES) {
         const keys = planningRelatedKeys(dependencyData, row.key, category);

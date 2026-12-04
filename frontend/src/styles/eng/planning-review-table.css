@@ -25,8 +25,10 @@
 .planning-review-validation { display: block; white-space: normal; max-width: 180px; color: #b91c1c; font-size: 0.7rem; }
 .planning-review-requirement { display: block; color: var(--text-secondary); font-size: 0.7rem; margin-top: 2px; }
 .planning-review-synthetic td { background: var(--bg-primary); color: var(--text-secondary); }
-/* Real Epics and Stories without points; the same red tint the alerts and board use. */
-.planning-review-table tbody tr.planning-review-zero-sp td { background: #fff1f0; }
+/* Real Epics and Stories without points: the Summary and points cells get the same red tint the alerts and board use. */
+.planning-review-table tbody tr.planning-review-zero-sp td.planning-review-summary,
+.planning-review-table tbody tr.planning-review-zero-sp td.planning-review-storyPoints,
+.planning-review-table tbody tr[data-assignee-key].planning-review-zero-sp td { background: #fff1f0; }
 .planning-review-heading, .planning-review-text-button { background: transparent; color: inherit; border: 0; padding: 0; font: inherit; font-weight: 600; letter-spacing: normal; margin: 0; box-shadow: none; }
 /* Exception to the button ring: a hovered sort heading highlights its whole header cell with the foundation overlay tint. */
 @media (hover: hover) {

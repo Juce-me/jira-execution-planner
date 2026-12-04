@@ -5,7 +5,9 @@ import { createPortal } from 'react-dom';
 import ReviewColumnPopover from './PlanningPopover.jsx';
 import TrackedExternalLink from '../components/TrackedExternalLink.jsx';
 import JiraMarkIcon from '../ui/JiraMarkIcon.jsx';
-import { buildJiraBrowseLinkAnalytics } from '../analytics/externalLinks.js';
+import { buildJiraBrowseLinkAnalytics, buildJiraCreateLinkAnalytics } from '../analytics/externalLinks.js';
+import { buildJiraCreateEpicUrl } from './jiraCreateLink.js';
+import { useJiraCreateTargets } from './jiraCreateTarget.js';
 import { reviewCellKey, newReviewColumnId, formatReviewDisplay, insertColumnId, nativeAnchorFor, DEFAULT_REVIEW_HIDDEN_COLUMNS, REVIEW_LIMIT_MESSAGES } from './planningReviewTableModel.js';
 import { isInheritedHintDismissed } from './usePlanningGroupScope.js';
 import SegmentedControl from '../ui/SegmentedControl.jsx';
@@ -309,6 +311,14 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
         const awaited = planningReviewRequirementRows(row, labels.child).map(placeholder => ({ ...placeholder, accepted: selectedStoryPoints(placeholder, selectedStoryKeys) }));
         return [row, ...sortPlanningReviewRows(children, sort, childColumns, review.cells, pendingOriginals, derivedContext), ...awaited];
     }) : displayed;
+    // A placeholder's key cell links to Jira's create screen once the project and issue type ids are known; nothing is requested until a placeholder is on screen.
+    const projectOfRow = row => row.project || String(row.epicKey || '').split('-')[0];
+    const createTargetFor = useJiraCreateTargets(tableRows.filter(row => row.rowKind === 'requirement' && row.epicKey).map(projectOfRow), labels.child);
+    const createUrl = row => {
+        const requirement = row.requirements?.[0];
+        const target = row.epicKey ? createTargetFor(projectOfRow(row)) : null;
+        return target ? buildJiraCreateEpicUrl({ jiraUrl, ...target, parent: { key: row.epicKey, id: row.epicIssueId, summary: row.epic }, team: requirement?.team, sprint: requirement?.sprint, names: { parent: labels.parent, child: labels.child } }) : '';
+    };
     React.useLayoutEffect(() => { setEngReadingTableRows(displayed); }, [displayed]);
     React.useEffect(() => () => { setEngReadingTableRows([]); releaseEngReadingContext(); }, []);
     React.useLayoutEffect(() => { if (confirmedEdit?.keys?.length) releaseEngReadingContext(); }, [confirmedEdit]);
@@ -523,7 +533,7 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
                     {row.childRow && !PLANNING_REVIEW_CHILD_COLUMNS.includes(column.id) ? null
                         : column.derived ? <PlanningReviewDerivedCell row={row} column={column} review={review} derivedContext={derivedContext} />
                         : column.custom ? <CustomCell row={row} column={column} review={review} editing={editing === row.id} setEditing={setEditing} onHold={onHoldRow} focusNew={newColumnId === column.id && row === displayed.find(item => !item.synthetic && item.issueId)} />
-                        : column.id === 'key' ? (row.synthetic ? row.rowKind === 'requirement' ? 'Not created' : '—' : <TrackedExternalLink href={`${jiraUrl.replace(/\/+$/, '')}/browse/${encodeURIComponent(row.key)}`} className="task-key-link" target="_blank" rel="noopener noreferrer" analyticsMeta={buildJiraBrowseLinkAnalytics({ issueKind: kindOf(row.rowKind), sourceSurface: 'planning' })}>{row.key}</TrackedExternalLink>)
+                        : column.id === 'key' ? (row.synthetic ? row.rowKind === 'requirement' ? (createUrl(row) ? <TrackedExternalLink href={createUrl(row)} className="task-key-link" target="_blank" rel="noopener noreferrer" title="Open Jira's create screen with this Team, Sprint and parent filled in" analyticsMeta={buildJiraCreateLinkAnalytics({ issueKind: kindOf('story'), sourceSurface: 'planning' })}>Create in Jira</TrackedExternalLink> : 'Not created') : '—' : <TrackedExternalLink href={`${jiraUrl.replace(/\/+$/, '')}/browse/${encodeURIComponent(row.key)}`} className="task-key-link" target="_blank" rel="noopener noreferrer" analyticsMeta={buildJiraBrowseLinkAnalytics({ issueKind: kindOf(row.rowKind), sourceSurface: 'planning' })}>{row.key}</TrackedExternalLink>)
                         : column.id === 'summary' ? summaryCell(row)
                         : column.id === 'priority' ? field(row, 'priority', <span>{withoutReadout(renderPriorityIcon?.(row.priority))} {row.priority || '—'}</span>)
                         : column.id === 'accepted' ? row.accepted ?? ''

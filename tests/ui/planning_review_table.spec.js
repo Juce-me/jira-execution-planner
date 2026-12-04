@@ -63,8 +63,10 @@ test.beforeAll(() => {
 });
 // `options` sets window.harnessOptions (see the harness): group and Sprint, view revision and source, group name, Sprint names, derived.
 async function install(page, longReview = false, longNames = false, zeroStory = false, motion = false, options = {}) {
+    // The app's own API reads (the create-link ids of placeholder rows) go to a synthetic host that always fails: no real server is touched, and rows keep their plain text.
+    await page.route('https://backend.synthetic.invalid/**', route => route.abort());
     await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1"><style>${css} ${motion ? '' : '*,*::before,*::after{animation:none!important;transition:none!important}'}</style><div id="root"></div>`);
-    await page.evaluate(({longReview,longNames,zeroStory,options}) => {window.longReview=longReview;window.longNames=longNames;window.zeroStory=zeroStory;window.harnessOptions=options},{longReview,longNames,zeroStory,options});
+    await page.evaluate(({longReview,longNames,zeroStory,options}) => {window.longReview=longReview;window.longNames=longNames;window.zeroStory=zeroStory;window.harnessOptions=options;window.BACKEND_URL='https://backend.synthetic.invalid'},{longReview,longNames,zeroStory,options});
     await page.addScriptTag({ content: js });
     await expect(page.getByRole('region', { name: 'Planning Sprint review' })).toBeVisible();
     await expect(page.getByText('Loading review…')).toHaveCount(0);

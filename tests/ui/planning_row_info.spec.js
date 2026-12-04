@@ -14,7 +14,7 @@ test.beforeAll(() => {
         const story=(id,points,extra={})=>({id:String(id),key:'SYN-'+id,fields:{summary:'Synthetic child '+id,status:{name:'To Do'},priority:{name:'High'},customfield_10004:points,issuetype:{name:'Story'},...extra}});
         const stories=[story(1,1,{updated:'2026-03-05T12:00:00Z',subtaskSummary:{total:2,done:1,inProgress:1,waiting:0,percentComplete:50,statusCounts:{}}}),story(2,0),story(3,0)];
         const epic=(id,extra={})=>({id:String(id),key:'SYN-'+id,summary:'Synthetic parent '+id,status:'To Do',priority:{name:'High'},issuetype:{name:'Epic'},...extra});
-        const teams=['A','B','C','D','E','F','G'].map(letter=>({id:'req-'+letter,team:{name:'Team '+letter}}));
+        const teams=['A','B','C','D','E','F','G'].map(letter=>({id:'req-'+letter,team:{id:'team-uuid-'+letter,name:'Team '+letter},sprint:{id:'77',name:'Synthetic Sprint'}}));
         const epics=[
             {key:'SYN-100',epic:epic(100,{updated:'2026-03-04T12:00:00Z'}),tasks:[stories[0],stories[1]],requirements:[]},
             {key:'SYN-200',epic:epic(200),tasks:[stories[2]],requirements:[]},
@@ -35,14 +35,15 @@ test.beforeAll(() => {
     css = esbuild.buildSync({ entryPoints: [path.join(root, 'frontend/src/styles/dashboard.css')], bundle: true, write: false }).outputFiles[0].text;
 });
 
-async function install(page, { incomplete = false } = {}) {
+// `backend(pathname, searchParams)` answers the app's own API reads with { status, json }; the default answers 404.
+async function install(page, { incomplete = false, backend = () => ({ status: 404, json: {} }) } = {}) {
     const requests = [];
     page.on('pageerror', error => { throw error; });
     await page.route('https://rowinfo.synthetic.invalid/**', async route => {
         const url = new URL(route.request().url());
         if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: `<style>${css} *,*::before,*::after{animation:none!important;transition:none!important}</style><div id="root"></div>` });
-        requests.push(url.pathname);
-        return route.fulfill({ status: 404, json: {} });
+        requests.push(url.pathname + url.search);
+        return route.fulfill(backend(url.pathname, url.searchParams));
     });
     await page.goto('https://rowinfo.synthetic.invalid/');
     await page.evaluate(value => { window.incomplete = value; }, incomplete);
@@ -146,7 +147,8 @@ test('click pins the readout, a second click closes it, and no dialog or request
     await expect(page.getByRole('tooltip')).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.locator('[data-planning-row-details]')).toHaveCount(0);
-    expect(requests).toEqual([]);
+    // Stories view shows the awaiting-creation rows, whose create links read the project and issue type ids (their own test below).
+    expect(requests.filter(request => !request.startsWith('/api/projects?') && request !== '/api/issue-types')).toEqual([]);
 });
 
 test('the trigger keeps the 32px row and the Summary title width, pinned or not', async ({ page }) => {
@@ -193,6 +195,81 @@ test('the missing-children pill shows one placeholder per uncovered Team after t
     // The chevron hides them again.
     await page.getByRole('button', { name: 'Hide Stories of SYN-300', exact: true }).click();
     await expect(awaited).toHaveCount(0);
+});
+
+const ids = { projects: [{ key: 'SYNX', name: 'Other', id: '9' }, { key: 'SYN', name: 'Synthetic', id: '10100' }], issueTypes: [{ id: '10201', name: 'Story', subtask: true }, { id: '10200', name: 'Story' }, { id: '10300', name: 'Epic' }] };
+const idsBackend = pathname => pathname === '/api/projects' ? { json: { projects: ids.projects } } : pathname === '/api/issue-types' ? { json: { issueTypes: ids.issueTypes } } : { status: 404, json: {} };
+const awaitedRows = page => page.locator('.planning-review-table tbody tr.planning-review-requirement-row');
+
+test('a placeholder row links to Jira\'s create screen with the Team, Sprint and parent filled in, and asks for the ids only once a placeholder shows', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const requests = await install(page, { backend: idsBackend });
+    await expect(awaitedRows(page)).toHaveCount(0);
+    expect(requests).toEqual([]);   // nothing is read while no placeholder is on screen
+    await trigger(page, 'SYN-300').click();
+    await expect(awaitedRows(page)).toHaveCount(7);
+    const links = awaitedRows(page).locator('td.planning-review-key a');
+    await expect(links).toHaveCount(7);
+    await expect(links.first()).toHaveText('Create in Jira');
+    expect([...requests].sort()).toEqual(['/api/issue-types', '/api/projects?query=SYN&limit=25']);
+    const first = links.first();
+    expect(await first.getAttribute('target')).toBe('_blank');
+    expect(await first.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(await first.getAttribute('title')).toBe('Open Jira\'s create screen with this Team, Sprint and parent filled in');
+    await expect(first).toHaveClass(/task-key-link/);
+    const parsed = await links.evaluateAll(nodes => nodes.map(node => { const url = new URL(node.href); return { origin: url.origin, pathname: url.pathname, params: Object.fromEntries(url.searchParams) }; }));
+    expect(parsed.map(item => [item.origin, item.pathname])).toEqual(Array(7).fill(['https://jira.synthetic.invalid', '/secure/CreateIssueDetails!init.jspa']));
+    expect(parsed[0].params).toEqual({
+        pid: '10100', issuetype: '10200',
+        summary: 'Synthetic parent 300', customfield_10608: 'Synthetic parent 300',
+        description: 'Part of SYN-300: Synthetic parent 300\nTeam: Team A\nSprint: Synthetic Sprint\nCreated from Planning: this Epic has no Story for this Team in this Sprint.',
+        customfield_30101: 'team-uuid-A', customfield_10101: '77', parent: '300', customfield_30102: '300',
+    });
+    expect(parsed.map(item => item.params.customfield_30101)).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'G'].map(letter => `team-uuid-${letter}`));
+    // Still synthetic: no selection, no reading anchor, a normal 32px row, and the link fits the Key column.
+    expect(await awaitedRows(page).evaluateAll(rows => rows.map(row => [row.dataset.planningRowKey, row.querySelector('input[type=checkbox]').disabled, row.getBoundingClientRect().height]))).toEqual(Array(7).fill([undefined, true, 32]));
+    expect(await awaitedRows(page).locator('td.planning-review-key').evaluateAll(cells => cells.every(cell => cell.scrollWidth <= cell.clientWidth))).toBe(true);
+    await expect(rowOf(page, 'SYN-300').locator('td.planning-review-key a')).toHaveCount(1);   // the parent keeps its own Jira link
+    await page.mouse.move(0, 0);
+    await page.screenshot({ path: path.join(SHOTS, 'placeholder-create-link.png') });
+    // The Stories view builds the same link from the same rows, without another read.
+    const epicsHref = await first.getAttribute('href');
+    await stories(page);
+    await expect(page.locator('.planning-review-table tbody tr[data-row-kind="requirement"]')).toHaveCount(7);
+    const storiesView = await page.locator('.planning-review-table tbody tr[data-review-row="requirement:req-A"] td.planning-review-key a').getAttribute('href');
+    expect(storiesView).toBe(epicsHref);
+    expect(requests).toHaveLength(2);
+});
+
+test('a failed or unusable id lookup leaves the plain Not created text, asked once, with nothing thrown', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const requests = await install(page, { backend: () => ({ status: 500, json: {} }) });
+    await trigger(page, 'SYN-300').click();
+    await expect.poll(() => requests.length).toBe(2);
+    await expect(awaitedRows(page)).toHaveCount(7);
+    expect(await awaitedRows(page).locator('td.planning-review-key').evaluateAll(cells => cells.map(cell => [cell.textContent.trim(), cell.querySelectorAll('a').length]))).toEqual(Array(7).fill(['Not created', 0]));
+    await page.getByRole('button', { name: 'Hide Stories of SYN-300', exact: true }).click();
+    await page.getByRole('button', { name: 'Show Stories of SYN-300', exact: true }).click();
+    await stories(page);
+    await expect(page.locator('.planning-review-table tbody tr[data-row-kind="requirement"]')).toHaveCount(7);
+    expect(requests).toHaveLength(2);   // the failure is kept for the session
+});
+
+test('issue types without ids (the unscoped catalog) or a project that is not found keep Not created', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const backend of [
+        pathname => pathname === '/api/projects' ? { json: { projects: ids.projects } } : { json: { issueTypes: [{ name: 'Story', subtask: false, iconUrl: '' }] } },
+        pathname => pathname === '/api/projects' ? { json: { projects: [{ key: 'SYNX', name: 'Other', id: '9' }] } } : { json: { issueTypes: ids.issueTypes } },
+    ]) {
+        const requests = await install(page, { backend });
+        await trigger(page, 'SYN-300').click();
+        await expect.poll(() => requests.length).toBe(2);
+        await expect(awaitedRows(page)).toHaveCount(7);
+        await page.waitForTimeout(200);
+        expect(await awaitedRows(page).locator('td.planning-review-key a').count()).toBe(0);
+        await expect(awaitedRows(page).first().locator('td.planning-review-key')).toHaveText('Not created');
+        await page.reload();
+    }
 });
 
 test('editing the Summary hides the trigger', async ({ page }) => {

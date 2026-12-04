@@ -966,6 +966,7 @@ test('external link metadata builders use explicit safe metadata without hrefs',
         buildJiraBrowseLinkAnalytics,
         buildJiraIssueListLinkAnalytics,
         buildJiraHomeLinkAnalytics,
+        buildJiraCreateLinkAnalytics,
     } = await loadExternalLinks();
 
     assert.deepEqual(
@@ -1011,6 +1012,24 @@ test('external link metadata builders use explicit safe metadata without hrefs',
             result: 'success',
         }
     );
+    assert.deepEqual(
+        buildJiraCreateLinkAnalytics({
+            issueKind: 'epic',
+            sourceSurface: 'planning',
+            epicKey: 'SENSITIVE-123',
+            teamName: 'Sensitive Team',
+            sprintName: 'Sprint 42',
+            href: 'https://jira.example/secure/CreateIssueDetails!init.jspa?summary=Sensitive',
+            summary: 'Sensitive',
+        }),
+        {
+            linkType: 'jira_issue_create',
+            issueKind: 'epic',
+            sourceSurface: 'planning',
+            result: 'success',
+        }
+    );
+    assert.equal(buildJiraCreateLinkAnalytics({ issueKind: 'bogus' }).issueKind, 'story');
     assert.deepEqual(
         buildJiraHomeLinkAnalytics({
             linkType: 'jira_home_update',

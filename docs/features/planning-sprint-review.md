@@ -96,8 +96,23 @@ indented like children, class `planning-review-requirement-row`): the Stories vi
 Required alert's warm tint (`--alert-missing` at 10% over the page background, on every cell). They stay synthetic: never
 selectable or editable, never red, outside the totals, no `data-planning-row-key`, and the Story status and priority filters do
 not hide them. A readiness-only Epic expands to its placeholders alone. Child rows carry `data-epic-key` of their parent and
-no `data-planning-row-key`, so the reading anchor and share-focus capture keep working on parent rows only. Creating a
-missing child from the row is not offered yet (the Jira create-link URL is unverified).
+no `data-planning-row-key`, so the reading anchor and share-focus capture keep working on parent rows only.
+A placeholder's Key cell (in both views) is a "Create in Jira" link (the existing `task-key-link` style, a new tab, no new class or
+glyph) to Jira's classic create screen, `/secure/CreateIssueDetails!init.jspa`, built by `buildJiraCreateEpicUrl` in
+`frontend/src/eng/jiraCreateLink.js` from the row's own data. The user confirms in Jira; the app writes nothing and adds no route.
+It prefills the summary (the parent's, bounded to 255), Epic Name (`customfield_10608`), a plain-text description ("Part of <parent
+key>: <parent summary>", Team, Sprint, and why it was opened), Team (`customfield_30101`, the requirement's Team id) and Sprint
+(`customfield_10101`, the numeric Sprint id), plus `parent` and `customfield_30102` (Parent Link) with the parent's issue id. These
+field ids are this deployment's (one constants module; Team and Sprint match the backend defaults, and the configured ids are not
+threaded through). Verified on a real Jira Cloud create screen for the Epic type: summary, description, Epic Name, Team and Sprint
+prefill; Priority and Project Track do not (they stay unset); system `parent` did not prefill, and Parent Link is unconfirmed (the
+form did not show it), so the parent key is also in the description for the user to pick. Parameters without a value are left out
+(no parent params without the parent's issue id), the description shrinks first past about 1800 characters, and the link is empty,
+so the text "Not created" stays, until the project id and the issue type id are known. Those ids come from the existing read routes
+`GET /api/projects?query=<KEY>&limit=25` (the exact key's `id`) and `GET /api/issue-types` (the first non-subtask type named like
+the child label, its `id`), requested only once a placeholder is on screen, once per project key and once for the types
+(`jiraCreateTarget.js`), with a failure kept for the session so the row stays plain text. The unscoped issue-type catalog carries
+names only, so there the link never appears. Analytics: `external_link_opened` with `link_type=jira_issue_create`, no URL or name.
 Rows scroll with the page; column headings dock below the shared controls and totals remain visible at the viewport bottom until their natural row enters view.
 Stories expose the parent Epic summary in the Epic column, linked to that Epic in Jira (falling back to the key when its summary is missing). Assignee is a visible
 column, without a Fields menu; its cell and the Delivery Owner cell lead with the shared person mark (`PersonAvatarSlot`, photo or glyph, #336). Delivery Owner (Epic rows only, read-only, "Not set" when empty), Component, Project, Capacity and Project Track are optional and

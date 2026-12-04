@@ -5,7 +5,9 @@ import { resolveBackendUrl } from '../api/backendUrl.js';
 
 // The numeric project id and issue type id Jira's create screen needs, read through the existing project search and issue type
 // metadata helpers and kept for the session: one project request per project key, one issue-types request, and a failure is kept
-// too, so a row falls back to plain text without asking again. Nothing is requested until a row asks.
+// too, so a row falls back to plain text without asking again. Nothing is requested until a row asks. The issue type id is the
+// saved work configuration's own id when it has one; otherwise it is found by name and only when exactly one type has that name,
+// because a site can hold several types called "Epic" and the link must never guess which one the project uses.
 const projects = new Map();   // KEY -> { state: 'pending' | 'done', id }
 let issueTypes = null;        // { state: 'pending' | 'done', ids: Map(lower-case name -> id) }
 let version = 0;
@@ -31,8 +33,9 @@ async function readIssueTypeIds(backendUrl) {
         if (!response.ok) return ids;
         for (const type of (await response.json())?.issueTypes || []) {
             const name = String(type?.name || '').trim().toLowerCase();
-            // Only the scoped catalog carries ids; the first non-subtask type of a name wins.
-            if (name && !type.subtask && /^\d+$/.test(String(type?.id || '')) && !ids.has(name)) ids.set(name, String(type.id));
+            // Only the scoped catalog carries ids. A name shared by several non-subtask types maps to '' (ambiguous: no link).
+            if (!name || type.subtask || !/^\d+$/.test(String(type?.id || ''))) continue;
+            ids.set(name, ids.has(name) ? '' : String(type.id));
         }
     } catch (error) {
         return ids;
@@ -40,9 +43,9 @@ async function readIssueTypeIds(backendUrl) {
     return ids;
 }
 
-function ensure(projectKeys) {
+function ensure(projectKeys, needIssueTypes) {
     const backendUrl = resolveBackendUrl(window);
-    if (!issueTypes) {
+    if (needIssueTypes && !issueTypes) {
         issueTypes = { state: 'pending', ids: new Map() };
         readIssueTypeIds(backendUrl).then(ids => { issueTypes = { state: 'done', ids }; settle(); });
     }
@@ -53,15 +56,17 @@ function ensure(projectKeys) {
     }
 }
 
-// `targetFor(projectKey)` gives { projectId, issueTypeId } once both are known, else null (still loading, or unavailable).
-// `projectKeys` are the projects of the placeholder rows on screen; with none, nothing is requested.
-export function useJiraCreateTargets(projectKeys, issueTypeName) {
+// `targetFor(projectKey)` gives { projectId, issueTypeId } once both are known, else null (still loading, unavailable or ambiguous).
+// `projectKeys` are the projects of the placeholder rows on screen; with none, nothing is requested. `configuredTypeId` is the
+// saved configuration's id for the type; when it is a numeric id the issue-types list is not requested at all.
+export function useJiraCreateTargets(projectKeys, issueTypeName, configuredTypeId = null) {
+    const savedTypeId = /^\d+$/.test(String(configuredTypeId || '')) ? String(configuredTypeId) : '';
     React.useSyncExternalStore(subscribe, () => version, () => 0);
     const wanted = [...new Set(projectKeys.map(key => String(key || '').trim().toUpperCase()).filter(Boolean))].sort().join('|');
-    React.useEffect(() => { if (wanted) ensure(wanted.split('|')); }, [wanted]);
+    React.useEffect(() => { if (wanted) ensure(wanted.split('|'), !savedTypeId); }, [wanted, savedTypeId]);
     return projectKey => {
         const projectId = projects.get(String(projectKey || '').trim().toUpperCase())?.id;
-        const issueTypeId = issueTypes?.ids.get(String(issueTypeName || '').trim().toLowerCase());
+        const issueTypeId = savedTypeId || issueTypes?.ids.get(String(issueTypeName || '').trim().toLowerCase());
         return projectId && issueTypeId ? { projectId, issueTypeId } : null;
     };
 }

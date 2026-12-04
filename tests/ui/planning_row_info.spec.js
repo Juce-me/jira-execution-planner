@@ -11,6 +11,7 @@ test.beforeAll(() => {
         import * as React from 'react';
         import {createRoot} from 'react-dom/client';
         import PlanningReviewTable from './frontend/src/eng/PlanningReviewTable.jsx';
+        import {resolveEntityNames} from './frontend/src/eng/engWorkModel.js';
         const story=(id,points,extra={})=>({id:String(id),key:'SYN-'+id,fields:{summary:'Synthetic child '+id,status:{name:'To Do'},priority:{name:'High'},customfield_10004:points,issuetype:{name:'Story'},...extra}});
         const stories=[story(1,1,{updated:'2026-03-05T12:00:00Z',subtaskSummary:{total:2,done:1,inProgress:1,waiting:0,percentComplete:50,statusCounts:{}}}),story(2,0),story(3,0)];
         const epic=(id,extra={})=>({id:String(id),key:'SYN-'+id,summary:'Synthetic parent '+id,status:'To Do',priority:{name:'High'},issuetype:{name:'Epic'},...extra});
@@ -27,7 +28,7 @@ test.beforeAll(() => {
             const[editing,setEditing]=React.useState('');
             React.useEffect(()=>{window.editSummary=setEditing;},[]);
             const renderFieldEditor=({row,field,value})=>field==='summary'&&editing===row.key?<span className="issue-summary-editor-inline"><textarea className="issue-summary-editor-input" defaultValue={value}/></span>:null;
-            return <PlanningReviewTable epicGroups={epics} visibleTasks={stories} review={review} jiraUrl="https://jira.synthetic.invalid" renderFieldEditor={renderFieldEditor}
+            return <PlanningReviewTable entityNames={window.configuredTypeId ? {...resolveEntityNames(null),childTypeId:window.configuredTypeId} : null} epicGroups={epics} visibleTasks={stories} review={review} jiraUrl="https://jira.synthetic.invalid" renderFieldEditor={renderFieldEditor}
                 rowDetailsContext={{dependencyData:dependencies,dependencyIncomplete:window.incomplete}}/>;
         }
         createRoot(document.getElementById('root')).render(<App/>);
@@ -36,7 +37,7 @@ test.beforeAll(() => {
 });
 
 // `backend(pathname, searchParams)` answers the app's own API reads with { status, json }; the default answers 404.
-async function install(page, { incomplete = false, backend = () => ({ status: 404, json: {} }) } = {}) {
+async function install(page, { incomplete = false, configuredTypeId = '', backend = () => ({ status: 404, json: {} }) } = {}) {
     const requests = [];
     page.on('pageerror', error => { throw error; });
     await page.route('https://rowinfo.synthetic.invalid/**', async route => {
@@ -46,7 +47,7 @@ async function install(page, { incomplete = false, backend = () => ({ status: 40
         return route.fulfill(backend(url.pathname, url.searchParams));
     });
     await page.goto('https://rowinfo.synthetic.invalid/');
-    await page.evaluate(value => { window.incomplete = value; }, incomplete);
+    await page.evaluate(([value, typeId]) => { window.incomplete = value; window.configuredTypeId = typeId; }, [incomplete, configuredTypeId]);
     await page.addScriptTag({ content: js });
     await expect(page.locator('.planning-review-table tbody tr').first()).toBeVisible();
     return requests;
@@ -260,6 +261,8 @@ test('issue types without ids (the unscoped catalog) or a project that is not fo
     for (const backend of [
         pathname => pathname === '/api/projects' ? { json: { projects: ids.projects } } : { json: { issueTypes: [{ name: 'Story', subtask: false, iconUrl: '' }] } },
         pathname => pathname === '/api/projects' ? { json: { projects: [{ key: 'SYNX', name: 'Other', id: '9' }] } } : { json: { issueTypes: ids.issueTypes } },
+        // Three types share the name "Epic" (a real site does): which one the project uses is unknown, so no link is built.
+        pathname => pathname === '/api/projects' ? { json: { projects: ids.projects } } : { json: { issueTypes: [{ id: '11709', name: 'Epic' }, { id: '14423', name: 'Epic' }, { id: '6', name: 'Epic' }] } },
     ]) {
         const requests = await install(page, { backend });
         await trigger(page, 'SYN-300').click();
@@ -270,6 +273,17 @@ test('issue types without ids (the unscoped catalog) or a project that is not fo
         await expect(awaitedRows(page).first().locator('td.planning-review-key')).toHaveText('Not created');
         await page.reload();
     }
+});
+
+test('the saved configuration\'s issue type id is used as is, and the issue-types list is not requested', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const requests = await install(page, { configuredTypeId: '6', backend: pathname => pathname === '/api/projects' ? { json: { projects: ids.projects } } : { status: 404, json: {} } });
+    await trigger(page, 'SYN-300').click();
+    await expect(awaitedRows(page).locator('td.planning-review-key a')).toHaveCount(7);
+    expect(requests).toEqual(['/api/projects?query=SYN&limit=25']);
+    const params = await awaitedRows(page).first().locator('td.planning-review-key a').evaluate(node => Object.fromEntries(new URL(node.href).searchParams));
+    expect(params.pid).toBe('10100');
+    expect(params.issuetype).toBe('6');
 });
 
 test('editing the Summary hides the trigger', async ({ page }) => {

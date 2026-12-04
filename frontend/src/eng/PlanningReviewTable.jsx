@@ -313,7 +313,7 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
     }) : displayed;
     // A placeholder's key cell links to Jira's create screen once the project and issue type ids are known; nothing is requested until a placeholder is on screen.
     const projectOfRow = row => row.project || String(row.epicKey || '').split('-')[0];
-    const createTargetFor = useJiraCreateTargets(tableRows.filter(row => row.rowKind === 'requirement' && row.epicKey).map(projectOfRow), labels.child);
+    const createTargetFor = useJiraCreateTargets(tableRows.filter(row => row.rowKind === 'requirement' && row.epicKey).map(projectOfRow), labels.child, names.childTypeId);
     const createUrl = row => {
         const requirement = row.requirements?.[0];
         const target = row.epicKey ? createTargetFor(projectOfRow(row)) : null;

@@ -109,10 +109,12 @@ prefill; Priority and Project Track do not (they stay unset); system `parent` di
 form did not show it), so the parent key is also in the description for the user to pick. Parameters without a value are left out
 (no parent params without the parent's issue id), the description shrinks first past about 1800 characters, and the link is empty,
 so the text "Not created" stays, until the project id and the issue type id are known. Those ids come from the existing read routes
-`GET /api/projects?query=<KEY>&limit=25` (the exact key's `id`) and `GET /api/issue-types` (the first non-subtask type named like
-the child label, its `id`), requested only once a placeholder is on screen, once per project key and once for the types
-(`jiraCreateTarget.js`), with a failure kept for the session so the row stays plain text. The unscoped issue-type catalog carries
-names only, so there the link never appears. Analytics: `external_link_opened` with `link_type=jira_issue_create`, no URL or name.
+`GET /api/projects?query=<KEY>&limit=25` (the exact key's `id`) and the issue type's id: the saved work configuration's own id for the
+child type when it has one (`entityNames.childTypeId`, no request), otherwise `GET /api/issue-types` (the non-subtask type named like
+the child label, only when exactly one type has that name: a site can hold several types called "Epic", and the link never guesses
+which one the project uses, so it stays "Not created"). Requested only once a placeholder is on screen, once per project key and once
+for the types (`jiraCreateTarget.js`), with a failure kept for the session so the row stays plain text. The unscoped issue-type
+catalog carries names only, so there the link never appears. Analytics: `external_link_opened` with `link_type=jira_issue_create`, no URL or name.
 Rows scroll with the page; column headings dock below the shared controls and totals remain visible at the viewport bottom until their natural row enters view.
 Stories expose the parent Epic summary in the Epic column, linked to that Epic in Jira (falling back to the key when its summary is missing). Assignee is a visible
 column, without a Fields menu; its cell and the Delivery Owner cell lead with the shared person mark (`PersonAvatarSlot`, photo or glyph, #336). Delivery Owner (Epic rows only, read-only, "Not set" when empty), Component, Project, Capacity and Project Track are optional and

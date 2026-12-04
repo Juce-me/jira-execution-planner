@@ -23,6 +23,19 @@ Read-only aggregates from the local app's `load_performance` rows. "Before" is e
 
 That is about 31% (product lane), 35% (tech lane) and 17% (Board total) lower medians. Not measured here: the alerts and ready-to-close lanes (no stage rows in the table), the quick DELIVERY `all` lane (n=3 cache-miss loads at 75 issues, median 866 ms, no "before" because those samples were rejected until `45f6f265`), and the Planning edit change (it removes a wait; it records no load sample).
 
+### Production readings (operator-run query, numbers only, recorded 2026-12-04)
+
+Cache-miss loads matched by issue-count band, cells with fewer than five loads hidden; the cutover and window used in the query were set by the operator and are not recorded here.
+
+| Reading | Before: n, p50 / p90 | After: n, p50 / p90 | p50 change |
+|---|---|---|---|
+| Catch Up product lane, 51-100 issues | 19, 3,266 / 4,151 ms | 7, 2,077 / 2,133 ms | about 36% lower |
+| Catch Up tech lane, 101-200 issues | 19, 5,100 / 5,453 ms | 6, 2,490 / 2,992 ms | about 51% lower |
+| Board Allocation, 1-100 issues | 25, 3,290 / 3,678 ms (first content p50 3,232 ms) | no cell with five loads | not yet comparable |
+| Board Component, 251-400 issues | 10, 5,650 / 6,513 ms (first content p50 5,409 ms) | no cell with five loads | not yet comparable |
+
+Production lane gains are larger than the local ones, as expected where the serial Jira round trips cost more. The after cells hold only six and seven loads, so re-read them on 2026-12-11. The Board has no after cell yet; its production comparison waits for more loads.
+
 Limits: one machine, one user and one Jira site; small samples; the before window spans other revisions (Statistics lineage, sticky filters) that do not touch these lanes but are not isolated; cache-hit loads and different sprints are excluded, not matched; production load and the Postgres pool under lane concurrency are unmeasured.
 
 ## What it was before
@@ -61,7 +74,7 @@ Limits: one machine, one user and one Jira site; small samples; the before windo
 
 ## What did not go well or is unproven
 
-- No before/after numbers were captured with the PR; they were reconstructed afterwards from the local database, on small samples (see Measured). Production numbers are still missing.
+- No before/after numbers were captured with the PR; they were reconstructed afterwards from the local database, on small samples (see Measured). Production lane numbers are in Measured; the production Board comparison is still missing.
 - The database pool (5 connections) is smaller than the lane's helper concurrency plus the request thread, so parallel workers may open fresh Postgres connections. Unmeasured in production.
 - Lane step 3 (render before enrichment finishes) needs a contract decision and was left out.
 - The bundle departed from one-issue-per-branch (one PR, one `make verify`) because each full run takes 40-60 minutes and the shared slot serializes runs; this was an operator decision for that PR only.
@@ -81,7 +94,7 @@ Limits: one machine, one user and one Jira site; small samples; the before windo
 
 ## Action items
 
-- [ ] Capture production Performance-view readings for the lanes, alerts, ready-to-close and Board load to confirm the local result. Owner: operator; numbers only, no screenshots.
+- [ ] Re-run the production query on 2026-12-11 for larger after cells and the Board comparison; add alerts and ready-to-close once they have stage timers. Owner: operator; numbers only, no screenshots.
 - [ ] Add stage timers to alerts and ready-to-close samples so their gain can be measured, not inferred.
 - [ ] Measure Postgres connection use under the lane's helper concurrency against the pool size of 5 (open follow-up of #363).
 - [ ] Decide the contract for lane step 3 (render before enrichment) before planning it.

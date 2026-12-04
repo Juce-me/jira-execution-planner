@@ -64,6 +64,12 @@ function issueRow(issue, rowKind, getTeamInfo) {
     };
 }
 
+// The placeholder for one Team's missing child: the Stories view lists it among the Stories, and an open parent in the Epics view lists
+// it after its real children. Always synthetic, so it is never selectable, editable or counted.
+function requirementRow(requirement, { epicSummary, childName, project, epicKey, epic, projectTrack }) {
+    return { id: requirement.id, rowKind: 'requirement', key: '', summary: `${epicSummary}: ${childName} awaiting creation for ${requirement.team?.name || 'Unknown Team'}`, synthetic: true, requirements: [requirement], children: [], storyPoints: 0, team: requirement.team, project, epicKey, epic, projectTrack };
+}
+
 export function buildPlanningReviewRows({ epicGroups = [], visibleTasks = [], mode = 'epic', getTeamInfo = getTaskTeamInfo, workModel, names } = {}) {
     const { parent: parentName, child: childName } = reviewLabels(names || workModel);
     const visibleKeys = new Set(visibleTasks.map(task => task.key));
@@ -76,7 +82,7 @@ export function buildPlanningReviewRows({ epicGroups = [], visibleTasks = [], mo
         const realEpic = group.key && group.key !== 'NO_EPIC' && group.epic?.key && group.epic.key !== 'NO_EPIC';
         if (mode === 'story') {
             rows.push(...children.map(task => ({ ...issueRow(task, 'story', getTeamInfo), epicKey: realEpic ? group.key : null, epicIssueId: realEpic ? rowIssueId(group.epic, group.epic) || null : null, epic: realEpic ? group.epic.summary || group.key : `No ${parentName}`, projectTrack: realEpic ? group.epic.projectTrack || '' : '' })));
-            rows.push(...requirements.map(requirement => ({ id: requirement.id, rowKind: 'requirement', key: '', summary: `${group.epic?.summary || group.key}: ${childName} awaiting creation for ${requirement.team?.name || 'Unknown Team'}`, synthetic: true, requirements: [requirement], children: [], storyPoints: 0, team: requirement.team, project: group.epic?.projectKey || '', epicKey: realEpic ? group.key : null, epic: realEpic ? group.epic.summary || group.key : `No ${parentName}`, projectTrack: group.epic?.projectTrack || '' })));
+            rows.push(...requirements.map(requirement => requirementRow(requirement, { epicSummary: group.epic?.summary || group.key, childName, project: group.epic?.projectKey || '', epicKey: realEpic ? group.key : null, epic: realEpic ? group.epic.summary || group.key : `No ${parentName}`, projectTrack: group.epic?.projectTrack || '' })));
         } else if (realEpic) {
             const row = issueRow(group.epic, 'epic', getTeamInfo);
             row.children = children;
@@ -105,6 +111,16 @@ export const PLANNING_REVIEW_CHILD_COLUMNS = ['key', 'summary', 'status', 'prior
 // The Stories-view rows of one parent's visible children, built on demand from the same rows path.
 export function planningReviewChildRows(parent, getTeamInfo = getTaskTeamInfo) {
     return (parent.children || []).map(task => ({ ...issueRow(task, 'story', getTeamInfo), epicKey: parent.key, epicIssueId: parent.issueId || null, epic: parent.summary, projectTrack: parent.projectTrack, childRow: true }));
+}
+
+// The placeholders an open parent shows after its real children: one per entry in its requirements, in the Stories view's wording.
+export function planningReviewRequirementRows(parent, childName) {
+    return (parent.requirements || []).map(requirement => ({ ...requirementRow(requirement, { epicSummary: parent.summary || parent.key, childName, project: parent.project, epicKey: parent.key, epic: parent.summary || parent.key, projectTrack: parent.projectTrack }), childRow: true }));
+}
+
+// A real parent that has rows to open beneath it: visible children and/or awaited children (placeholders).
+export function planningReviewHasChildRows(row) {
+    return !row.synthetic && row.rowKind === 'epic' && Boolean(row.children?.length || row.requirements?.length);
 }
 
 export function reviewSelectionState(row, selectedKeys = new Set()) {

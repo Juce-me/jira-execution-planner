@@ -14,7 +14,7 @@ test.beforeAll(() => {
         import { createPlanningSprintReviewController } from './frontend/src/eng/usePlanningSprintReview.js';
         import { recordInheritedHintDismissal } from './frontend/src/eng/usePlanningGroupScope.js';
         const stories = Array.from({length:window.longReview?60:3},(_,i)=>i+1).map(id => ({id:String(id),key:'DEMO-'+id,fields:{summary:'Story '+id,customfield_10004:window.zeroStory&&id===3||[].concat(window.harnessOptions?.zeroChild??[]).includes(id)?null:id,teamId:'alpha',teamName:window.longNames?(id===1?'Research Long Named Alpha Engineering Team':'Research Long Named Beta Engineering Team'):'Alpha',projectKey:'DEMO',status:{name:'To Do'},priority:{name:'High'}}}));
-        const epics=[{key:'DEMO-10',epic:{id:'10',key:'DEMO-10',summary:window.longNames?'Automate detailed calculations and adjustments across multiple supported integrations':'Epic summary',status:{name:'To Do'},priority:{name:'High'},teamName:'Own Team',deliveryOwner:{accountId:'owner-1',displayName:'Delivery Owner One'}},tasks:stories.slice(0,2),requirements:[]},{key:'DEMO-20',epic:{id:'20',key:'DEMO-20',summary:window.longNames?'Readiness Epic with a deliberately long title that must truncate beside its chip':'Readiness Epic'},tasks:[],requirements:[{id:'required',team:{name:'Beta'}}]}];
+        const epics=[{key:'DEMO-10',epic:{id:'10',key:'DEMO-10',summary:window.longNames?'Automate detailed calculations and adjustments across multiple supported integrations':'Epic summary',status:{name:'To Do'},priority:{name:'High'},teamName:'Own Team',deliveryOwner:{accountId:'owner-1',displayName:'Delivery Owner One'}},tasks:stories.slice(0,2),requirements:window.harnessOptions?.requireOn10?[{id:'required-10',team:{name:'Gamma'}}]:[]},{key:'DEMO-20',epic:{id:'20',key:'DEMO-20',summary:window.longNames?'Readiness Epic with a deliberately long title that must truncate beside its chip':'Readiness Epic'},tasks:[],requirements:[{id:'required',team:{name:'Beta'}}]}];
         const columns=Array.from({length:8},(_,i)=>({id:'cost'+i,rowKind:'story',label:'Cost '+i,type:'number',aggregation:'sum',archived:false,order:i}));
         // Synthetic group-scoped review server: one schema per Department group (the second has no columns), values only for the
         // group's original columns, and a save that stores the controller's columns and layouts under the payload's group.
@@ -389,11 +389,11 @@ test('a parent\'s expander at the start of its Summary line opens its children i
     for (const index of [0,1]) expect(await textLeft(children.nth(index),titleInk)-parentLeft).toBeGreaterThanOrEqual(12);
     await page.screenshot({path:path.join(root,'tmp/217-ui/children-open.png')});
     // One control: the expander is the only button for it; the points cell is a plain number; rows without children keep an inert slot.
-    await expect(page.locator('tbody button.planning-review-expand')).toHaveCount(1);
+    await expect(page.locator('tbody button.planning-review-expand')).toHaveCount(2);   // DEMO-10 (children) and DEMO-20 (awaited children only)
     await expect(page.locator('tbody td.planning-review-storyPoints button')).toHaveCount(0);
     expect(await parent.locator('td.planning-review-storyPoints').innerText()).toBe('3');
     await expect(page.locator('tbody td.planning-review-selection button')).toHaveCount(0);
-    await expect(page.locator('tbody tr[data-review-row="epic:20"] button.planning-review-expand')).toHaveCount(0);
+    await expect(page.locator('tbody tr[data-review-row="group:no-epic"] .planning-review-expand')).toHaveCount(0);
     expect(await textLeft(page.locator('tbody tr[data-review-row="epic:20"]'),titleInk)).toBeCloseTo(parentLeft,0);
     // Child rows are the Stories rows: key link, Status pill, selection, plain points; only native columns carry values.
     const first=children.first();
@@ -420,7 +420,7 @@ test('a child without points tints its Summary and points cells and carries the 
     for (const row of [parent,normal]) { expect(await bg(row,'td.planning-review-summary')).not.toBe(tint);expect(await bg(row,'td.planning-review-storyPoints')).not.toBe(tint); }
     await expect(zero).toHaveClass(/planning-review-zero-sp/);await expect(parent).not.toHaveClass(/planning-review-zero-sp/);
     // The Story row's alert says where to act; the parent (total 1) and the other child show none.
-    await expect(zero.locator('[data-planning-row-info="alert"]')).toHaveText('🧾');
+    await expect(zero.locator('[data-planning-row-info="alert"] svg')).toHaveCount(1);await expect(zero.locator('[data-planning-row-info="alert"]')).toHaveText('');
     await expect(parent.locator('[data-planning-row-info="alert"]')).toHaveCount(0);await expect(normal.locator('[data-planning-row-info="alert"]')).toHaveCount(0);
     await zero.locator('[data-planning-row-info="alert"] button').hover();
     await expect(page.getByRole('tooltip')).toHaveText('Missing Story Points: type a number in this row');
@@ -435,7 +435,7 @@ test('a parent whose children all lack points shows the alert at the right of it
     await install(page,false,false,false,false,{zeroChild:[1,2]});
     const parent=page.locator('tbody tr[data-review-row="epic:10"]');
     const alert=parent.locator('[data-planning-row-info="alert"] button');
-    await expect(alert).toHaveText('🧾');
+    await expect(alert.locator('svg circle')).toHaveCount(1);await expect(alert).toHaveText('');
     expect(await parent.locator('td.planning-review-storyPoints').innerText()).toBe('0');
     await expect(parent).not.toHaveClass(/planning-review-zero-sp/);
     await alert.hover();
@@ -749,6 +749,97 @@ test('Key and Epic links use the ENG neutral link style instead of the browser d
     const epic=page.getByRole('link',{name:'Epic summary',exact:true}).first();
     await expect(epic).toHaveClass(/task-key-link/);
     const epicStyle=await style(epic);expect(epicStyle.link).toBe(epicStyle.cell);expect(epicStyle.line).toBe('none');
+});
+
+const pillOf=(page,key)=>page.locator(`tbody tr[data-review-row="epic:${key}"] .planning-review-awaiting-trigger`);
+const awaitedRows=page=>page.locator('tbody tr.planning-review-requirement-row');
+const footerTotal=page=>page.locator('tfoot').innerText();
+test('the missing-children pill opens one placeholder per uncovered Team in place, and a parent with only awaited children expands too',async({page})=>{
+    await page.setViewportSize({width:1440,height:900});await install(page);
+    const totalBefore=await footerTotal(page);
+    await page.mouse.move(0,0);await page.waitForTimeout(300);await page.screenshot({path:path.join(root,'tmp/217-ui/collapsed.png')});
+    // The parent with no real children still has a chevron; the pill and the chevron do the same thing.
+    await expect(openToggle(page,'DEMO-20')).toHaveAttribute('aria-expanded','false');
+    await pillOf(page,'20').click();
+    await expect(closeToggle(page,'DEMO-20')).toHaveAttribute('aria-expanded','true');
+    expect(await reviewRows(page)).toEqual(['epic:10','epic:20','requirement:required','group:no-epic']);
+    await expect(page.getByRole('tooltip')).toHaveText('1 Story missing: Beta');   // the readout stays pinned
+    // Idempotent: a second click keeps them open.
+    await pillOf(page,'20').click();
+    expect(await reviewRows(page)).toEqual(['epic:10','epic:20','requirement:required','group:no-epic']);
+    await expect(closeToggle(page,'DEMO-20')).toHaveAttribute('aria-expanded','true');
+    const placeholder=awaitedRows(page);
+    // Same wording as the Stories view's requirement row, no key, never selectable or editable, outside the totals.
+    const summary=(await placeholder.locator('td.planning-review-summary').innerText()).trim();
+    expect(summary).toBe('Readiness Epic: Story awaiting creation for Beta');
+    await expect(placeholder.locator('td.planning-review-key')).toHaveText('Not created');
+    await expect(placeholder.locator('td.planning-review-status')).toHaveText('Awaiting creation');
+    await expect(placeholder.getByRole('checkbox')).toBeDisabled();
+    await expect(placeholder.locator('input, textarea, select, a, button')).toHaveCount(1);   // only the disabled checkbox
+    expect(await placeholder.evaluate(row=>[row.dataset.planningRowKey,row.dataset.issueKey,row.dataset.epicKey,row.classList.contains('planning-review-synthetic'),row.classList.contains('planning-review-zero-sp')])).toEqual([undefined,undefined,undefined,true,false]);
+    expect(await footerTotal(page)).toBe(totalBefore);
+    await page.getByRole('radio',{name:'Stories',exact:true}).click();
+    expect((await page.locator('tbody tr[data-review-row="requirement:required"] td.planning-review-summary').innerText()).trim()).toBe(summary);
+    await page.getByRole('radio',{name:'Epics',exact:true}).click();
+    // The view switch keeps it open; the chevron closes it and opens it again from the collapsed parent.
+    await expect(awaitedRows(page)).toHaveCount(1);
+    await closeToggle(page,'DEMO-20').click();
+    await expect(awaitedRows(page)).toHaveCount(0);
+    await openToggle(page,'DEMO-20').click();
+    await expect(awaitedRows(page)).toHaveCount(1);
+});
+
+test('awaited children follow the real children, indent like them and carry the Stories Required alert tint',async({page})=>{
+    await page.setViewportSize({width:1440,height:900});await install(page,false,false,false,false,{requireOn10:true,zeroChild:[1,2]});
+    const totalBefore=await footerTotal(page);
+    const parent=page.locator('tbody tr[data-review-row="epic:10"]');
+    const titleInk='td.planning-review-summary .planning-review-truncated-value';
+    // Zero total and an awaited child: the pill is the one trigger; its readout leads with the zero-points line, then names the Team.
+    await expect(parent.locator('[data-planning-row-info="alert"]')).toHaveCount(0);
+    await pillOf(page,'10').hover();
+    expect((await page.getByRole('tooltip').innerText()).split('\n').map(line=>line.trim()).filter(Boolean)).toEqual(['2 Stories have no Story Points: click to show them','1 Story missing: Gamma']);
+    await pillOf(page,'10').click();
+    expect(await reviewRows(page)).toEqual(['epic:10','story:1','story:2','requirement:required-10','epic:20','group:no-epic']);
+    const real=page.locator('tbody tr[data-review-row="story:1"]'),placeholder=awaitedRows(page);
+    await expect(placeholder).toHaveCount(1);
+    expect(await textLeft(placeholder,titleInk)).toBeCloseTo(await textLeft(real,titleInk),0);
+    expect(await textLeft(placeholder,titleInk)).toBeGreaterThan(await textLeft(parent,titleInk)+12);
+    // The tint is the Stories Required alert's: the Missing Story Points ink at 10% over the page background, on every cell; never the red tint.
+    const paint=await placeholder.locator('td').evaluateAll(cells=>cells.map(cell=>{const style=getComputedStyle(cell);return {image:style.backgroundImage,color:style.backgroundColor};}));
+    expect(paint).toHaveLength(await placeholder.locator('td').count());
+    for (const cell of paint) {
+        const match=/color\(srgb ([\d.]+) ([\d.]+) ([\d.]+) \/ ([\d.]+)\)/.exec(cell.image);
+        expect(match,cell.image).not.toBeNull();
+        expect([+match[1]*255,+match[2]*255,+match[3]*255]).toEqual([expect.closeTo(250,0),expect.closeTo(140,0),expect.closeTo(22,0)]);
+        expect(+match[4]).toBeCloseTo(0.1,2);
+        expect(cell.color).not.toBe('rgba(0, 0, 0, 0)');expect(cell.color).not.toBe('rgb(255, 241, 240)');
+    }
+    // Real children never take it; totals are the real rows only; the placeholder takes no checkbox, editor or reading anchor.
+    expect(await real.locator('td').evaluateAll(cells=>cells.some(cell=>getComputedStyle(cell).backgroundImage.includes('color(srgb')))).toBe(false);
+    expect(await footerTotal(page)).toBe(totalBefore);
+    await expect(placeholder.getByRole('checkbox')).toBeDisabled();
+    expect(await placeholder.getAttribute('data-planning-row-key')).toBeNull();
+    await page.screenshot({path:path.join(root,'tmp/217-ui/pill-expanded-placeholders.png')});
+    // Geometry: only the added row changes the table; the parent keeps its height.
+    expect(await parent.evaluate(row=>row.getBoundingClientRect().height)).toBe(await page.locator('tbody tr[data-review-row="epic:20"]').evaluate(row=>row.getBoundingClientRect().height));
+});
+
+test.describe('warning icon at 2x',()=>{
+    test.use({deviceScaleFactor:2});
+    test('the zero-points warning is a disc with an exclamation mark in the alert ink, distinct from the (i)',async({page})=>{
+        await page.setViewportSize({width:1440,height:900});await install(page,false,false,false,false,{zeroChild:[1,2]});
+        const alert=page.locator('tbody tr[data-review-row="epic:10"] [data-planning-row-info="alert"] button');
+        const shape=await alert.evaluate(node=>{const svg=node.querySelector('svg'),box=svg.getBoundingClientRect(),style=getComputedStyle(node);return {w:box.width,h:box.height,color:style.color,disc:svg.querySelector('circle').getAttribute('fill'),mark:getComputedStyle(svg.querySelector('path')).stroke,radius:style.borderRadius,buttonW:node.getBoundingClientRect().width};});
+        expect(shape).toMatchObject({w:14,h:14,color:'rgb(250, 140, 22)',disc:'currentColor',radius:'50%',buttonW:24});
+        expect(shape.mark).not.toBe(shape.color);
+        await page.mouse.move(0,0);await page.waitForTimeout(300);
+        await alert.screenshot({path:path.join(root,'tmp/217-ui/alert-glyph-rest-2x.png')});
+        await page.locator('tbody tr[data-review-row="epic:10"]').screenshot({path:path.join(root,'tmp/217-ui/alert-collapsed-2x.png')});
+        await alert.hover();await page.waitForTimeout(300);
+        await alert.screenshot({path:path.join(root,'tmp/217-ui/alert-glyph-hover-2x.png')});
+        await page.locator('tbody tr[data-review-row="epic:10"]').screenshot({path:path.join(root,'tmp/217-ui/alert-glyph-2x.png')});
+        await page.screenshot({path:path.join(root,'tmp/217-ui/alert-hover.png')});
+    });
 });
 
 test('uncreated Epic appears and its awaiting Story has a linked, noneditable placeholder',async({page})=>{

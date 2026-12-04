@@ -59,6 +59,25 @@ test('a parent opens into the Stories-view rows of its visible children, tied to
     for (const id of ['teamsInScope', 'team', 'deliveryOwner', 'capacity', 'projectTrack']) assert.equal(PLANNING_REVIEW_CHILD_COLUMNS.includes(id), false, id);
 });
 
+test('an open parent lists one placeholder per requirement in the Stories view\'s wording, synthetic and outside the totals', async () => {
+    const { buildPlanningReviewRows, planningReviewRequirementRows, planningReviewHasChildRows } = await model();
+    const stories = [story('1', 'DEMO-1', 2)];
+    const requirements = [{ id: 'req-b', team: { name: 'Beta' } }, { id: 'req-u' }];
+    const epicGroups = [{ key: 'DEMO-10', epic: { id: '10', key: 'DEMO-10', summary: 'Epic', projectKey: 'DEMO', projectTrack: 'Product' }, tasks: stories, requirements }, { key: 'DEMO-20', epic: { id: '20', key: 'DEMO-20', summary: 'Ready' }, tasks: [], requirements: [{ id: 'only', team: { name: 'Gamma' } }] }, { key: 'DEMO-30', epic: { id: '30', key: 'DEMO-30', summary: 'Plain' }, tasks: [], requirements: [] }];
+    const [parent, only, plain] = buildPlanningReviewRows({ epicGroups, visibleTasks: stories });
+    const placeholders = planningReviewRequirementRows(parent, 'Story');
+    assert.deepEqual(placeholders.map(row => [row.id, row.rowKind, row.key, row.summary, row.synthetic, row.childRow, row.storyPoints, row.epicKey]), [
+        ['req-b', 'requirement', '', 'Epic: Story awaiting creation for Beta', true, true, 0, 'DEMO-10'],
+        ['req-u', 'requirement', '', 'Epic: Story awaiting creation for Unknown Team', true, true, 0, 'DEMO-10']]);
+    assert.equal(parent.storyPoints, '2');   // placeholders add nothing to the rollup
+    // The Stories view builds the same row (same id, wording and team), minus the child-row mark.
+    const storiesView = buildPlanningReviewRows({ epicGroups, visibleTasks: stories, mode: 'story' }).filter(row => row.rowKind === 'requirement' && row.epicKey === 'DEMO-10');
+    assert.deepEqual(storiesView.map(({ childRow, ...row }) => row), placeholders.map(({ childRow, ...row }) => row));
+    assert.deepEqual(planningReviewRequirementRows(plain, 'Story'), []);
+    assert.deepEqual([parent, only, plain].map(planningReviewHasChildRows), [true, true, false]);
+    assert.equal(planningReviewHasChildRows({ ...parent, synthetic: true }), false);
+});
+
 test('hierarchy projection keeps readiness-only Epics, orphan Stories and synthetic requirements', async () => {
     const { buildPlanningReviewRows, reviewSelectionState } = await model();
     const stories = [story('1', 'DEMO-1', 0.1), story('2', 'DEMO-2', 0.2), story('3', 'DEMO-3', 3)];

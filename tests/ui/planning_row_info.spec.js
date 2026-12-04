@@ -68,13 +68,16 @@ test('every real row carries exactly one trigger: the pill for missing children,
         await expect(rowOf(page, key).locator('.planning-review-awaiting')).toHaveCount(0);
         await expect(rowOf(page, key).locator('.planning-review-column-action')).toHaveCount(1);
     }
-    // The parent whose children all lack points shows the alert icon (the Missing Story Points alert category's), never the (i) or the pill's warning sign.
-    await expect(rowOf(page, 'SYN-100').locator('[data-planning-row-info] svg')).toHaveCount(1);
-    await expect(rowOf(page, 'SYN-200').locator('[data-planning-row-info="alert"]')).toHaveText('🧾');
-    await expect(rowOf(page, 'SYN-200').locator('[data-planning-row-info] svg')).toHaveCount(0);
+    // The parent whose children all lack points shows the warning icon (a disc with an exclamation mark in the alert ink): an inline SVG, never the (i), the pill's warning sign or a text glyph.
+    const glyph = key => rowOf(page, key).locator('[data-planning-row-info] svg').evaluate(node => ({ text: node.parentElement.textContent, fill: node.querySelector('circle').getAttribute('fill'), paths: [...node.querySelectorAll('path')].map(path => path.getAttribute('d')), color: getComputedStyle(node).color }));
+    const info100 = await glyph('SYN-100'), alert200 = await glyph('SYN-200');
+    expect(info100.fill).toBeNull();
+    expect(alert200).toEqual({ text: '', fill: 'currentColor', paths: ['M8 4.6v4.2M8 11.3v.1'], color: 'rgb(250, 140, 22)' });
+    expect(alert200.paths).not.toEqual(info100.paths);
+    await expect(rowOf(page, 'SYN-200').locator('[data-planning-row-info="alert"] svg')).toHaveCount(1);
     await stories(page);
     for (const key of ['SYN-1', 'SYN-2', 'SYN-3']) await expect(rowOf(page, key).locator('[data-planning-row-info]')).toHaveCount(1);
-    for (const key of ['SYN-2', 'SYN-3']) await expect(rowOf(page, key).locator('[data-planning-row-info="alert"]')).toHaveText('🧾');
+    for (const key of ['SYN-2', 'SYN-3']) { await expect(rowOf(page, key).locator('[data-planning-row-info="alert"] svg')).toHaveCount(1); await expect(rowOf(page, key).locator('[data-planning-row-info="alert"]')).toHaveText(''); }
     await expect(rowOf(page, 'SYN-1').locator('[data-planning-row-info="alert"]')).toHaveCount(0);
 });
 
@@ -149,7 +152,7 @@ test('click pins the readout, a second click closes it, and no dialog or request
 test('the trigger keeps the 32px row and the Summary title width, pinned or not', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await install(page);
-    const measure = () => page.locator('.planning-review-table tbody tr').evaluateAll(nodes => nodes.map(node => ({
+    const measure = () => page.locator('.planning-review-table tbody tr[data-planning-row-key]').evaluateAll(nodes => nodes.map(node => ({
         height: node.getBoundingClientRect().height, title: node.querySelector('.planning-review-summary .planning-review-truncated-value').getBoundingClientRect().width })));
     const before = await measure();
     expect(before.map(item => item.height)).toEqual([32, 32, 32]);
@@ -159,11 +162,35 @@ test('the trigger keeps the 32px row and the Summary title width, pinned or not'
         expect(await measure()).toEqual(before);
     }
     // The (i) glyph and the pill occupy their own slot beside the title: neither overlaps it.
-    expect(await page.locator('.planning-review-table tbody tr').evaluateAll(nodes => nodes.map(node => {
+    expect(await page.locator('.planning-review-table tbody tr[data-planning-row-key]').evaluateAll(nodes => nodes.map(node => {
         const title = node.querySelector('.planning-review-summary .planning-review-truncated-value').getBoundingClientRect();
         const control = node.querySelector('[data-planning-row-info] button, [data-planning-row-info].planning-review-awaiting-trigger').getBoundingClientRect();
         return control.left >= title.right - 1;
     }))).toEqual([true, true, true]);
+});
+
+test('the missing-children pill shows one placeholder per uncovered Team after the parent, keeps its readout and the 32px rows', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await install(page);
+    const total = () => page.locator('.planning-review-table tfoot').innerText();
+    const totalBefore = await total();
+    await trigger(page, 'SYN-300').click();
+    await expect(page.getByRole('tooltip')).toHaveCount(1);
+    const awaited = page.locator('.planning-review-table tbody tr.planning-review-requirement-row');
+    await expect(awaited).toHaveCount(7);
+    expect(await awaited.evaluateAll(rows => rows.map(row => [row.dataset.reviewRow, row.querySelector('td.planning-review-summary').innerText.trim(), row.querySelector('td.planning-review-key').innerText.trim(), row.getBoundingClientRect().height]))).toEqual(
+        ['A', 'B', 'C', 'D', 'E', 'F', 'G'].map(letter => [`requirement:req-${letter}`, `Synthetic parent 300: Story awaiting creation for Team ${letter}`, 'Not created', 32]));
+    // They follow their parent directly and the totals still count the real rows only.
+    expect(await page.locator('.planning-review-table tbody tr').evaluateAll(rows => rows.map(row => row.dataset.reviewRow).slice(2, 4))).toEqual(['epic:300', 'requirement:req-A']);
+    expect(await total()).toBe(totalBefore);
+    // A second click keeps them open and the readout still names the Teams.
+    await trigger(page, 'SYN-300').click();
+    await expect(awaited).toHaveCount(7);
+    await trigger(page, 'SYN-300').hover();
+    expect((await readoutLines(page))[0]).toBe('7 Stories missing: Team A, Team B, Team C, Team D, Team E +2 more');
+    // The chevron hides them again.
+    await page.getByRole('button', { name: 'Hide Stories of SYN-300', exact: true }).click();
+    await expect(awaited).toHaveCount(0);
 });
 
 test('editing the Summary hides the trigger', async ({ page }) => {

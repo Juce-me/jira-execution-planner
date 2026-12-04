@@ -27,8 +27,10 @@ button.planning-review-expand:focus-visible { outline: 2px solid #93c5fd; outlin
 /* Open children sit slightly right of their parent's title: the Summary cell pads in past the expander slot (13px net + 8px gap) plus 14px, and the line gives up the same 35px, so the column does not grow. */
 .planning-review-table tr.planning-review-child-row td.planning-review-summary { padding-left: 42px; }
 .planning-review-table tr.planning-review-child-row td.planning-review-summary:not(.planning-review-sized) > :is(.planning-review-summary-line, .planning-review-truncated-value) { width: 251px; max-width: 251px; }
-/* The Missing Story Points alert icon (the one the alerts panel uses) in its own ink: a circle washed in the alert tone, no new colours. */
-.planning-review-column-action.planning-review-alert { color: var(--alert-missing); border-color: color-mix(in srgb, var(--alert-missing) 36%, transparent); border-radius: 50%; background-color: color-mix(in srgb, var(--alert-missing) 10%, transparent); }
+/* The warning icon: a disc with an exclamation mark in the Missing Story Points alert ink (no new colours), circular so its hover frame follows it. */
+.planning-review-column-action.planning-review-alert { color: var(--alert-missing); border-radius: 50%; }
+/* An open parent's awaited children (placeholders, one per uncovered Team) sit after its real children with the ENG Stories Required alert's warm tint over an opaque base; the Summary cell indents like a child's. */
+.planning-review-table tbody tr.planning-review-requirement-row td { background: linear-gradient(color-mix(in srgb, var(--alert-missing) 10%, transparent), color-mix(in srgb, var(--alert-missing) 10%, transparent)), var(--bg-primary); }
 @media (hover: hover) { .planning-review-column-action.planning-review-alert:hover:where(:not(:disabled)):where(:not([aria-disabled="true"])) { background-image: none; box-shadow: var(--hover-overlay), var(--hover-ring); } }
 .planning-review-input { box-sizing: border-box; width: 100%; min-width: 0; height: 21px; margin: 0; vertical-align: middle; line-height: 1; box-shadow: none; transition: border-color 0.15s, background-color 0.15s; padding: 2px 4px; border: 1px solid transparent; border-radius: 4px; font: inherit; color: inherit; background: transparent; }
 .planning-review-input:focus { border-color: var(--text-secondary); background: #fff; box-shadow: none; }

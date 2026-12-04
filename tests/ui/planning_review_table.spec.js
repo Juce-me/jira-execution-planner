@@ -2325,3 +2325,19 @@ test.describe('hint dismiss glyph', () => {
         expect(Math.abs((await paintedInk(page, button)).dx)).toBeGreaterThan(0.75);
     });
 });
+
+test('the Summary column can be dragged wider, not narrower than its default, and the title uses the room', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 }); await install(page); await page.getByRole('radio', { name: 'Stories', exact: true }).click();
+    const head = page.getByRole('columnheader', { name: 'Summary', exact: true });
+    const before = (await head.boundingBox()).width;
+    const drag = async dx => { const edge = await head.locator('.planning-review-resize').boundingBox(); const x = edge.x + edge.width / 2, y = edge.y + 24;
+        await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx, y, { steps: 4 }); await page.mouse.up(); };
+    await drag(120);
+    expect(Math.round((await head.boundingBox()).width)).toBe(Math.round(before + 120));
+    const layout = () => page.evaluate(() => window.harness.state().schemaChanges.filter(change => change.action === 'layout' && change.rowKind === 'story').at(-1));
+    expect((await layout()).widths).toEqual({ summary: Math.round(before + 120) });
+    const room = await page.locator('tbody tr').first().evaluate(row => { const cell = row.querySelector('td.planning-review-summary'); const line = cell.querySelector('.planning-review-summary-line, .planning-review-truncated-value'); return { cell: cell.getBoundingClientRect().width, line: line.getBoundingClientRect().width }; });
+    expect(room.line).toBeGreaterThan(room.cell - 60);
+    await drag(-600);
+    expect(Math.round((await head.boundingBox()).width)).toBe(220);
+});

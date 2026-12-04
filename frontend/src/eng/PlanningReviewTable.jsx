@@ -31,6 +31,8 @@ import { buildPlanningReviewRows, buildPlanningReviewColumns, hasZeroStoryPoints
 // Column widths a user drags to; the server stores them in the layout and rejects anything outside this range.
 const MIN_COLUMN_WIDTH = 80;
 const MAX_COLUMN_WIDTH = 720;
+// Summary starts at 300px and may only grow from there: narrower would clip its title beside the row actions.
+const MIN_SUMMARY_WIDTH = 220;
 
 function TrimmedValue({ value, children = value }) {
     const editable = React.isValidElement(children) && typeof children.props.onOpen === 'function';
@@ -302,7 +304,7 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
         let width = startWidth;
         handle.setPointerCapture?.(event.pointerId);
         const move = moveEvent => {
-            width = Math.round(Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, startWidth + moveEvent.clientX - startX)));
+            width = Math.round(Math.min(MAX_COLUMN_WIDTH, Math.max(column.id === 'summary' ? MIN_SUMMARY_WIDTH : MIN_COLUMN_WIDTH, startWidth + moveEvent.clientX - startX)));
             setResizing({ id: column.id, width });
         };
         const end = () => {
@@ -388,7 +390,7 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
             {addContent}
         </ReviewColumnPopover>;
         return <thead><tr><th className="planning-review-selection planning-review-text" aria-label="Select">{corner}</th>{columns.map(column => {
-        const resizer = !['key', 'summary'].includes(column.id) && editable && <span className="planning-review-resize" aria-hidden="true" onPointerDown={event => startResize(column, event)} onDoubleClick={() => resetWidth(column)} />;
+        const resizer = column.id !== 'key' && editable && <span className="planning-review-resize" aria-hidden="true" onPointerDown={event => startResize(column, event)} onDoubleClick={() => resetWidth(column)} />;
         // The grip sits in a right-hand gutter outside the content box, so headings, values and totals share their alignment edge.
         const grip = !['key', 'summary'].includes(column.id) && <button type="button" className="planning-review-drag" tabIndex={docked ? -1 : undefined} aria-hidden={docked ? true : undefined} draggable={editable} disabled={!editable} aria-label={`Move ${columnName(column, labels)} column`} title="Drag to move column"
             onDragStart={event => { draggedColumn.current = column.id; setDragging(true); event.dataTransfer.setData('text/plain', column.id); event.dataTransfer.effectAllowed = 'move'; }} onDragEnd={() => { draggedColumn.current = null; setDropColumn(null); setDragging(false); }}

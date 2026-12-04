@@ -186,6 +186,9 @@ each real Epic or Story row carries a Jira icon link (accessible name Open KEY i
 Summary, Summary freezes straight after the selection column, and Key is never part of the saved
 order (it appears in the saved hidden list only). Hiding a column also drops any sort on it; Show
 hidden restores it, Key at its pinned first position.
+Summary stays pinned in place but its width can be dragged wider from its header edge, from its 300px
+default (never narrower than 220px) up to 720px; the width is saved in the Sprint's layout like any column, and a
+double-click on the edge restores the default.
 On wide displays the bordered sheet shrinks to the width of its columns and sits centred in the
 region, with no blank frame beside it; a sheet wider than the region fills it and scrolls horizontally.
 Status and awaited-Story pills use the Catch Up and filter typography (Plex Mono capitals). While

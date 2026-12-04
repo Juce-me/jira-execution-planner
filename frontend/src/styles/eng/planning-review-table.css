@@ -288,3 +288,7 @@
 .planning-review-table thead th:hover .planning-review-resize { background: linear-gradient(var(--border), var(--border)) right / 2px 100% no-repeat; }
 .planning-review-table thead th .planning-review-resize:hover { background: linear-gradient(var(--accent), var(--accent)) right / 2px 100% no-repeat; }
 .planning-review-table .planning-review-sized { overflow: hidden; text-overflow: ellipsis; }
+
+/* A widened Summary: the saved width, not the 286px default, sizes its line and title. */
+.planning-review-table td.planning-review-summary.planning-review-sized > .planning-review-truncated-value { width: 100%; max-width: none; }
+.planning-review-table td.planning-review-summary.planning-review-sized .planning-review-summary-line { width: 100%; max-width: none; }

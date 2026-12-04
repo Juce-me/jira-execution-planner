@@ -177,6 +177,7 @@ When none apply, the move is mechanical: verify what you can locally, make the s
 - Docs: `docs/features/`, `docs/AGENTS.md`, `docs/postmortem/`
 
 ### Conventions
+- Optional Noodle orchestration uses `.noodle.toml` in supervised mode and the GitHub Issues backlog adapter documented in `docs/noodle.md`. The `brain/` Obsidian vault is persistent memory: read relevant notes before acting, write verified durable learnings after corrections, keep one topic per file and maintain wikilink indexes. Brain principles and imported skills never override this file's scope, approval, privacy or document-location rules; plans and work artifacts stay in their established `docs/` locations. Do not copy private conversation excerpts or local identifiers into tracked memory.
 - Python: 4-space indentation, `snake_case` functions, `CapWords` classes
 - Frontend JS/JSX: `camelCase` variables/functions; match the existing patterns in `frontend/src/`
 - Config keys in `.env` are `UPPER_SNAKE_CASE`

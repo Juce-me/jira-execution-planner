@@ -10,7 +10,7 @@ export function useScenarioLayout({
     scenarioState,
     perfEnabled,
     perfCountersRef,
-    showScenario,
+    scenarioSurfaceActive,
     normalizeEpicKey,
     isAllTeamsSelected,
     excludedEpicSet,
@@ -208,7 +208,7 @@ export function useScenarioLayout({
     };
 
     useEffect(() => {
-        if (!showScenario) return;
+        if (!scenarioSurfaceActive) return;
         if (!scenarioIssues.length && !scenarioLanes.length) return;
         if (scenarioSkipAutoCollapseRef.current) {
             scenarioSkipAutoCollapseRef.current = false;
@@ -241,7 +241,7 @@ export function useScenarioLayout({
         });
         setScenarioCollapsedLanes(prev => (areScenarioCollapsedLanesEqual(prev, next) ? prev : next));
     }, [
-        showScenario,
+        scenarioSurfaceActive,
         scenarioLaneMode,
         scenarioLanes,
         scenarioIssues,
@@ -255,7 +255,7 @@ export function useScenarioLayout({
     }, [scenarioData]);
 
     useEffect(() => {
-        if (!showScenario || !scenarioTimelineRef.current) return;
+        if (!scenarioSurfaceActive || !scenarioTimelineRef.current) return;
         const container = scenarioTimelineRef.current;
         const readLayout = () => {
             if (perfEnabled) {
@@ -331,7 +331,7 @@ export function useScenarioLayout({
                 scenarioResizeFrameRef.current = null;
             }
         };
-    }, [showScenario, scenarioLanes.length, scenarioData, scenarioLaneMode, scenarioIssuesByLane, scenarioLaneMeta, scheduleScenarioEdgeUpdate, perfEnabled]);
+    }, [scenarioSurfaceActive, scenarioLanes.length, scenarioData, scenarioLaneMode, scenarioIssuesByLane, scenarioLaneMeta, scheduleScenarioEdgeUpdate, perfEnabled]);
 
     const scenarioPositions = React.useMemo(() => {
         if (!scenarioViewStart || !scenarioViewEnd) return {};
@@ -758,7 +758,7 @@ export function useScenarioLayout({
     };
 
     scheduleScenarioEdgeUpdate = React.useCallback(() => {
-        if (!showScenario) return;
+        if (!scenarioSurfaceActive) return;
         if (document.hidden) return;
         if (perfEnabled) {
             perfCountersRef.current.edgeRequests += 1;
@@ -775,7 +775,7 @@ export function useScenarioLayout({
             const nextRender = computeScenarioEdgePaths();
             setScenarioEdgeRender(prev => (areScenarioEdgeRendersEqual(prev, nextRender) ? prev : nextRender));
         });
-    }, [computeScenarioEdgePaths, showScenario, perfEnabled]);
+    }, [computeScenarioEdgePaths, scenarioSurfaceActive, perfEnabled]);
 
     useEffect(() => {
         scheduleScenarioEdgeUpdate();
@@ -791,9 +791,9 @@ export function useScenarioLayout({
     ]);
 
     useEffect(() => {
-        if (!showScenario) return;
+        if (!scenarioSurfaceActive) return;
         scheduleScenarioEdgeUpdate();
-    }, [showScenario, scenarioPositions, scenarioVisibleLanes, scheduleScenarioEdgeUpdate]);
+    }, [scenarioSurfaceActive, scenarioPositions, scenarioVisibleLanes, scheduleScenarioEdgeUpdate]);
 
     useEffect(() => {
         scheduleScenarioEdgeUpdate();

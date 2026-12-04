@@ -86,7 +86,7 @@ test('ENG alert loading is deferred until visible tasks finish and gated to Catc
     );
     assert.match(
         dashboardSource,
-        /const isCatchUpMode = selectedView === 'eng'\s*&& !showPlanning\s*&& !showStats\s*&& !showScenario\s*&& !showBoard;/
+        /const isCatchUpMode = selectedView === 'eng'\s*&& !showPlanning\s*&& !showStats\s*&& !showBoard;/
     );
 
     const primaryLoadEffect = dashboardSource.slice(

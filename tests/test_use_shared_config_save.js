@@ -155,7 +155,7 @@ function makeHarness({ overrides = {}, net = {}, groupDraft, dirty = {}, committ
         selectedSprint: 'sprint-1',
         sharedConfigReady: true,
         sharedConfigRevisionRef: refs.sharedConfigRevisionRef,
-        showScenario: false,
+        scenarioSurfaceActive: false,
         sprintCatalogControllerRef: { current: { invalidate: rec('sprintCatalog.invalidate'), acceptSource: rec('sprintCatalog.acceptSource') } },
         sprintFieldIdDraft: 's', storyPointsFieldIdDraft: 'sp', teamFieldIdDraft: 't',
         trackSettingsAction: rec('trackSettingsAction'),

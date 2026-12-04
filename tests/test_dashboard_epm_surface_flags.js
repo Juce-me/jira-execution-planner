@@ -6,30 +6,26 @@ const path = require('node:path');
 const root = path.join(__dirname, '..');
 const dashboard = fs.readFileSync(path.join(root, 'frontend/src/dashboard.jsx'), 'utf8');
 
-// Evaluate the real source lines that derive the flags, so the test fails if the ternary becomes an OR.
-function deriveFlags(inputs) {
-    const lines = ['const scenarioSurfaceActive', 'const scenarioActive'].map(prefix => {
-        const line = dashboard.split('\n').find(candidate => candidate.trim().startsWith(prefix));
-        assert.ok(line, `dashboard.jsx must declare ${prefix}`);
-        return line.trim();
-    });
-    return new Function('selectedView', 'epmSurface', 'showScenario', `${lines.join('\n')}\nreturn { scenarioSurfaceActive, scenarioActive };`)(
-        inputs.selectedView, inputs.epmSurface, inputs.showScenario);
+// Evaluate the real source line that derives the flag, so the test fails if the derivation changes.
+function deriveFlag(inputs) {
+    const line = dashboard.split('\n').find(candidate => candidate.trim().startsWith('const scenarioSurfaceActive'));
+    assert.ok(line, 'dashboard.jsx must declare const scenarioSurfaceActive');
+    return new Function('selectedView', 'epmSurface', `${line.trim()}\nreturn scenarioSurfaceActive;`)(inputs.selectedView, inputs.epmSurface);
 }
 
-test('scenarioActive is a ternary: a stale ENG showScenario never makes EPM Projects Scenario-active', () => {
-    assert.deepEqual(deriveFlags({ selectedView: 'epm', epmSurface: 'projects', showScenario: true }), { scenarioSurfaceActive: false, scenarioActive: false });
-    assert.deepEqual(deriveFlags({ selectedView: 'epm', epmSurface: 'scenario', showScenario: false }), { scenarioSurfaceActive: true, scenarioActive: true });
-    assert.deepEqual(deriveFlags({ selectedView: 'eng', epmSurface: 'scenario', showScenario: false }), { scenarioSurfaceActive: false, scenarioActive: false });
-    assert.deepEqual(deriveFlags({ selectedView: 'eng', epmSurface: 'projects', showScenario: true }), { scenarioSurfaceActive: false, scenarioActive: true });
-    assert.match(dashboard, /const scenarioActive = selectedView === 'epm' \? scenarioSurfaceActive : showScenario;/);
-    assert.doesNotMatch(dashboard, /const scenarioActive = [^;]*\|\|/);
+test('scenarioSurfaceActive is the only Scenario flag: EPM view plus the Scenario surface, with no ENG alias', () => {
+    assert.equal(deriveFlag({ selectedView: 'epm', epmSurface: 'projects' }), false);
+    assert.equal(deriveFlag({ selectedView: 'epm', epmSurface: 'scenario' }), true);
+    assert.equal(deriveFlag({ selectedView: 'eng', epmSurface: 'scenario' }), false);
+    assert.match(dashboard, /const scenarioSurfaceActive = selectedView === 'epm' && epmSurface === 'scenario';/);
+    assert.doesNotMatch(dashboard, /\bscenarioActive\b/, 'the scenarioActive alias is deleted');
+    assert.doesNotMatch(dashboard, /\b(showScenario|setShowScenario)\b/, 'the ENG Scenario flag is deleted');
 });
 
-test('epmSurface is declared next to showScenario, before every consumer, and is never persisted', () => {
+test('epmSurface is declared with the other mode state, before every consumer, and is never persisted', () => {
     const surface = dashboard.indexOf("const [epmSurface, setEpmSurface] = useState('projects');");
     assert.ok(surface > dashboard.indexOf('const [selectedView, setSelectedView]'));
-    assert.ok(surface > dashboard.indexOf('const [showScenario, setShowScenario]'));
+    assert.ok(surface > dashboard.indexOf('const [showStats, setShowStats]'));
     assert.ok(surface < dashboard.indexOf('useDashboardAnalytics(React,'));
     assert.ok(surface < dashboard.indexOf('} = useEpmViewData({'));
     assert.ok(!/savedPrefsRef\.current\.epmSurface/.test(dashboard), 'epmSurface must not be read from saved prefs');
@@ -54,12 +50,12 @@ test('epmSurface resets to projects on every exit from EPM through one effect, a
     assert.deepEqual(calls, [], 'a switch away from Scenario during an access hold is a no-op (no search clear, no analytics)');
 });
 
-test('Scenario work is read through the derived flag; ENG-only gates keep the ENG flag', () => {
-    assert.match(dashboard, /showScenario: scenarioActive,\n\s+epmScenarioUnavailable,\n\s+searchQuery,/, 'useScenarioPlanner input carries the derived flag');
-    assert.match(dashboard, /createDashboardFreshnessOwners\(freshness, \{ selectedView, showPlanning, showStats, showScenario: scenarioActive,/);
+test('Scenario work is read through scenarioSurfaceActive; ENG-only gates no longer name Scenario', () => {
+    assert.match(dashboard, /scenarioSurfaceActive,\n\s+epmScenarioUnavailable,\n\s+searchQuery,/, 'useScenarioPlanner input carries the surface flag');
+    assert.match(dashboard, /createDashboardFreshnessOwners\(freshness, \{ selectedView, showPlanning, showStats, scenarioSurfaceActive,/);
     assert.match(dashboard, /enabled: !scenarioSurfaceActive,/, 'useEpmViewData pauses on the Scenario surface only');
-    assert.match(dashboard, /selectedView === 'eng' && !showPlanning && !showStats && !showScenario && !showBoard/, 'ENG-only gating keeps the ENG flag');
-    assert.match(dashboard, /JSON\.stringify\(\[selectedView, epmSurface, showBoard, showStats, scenarioActive,/, 'reading scope separates Projects and Scenario');
+    assert.match(dashboard, /selectedView === 'eng' && !showPlanning && !showStats && !showBoard/, 'ENG-only gating names no Scenario flag');
+    assert.match(dashboard, /JSON\.stringify\(\[selectedView, epmSurface, showBoard, showStats, scenarioSurfaceActive,/, 'reading scope separates Projects and Scenario');
     assert.match(dashboard, /selectedView: showEpmNavigation \? selectedView : 'eng',/, 'the hook must never receive an overridden selectedView for the pause');
 });
 
@@ -196,7 +192,7 @@ test('the Home-loss eviction decides after useScenarioPlanner, holds a dirty dra
     const effect = dashboard.indexOf('if (epmAccessDecision.action === \'hold\') {');
     assert.ok(planner > 0 && planner < decision && decision < effect, 'the decision reads the Scenario draft state, so it follows useScenarioPlanner');
     assert.match(dashboard, /dirty: scenarioHasUnsavedChanges, canSave: scenarioCanSaveDraft,/);
-    assert.match(dashboard, /setEpmSurface\('scenario'\);\n\s+\} else if \(epmAccessDecision\.action === 'evict'\) \{\n\s+setShowPlanning\(false\);\n\s+setShowStats\(false\);\n\s+setShowBoard\(false\);\n\s+setShowScenario\(false\);\n\s+setSelectedView\('eng'\);/);
+    assert.match(dashboard, /setEpmSurface\('scenario'\);\n\s+\} else if \(epmAccessDecision\.action === 'evict'\) \{\n\s+setShowPlanning\(false\);\n\s+setShowStats\(false\);\n\s+setShowBoard\(false\);\n\s+setSelectedView\('eng'\);/);
     assert.match(dashboard, /\}, \[epmHomeReadReady, showEpmNavigation, selectedView, epmSurface, epmAccessDecision\.action\]\);/);
     assert.ok(dashboard.includes('restoredInitialEpmViewRef.current = true;') && dashboard.indexOf('restoredInitialEpmViewRef.current = true;') > planner, 'the restore branch moved with the effect');
     // The completed-Sprint, unavailable-planner and no-selected-Sprint reset must not fire during a hold.
@@ -218,15 +214,15 @@ test('the Scenario surface never silently falls back to Projects: an unmountable
 
 test('returning to the EPM Scenario surface in the scope it was left in keeps the rendered data; ENG Scenario clears as before', () => {
     assert.match(dashboard, /const scenarioSelectedTeamsKey = scenarioSelectedTeamKey\(selectedTeams\);\n\s+const scenarioScopeSignature = JSON\.stringify\(\[activeGroupId, selectedSprint, workContext\?\.id \|\| '', scenarioSelectedTeamsKey\]\);/, 'team ids compare by value');
-    assert.match(dashboard, /const scopeUnchanged = scenarioSurfaceActive && scenarioLastLeftScopeRef\.current === scenarioScopeSignature;\n\s+if \(!restoringGroupRef\.current && !scopeUnchanged\) \{\n\s+setScenarioData\(null\);/);
+    assert.match(dashboard, /const scopeUnchanged = scenarioLastLeftScopeRef\.current === scenarioScopeSignature;\n\s+if \(!restoringGroupRef\.current && !scopeUnchanged\) \{\n\s+setScenarioData\(null\);/);
     assert.match(dashboard, /\} else if \(scenarioWasSurfaceActiveRef\.current\) \{\n\s+scenarioLastLeftScopeRef\.current = scenarioScopeSignature;/, 'only a leave from the EPM surface records the scope');
 });
 
-test('an EPM Scenario capsule never opens ENG Scenario when EPM navigation is unavailable', () => {
-    assert.match(dashboard, /\|\| \(resume\.engMode === 'scenario' && resume\.selectedView === 'epm' && nextView !== 'epm'\);/);
-    assert.match(dashboard, /setShowScenario\(nextView === 'eng' && nextMode === 'scenario'\);\n\s+setEpmSurface\(nextView === 'epm' && nextMode === 'scenario' \? 'scenario' : 'projects'\);/);
-    assert.match(dashboard, /engMode: showPlanning \? 'planning' : showStats \? 'statistics' : scenarioActive \? 'scenario'/, 'the auth capsule encodes EPM Scenario through the derived flag');
-    assert.match(dashboard, /viewMode: showPlanning \? 'planning' : showStats \? 'statistics' : scenarioActive \? 'scenario'/, 'the connection-recovery capsule too');
+test('an EPM Scenario capsule never opens ENG Scenario (there is none) and an unavailable EPM maps to Catch Up', () => {
+    assert.match(dashboard, /\|\| \(resume\.engMode === 'scenario' && nextView !== 'epm'\);/);
+    assert.match(dashboard, /setEpmSurface\(nextView === 'epm' && nextMode === 'scenario' \? 'scenario' : 'projects'\);/);
+    assert.match(dashboard, /engMode: showPlanning \? 'planning' : showStats \? 'statistics' : scenarioSurfaceActive \? 'scenario'/, 'the auth capsule encodes EPM Scenario through the surface flag');
+    assert.match(dashboard, /viewMode: showPlanning \? 'planning' : showStats \? 'statistics' : scenarioSurfaceActive \? 'scenario'/, 'the connection-recovery capsule too');
 });
 
 function refreshBody() {
@@ -255,13 +251,14 @@ test('Jira Export keys come from Scenario before the EPM branch, and EPM Scenari
     for (const kind of ['Epic', 'Story']) {
         const start = dashboard.indexOf(`const activeJiraExport${kind}Keys = React.useMemo(() => {`);
         const body = dashboard.slice(start, dashboard.indexOf('}, [', start));
-        assert.ok(body.indexOf(`if (scenarioActive) return scenarioJira${kind}Keys;`) > 0);
-        assert.ok(body.indexOf(`if (scenarioActive) return scenarioJira${kind}Keys;`) < body.indexOf("selectedView === 'epm'"), `${kind} keys: Scenario first`);
+        assert.ok(body.indexOf(`if (scenarioSurfaceActive) return scenarioJira${kind}Keys;`) > 0);
+        assert.ok(body.indexOf(`if (scenarioSurfaceActive) return scenarioJira${kind}Keys;`) < body.indexOf("selectedView === 'epm'"), `${kind} keys: Scenario first`);
     }
-    assert.match(dashboard, /createDashboardFreshnessOwners\(freshness, \{ selectedView, showPlanning, showStats, showScenario: scenarioActive,/);
+    assert.match(dashboard, /createDashboardFreshnessOwners\(freshness, \{ selectedView, showPlanning, showStats, scenarioSurfaceActive,/);
     const adapters = fs.readFileSync(path.join(root, 'frontend/src/dashboardFreshnessAdapters.js'), 'utf8');
-    assert.match(adapters, /if \(input\.selectedView === 'epm'\) return input\.showScenario \? 'epm_scenario' : 'epm';/);
-    assert.match(adapters, /for \(const owner of \[adapter, planning, scenario, board, strict, stats, epm\]\)/, 'epm_scenario does not join the sprint-catalog follow-up loop');
+    assert.match(adapters, /if \(input\.selectedView === 'epm'\) return input\.scenarioSurfaceActive \? 'epm_scenario' : 'epm';/);
+    assert.doesNotMatch(adapters, /createScenarioFreshnessAdapter|'scenario'/, 'the ENG Scenario adapter and surface key are deleted');
+    assert.match(adapters, /for \(const owner of \[adapter, planning, board, strict, stats, epm\]\)/, 'epm_scenario does not join the sprint-catalog follow-up loop');
 });
 
 test('the Scenario Team selection is reconciled by a view-independent effect, not the tasksFetched-gated hydration', () => {

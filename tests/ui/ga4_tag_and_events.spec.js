@@ -73,7 +73,7 @@ test('enabled analytics lazy-loads GTM from context and emits only app-owned tri
     await page.evaluate(() => {
         window.JepAnalytics.trackPageview('dashboard', {
             dashboard_view: 'eng',
-            eng_mode: 'scenario',
+            eng_mode: 'board',
             auth_mode: 'oauth',
             source_surface: 'dashboard'
         });

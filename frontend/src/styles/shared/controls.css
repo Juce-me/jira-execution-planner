@@ -71,13 +71,6 @@
             align-self: flex-end;
         }
 
-        /* Holds the Share button's slot where Scenario hides it, so the search and the title block stay put when the view mode changes. */
-        .header-icon-reserve {
-            flex: 0 0 var(--control-height);
-            width: var(--control-height);
-            height: var(--control-height);
-        }
-
         .sticky-search-shell {
             display: none;
         }

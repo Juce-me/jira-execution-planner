@@ -133,7 +133,7 @@ test('the epic refresh guards dependencies, subtasks and the alert cohort withou
 
 test('Planning enablement: one mode gate, the Planning surface, and the capacity scope hold', () => {
     const source = read('dashboard.jsx');
-    assert.match(source, /const isEpicRefreshMode = selectedView === 'eng' && !showStats && !showScenario && !showBoard;/, 'Catch Up and Planning, never Stats, Scenario or Board');
+    assert.match(source, /const isEpicRefreshMode = selectedView === 'eng' && !showStats && !showBoard;/, 'Catch Up and Planning, never Stats or Board');
     const guards = source.slice(source.indexOf('readGuards: (epicKey) => ({'), source.indexOf('getProtectedKeys:'));
     assert.ok(guards.includes('!isEpicRefreshMode') && !guards.includes('!isCatchUpMode'), 'the click guard allows Planning');
     assert.ok(source.includes("sourceSurface: isCatchUpMode ? 'catch_up' : 'planning'"), 'the analytics surface follows the mode');

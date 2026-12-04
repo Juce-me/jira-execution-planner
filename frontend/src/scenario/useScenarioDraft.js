@@ -25,7 +25,7 @@ export function useScenarioDraft({
     sprintsLoading,
     groupsLoading,
     activeGroupId,
-    showScenario,
+    scenarioSurfaceActive,
     epmScenarioUnavailable,
     pendingShellAuthResumeRef,
     selectedSprintInfo,
@@ -37,7 +37,6 @@ export function useScenarioDraft({
     cleanupSprintFetch,
     activeGroup,
     activeGroupTeamIds,
-    teamOptions,
     selectedTeamSet,
     isAllTeamsSelected,
     excludedEpicSet,
@@ -368,14 +367,9 @@ export function useScenarioDraft({
         }
     };
 
-    const scenarioTeamIds = React.useMemo(() => {
-        // A Department with configured Teams only ever posts its own ids; the task-derived list stays for the legacy ENG Scenario of a Department without any.
-        if (activeGroupTeamIds?.length) return resolveScenarioTeamIds({ isAllTeamsSelected, selectedTeamSet, activeGroupTeamIds });
-        if (isAllTeamsSelected) {
-            return teamOptions.filter(team => team.id !== 'all').map(team => team.id);
-        }
-        return Array.from(selectedTeamSet);
-    }, [isAllTeamsSelected, selectedTeamSet, teamOptions, activeGroupTeamIds]);
+    const scenarioTeamIds = React.useMemo(
+        () => resolveScenarioTeamIds({ isAllTeamsSelected, selectedTeamSet, activeGroupTeamIds }),
+        [isAllTeamsSelected, selectedTeamSet, activeGroupTeamIds]);
     const scenarioScopeKey = React.useMemo(() => buildScenarioDraftScopeKey({
         sprintId: selectedSprint, groupId: activeGroupId, workModel, configurationId: workConfigurationId,
     }), [selectedSprint, activeGroupId, workModel, workConfigurationId]);
@@ -416,7 +410,7 @@ export function useScenarioDraft({
         releaseOwnership: releaseConnectionRecoveryOwnership,
         scenarioStartedRef: connectionRecoveryScenarioStartedRef,
         selectedSprint, setNotice: setConnectionRecoveryNotice,
-        setStatus: setConnectionRecoveryStatus, showScenario, epmScenarioUnavailable, sprintsLoading,
+        setStatus: setConnectionRecoveryStatus, scenarioSurfaceActive, epmScenarioUnavailable, sprintsLoading,
         stagedRevision: connectionRecoveryStagedRevision, visibleControlGroups,
     });
     const scenarioHasStoredDraftScope = Boolean(
@@ -439,7 +433,7 @@ export function useScenarioDraft({
         return true;
     }, []);
     const scenarioActiveDraftReady = Boolean(
-        showScenario
+        scenarioSurfaceActive
         && scenarioData
         && scenarioActiveDraftId
         && scenarioDraftMeta.scopeKey === scenarioScopeKey

@@ -5,6 +5,7 @@ const path = require('path');
 const esbuild = require('./fixture_bundles');
 const { test, expect } = require('@playwright/test');
 const { installDashboardShell } = require('./epm_view_fixture');
+const { epmScenarioConfig, epmSurfaceControl } = require('./epm_scenario_entry');
 
 const baseUrl = process.env.JEP_TEST_BASE_URL || 'http://localhost:5954';
 const shotDir = path.join(__dirname, '..', '..', 'tmp', 'scenario-admin-lock');
@@ -65,7 +66,7 @@ async function mockApp(page, { editor, workspace, prefs = { selectedView: 'eng' 
             return json({
                 jiraUrl: 'https://jira.example', authMode: 'atlassian_oauth', projectsConfigured: true, settingsAdminOnly: true,
                 userCanEditSettings: editor, userCanEditEpmConfig: true, adminUserManagementAvailable: true, userIsToolAdmin: editor,
-                scenarioPlannerForEveryone: workspace.forEveryone, epm,
+                scenarioPlannerForEveryone: workspace.forEveryone, ...epmScenarioConfig, epm,
                 viewConfig: { workspaceId: 'workspace-test', viewConfigId: 'view-test', view: { epm } },
                 sharedConfig: { version: 1, capacity: {}, statsPriorityWeights: [], epm }, sharedConfigRevision: workspace.revision,
                 workConfigurationsEnabled: true, workConfigurationsPromoted: true,
@@ -107,6 +108,10 @@ async function mockApp(page, { editor, workspace, prefs = { selectedView: 'eng' 
         if (p === '/api/projects') return json({ projects: [] });
         if (p === '/api/boards') return json({ boards: [] });
         if (p === '/api/fields') return json({ fields: [] });
+        if (p === '/api/epm/access') return json({ state: 'available', epmHomeReadAvailable: true });
+        if (p === '/api/epm/projects') return json({ projects: [] });
+        if (p === '/api/epm/projects/configuration') return json({ projects: [], homeProjectCount: 0, cacheHit: false });
+        if (p === '/api/epm/projects/rollup/all') return json({ projects: [], duplicates: {}, truncated: false, fallback: true });
         if (p === '/api/epm/config') return json({ version: 2, labelPrefix: 'rnd_project_', scope: { rootGoalKey: 'ROOT-100', subGoalKeys: ['CHILD-200'] }, projects: {} });
         return json({});
     });
@@ -114,6 +119,8 @@ async function mockApp(page, { editor, workspace, prefs = { selectedView: 'eng' 
 
 const quiet = page => page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; }' });
 const modeControl = page => page.locator('.eng-mode-control').first();
+// Scenario is entered from the EPM view's Projects | Scenario switch (no ENG mode).
+const openEpmView = page => page.getByRole('radiogroup', { name: 'Dashboard view' }).getByRole('radio', { name: 'EPM' }).click();
 async function open(page, options) {
     await mockApp(page, options);
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
@@ -137,7 +144,9 @@ test('an admin unlocks Scenario from the Access tab footer Save; a non-admin the
     const adminContext = await browser.newContext();
     const admin = await adminContext.newPage();
     await open(admin, { editor: true, workspace });
-    await expect(modeControl(admin).getByRole('radio', { name: 'Scenario' })).toBeVisible();
+    await openEpmView(admin);
+    await expect(epmSurfaceControl(admin).getByRole('radio', { name: 'Scenario' })).toBeVisible();
+    await admin.getByRole('radiogroup', { name: 'Dashboard view' }).getByRole('radio', { name: 'ENG' }).click();
     await admin.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = admin.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Admin' }).click();
@@ -159,7 +168,8 @@ test('an admin unlocks Scenario from the Access tab footer Save; a non-admin the
     const memberContext = await browser.newContext();
     const member = await memberContext.newPage();
     await open(member, { editor: false, workspace });
-    await expect(modeControl(member).getByRole('radio', { name: 'Scenario' })).toBeVisible();
+    await openEpmView(member);
+    await expect(epmSurfaceControl(member).getByRole('radio', { name: 'Scenario' })).toBeVisible();
     await memberContext.close();
 });
 
@@ -167,7 +177,8 @@ test('new-model Scenario schedules Epics in Initiative lanes under its own draft
     const workspace = { forEveryone: false, revision: 3, log: [] };
     await open(page, { editor: true, workspace, prefs: { selectedView: 'eng', selectedQuarter: '2027Q1', sprintName: '2027Q1' } });
     await expect(page.locator('.sprint-dropdown-toggle').first()).toHaveText('2027Q1');
-    await modeControl(page).getByRole('radio', { name: 'Scenario' }).click();
+    await openEpmView(page);
+    await epmSurfaceControl(page).getByRole('radio', { name: 'Scenario' }).click();
     const parentToggle = page.locator('.scenario-toggle', { hasText: 'Initiative' });
     await expect(parentToggle).toBeVisible();
     await expect(page.locator('.scenario-toggle', { hasText: /^Epic$/ })).toHaveCount(0);

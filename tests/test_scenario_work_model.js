@@ -80,21 +80,19 @@ test('the Scenario tooltip formats Story Points from the value, with no field id
     assert.match(view, /\{names\.parent\}/, 'the parent-lane toggle is named by the configured parent type');
 });
 
-test('the ENG mode control renders no Scenario entry while Scenario is locked', () => {
+test('the ENG mode control renders no Scenario entry', () => {
     const EngModeControl = loadComponent('frontend/src/eng/EngModeControl.jsx').default;
     const props = { activeMode: 'catch-up', isCompletedSprintSelected: false, onChange() {}, selectedSprint: '11' };
-    const unlocked = renderToStaticMarkup(React.createElement(EngModeControl, props));
-    const locked = renderToStaticMarkup(React.createElement(EngModeControl, { ...props, scenarioAvailable: false }));
-    assert.match(unlocked, />Scenario</);
-    assert.doesNotMatch(locked, /Scenario/, 'no hidden, disabled or placeholder Scenario button');
-    assert.match(locked, />Statistics</);
+    const html = renderToStaticMarkup(React.createElement(EngModeControl, props));
+    assert.doesNotMatch(html, /Scenario/, 'no hidden, disabled or placeholder Scenario button');
+    assert.match(html, />Statistics</);
 });
 
-test('the dashboard opens Scenario only on an explicit grant and leaves a locked Scenario', () => {
+test('the dashboard mounts Scenario only through the EPM slot, on an explicit grant', () => {
     const dashboard = read('frontend/src/dashboard.jsx');
-    assert.match(dashboard, /scenarioAvailable=\{scenarioPlannerAvailable === true\}/);
-    assert.match(dashboard, /showScenario && engWorkspaceConfigured && scenarioPlannerAvailable === true && \(/);
-    assert.match(dashboard, /if \(\(isCompletedSprintSelected \|\| scenarioPlannerAvailable === false\) && showScenario\) \{\s*setShowScenario\(false\);/);
+    assert.doesNotMatch(dashboard, /scenarioAvailable=/);
+    assert.match(dashboard, /scenarioSlot=\{scenarioSurfaceActive \? \(engWorkspaceConfigured && scenarioPlannerAvailable === true \? \(/);
+    assert.doesNotMatch(dashboard, /showScenario/);
 });
 
 test('the Access tab renders the Scenario switch with the existing checkbox grammar', () => {

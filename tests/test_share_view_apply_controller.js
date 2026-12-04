@@ -81,7 +81,7 @@ function createRig({ link, search, options = {} } = {}) {
         restoredInitialEpmViewRef: { current: false },
         setSelectedView: spy('setSelectedView'), setActiveGroupId: spy('setActiveGroupId'),
         commitSprintSelection: spy('commitSprintSelection'), persistTeamSelection: spy('persistTeamSelection'),
-        setShowPlanning: spy('setShowPlanning'), setShowStats: spy('setShowStats'), setShowScenario: spy('setShowScenario'), setShowBoard: spy('setShowBoard'),
+        setShowPlanning: spy('setShowPlanning'), setShowStats: spy('setShowStats'), setShowBoard: spy('setShowBoard'),
         setSearchInput: spy('setSearchInput'), setSearchQuery: spy('setSearchQuery'), setShowProduct: spy('setShowProduct'), setShowTech: spy('setShowTech'),
         setGroupByInitiativeChoice: spy('setGroupByInitiativeChoice'), setEngEpicSort: spy('setEngEpicSort'),
         setStatsView: spy('setStatsView'), setCohortStartQuarter: spy('setCohortStartQuarter'), setCohortEndQuarter: spy('setCohortEndQuarter'),
@@ -155,7 +155,7 @@ test('a scope-changing Catch Up link applies scope, fields, Teams and facets in 
     commitScope(rig);
     rig.tick();
     assert.deepEqual(rig.take(), [
-        ['setShowPlanning', false], ['setShowStats', false], ['setShowScenario', false], ['setShowBoard', false],
+        ['setShowPlanning', false], ['setShowStats', false], ['setShowBoard', false],
         ['setSearchInput', 'login'], ['setSearchQuery', 'login'], ['setShowProduct', false], ['setShowTech', true],
         ['setGroupByInitiativeChoice', true], ['setEngEpicSort', 'status'],
         ['setShowAlertsPanel', true],
@@ -235,13 +235,13 @@ test('a recipient whose saved view is EPM waits for the EPM Home read readiness,
     assert.equal(rig.o.restoredInitialEpmViewRef.current, true);
 });
 
-test('saved Scenario flags are overwritten by the four mode booleans with Scenario always off', () => {
+test('the link applies exactly the three mode booleans and has no Scenario setter', () => {
     const rig = createRig({ link: { ...LINK, mode: 'planning', group: 'grp-a', sprint: '41', layout: 'table', rows: 'story' } });
     rig.tick();
     rig.take();
     rig.tick();
     const names = rig.take().filter(([name]) => name.startsWith('setShow') && !name.startsWith('setShowAlerts') && name !== 'setShowProduct' && name !== 'setShowTech');
-    assert.deepEqual(names, [['setShowPlanning', true], ['setShowStats', false], ['setShowScenario', false], ['setShowBoard', false]]);
+    assert.deepEqual(names, [['setShowPlanning', true], ['setShowStats', false], ['setShowBoard', false]]);
 });
 
 test('the Planning rows are seeded once, when Stage C begins after the scope has loaded: the first load unmounts the table', () => {
@@ -656,7 +656,7 @@ test('a Sprint range is ordered by the catalog start dates, not by the Sprint na
 });
 
 test('an invalid or newer link that never became pending reports one rejected apply event on the recipient surface', () => {
-    for (const [search, activeEngMode, sourceSurface] of [['?v=2&mode=board', 'planning', 'planning'], ['?v=01&mode=board', 'catch-up', 'catch_up'], ['?v=2', 'scenario', 'catch_up']]) {
+    for (const [search, activeEngMode, sourceSurface] of [['?v=2&mode=board', 'planning', 'planning'], ['?v=01&mode=board', 'catch-up', 'catch_up'], ['?v=2', 'board', 'board']]) {
         const rig = createRig({ search, options: { activeEngMode } });
         assert.equal(rig.store.snapshot().entry, null);
         rig.tick();

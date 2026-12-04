@@ -58,7 +58,7 @@ test('dashboard source includes the EPM shell project picker and ENG gating hook
     );
     assert.ok(dashboardSource.includes("selectedView === 'eng' && showPlanning"), 'Expected ENG-only planning gating in dashboard.jsx');
     assert.ok(dashboardSource.includes("selectedView === 'eng' && showStats"), 'Expected ENG-only stats gating in dashboard.jsx');
-    assert.ok(dashboardSource.includes("selectedView === 'eng' && showScenario"), 'Expected ENG-only scenario gating in dashboard.jsx');
+    assert.ok(!dashboardSource.includes("selectedView === 'eng' && showScenario"), 'ENG Scenario mount is removed; Scenario mounts only through the EPM scenarioSlot');
 });
 
 test('compact EPM sticky controls keep project picker but omit settings and state tabs', () => {

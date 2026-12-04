@@ -264,7 +264,6 @@ async function seedMode(page, mode) {
         board: { showBoard: true },
         planning: { showPlanning: true },
         statistics: { showStats: true },
-        scenario: { showScenario: true },
     }[mode];
     await page.addInitScript((prefs) => {
         window.localStorage.setItem('jira_dashboard_ui_prefs_v1', JSON.stringify(prefs));
@@ -398,28 +397,6 @@ for (const mode of ['board', 'planning', 'statistics']) {
         await expect(page.locator('#eng-alert-panels')).toHaveCount(0);
     });
 }
-
-test('scenario entered during initial task loading neither requests nor renders Catch Up alerts', async ({ page }) => {
-    const productGate = deferred();
-    const techGate = deferred();
-    const calls = await installFixture(page, {
-        visibleGates: { product: productGate, tech: techGate },
-    });
-    await seedMode(page, 'catchUp');
-
-    await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
-    await waitForCallCount(calls, call => call.pathname === '/api/tasks-with-team-name' && !call.params.purpose, 2);
-    await page.locator('.view-selector .eng-mode-control').getByRole('radio', { name: 'Scenario' }).click();
-    await expect(page.locator('.view-selector .eng-mode-control').getByRole('radio', { name: 'Scenario' }))
-        .toHaveAttribute('aria-checked', 'true');
-
-    productGate.resolve();
-    techGate.resolve();
-    await page.waitForLoadState('networkidle');
-    expect(calls.filter(isAlertCall)).toEqual([]);
-    await expect(page.locator('.alerts-panel-toolbar')).toHaveCount(0);
-    await expect(page.locator('#eng-alert-panels')).toHaveCount(0);
-});
 
 test('Board refresh re-arms deferred alerts for the next Catch Up entry', async ({ page }) => {
     const calls = await installFixture(page);

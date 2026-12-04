@@ -507,7 +507,7 @@ test('a perimeter probe yields to Scenario restoration that starts while the pro
             runScenario: () => scenarioWait, releaseOwnership: recovery.releaseOwnership,
             scenarioScopeKey: 'scenario-scope', scenarioStartedRef: recovery.scenarioStartedRef,
             selectedSprint: '101', setNotice: recovery.setNotice, setStatus: recovery.setStatus,
-            showScenario: true, sprintsLoading: false, stagedRevision: 1, visibleControlGroups: [{ id: 'group-1' }],
+            scenarioSurfaceActive: true, sprintsLoading: false, stagedRevision: 1, visibleControlGroups: [{ id: 'group-1' }],
         }),
     });
     try {

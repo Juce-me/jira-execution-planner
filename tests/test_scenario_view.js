@@ -92,7 +92,7 @@ function renderView({ inputs = {}, stateOverrides = {}, draftMeta = null, select
             setConnectionRecoveryNotice: noop, setConnectionRecoveryStatus: noop,
             connectionRecoveryStagedRevision: 0, selectedSprint, availableSprints: [],
             sprintsLoading: false, groupsLoading: false, activeGroupId: '', jiraUrl: inputs.jiraUrl || '',
-            showScenario: true, searchQuery: inputs.searchQuery || '', pendingShellAuthResumeRef: { current: null },
+            scenarioSurfaceActive: true, searchQuery: inputs.searchQuery || '', pendingShellAuthResumeRef: { current: null },
             selectedSprintInfo: null, trackScenarioAction: noop, visibleControlGroups: [],
             selectedSprintState: '', isCompletedSprintSelected: false,
             normalizeEpicKey,
@@ -416,8 +416,8 @@ test('ScenarioView module exports only ScenarioView, which destructures exactly 
     assert.match(dashboard, /const loadScenarioView = createLazyViewLoader\(\{ viewId: 'scenario',[\s\S]*?initialLoad: \(\) => import\('\.\/scenario\/ScenarioView\.jsx'\)\.then\([\s\S]*?module => \(\{ default: module\.ScenarioView \}\)\)/);
     assert.match(dashboard, /<LazyViewBoundary load=\{loadScenarioView\} fallback=\{scenarioLoadingFallback\}>\s*\{ScenarioView => <ScenarioView/);
     const callsites = [...dashboard.matchAll(/<ScenarioView\b([\s\S]*?)\/>/g)];
-    // Two mounts until the ENG Scenario mode is removed (T4): the ENG branch and the EPM slot, each passing the same seven props.
-    assert.equal(callsites.length, 2);
+    // One mount: the EPM slot (the ENG Scenario mode is removed), passing the same seven props.
+    assert.equal(callsites.length, 1);
     for (const callsite of callsites) assert.deepEqual([...callsite[1].matchAll(/(\w+)=\{(\w+)\}/g)].map(([, prop, value]) => [prop, value]),
         VIEW_PROP_NAMES.map(name => [name, name]));
 });

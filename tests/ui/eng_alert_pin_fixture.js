@@ -194,6 +194,7 @@ async function installPinFixture(page, {
     longSummaries = false,
     analyticsEnabled = false,
     alertGate = null,
+    epmAvailable = false,
 } = {}) {
     const state = createServerState({ sprintState, bulkAlerts, dualKey, blockedKeys, longSummaries });
     state.alertGate = alertGate;
@@ -213,7 +214,6 @@ async function installPinFixture(page, {
         selectedTeams: ['all'],
         showPlanning: false,
         showStats: false,
-        showScenario: false,
         showBoard: false,
         showAlertsPanel: true,
         groupByInitiativeChoice: false,
@@ -271,8 +271,10 @@ async function installPinFixture(page, {
             settingsAdminOnly: false,
             userCanEditSettings: true,
             projectsConfigured: true,
+            ...(epmAvailable ? { epmViewEnabled: true, epmHomeReadAvailable: true } : {}),
             epm: { version: 2, labelPrefix: '', scope: {}, projects: {} },
         });
+        if (epmAvailable && url.pathname === '/api/epm/access') return json({ state: 'available', epmHomeReadAvailable: true });
         if (url.pathname === '/api/version') return json({ enabled: false });
         if (url.pathname === '/api/groups-config') return json({
             version: 1,

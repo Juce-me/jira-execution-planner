@@ -1139,7 +1139,7 @@ for(const [scopeTeamIds,selectedTeams] of [[['team-alpha'],null],[['team-alpha',
     await page.locator('.view-selector .eng-mode-control').getByRole('radio',{name:'Catch Up',exact:true}).click();await expect(panel).toHaveCount(0);
 });
 
-test('compact Table panel keeps controls inside the desktop panel and restores normal Planning in Scenario',async({page})=>{
+test('compact Table panel keeps controls inside the desktop panel and leaves Planning for Catch Up',async({page})=>{
     await page.setViewportSize({width:1280,height:900});await installPlanningFixture(page,{});await openPlanning(page,{expectStories:false});
     const panel=page.locator('.planning-panel');await expect(panel).toHaveClass(/planning-panel-compact/);
     await expect(panel.locator('.planning-actions > .planning-stats')).toHaveText('Cap unavailable');
@@ -1167,7 +1167,7 @@ test('compact Table panel keeps controls inside the desktop panel and restores n
     await clickPlanningOption(page, 'Show capacity details');await expect(panel.getByRole('button',{name:'Select All',exact:true})).toBeVisible();
     await clickPlanningOption(page, 'Hide capacity details');await expect(panel.getByRole('button',{name:'Select All',exact:true})).toBeVisible();
     await expect(page.getByRole('button',{name:'Show capacity details',exact:true})).toBeVisible();
-    await page.locator('.view-selector .eng-mode-control').getByRole('radio',{name:'Scenario',exact:true}).click();await expect(panel).toHaveCount(0);
+    await page.locator('.view-selector .eng-mode-control').getByRole('radio',{name:'Catch Up',exact:true}).click();await expect(panel).toHaveCount(0);
 });
 
 // Planning List is retired (#323, G2 2026-11-06): no preference and a saved List preference both open Table, and no layout is stored.

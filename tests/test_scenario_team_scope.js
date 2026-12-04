@@ -41,10 +41,10 @@ function harnessProps(log) {
     return () => ({
         scenarioState, BACKEND_URL: 'https://synthetic.invalid', pendingConnectionRecoveryRef: { current: null }, releaseConnectionRecoveryOwnership() {},
         connectionRecoveryScenarioStartedRef: { current: false }, setConnectionRecoveryNotice() {}, setConnectionRecoveryStatus() {}, connectionRecoveryStagedRevision: 0,
-        selectedSprint: '17', availableSprints: [{ id: '17' }], sprintsLoading: false, groupsLoading: false, activeGroupId: 'dept-a', showScenario: true, epmScenarioUnavailable: false,
+        selectedSprint: '17', availableSprints: [{ id: '17' }], sprintsLoading: false, groupsLoading: false, activeGroupId: 'dept-a', scenarioSurfaceActive: true, epmScenarioUnavailable: false,
         pendingShellAuthResumeRef: { current: null }, selectedSprintInfo: { name: 'Sprint 17' }, trackScenarioAction() {}, visibleControlGroups: [], selectedSprintState: 'future',
         isCompletedSprintSelected: false, registerSprintFetch: () => new AbortController(), cleanupSprintFetch() {}, activeGroup: { name: 'A' },
-        activeGroupTeamIds: ['team-b', 'team-a'], teamOptions: [{ id: 'all' }, { id: 'team-b' }, { id: 'team-a' }], selectedTeamSet: new Set(), isAllTeamsSelected: true,
+        activeGroupTeamIds: ['team-b', 'team-a'], selectedTeamSet: new Set(), isAllTeamsSelected: true,
         excludedEpicSet: new Set(), workModel: 'legacy', workConfigurationId: '',
     });
 }
@@ -76,7 +76,7 @@ test('runScenario never posts an empty or previous-Department team list; all-tea
     assert.deepEqual(posted, [['team-b', 'team-a']]);
     for (const overrides of [
         { isAllTeamsSelected: false, selectedTeamSet: new Set(['team-from-previous-department']) },
-        { activeGroupTeamIds: [], teamOptions: [{ id: 'all' }] },
+        { activeGroupTeamIds: [] },
     ]) {
         log.length = 0;
         hook.render(overrides);
@@ -92,7 +92,7 @@ test('runScenario never posts an empty or previous-Department team list; all-tea
 
 for (const [name, change] of [
     ['a Team change', { isAllTeamsSelected: false, selectedTeamSet: new Set(['team-a']) }],
-    ['a Department change', { activeGroupId: 'dept-b', activeGroup: { name: 'B' }, activeGroupTeamIds: ['team-c'], teamOptions: [{ id: 'all' }, { id: 'team-c' }] }],
+    ['a Department change', { activeGroupId: 'dept-b', activeGroup: { name: 'B' }, activeGroupTeamIds: ['team-c'] }],
 ]) {
     test(`a compute resolved after ${name} installs nothing and is aborted`, async () => {
         const log = [], hook = await mountScenarioDraft(harnessProps(log)), pending = deferred();
@@ -124,21 +124,6 @@ for (const [name, change] of [
         assert.equal(log.slice(before).filter(([n]) => n === 'overrides' || n === 'meta').length, 0, 'the stale draft is not installed');
     });
 }
-
-test('an ENG-fallback Department (no configured Teams) keeps its in-flight compute while task-derived Team options load', async () => {
-    const log = [], hook = await mountScenarioDraft(harnessProps(log)), pending = deferred();
-    let signal;
-    hook.stubs.run = async (_url, _payload, options) => { signal = options.signal; return pending.promise; };
-    hook.stubs.draft = async () => ({ activeDraft: null, versions: [] });
-    const fallback = { activeGroupTeamIds: [], teamOptions: [{ id: 'all' }, { id: 'team-x' }] };
-    hook.render(fallback);
-    const run = hook.result.runScenario();
-    hook.render({ activeGroupTeamIds: [], teamOptions: [{ id: 'all' }, { id: 'team-x' }, { id: 'team-y' }] });
-    assert.equal(signal.aborted, false, 'task-derived Team ids are not part of the scope signature');
-    pending.resolve({ issues: [{ key: 'SAMPLE-1' }] });
-    await run;
-    assert.ok(installed(log) > 0, 'the compute result installs');
-});
 
 test('scenarioSelectedTeamKey compares Team ids by value, so a same-ids reconciliation is not a Team change', async () => {
     const { scenarioSelectedTeamKey } = await import('../frontend/src/scenario/scenarioTeamScope.mjs');

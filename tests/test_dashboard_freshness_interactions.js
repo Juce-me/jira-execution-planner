@@ -299,12 +299,11 @@ for (const [surfaceFlags, busy] of [
     [{ selectedView: 'epm', showPlanning: true, showStats: true, scenarioLoading: true,
         statsLoading: true, capacityLoading: true, planningReview: { getState: () => ({ loading: true }) }, alertCohortRef: { current: {} } }, false],
     [{ selectedView: 'eng', epmLoading: true }, false],
-    [{ selectedView: 'epm', showScenario: true, scenarioLoading: true, epmLoading: false }, true],
-    [{ selectedView: 'epm', showScenario: true, scenarioLoading: false, epmLoading: true, loading: true }, false],
+    [{ selectedView: 'epm', scenarioSurfaceActive: true, scenarioLoading: true, epmLoading: false }, true],
+    [{ selectedView: 'epm', scenarioSurfaceActive: true, scenarioLoading: false, epmLoading: true, loading: true }, false],
     [{ selectedView: 'eng', showPlanning: true, planningReview: { getState: () => ({ loading: true }) } }, true],
     [{ selectedView: 'eng', showPlanning: true, capacityLoading: true }, true],
     [{ selectedView: 'eng', showStats: true, statsLoading: true }, true],
-    [{ selectedView: 'eng', showScenario: true, scenarioLoading: true }, true],
     [{ selectedView: 'eng', alertCohortRef: { current: {} } }, true],
 ]) test(`loading guards follow the resolved active surface: ${Object.keys(surfaceFlags).join(', ')}`, async () => {
     const { readFreshnessEnvironment } = await import('../frontend/src/dashboardFreshnessAdapters.js');
@@ -409,7 +408,7 @@ test('a saved Department Allocation edit retires the old classified load even wh
 test('EPM Scenario issues no ENG, capacity, alert or EPM freshness request on focus or return, and a dirty draft still blocks', async () => {
     const { createDashboardFreshnessOwners, readFreshnessEnvironment } = await import('../frontend/src/dashboardFreshnessAdapters.js');
     const { createDashboardFreshnessController } = await import('../frontend/src/dashboardFreshnessController.js');
-    const input = freshnessInput({ showScenario: true, scenarioDraftMeta: {}, scenarioDragStateRef: { current: null }, sourceScope: '' });
+    const input = freshnessInput({ scenarioSurfaceActive: true, scenarioDraftMeta: {}, scenarioDragStateRef: { current: null }, sourceScope: '' });
     const calls = [];
     for (const name of ['refreshEpmView', 'refreshCapacity', 'loadSprints', 'refreshDueSprintCatalog']) input[name] = async () => { calls.push(name); return []; };
     input.epicRefresh = { readState: () => { calls.push('epicRefresh'); return {}; }, applyScopeSnapshot: () => { calls.push('epicRefresh'); return {}; } };

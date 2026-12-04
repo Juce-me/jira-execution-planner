@@ -140,7 +140,7 @@ test('analytics lazy-loads GTM only from enabled context and pushes only through
         })
     });
     setAnalyticsUser('updated-user');
-    trackPageview('dashboard', { dashboard_view: 'eng', eng_mode: 'scenario', auth_mode: 'oauth', source_surface: 'dashboard' });
+    trackPageview('dashboard', { dashboard_view: 'eng', eng_mode: 'board', auth_mode: 'oauth', source_surface: 'dashboard' });
     trackEvent('scenario_action', { feature_name: 'scenario', workflow_action: 'compute', result: 'success', duration_bucket: '1_3s' });
 
     assert.equal(appendedScripts.length, 1);
@@ -156,7 +156,7 @@ test('analytics lazy-loads GTM only from enabled context and pushes only through
             page_path: '/dashboard',
             page_location: 'http://127.0.0.1:5050/dashboard',
             dashboard_view: 'eng',
-            eng_mode: 'scenario',
+            eng_mode: 'board',
             auth_mode: 'oauth',
             source_surface: 'dashboard',
             ga4_user_id: 'updated-user',
@@ -1431,7 +1431,7 @@ async function loadDashboardAnalyticsWithRecorder(events) {
     };
     return module.useDashboardAnalytics(React, {
         authMode: 'oauth', selectedView: 'eng', showPlanning: true,
-        showStats: false, showScenario: false, showBoard: false, serverConnectionError: '',
+        showStats: false, scenarioSurfaceActive: false, showBoard: false, serverConnectionError: '',
     });
 }
 
@@ -1667,7 +1667,7 @@ test('useDashboardAnalytics exposes analyticsReady and trackShareViewAction; eve
             releaseContext = () => resolve({ ok: true, json: async () => ({ enabled }) });
         });
         const runtime = createRuntime();
-        const props = { authMode: 'oauth', selectedView: 'eng', showPlanning: false, showStats: false, showScenario: false, showBoard: false, serverConnectionError: '' };
+        const props = { authMode: 'oauth', selectedView: 'eng', showPlanning: false, showStats: false, scenarioSurfaceActive: false, showBoard: false, serverConnectionError: '' };
         const render = () => {
             runtime.begin();
             const result = useDashboardAnalytics(runtime.react, props);
@@ -1703,7 +1703,7 @@ test('dashboard pageviews name each visible ENG mode and subview once', async ()
     global.window.dataLayer = capturingDataLayer(pushed);
     global.fetch = async () => ({ ok: true, json: async () => ({ enabled: true }) });
     const runtime = createRuntime();
-    let props = { authMode: 'basic', selectedView: 'eng', showPlanning: false, showStats: false, showScenario: false, showBoard: false, statsView: 'teams', serverConnectionError: '' };
+    let props = { authMode: 'basic', selectedView: 'eng', showPlanning: false, showStats: false, showBoard: false, statsView: 'teams', serverConnectionError: '' };
     const render = (changes = {}) => {
         props = { ...props, ...changes };
         runtime.begin();
@@ -1723,27 +1723,25 @@ test('dashboard pageviews name each visible ENG mode and subview once', async ()
         // Planning is the table only (#323): a stale saved List layout is not an input and has no page.
         render({ showPlanning: true, planningLayout: 'list' });
         render({ showPlanning: false, showBoard: true });
-        render({ showBoard: false, showScenario: true });
-        render({ showScenario: false, showStats: true });
+        render({ showBoard: false, showStats: true });
         for (const statsView of ['teams', 'priority', 'burnout', 'excludedCapacity', 'monoCrossShare', 'projectTrack']) render({ statsView });
         render({ selectedView: 'epm' });
         render({ selectedView: 'epm', scenarioSurfaceActive: true });
-        render({ selectedView: 'epm', scenarioSurfaceActive: false, showScenario: true });
-        render({ showScenario: false });
+        render({ selectedView: 'epm', scenarioSurfaceActive: false });
         render({ statsView: 'teams' });
         render({ selectedView: 'eng' });
         render({ showStats: false });
 
         assert.deepEqual(views().map(entry => entry.page_name), [
-            'eng/catch_up', 'eng/planning/table', 'eng/board', 'eng/scenario',
+            'eng/catch_up', 'eng/planning/table', 'eng/board',
             'eng/statistics/lead_times', 'eng/statistics/teams', 'eng/statistics/priority',
             'eng/statistics/burndown', 'eng/statistics/excluded_capacity',
             'eng/statistics/mono_cross_share', 'eng/statistics/project_track',
             'epm', 'epm/scenario', 'epm', 'eng/statistics/teams', 'eng/catch_up',
         ]);
-        assert.equal(views()[11].eng_mode, undefined, 'EPM does not carry hidden ENG state');
-        assert.equal(views()[12].eng_mode, undefined, 'EPM Scenario carries no ENG mode');
-        assert.equal(views()[13].page_name, 'epm', 'a stale ENG showScenario does not rename EPM Projects');
+        assert.equal(views()[10].eng_mode, undefined, 'EPM does not carry hidden ENG state');
+        assert.equal(views()[11].eng_mode, undefined, 'EPM Scenario carries no ENG mode');
+        assert.equal(views()[12].page_name, 'epm', 'leaving the Scenario surface restores the EPM Projects page name');
         for (const entry of views()) {
             assert.equal(entry.trigger, 'pageview');
             assert.equal(entry.event_type, 'pageview');
@@ -1761,10 +1759,10 @@ test('dashboard pageviews name each visible ENG mode and subview once', async ()
 
 test('hierarchical page names allow only the fixed product taxonomy', async () => {
     const { sanitizeAnalyticsParams } = await loadEvents();
-    for (const pageName of ['eng/catch_up', 'eng/planning/table', 'eng/statistics/lead_times', 'eng/scenario', 'epm', 'epm/scenario', 'dashboard']) {
+    for (const pageName of ['eng/catch_up', 'eng/planning/table', 'eng/statistics/lead_times', 'epm', 'epm/scenario', 'dashboard']) {
         assert.deepEqual(sanitizeAnalyticsParams({ page_name: pageName }, 'page_view'), { page_name: pageName });
     }
-    for (const pageName of ['eng/statistics/secret', 'eng/planning/list', 'eng/planning/table/TEST-123', 'eng/catch_up?find=secret', 'https://example.invalid/eng', '/Users/local/path', 'eng/board/free text']) {
+    for (const pageName of ['eng/scenario', 'eng/statistics/secret', 'eng/planning/list', 'eng/planning/table/TEST-123', 'eng/catch_up?find=secret', 'https://example.invalid/eng', '/Users/local/path', 'eng/board/free text']) {
         assert.throws(() => sanitizeAnalyticsParams({ page_name: pageName }, 'page_view'), /analytics value/);
     }
     assert.throws(() => sanitizeAnalyticsParams({ source_surface: 'eng/planning/table' }, 'page_view'), /unsafe analytics value/);

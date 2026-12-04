@@ -173,7 +173,7 @@ export function useSharedConfigSave({
     setWorkspaceConfigConflict,
     sharedConfigReady,
     sharedConfigRevisionRef,
-    showScenario,
+    scenarioSurfaceActive,
     sprintCatalogControllerRef,
     sprintFieldIdDraft,
     storyPointsFieldIdDraft,
@@ -532,7 +532,7 @@ export function useSharedConfigSave({
             }
             const refreshTarget = getConfigSaveRefreshTarget({
                 selectedSprint,
-                showScenario
+                scenarioSurfaceActive
             });
 
             if (sharedGroupsChanged) {

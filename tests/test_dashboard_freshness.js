@@ -225,9 +225,9 @@ test('retry resumes only its rate-limited subset, leaving unrelated failures set
     assert.deepEqual(h.calls.scope[1].pendingSources, ['eng_tech']); assert.equal(h.calls.anchor.length, 1); assert.equal(h.controller.getState().checks.eng_product.failure, 'failed');
 });
 test('unregistered surface starts no acquisition and leaves legacy ownership', async () => {
-    let calls = 0; const env = { contextKey: 'unknown', surface: 'scenario', focused: true, bootstrapReady: true, authReady: true };
+    let calls = 0; const env = { contextKey: 'unknown', surface: 'unregistered_surface', focused: true, bootstrapReady: true, authReady: true };
     const controller = createDashboardFreshnessController({ readEnvironment: () => env, readAdapter: () => null, notify: () => calls++ });
-    await controller.request({ reason: 'long_return' }); await controller.update(); assert.equal(controller.ownsSurface('scenario'), false); assert.equal(controller.getState().pending, false); assert.equal(calls, 0);
+    await controller.request({ reason: 'long_return' }); await controller.update(); assert.equal(controller.ownsSurface('unregistered_surface'), false); assert.equal(controller.getState().pending, false); assert.equal(calls, 0);
 });
 test('bootstrap cached observation records no failure or pending intent', () => {
     const h = harness(); h.controller.acceptChecks({ contextKey: h.env.contextKey, completedAtMs: 3000, checks: [{ source: 'eng_product', status: 'ok', checkKind: 'cached', coverage: 'unknown', requestStartedAtMs: 2000 }] });
@@ -379,7 +379,7 @@ test('freshness summary failure and pending precedence never claims a failed lan
 });
 test('Scenario dirty, load, history, writeback, conflict and synchronous drag owners block current acceptance', async () => {
     const { readFreshnessScopeGuards, readFreshnessEnvironment } = await import('../frontend/src/dashboardFreshnessAdapters.js');
-    const input = { showScenario: true, scenarioDraftMeta: {}, scenarioDragStateRef: { current: null }, loadEpochRef: {}, groupLoadVersionRef: {}, authResumePrincipalRef: {}, connectionRecoveryPrincipalRef: {}, acceptedBoardConfigRef: {}, connectionUnavailableRef: {}, alertCohortRef: {} };
+    const input = { scenarioSurfaceActive: true, scenarioDraftMeta: {}, scenarioDragStateRef: { current: null }, loadEpochRef: {}, groupLoadVersionRef: {}, authResumePrincipalRef: {}, connectionRecoveryPrincipalRef: {}, acceptedBoardConfigRef: {}, connectionUnavailableRef: {}, alertCohortRef: {} };
     assert.equal(readFreshnessScopeGuards(input).blocked, false);
     for (const name of ['scenarioHasUnsavedChanges', 'scenarioEditMode', 'scenarioDragState']) { input[name] = true; assert.equal(readFreshnessScopeGuards(input).blocked, true, name); input[name] = false; }
     for (const name of ['saving', 'loadingHistory', 'loadingVersionNumber', 'loadingActiveDraft', 'rollingBackVersionNumber', 'reloadingFromJira', 'pendingHistoryAction', 'pendingActiveDraftReload', 'pendingReloadFromJira', 'writebackPreviewing', 'writebackChecking', 'conflict', 'staleDraft', 'pendingScopeChange']) {
@@ -390,17 +390,6 @@ test('Scenario dirty, load, history, writeback, conflict and synchronous drag ow
     input.showGroupManage = true; assert.equal(readFreshnessEnvironment(input).ownerBusy, true); input.isGroupDraftDirty = true; assert.equal(readFreshnessScopeGuards(input).blocked, true);
     input.showGroupManage = false; input.isGroupDraftDirty = false; input.onboardingActive = true; assert.equal(readFreshnessEnvironment(input).ownerBusy, true);
 });
-test('Scenario adapter has only ENG scope acquisition and no anchor or follow-ups', async () => {
-    const { createScenarioFreshnessAdapter } = await import('../frontend/src/dashboardFreshnessAdapters.js');
-    let reads = 0, applies = 0, releases = 0;
-    const input = { loadEpochRef: { current: 1 }, groupLoadVersionRef: { current: 1 }, epicRefresh: { readState: () => ({ loadedProductTasks: [], loadedTechTasks: [], epicDetails: {} }), applyScopeSnapshot: () => { applies++; return { settled: Promise.resolve(), changedKeys: [], addedKeys: [], silentKeys: [], fetchedStories: [] }; } }, collectGroupRefresh: async () => { reads++; return { product: { status: 'ok' }, tech: { status: 'ok' }, release() { releases++; } }; } };
-    const adapter = createScenarioFreshnessAdapter(() => input), job = { shouldApply: () => true, pendingSources: ['eng_product', 'eng_tech'] };
-    assert.deepEqual(adapter.sources(), ['eng_product', 'eng_tech']); assert.equal(adapter.captureAnchor(), null);
-    assert.deepEqual(await adapter.refreshAnchor(job), []); assert.deepEqual(await adapter.followUp(job), []);
-    const checks = await adapter.refreshScope(job, null); assert.equal(checks.length, 2); assert.ok(checks.every(check => check.coverage === 'unknown'));
-    assert.deepEqual([reads, applies, releases], [1, 1, 1]);
-});
-
 test('leaf status owns one foreground age timer, freezes running copy, and never acquires', () => {
     const bundle = esbuild.buildSync({ entryPoints: ['frontend/src/components/DashboardFreshnessStatus.jsx'], bundle: true, write: false, format: 'cjs', external: ['react'] }).outputFiles[0].text;
     const win = eventTarget(), doc = Object.assign(eventTarget(), { visibilityState: 'visible', focused: true, hasFocus: () => doc.focused });
@@ -430,12 +419,6 @@ test('leaf status owns one foreground age timer, freezes running copy, and never
     const source = fs.readFileSync('frontend/src/components/DashboardFreshnessStatus.jsx', 'utf8'); assert.doesNotMatch(source, /freshness\.(request|update|acceptChecks)|fetch|setInterval|aria-live|role="status"/);
 });
 
-test('Scenario scope collector rethrows terminal auth before any application or descriptor', async () => {
-    const { createScenarioFreshnessAdapter } = await import('../frontend/src/dashboardFreshnessAdapters.js');
-    const error = Object.assign(new Error('Synthetic terminal authentication'), { status: 401 }); let applied=0;
-    const input={loadEpochRef:{current:1},groupLoadVersionRef:{current:1},epicRefresh:{readState:()=>({loadedProductTasks:[],loadedTechTasks:[],epicDetails:{}}),applyScopeSnapshot:()=>applied++},collectGroupRefresh:async()=>{throw error;}};
-    const adapter=createScenarioFreshnessAdapter(()=>input);await assert.rejects(adapter.refreshScope({shouldApply:()=>true,pendingSources:['eng_product','eng_tech']},null),error);assert.equal(applied,0);
-});
 test('freshness mounted composition guards all Settings composers through their owner and keeps Scenario realtime independent', () => {
     const app=fs.readFileSync('frontend/src/dashboard.jsx','utf8'),owner=fs.readFileSync('frontend/src/settings/useSharedConfigSave.js','utf8');
     for (const name of ['isProjectsDraftDirty','isPriorityWeightsDirty','isBoardConfigDirty','isCapacityDraftDirty','isIssueTypesDraftDirty','anyFieldConfigDirty','isAdminAccessDirty','isEpmConfigDirty','isGroupVisibilityDraftDirty','groupDraftSignature']) assert.ok(owner.includes(name),name);
@@ -698,26 +681,25 @@ test('Planning follow-up starts the assignee capacity re-read before the review 
     assert.deepEqual(order, ['review', 'capacity'], 'a busy strip is not read');
 });
 
-test('resolveFreshnessSurface: EPM Scenario has its own surface id and a stale ENG flag never selects the ENG Scenario adapter in EPM', async () => {
+test('resolveFreshnessSurface: EPM Scenario has its own surface id and no ENG surface is Scenario', async () => {
     const { resolveFreshnessSurface } = await import('../frontend/src/dashboardFreshnessAdapters.js');
-    assert.equal(resolveFreshnessSurface({ selectedView: 'epm', showScenario: true }), 'epm_scenario');
-    assert.equal(resolveFreshnessSurface({ selectedView: 'epm', showScenario: false }), 'epm');
-    assert.equal(resolveFreshnessSurface({ selectedView: 'epm', showScenario: false, showStats: true, showPlanning: true, showBoard: true }), 'epm');
-    assert.equal(resolveFreshnessSurface({ selectedView: 'eng', showScenario: true }), 'scenario');
-    assert.equal(resolveFreshnessSurface({ selectedView: 'eng', showScenario: true, showStats: true }), 'scenario');
+    assert.equal(resolveFreshnessSurface({ selectedView: 'epm', scenarioSurfaceActive: true }), 'epm_scenario');
+    assert.equal(resolveFreshnessSurface({ selectedView: 'epm', scenarioSurfaceActive: false }), 'epm');
+    assert.equal(resolveFreshnessSurface({ selectedView: 'epm', scenarioSurfaceActive: false, showStats: true, showPlanning: true, showBoard: true }), 'epm');
+    assert.equal(resolveFreshnessSurface({ selectedView: 'eng', scenarioSurfaceActive: true }), 'catch_up', 'the Scenario surface flag is EPM only');
     assert.equal(resolveFreshnessSurface({ selectedView: 'eng', showStats: true }), 'stats');
     assert.equal(resolveFreshnessSurface({ selectedView: 'eng', showBoard: true, strictBoardActive: true }), 'strict_board');
     assert.equal(resolveFreshnessSurface({ selectedView: 'eng', showPlanning: true }), 'planning');
     assert.equal(resolveFreshnessSurface({ selectedView: 'eng' }), 'catch_up');
 });
-test('EPM Scenario adapter has no sources, no ENG refresh, no anchor and no follow-up; the ENG Scenario key keeps its ENG sources', async () => {
+test('EPM Scenario adapter has no sources, no ENG refresh, no anchor and no follow-up, and no ENG Scenario adapter exists', async () => {
     const { createEpmScenarioFreshnessAdapter, createDashboardFreshnessOwners } = await import('../frontend/src/dashboardFreshnessAdapters.js');
     const adapter = createEpmScenarioFreshnessAdapter();
     assert.deepEqual(adapter.sources(), []); assert.equal(adapter.captureAnchor(), null);
     assert.deepEqual(await adapter.refreshAnchor({}), []); assert.deepEqual(await adapter.followUp({}), []); assert.deepEqual(await adapter.refreshScope({}, null), []);
     const owners = createDashboardFreshnessOwners({ automaticRefreshRef: {}, acceptChecks() {} }, {});
     assert.deepEqual(owners.readAdapter('epm_scenario').sources(), []);
-    assert.deepEqual(owners.readAdapter('scenario').sources(), ['eng_product', 'eng_tech']);
-    assert.notEqual(owners.readAdapter('epm_scenario'), owners.readAdapter('scenario'));
+    assert.equal(owners.readAdapter('scenario'), null, 'the ENG Scenario surface key is deleted');
+    assert.equal(typeof (await import('../frontend/src/dashboardFreshnessAdapters.js')).createScenarioFreshnessAdapter, 'undefined');
     assert.notEqual(owners.readAdapter('epm_scenario'), owners.readAdapter('epm'));
 });

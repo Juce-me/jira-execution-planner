@@ -25,12 +25,13 @@ const scenarioPayload = () => ({
 const GROUP_WITH_TEAMS = { id: 'platform', name: 'Platform', teamIds: ['team-platform'] };
 
 // `group` is the one active Department group; `sprintState` and `planner` drive the other disabled reasons.
-async function openEpm(page, { group = GROUP_WITH_TEAMS, groups = null, sprintState = 'active', planner = true, prefs = {}, extraSprints = [], waitForBoard = true } = {}) {
+async function openEpm(page, { group = GROUP_WITH_TEAMS, groups = null, sprintState = 'active', planner = true, prefs = {}, extraSprints = [], waitForBoard = true, epmAccess = null, beforeGoto = null } = {}) {
     const fixture = await installDashboardFixture(page, {
         ...enabledEpmOptions(),
         settingsAdminOnly: true,
         userCanEditSettings: planner,
         configExtras: { userIsToolAdmin: planner, scenarioPlannerForEveryone: planner },
+        ...(epmAccess ? { epmAccess } : {}),
     });
     const log = [];
     const control = { save: 'ok', saves: [], groupSaves: [], gate: { run: null, draft: null }, draftOverrides: null };
@@ -101,6 +102,7 @@ async function openEpm(page, { group = GROUP_WITH_TEAMS, groups = null, sprintSt
         style.textContent = '*, *::before, *::after { animation: none !important; transition: none !important; }';
         document.addEventListener('DOMContentLoaded', () => document.head.appendChild(style));
     }, { sprintId: selectedSprintId, sprintName: selectedSprintName, extraPrefs: prefs });
+    if (beforeGoto) await beforeGoto(page);
     await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
     if (waitForBoard) await expect(page.locator('.epm-project-board-name').first()).toBeVisible();
     return { fixture, log, control };
@@ -412,17 +414,48 @@ test('a denial together with a completed Sprint holds the Scenario surface; Run 
     await expect(engMode(page)).toHaveText('Catch Up');
 });
 
-test('ENG Scenario then the switch to EPM shows Projects, with no Scenario page name or export keys', async ({ page }) => {
-    const { log } = await openEpm(page, { prefs: { selectedView: 'eng', activeGroupId: 'platform' }, waitForBoard: false });
-    await page.locator('.eng-mode-control').getByRole('radio', { name: 'Scenario' }).click();
-    await expect(page.locator('.scenario-title')).toBeVisible();
-    await page.getByRole('radiogroup', { name: 'Dashboard view' }).getByRole('radio', { name: 'EPM' }).click();
-    await expect(page.locator('.epm-project-board-name').first()).toBeVisible();
+const BLOCKED_COPY = 'Your unsaved Scenario changes are still available';
+const oldBundleCapsule = () => ({ ...recoveryCapsule({ selectedView: 'eng', engMode: 'scenario' }) });
+
+// Old-bundle capsule: a bundle that still had the ENG Scenario mode wrote `selectedView: 'eng', engMode: 'scenario'`.
+test('an old-bundle ENG Scenario capsule waits while EPM access is unresolved, then maps to EPM Scenario', async ({ page }) => {
+    await seedCapsule(page, oldBundleCapsule());
+    let release; const held = new Promise(resolve => { release = resolve; });
+    const { log } = await openEpm(page, {
+        waitForBoard: false,
+        beforeGoto: async target => { await target.route('**/api/epm/access', async route => { await held; await route.fallback(); }); },
+    });
+    await page.waitForTimeout(800);
     await expect(page.locator('.scenario-title')).toHaveCount(0);
-    await expect(surfaceControl(page).locator('[aria-checked="true"]')).toHaveText('Projects');
+    await expect(page.getByText(BLOCKED_COPY)).toHaveCount(0);
     expect(scenarioCalls(log).filter(call => call.method === 'POST' && call.pathname === '/api/scenario').length).toBe(0);
-    const pageName = await page.evaluate(() => (window.dataLayer || []).filter(entry => entry.event_name === 'page_view').at(-1)?.page_name);
-    if (pageName !== undefined) expect(pageName).toBe('epm');
+    release();
+    await expect(page.locator('.scenario-title')).toBeVisible();
+    await expect(surfaceControl(page).locator('[aria-checked="true"]')).toHaveText('Scenario');
+    await expect(page.getByText('Unsaved Scenario changes were restored after reconnecting.')).toBeVisible();
+    await expect(page.locator('.scenario-bar', { hasText: 'Ingest pipeline' }).getByText('OVERRIDE')).toBeVisible();
+});
+
+test('an old-bundle ENG Scenario capsule with EPM access resolved unavailable opens ENG Catch Up with the blocked_scope notice', async ({ page }) => {
+    await seedCapsule(page, oldBundleCapsule());
+    const { log } = await openEpm(page, { waitForBoard: false, epmAccess: { state: 'disabled' } });
+    await expect(page.getByText(BLOCKED_COPY)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Recover', exact: true })).toBeVisible();
+    await expect(engMode(page)).toHaveText('Catch Up');
+    await expect(page.locator('.scenario-title')).toHaveCount(0);
+    expect(scenarioCalls(log).filter(call => call.method === 'POST' && call.pathname === '/api/scenario').length).toBe(0);
+    expect(await page.evaluate(() => window.sessionStorage.getItem('jira_dashboard_connection_recovery_v1'))).not.toBeNull();
+});
+
+test('an old-bundle ENG Scenario capsule with the EPM access read failed opens ENG Catch Up with the blocked_scope notice', async ({ page }) => {
+    await seedCapsule(page, oldBundleCapsule());
+    await openEpm(page, {
+        waitForBoard: false,
+        beforeGoto: async target => { await target.route('**/api/epm/access', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'epm_access_failed' }) })); },
+    });
+    await expect(page.getByText(BLOCKED_COPY)).toBeVisible();
+    await expect(engMode(page)).toHaveText('Catch Up');
+    await expect(page.locator('.scenario-title')).toHaveCount(0);
 });
 
 const recoveryCapsule = ({ selectedView = 'epm', engMode = 'scenario' } = {}) => ({
@@ -473,6 +506,16 @@ test('a capsule of EPM Scenario whose surface cannot open raises the blocked_sco
     expect(await page.evaluate(() => window.sessionStorage.getItem('jira_dashboard_connection_recovery_v1'))).not.toBeNull();
     await page.getByRole('button', { name: 'Discard recovery copy' }).click();
     await expect.poll(() => page.evaluate(() => window.sessionStorage.getItem('jira_dashboard_connection_recovery_v1'))).toBeNull();
+});
+
+test('an old-bundle ENG Scenario capsule with a completed Sprint opens ENG Catch Up, not EPM Projects', async ({ page }) => {
+    await seedCapsule(page, oldBundleCapsule());
+    // The old bundle's saved view was ENG, so the saved view must not pull the page back to EPM.
+    await openEpm(page, { sprintState: 'closed', waitForBoard: false, prefs: { selectedView: 'eng' } });
+    await expect(page.getByText(BLOCKED_COPY)).toBeVisible();
+    await expect(engMode(page)).toHaveText('Catch Up');
+    await expect(page.locator('.scenario-title')).toHaveCount(0);
+    await expect(page.locator('.epm-project-board')).toHaveCount(0);
 });
 
 for (const surface of ['scenario']) {

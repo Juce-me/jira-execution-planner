@@ -82,7 +82,7 @@ test('the apply hook is declared after the restore effects, the group and Team e
     assert.ok(hook > 0);
     for (const anchor of [
         "if (!restoredInitialEpmViewRef.current && savedInitialViewRef.current === 'epm') {",
-        "const nextView = resume.selectedView === 'epm' && showEpmNavigation ? 'epm' : 'eng';",
+        "const nextView = (resume.selectedView === 'epm' || (legacyEngScenario && !isCompletedSprintSelected)) && showEpmNavigation ? 'epm' : 'eng';",
         'applyGroupState(overlaySnapshot(issueEditStateRef.current.reconcileSnapshot(cached), issueEditStateRef.current.planningEntries()));',
         "teamSelectionSkipPersistScopeRef.current = hydrationWillUpdateSelection ? teamSelectionScopeKey : '';",
         'const { activeEngMode, applyEngMode } = useEngModeState({',

@@ -116,7 +116,7 @@ export function useConnectionScenarioRecovery({
     selectedSprint,
     setNotice,
     setStatus,
-    showScenario,
+    scenarioSurfaceActive,
     epmScenarioUnavailable,
     sprintsLoading,
     stagedRevision,
@@ -156,12 +156,12 @@ export function useConnectionScenarioRecovery({
             return;
         }
         if (!shellScopeSettled) return;
-        // An EPM Scenario capsule whose surface cannot open (see isEpmScenarioUnavailable) must not wait silently.
-        if (scenarioModeExpected && !showScenario) {
-            if (recovery.view.selectedView === 'epm' && epmScenarioUnavailable) blockForScope();
+        // A Scenario capsule (EPM, or an old-bundle ENG one that maps to EPM) whose surface cannot open (see isEpmScenarioUnavailable) must not wait silently.
+        if (scenarioModeExpected && !scenarioSurfaceActive) {
+            if (epmScenarioUnavailable) blockForScope();
             return;
         }
-        if (!exactScope || !showScenario || scenarioScopeKey !== recovery.scenario.scopeKey) {
+        if (!exactScope || !scenarioSurfaceActive || scenarioScopeKey !== recovery.scenario.scopeKey) {
             blockForScope();
             return;
         }
@@ -181,6 +181,6 @@ export function useConnectionScenarioRecovery({
         });
     }, [
         groupsLoading, sprintsLoading, visibleControlGroups, availableSprints,
-        activeGroupId, selectedSprint, showScenario, epmScenarioUnavailable, scenarioScopeKey, stagedRevision,
+        activeGroupId, selectedSprint, scenarioSurfaceActive, epmScenarioUnavailable, scenarioScopeKey, stagedRevision,
     ]);
 }

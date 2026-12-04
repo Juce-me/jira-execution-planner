@@ -863,7 +863,6 @@ for (const modeProfile of [
     { name: 'Planning', source: 'tasks' },
     { name: 'Board', source: 'tasks' },
     { name: 'Statistics', source: 'stats', initialPrefs: { statsView: 'projectTrack' } },
-    { name: 'Scenario', source: 'tasks' },
 ]) {
     test(`selector modes: ${modeProfile.name} supports pointer and keyboard Sprint selection`, async ({ page }) => {
         const requestLog = [];
@@ -931,12 +930,6 @@ for (const modeProfile of [
         await expect.poll(() => page.evaluate(() => JSON.parse(
             localStorage.getItem('jira_dashboard_ui_prefs_v1') || '{}'
         ).selectedSprint)).toBe(34626);
-        if (modeProfile.name === 'Scenario') {
-            expect(requestLog.filter(({ url, method }) => (
-                method !== 'GET' && new URL(url).pathname.startsWith('/api/scenario')
-            ))).toEqual([]);
-            await expect(page.getByRole('button', { name: 'Run Scenario', exact: true })).toBeVisible();
-        }
     });
 }
 
@@ -1057,14 +1050,12 @@ test('selector modes: closed and future Sprint choices preserve mode eligibility
     await trigger.click();
     await page.getByRole('option', { name: '2026Q2 Sprint 41', exact: true }).click();
     await expect(modes.getByRole('radio', { name: 'Planning', exact: true })).toBeDisabled();
-    await expect(modes.getByRole('radio', { name: 'Scenario', exact: true })).toBeDisabled();
     await expect(modes.getByRole('radio', { name: 'Statistics', exact: true })).toBeEnabled();
     await expect(modes.getByRole('radio', { name: 'Board', exact: true })).toBeEnabled();
 
     await trigger.click();
     await page.getByRole('option', { name: '2026Q3 Sprint 43', exact: true }).click();
     await expect(modes.getByRole('radio', { name: 'Planning', exact: true })).toBeEnabled();
-    await expect(modes.getByRole('radio', { name: 'Scenario', exact: true })).toBeEnabled();
     await settle(page);
     await modes.screenshot({ path: `${screenshotDir}/future-sprint-statistics-after.png` });
     const statistics = modes.getByRole('radio', { name: 'Statistics', exact: true });
@@ -1088,11 +1079,10 @@ const selectorModePrefs = (modeName) => ({
     showBoard: modeName === 'Board',
     showPlanning: modeName === 'Planning',
     showStats: modeName === 'Statistics',
-    showScenario: modeName === 'Scenario',
     ...(modeName === 'Statistics' ? { statsView: 'projectTrack' } : {}),
 });
 
-for (const modeName of ['Catch Up', 'Planning', 'Board', 'Statistics', 'Scenario']) {
+for (const modeName of ['Catch Up', 'Planning', 'Board', 'Statistics']) {
     for (const configProfile of [
         { name: 'is delayed', delayed: true },
         { name: 'reports unavailable capability', boardCapability: false },
@@ -1150,12 +1140,6 @@ for (const modeName of ['Catch Up', 'Planning', 'Board', 'Statistics', 'Scenario
 
                 const modes = page.getByRole('radiogroup', { name: 'ENG view mode' });
                 const activeMode = modes.getByRole('radio', { name: modeName, exact: true });
-                if (modeName === 'Scenario' && configProfile.configStatus) {
-                    // Without a config bootstrap the Scenario grant is unknown, so the locked default hides its entry.
-                    await expect(modes.getByRole('radio', { name: 'Catch Up', exact: true })).toHaveAttribute('aria-checked', 'true');
-                    await expect(activeMode).toHaveCount(0);
-                    return;
-                }
                 if (await activeMode.getAttribute('aria-checked') !== 'true') await activeMode.click();
                 await expect(activeMode).toHaveAttribute('aria-checked', 'true');
                 if (modeName === 'Statistics') {
@@ -1183,11 +1167,6 @@ for (const modeName of ['Catch Up', 'Planning', 'Board', 'Statistics', 'Scenario
                 }
                 if (modeName === 'Board' && configProfile.delayed) {
                     expect(requests.filter(path => path.startsWith('/api/eng/board?'))).toEqual([]);
-                }
-                if (modeName === 'Scenario') {
-                    expect(requestLog.filter(({ url, method }) => (
-                        method !== 'GET' && new URL(url).pathname.startsWith('/api/scenario')
-                    ))).toEqual([]);
                 }
             } finally {
                 releaseConfig?.();
@@ -3411,7 +3390,7 @@ for (const scopeProfile of [
     });
 }
 
-for (const siblingMode of ['Catch Up', 'Statistics', 'Scenario']) {
+for (const siblingMode of ['Catch Up', 'Statistics']) {
     test(`selector round trips: ordinary Board to ${siblingMode} to Board enters Component and restores its cached Sprint`, async ({ page }) => {
         const requests = [];
         const requestLog = [];
@@ -3440,15 +3419,10 @@ for (const siblingMode of ['Catch Up', 'Statistics', 'Scenario']) {
         expect(componentBoardRequests(requests).every(path => path.includes('scope=component'))).toBe(true);
         expect(componentBoardRequests(requests)).toHaveLength(1);
         expect(ordinaryLaneCount()).toBe(initialOrdinaryLaneCount);
-        if (siblingMode === 'Scenario') {
-            expect(requestLog.filter(({ url, method }) => (
-                method !== 'GET' && new URL(url).pathname.startsWith('/api/scenario')
-            ))).toEqual([]);
-        }
     });
 }
 
-for (const siblingMode of ['Catch Up', 'Planning', 'Statistics', 'Scenario']) {
+for (const siblingMode of ['Catch Up', 'Planning', 'Statistics']) {
     test(`selector round trips: strict Component to ${siblingMode} to Board re-enters Component and restores ordinary Sprint`, async ({ page }) => {
         const requests = [];
         const requestLog = [];
@@ -4597,7 +4571,7 @@ test('switching view modes never moves the centred container or the header contr
     await settled();
     const board = await frame();
 
-    for (const mode of ['Catch Up', 'Planning', 'Statistics', 'Scenario', 'Board']) {
+    for (const mode of ['Catch Up', 'Planning', 'Statistics', 'Board']) {
         await page.locator('.view-selector .eng-mode-control').getByRole('radio', { name: mode }).click();
         await settled();
         expect(await frame(), `${mode} keeps every header edge where Board has it`).toEqual(board);

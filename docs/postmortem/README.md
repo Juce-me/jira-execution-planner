@@ -51,6 +51,14 @@ Postmortems serve to:
 | [MRT032](./MRT032-lazy-view-rejection-loop.md) | Lazy View Rejection Loop | 2026-10-13 | Medium | Resolved locally | Evicting rejected lazy components before error handling committed repeated imports during parent updates; retain the rejection until explicit Retry and provide a working Reload page action |
 | [MRT033](./MRT033-review-columns-hidden-after-migration.md) | Review Columns Hidden After an Auto-Migrating Release | 2026-10-22 | High | Resolved | A migration that moved review storage left the data move to a manual script, so auto-migrating environments hid saved columns, adoption refused once a group row existed and `--list` said `adopted`; `--merge` restores without overwriting live data, and revision `20261023_0020` now adopts automatically on upgrade |
 
+## Success Analyses
+
+Successes worth repeating are recorded as `PSxxx-short-title.md` (what it was before, what was done, why it worked, practices to repeat). They are not incidents: they carry no severity and do not count in the statistics below.
+
+| ID | Title | Created | Status | Summary |
+|---|-------|---------|--------|---------|
+| [PS001](./PS001-catch-up-lane-and-board-load-speed.md) | Catch Up Lane, Board Load and Planning Edit Speed | 2026-12-04 | Reviewed | Overlapped bounded Jira reads, cached Epic Link id, duplicate Board request removed, Planning edits shown before Jira answers; local-database medians 17-35% lower |
+
 ## Postmortem Template
 
 Each postmortem follows this structure:

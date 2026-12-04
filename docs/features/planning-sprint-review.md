@@ -113,7 +113,11 @@ and the separate palette and keyboard follow-ups.
 Epics show scoped child Story Points and contributing Teams. Story mode includes
 orphans and awaiting-creation placeholders, one per uncovered Team. Readiness-only
 Epics remain in the Epic table, marked with a "⚠️ N" chip beside the title (hover names the Teams still missing a child)
-(not a second line), so the row keeps its normal height even for a long, truncated title. Each
+(not a second line), so the row keeps its normal height even for a long, truncated title.
+That chip is the row's single info trigger: every other real row carries a small (i) glyph in its place, and both open the same
+one hover readout (click pins it). It lists only what applies, from data already loaded: the missing Teams, why the row is red, the
+related keys per dependency category (five at most), subtask progress and the last update date. There is no details popup and the
+hover makes no request; Summary editing hides the trigger. Each
 placeholder shows its Team and links its parent Epic; it has no Jira key or
 Story Points and cannot be selected or edited. Table placeholders remain visible
 through Story status/priority filters, while Department, Team, project, Project

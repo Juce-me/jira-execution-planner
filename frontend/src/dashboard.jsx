@@ -6934,7 +6934,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                         selectedStoryKeys={new Set(Object.keys(selectedTasks).filter(key => selectedTasks[key]))}
                                         onToggleStory={task => toggleTaskSelection(task.key)} onSelectStories={selectPlanningReviewStories}
                                         jiraUrl={jiraUrl} sprintId={selectedSprint} review={planningReview} getTeamInfo={getTeamInfo} excludedEpicSet={excludedEpicSet}
-                                        rowDetailsContext={{ backendUrl: BACKEND_URL, sprintId: selectedSprint, dependencyData, issueByKey, dependencyIncomplete, entityNames, InitiativeIcon }}
+                                        rowDetailsContext={{ dependencyData, dependencyIncomplete }}
                                         admittedTeamCount={planningReviewAdmittedCounts.teams} admittedProjectCount={planningReviewAdmittedCounts.projects}
                                         renderPriorityIcon={renderPriorityIcon} renderEpicShareControl={renderEpicShareControl} renderFieldEditor={renderPlanningReviewFieldEditor} onReviewAction={trackPlanningReviewAction}
                                         pendingOriginals={planningOriginals} onHoldRow={key => holdEditor('table', key)}

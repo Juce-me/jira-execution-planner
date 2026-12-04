@@ -21,7 +21,6 @@ NEW_SOURCES = (
     'frontend/src/eng/usePlanningAuthResumeRecovery.js',
     'frontend/src/eng/planningInclusionDraft.js',
     'frontend/src/eng/PlanningPopover.jsx',
-    'frontend/src/eng/PlanningRowDetails.jsx',
     'frontend/src/eng/planningRowDetailsModel.js',
     'backend/services/planning_scope.py',
     'backend/services/planning_inclusion.py',

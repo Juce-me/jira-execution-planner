@@ -15,3 +15,6 @@ export function resolveScenarioTeamIds({ isAllTeamsSelected, selectedTeamSet, ac
 }
 
 export const SCENARIO_TEAMS_REQUIRED_MESSAGE = 'Scenario needs at least one Team of this Department. Select a Team, or add Teams to this Department in Settings.';
+
+// Team selection by value: a reconciliation that returns the same ids in a new array is not a Team change.
+export const scenarioSelectedTeamKey = selectedTeams => JSON.stringify((selectedTeams || []).filter(id => id !== 'all').map(String).sort());

@@ -151,7 +151,7 @@ import { fetchIssuesLookup as requestIssuesLookup } from './api/issuesApi.js';
 import { EpmControls } from './epm/EpmControls.jsx';
 import { EpmSurfaceControl } from './epm/EpmSurfaceControl.jsx';
 import { getScenarioSurfaceAvailability, isEpmScenarioUnavailable } from './epm/epmSurfaceAvailability.mjs';
-import { reconcileScenarioTeamSelection } from './scenario/scenarioTeamScope.mjs';
+import { reconcileScenarioTeamSelection, scenarioSelectedTeamKey } from './scenario/scenarioTeamScope.mjs';
 import { decideEpmAccessEviction } from './epm/epmAccessEviction.mjs';
 import EpmProjectCollapseAllButton from './epm/EpmProjectCollapseAllButton.jsx';
 import { EpmView } from './epm/EpmView.jsx';
@@ -3152,7 +3152,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             }, [isCompletedSprintSelected, scenarioPlannerAvailable, showScenario]);
 
             // Scope as the Scenario run sees it; team ids compare by value, not array identity.
-            const scenarioScopeSignature = JSON.stringify([activeGroupId, selectedSprint, workContext?.id || '', selectedTeams.filter(id => id !== 'all').map(String).sort()]);
+            const scenarioSelectedTeamsKey = scenarioSelectedTeamKey(selectedTeams);
+            const scenarioScopeSignature = JSON.stringify([activeGroupId, selectedSprint, workContext?.id || '', scenarioSelectedTeamsKey]);
             const scenarioLastLeftScopeRef = useRef(null), scenarioWasSurfaceActiveRef = useRef(false);
             useEffect(() => {
                 if (scenarioActive) {
@@ -3744,7 +3745,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             useEffect(() => {
                 setScenarioData(null);
                 setScenarioError('');
-            }, [selectedSprint, selectedTeams]);
+            }, [selectedSprint, scenarioSelectedTeamsKey]);
 
             const loadSprints = (forceRefresh = false, _options = {}) => (
                 forceRefresh

@@ -217,7 +217,7 @@ test('the Scenario surface never silently falls back to Projects: an unmountable
 });
 
 test('returning to the EPM Scenario surface in the scope it was left in keeps the rendered data; ENG Scenario clears as before', () => {
-    assert.match(dashboard, /const scenarioScopeSignature = JSON\.stringify\(\[activeGroupId, selectedSprint, workContext\?\.id \|\| '', selectedTeams\.filter\(id => id !== 'all'\)\.map\(String\)\.sort\(\)\]\);/, 'team ids compare by value');
+    assert.match(dashboard, /const scenarioSelectedTeamsKey = scenarioSelectedTeamKey\(selectedTeams\);\n\s+const scenarioScopeSignature = JSON\.stringify\(\[activeGroupId, selectedSprint, workContext\?\.id \|\| '', scenarioSelectedTeamsKey\]\);/, 'team ids compare by value');
     assert.match(dashboard, /const scopeUnchanged = scenarioSurfaceActive && scenarioLastLeftScopeRef\.current === scenarioScopeSignature;\n\s+if \(!restoringGroupRef\.current && !scopeUnchanged\) \{\n\s+setScenarioData\(null\);/);
     assert.match(dashboard, /\} else if \(scenarioWasSurfaceActiveRef\.current\) \{\n\s+scenarioLastLeftScopeRef\.current = scenarioScopeSignature;/, 'only a leave from the EPM surface records the scope');
 });

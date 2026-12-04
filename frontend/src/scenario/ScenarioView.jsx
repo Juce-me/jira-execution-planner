@@ -864,15 +864,6 @@ export function ScenarioView({
                                                             onClick={(event) => {
                                                                 event.preventDefault();
                                                                 if (scenarioWasDraggedRef.current) { scenarioWasDraggedRef.current = false; return; }
-                                                                const taskElement = document.querySelector(`[data-task-key="${issue.key}"]`);
-                                                                if (taskElement) {
-                                                                    const elementTop = taskElement.getBoundingClientRect().top + window.scrollY;
-                                                                    window.scrollTo({ top: elementTop - 100, behavior: 'smooth' });
-                                                                    taskElement.classList.add('is-focused');
-                                                                    setTimeout(() => {
-                                                                        taskElement.classList.remove('is-focused');
-                                                                    }, 1400);
-                                                                }
                                                             }}
                                                             onMouseEnter={(event) => {
                                                                 setScenarioHoverKey(issue.key);

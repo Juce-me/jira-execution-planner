@@ -139,3 +139,24 @@ test('an ENG-fallback Department (no configured Teams) keeps its in-flight compu
     await run;
     assert.ok(installed(log) > 0, 'the compute result installs');
 });
+
+test('scenarioSelectedTeamKey compares Team ids by value, so a same-ids reconciliation is not a Team change', async () => {
+    const { scenarioSelectedTeamKey } = await import('../frontend/src/scenario/scenarioTeamScope.mjs');
+    assert.equal(scenarioSelectedTeamKey(['b', 'a']), scenarioSelectedTeamKey(['a', 'b']));
+    assert.equal(scenarioSelectedTeamKey(['a']), scenarioSelectedTeamKey(['a']), 'a new array with the same ids');
+    assert.equal(scenarioSelectedTeamKey(['all']), scenarioSelectedTeamKey([]));
+    assert.notEqual(scenarioSelectedTeamKey(['a']), scenarioSelectedTeamKey(['b']));
+    assert.notEqual(scenarioSelectedTeamKey(['all']), scenarioSelectedTeamKey(['a']));
+});
+
+test('the Sprint/Team stale-data clear is keyed on the Team ids by value and not on the view', () => {
+    const source = require('node:fs').readFileSync(path.resolve('frontend/src/dashboard.jsx'), 'utf8');
+    assert.match(source, /setScenarioData\(null\);\s*setScenarioError\(''\);\s*\}, \[selectedSprint, scenarioSelectedTeamsKey\]\);/);
+    assert.doesNotMatch(source, /\}, \[selectedSprint, selectedTeams\]\);/);
+});
+
+test('a Scenario bar click no longer looks up an ENG list row by data-task-key', () => {
+    const source = require('node:fs').readFileSync(path.resolve('frontend/src/scenario/ScenarioView.jsx'), 'utf8');
+    assert.doesNotMatch(source, /data-task-key/);
+    assert.match(source, /scenarioWasDraggedRef\.current = false; return;/);
+});

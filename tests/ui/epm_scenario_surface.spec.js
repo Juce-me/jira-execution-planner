@@ -662,3 +662,29 @@ test('a Group switch from EPM keeps a dirty draft, refuses compute with the mess
     await expect(page.getByRole('button', { name: 'Filter teams' })).toBeVisible();
     await expect(page.locator('.scenario-title')).toHaveCount(0);
 });
+
+// ---- T2: Team option names, all-teams request and Team-change draft behavior ----
+test('all-teams Run posts exactly the Department Team ids with no ENG tasks loaded; the Team options show catalog names, not ids', async ({ page }) => {
+    const { log } = await openEpm(page, { group: GROUP_A });
+    await goScenario(page);
+    await page.getByRole('button', { name: 'Filter teams' }).click();
+    const labels = (await page.locator('.team-dropdown-option').allInnerTexts()).map(text => text.trim());
+    expect(labels).toEqual(['All Teams', 'Platform Team', 'Team team-extra']);
+    expect(labels.some(text => text === 'team-platform' || text === 'team-extra')).toBe(false);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Run Scenario' }).click();
+    await expect.poll(() => runPosts(log).length).toBe(1);
+    expect(postedTeams(runPosts(log)[0])).toEqual(['team-platform', 'team-extra']);
+    expect(log.filter(call => /^\/api\/(tasks-with-team-name|capacity(?!\/config)|missing-info|backlog-epics)/.test(call.pathname))).toEqual([]);
+});
+
+test('a Team change clears the rendered Scenario but keeps the dirty draft, refuses Run and posts no Team ids', async ({ page }) => {
+    const { log } = await openEpm(page, { group: GROUP_A });
+    const runs = await makeDirtyDraft(page, log);
+    await pickOnlyTeam(page, 'Team team-extra');
+    await expect(bar(page)).toHaveCount(0);
+    await expect(dirtyIndicator(page)).toBeVisible();
+    await page.getByRole('button', { name: 'Run Scenario' }).click();
+    await expect(page.getByText('Save or discard scenario draft changes before reloading scenario data.')).toBeVisible();
+    expect(runPosts(log).length).toBe(runs);
+});

@@ -444,14 +444,17 @@ test('a parent whose children all lack points shows the alert at the right of it
     await alert.click();
     await expect(closeToggle(page)).toHaveAttribute('aria-expanded','true');
     await expect(page.locator('tbody tr.planning-review-child-row')).toHaveCount(2);
-    // Already open: a second click collapses nothing.
+    // A second click collapses them again, and a third opens them once more.
+    await alert.click();
+    await expect(openToggle(page)).toHaveAttribute('aria-expanded','false');
+    await expect(page.locator('tbody tr.planning-review-child-row')).toHaveCount(0);
     await alert.click();
     await expect(closeToggle(page)).toHaveAttribute('aria-expanded','true');
     await expect(page.locator('tbody tr.planning-review-child-row')).toHaveCount(2);
     await page.mouse.move(0,0);await page.waitForTimeout(300);await page.screenshot({path:path.join(root,'tmp/217-ui/alert-parent-open.png')});
     // The readout now points at the rows below; the readiness Epic (no children, one pill) is untouched.
     await alert.hover();
-    await expect(page.getByRole('tooltip')).toHaveText('2 Stories have no Story Points: type a number in each row below');
+    await expect(page.getByRole('tooltip')).toHaveText('2 Stories have no Story Points: type a number in each row below, click to hide them');
     await expect(page.locator('tbody tr[data-review-row="epic:20"] [data-planning-row-info="alert"]')).toHaveCount(0);
 });
 
@@ -764,7 +767,10 @@ test('the missing-children pill opens one placeholder per uncovered Team in plac
     await expect(closeToggle(page,'DEMO-20')).toHaveAttribute('aria-expanded','true');
     expect(await reviewRows(page)).toEqual(['epic:10','epic:20','requirement:required','group:no-epic']);
     await expect(page.getByRole('tooltip')).toHaveText('1 Story missing: Beta');   // the readout stays pinned
-    // Idempotent: a second click keeps them open.
+    // A second click on the pill hides the placeholders again; a third shows them.
+    await pillOf(page,'20').click();
+    expect(await reviewRows(page)).toEqual(['epic:10','epic:20','group:no-epic']);
+    await expect(openToggle(page,'DEMO-20')).toHaveAttribute('aria-expanded','false');
     await pillOf(page,'20').click();
     expect(await reviewRows(page)).toEqual(['epic:10','epic:20','requirement:required','group:no-epic']);
     await expect(closeToggle(page,'DEMO-20')).toHaveAttribute('aria-expanded','true');

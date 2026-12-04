@@ -183,7 +183,9 @@ test('the missing-children pill shows one placeholder per uncovered Team after t
     // They follow their parent directly and the totals still count the real rows only.
     expect(await page.locator('.planning-review-table tbody tr').evaluateAll(rows => rows.map(row => row.dataset.reviewRow).slice(2, 4))).toEqual(['epic:300', 'requirement:req-A']);
     expect(await total()).toBe(totalBefore);
-    // A second click keeps them open and the readout still names the Teams.
+    // A second click hides them, a third shows them again, and the readout still names the Teams.
+    await trigger(page, 'SYN-300').click();
+    await expect(awaited).toHaveCount(0);
     await trigger(page, 'SYN-300').click();
     await expect(awaited).toHaveCount(7);
     await trigger(page, 'SYN-300').hover();

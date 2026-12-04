@@ -83,7 +83,7 @@ function missingChildrenSentence(requirements, labels) {
 function planningRowInfoLines(row, labels, dependencyData, dependencyIncomplete, expanded) {
     const lines = [];
     const zeroChildren = planningReviewZeroChildren(row);
-    if (zeroChildren) lines.push(`${zeroChildren} ${zeroChildren === 1 ? `${labels.child} has` : `${labels.childPlural} have`} no Story Points: ${expanded ? 'type a number in each row below' : 'click to show them'}`);
+    if (zeroChildren) lines.push(`${zeroChildren} ${zeroChildren === 1 ? `${labels.child} has` : `${labels.childPlural} have`} no Story Points: ${expanded ? 'type a number in each row below, click to hide them' : 'click to show them'}`);
     if (hasZeroStoryPoints(row)) lines.push('Missing Story Points: type a number in this row');
     if (row.rowKind === 'epic' && row.requirements?.length) lines.push(missingChildrenSentence(row.requirements, labels));
     const related = [];
@@ -100,8 +100,8 @@ function planningRowInfoLines(row, labels, dependencyData, dependencyIncomplete,
     return lines;
 }
 // Clicking the alert or the missing-children pill acts on what the readout says: a parent shows its rows (the real children, then a
-// placeholder per awaited child; never hides them, so a second click only keeps the readout pinned); a Story row focuses its own points input, which opens the same inline editor a click on the number does.
-function PlanningRowInfo({ row, labels, dependencyData = {}, dependencyIncomplete = false, expanded = false, onShowChildren }) {
+// placeholder per awaited child) and a second click hides them again; a Story row focuses its own points input, which opens the same inline editor a click on the number does.
+function PlanningRowInfo({ row, labels, dependencyData = {}, dependencyIncomplete = false, expanded = false, onToggleChildren }) {
     const lines = planningRowInfoLines(row, labels, dependencyData, dependencyIncomplete, expanded);
     if (!lines.length) return null;
     const missing = row.rowKind === 'epic' && row.requirements?.length > 0;
@@ -109,7 +109,7 @@ function PlanningRowInfo({ row, labels, dependencyData = {}, dependencyIncomplet
     const alert = parentAlert || hasZeroStoryPoints(row);
     const value = lines.map((line, index) => <React.Fragment key={index}>{index > 0 && <br />}{line}</React.Fragment>);
     const act = event => {
-        if (parentAlert) onShowChildren?.(row.key);
+        if (parentAlert) onToggleChildren?.(row.key);
         else if (hasZeroStoryPoints(row)) {
             const input = event.currentTarget.closest('tr')?.querySelector('td.planning-review-storyPoints input.story-points-editor');
             if (input) { input.focus({ preventScroll: true }); input.select(); }
@@ -118,7 +118,7 @@ function PlanningRowInfo({ row, labels, dependencyData = {}, dependencyIncomplet
     return <EpicHeaderValueReadout value={value} alwaysOn>
         {({ triggerRef, pointerProps, focusProps, pinProps }) => missing
             ? <span ref={triggerRef} data-planning-row-info className="planning-review-awaiting-trigger" tabIndex={0} aria-label={lines.join('. ')} {...pointerProps} {...focusProps} {...pinProps}
-                onClick={event => { onShowChildren?.(row.key); pinProps.onClick?.(event); }}>
+                onClick={event => { onToggleChildren?.(row.key); pinProps.onClick?.(event); }}>
                 <StatusPill className={getIssueStatusClassName('Pending', 'planning-review-awaiting')} label={<><span className="planning-review-awaiting-icon" aria-hidden="true">⚠️</span>{row.requirements.length}</>} />
             </span>
             : <span data-planning-row-info={alert ? 'alert' : ''} style={{ position: 'relative', height: 0, flex: '0 0 24px' }}>
@@ -229,7 +229,6 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
     const rows = React.useMemo(() => buildPlanningReviewRows({ epicGroups, visibleTasks, mode, getTeamInfo, names }).map(row => ({ ...row, accepted: selectedStoryPoints(row, selectedStoryKeys), capacity: row.synthetic ? '' : excludedEpicSet.has(String(row.rowKind === 'epic' ? row.key : row.epicKey || '').toUpperCase()) ? 'Excluded' : 'Included' })), [epicGroups, visibleTasks, mode, getTeamInfo, excludedEpicSet, selectionSignature, names]);
     // Parents whose children are open beneath them (Epics view); session-only, pruned when a parent leaves the row set.
     const [expanded, setExpanded] = React.useState(() => new Set());
-    const showChildren = key => setExpanded(previous => previous.has(key) ? previous : new Set(previous).add(key));
     const toggleExpanded = key => setExpanded(previous => { const next = new Set(previous); if (!next.delete(key)) next.add(key); return next; });
     const expandableKeys = mode === 'epic' ? rows.filter(planningReviewHasChildRows).map(row => row.key).join('|') : null;
     React.useEffect(() => {
@@ -325,7 +324,7 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
         // Without the Key column the Summary still reaches Jira: an icon link stands in for the key.
         const jiraLink = keyHidden && !row.synthetic ? <TrackedExternalLink href={`${jiraUrl.replace(/\/+$/, '')}/browse/${encodeURIComponent(row.key)}`} className="planning-review-jira-link" target="_blank" rel="noopener noreferrer" aria-label={`Open ${row.key} in Jira`} title={`Open ${row.key} in Jira`} analyticsMeta={buildJiraBrowseLinkAnalytics({ issueKind: kindOf(row.rowKind), sourceSurface: 'planning' })}><JiraMarkIcon /></TrackedExternalLink> : null;
         const share = !row.synthetic && (row.rowKind === 'epic' || row.rowKind === 'story') ? renderEpicShareControl?.(row.key, row.rowKind) : null;
-        const info = !row.synthetic && row.key ? <PlanningRowInfo row={row} labels={labels} dependencyData={rowDetailsContext.dependencyData} dependencyIncomplete={rowDetailsContext.dependencyIncomplete} expanded={expanded.has(row.key)} onShowChildren={showChildren} /> : null;
+        const info = !row.synthetic && row.key ? <PlanningRowInfo row={row} labels={labels} dependencyData={rowDetailsContext.dependencyData} dependencyIncomplete={rowDetailsContext.dependencyIncomplete} expanded={expanded.has(row.key)} onToggleChildren={toggleExpanded} /> : null;
         const expander = mode === 'epic' && row.rowKind === 'epic' && !row.synthetic ? planningReviewHasChildRows(row) ? <ChildrenToggle row={row} open={expanded.has(row.key)} onToggle={toggleExpanded} labels={labels} /> : <span className="planning-review-expand" aria-hidden="true" /> : null;
         if (!jiraLink && !share && !info && !expander) return title;
         return <span className="planning-review-summary-line">{expander}{jiraLink}{title}{share}{info}</span>;

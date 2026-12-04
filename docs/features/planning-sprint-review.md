@@ -73,11 +73,11 @@ Story Points warning icon (an inline SVG: a disc with an exclamation mark in the
 the pill's sign) when the row needs points, else the (i). A Story-kind row without points shows the alert with the readout "Missing Story Points: type a
 number in this row"; clicking it focuses that row's points input (opening the inline editor) when it is editable, and does
 nothing otherwise. A parent with children whose children all lack points shows the alert with the readout "N Stories have no
-Story Points: click to show them" ("type a number in each row below" once they are open); clicking it opens the children and never
-collapses them, so a click on an already open parent only keeps the readout pinned. When the parent also has missing-children
+Story Points: click to show them" ("type a number in each row below, click to hide them" once they are open); clicking it opens the children and a second click
+collapses them again. When the parent also has missing-children
 requirements the pill keeps the trigger slot and its readout starts with the same zero-points line (only for a parent that has
-children of its own). Clicking the pill does what the warning icon does: it opens the parent's rows in the same expanded set
-(idempotent, the readout stays pinned), children first and then the awaited-child placeholders. The other readout lines (missing
+children of its own). Clicking the pill does what the warning icon does: it toggles the parent's rows in the same expanded set
+(a second click hides them again), children first and then the awaited-child placeholders. The other readout lines (missing
 children, dependencies, subtasks, Updated) are unchanged.
 In the Epics view a parent that has children or awaited children (requirements) starts its Summary line with a chevron button
 (class `planning-review-expand`, `aria-expanded`), the only control for opening them; other parents keep an empty slot of the same

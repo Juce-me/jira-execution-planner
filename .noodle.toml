@@ -1,0 +1,26 @@
+mode = "supervised"
+
+[routing.defaults]
+provider = "codex"
+model = "gpt-5.4"
+
+[agents.codex]
+args = []
+
+[agents.claude]
+args = []
+
+[skills]
+paths = [".agents/skills"]
+
+[concurrency]
+max_concurrency = 1
+
+[runtime]
+default = "process"
+
+[adapters.backlog.scripts]
+sync = ".venv/bin/python scripts/noodle/github_backlog.py sync"
+add = ".venv/bin/python scripts/noodle/github_backlog.py add"
+done = ".venv/bin/python scripts/noodle/github_backlog.py done"
+edit = ".venv/bin/python scripts/noodle/github_backlog.py edit"

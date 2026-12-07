@@ -1,6 +1,6 @@
 # Department Requires A Team: Global Enforcement
 
-> **Status:** Done (implemented and verified; operator decision 2026-12-07, option D7(b) of [Scenario Planner in the EPM view](DONE-scenario-planner-in-epm-view.md)). Implemented on `improvement/scenario-epm-followups`; uncommitted at the time of writing, so the head commit is named when it is committed.
+> **Status:** Done (implemented and verified; operator decision 2026-12-07, option D7(b) of [Scenario Planner in the EPM view](DONE-scenario-planner-in-epm-view.md)). Implemented on `improvement/scenario-epm-followups`; the branch head at publication is the implementing commit.
 
 ## Outcome
 

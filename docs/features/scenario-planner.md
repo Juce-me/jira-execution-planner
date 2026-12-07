@@ -18,7 +18,7 @@ Opening Scenario needs the EPM view to be visible to the user; this is a UI gate
 
 ## Sign-in And Recovery
 
-After a 401 and sign-in the auth-resume capsule restores the view only: EPM Scenario reopens, but the draft is not carried (the capsule has no Scenario draft field; this was already true for the former ENG Scenario, decision D8 of [the Scenario-in-EPM plan](../plans/EXEC-scenario-planner-in-epm-view.md); extending it is in `docs/TODO.md`). The separate connection-recovery capsule (backend outage, expired perimeter session) still preserves dirty overrides and recomputes after exact Sprint and Group restoration. A capsule written by an older bundle with ENG mode `scenario` is mapped on restore: EPM access available opens EPM Scenario, unavailable opens ENG Catch Up with the blocked-scope notice, and a completed Sprint opens Catch Up.
+After a 401 and sign-in the auth-resume capsule restores the view only: EPM Scenario reopens, but the draft is not carried (the capsule has no Scenario draft field; this was already true for the former ENG Scenario, decision D8 of [the Scenario-in-EPM plan](../plans/DONE-scenario-planner-in-epm-view.md); extending it is in `docs/TODO.md`). The separate connection-recovery capsule (backend outage, expired perimeter session) still preserves dirty overrides and recomputes after exact Sprint and Group restoration. A capsule written by an older bundle with ENG mode `scenario` is mapped on restore: EPM access available opens EPM Scenario, unavailable opens ENG Catch Up with the blocked-scope notice, and a completed Sprint opens Catch Up.
 
 ## Who Can Use It
 
@@ -26,7 +26,7 @@ Every signed-in workspace user can use Scenario Planner; there is no access swit
 
 ## Department Teams Requirement
 
-Scenario runs on the Department's configured Team ids and never sends an empty Team list: with "All teams" it posts exactly the active Department's Team ids, and it never falls back to Teams derived from loaded tasks for a Department that has configured Teams. A Department with no configured Teams (a Component-only or Allocation-only Department, which still exists elsewhere in the app) cannot run Scenario in the EPM view: the Projects | Scenario control's Scenario option is disabled with the reason and the action "Add Teams to this Department in Settings", and no request is sent. Global enforcement of "a Department has at least one Team" is a separate, open operator decision (D7 of [the Scenario-in-EPM plan](../plans/EXEC-scenario-planner-in-epm-view.md)).
+Scenario runs on the Department's configured Team ids and never sends an empty Team list: with "All teams" it posts exactly the active Department's Team ids, and it never falls back to Teams derived from loaded tasks for a Department that has configured Teams. A Department with no configured Teams (a Component-only or Allocation-only Department, which still exists elsewhere in the app) cannot run Scenario in the EPM view: the Projects | Scenario control's Scenario option is disabled with the reason and the action "Add Teams to this Department in Settings", and no request is sent. Global enforcement of "a Department has at least one Team" is a separate, open operator decision (D7 of [the Scenario-in-EPM plan](../plans/DONE-scenario-planner-in-epm-view.md)).
 
 ## What It Uses
 

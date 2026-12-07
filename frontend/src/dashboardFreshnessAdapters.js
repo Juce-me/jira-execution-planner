@@ -3,8 +3,7 @@ import { fetchDependencies as requestDependencies } from './api/engApi.js';
 import { AuthenticationRequiredError, isAuthenticationRequiredError } from './api/authRequired.js';
 
 export function resolveFreshnessSurface(input) {
-    if (input.selectedView === 'epm') return 'epm';
-    if (input.showScenario) return 'scenario';
+    if (input.selectedView === 'epm') return input.scenarioSurfaceActive ? 'epm_scenario' : 'epm';
     if (input.showStats) return 'stats';
     if (input.showBoard) return input.strictBoardActive ? 'strict_board' : 'board';
     return input.showPlanning ? 'planning' : 'catch_up';
@@ -12,7 +11,7 @@ export function resolveFreshnessSurface(input) {
 
 export function readFreshnessScopeGuards(input) {
     const review = input.showPlanning && input.planningReview?.getState();
-    const scenario = input.showScenario && (input.scenarioHasUnsavedChanges || input.scenarioEditMode || input.scenarioDragState || input.scenarioDragStateRef?.current
+    const scenario = input.scenarioSurfaceActive && (input.scenarioHasUnsavedChanges || input.scenarioEditMode || input.scenarioDragState || input.scenarioDragStateRef?.current
         || ['saving', 'loadingHistory', 'loadingVersionNumber', 'loadingActiveDraft', 'rollingBackVersionNumber', 'reloadingFromJira', 'pendingHistoryAction',
             'pendingActiveDraftReload', 'pendingReloadFromJira', 'writebackPreviewing', 'writebackChecking', 'conflict', 'staleDraft', 'pendingScopeChange'].some(key => input.scenarioDraftMeta?.[key]));
     const settings = (input.showGroupManage && input.isGroupDraftDirty) || input.groupSaving || input.epmConfigSaving || input.groupVisibilitySaving || input.workspaceConfigConflict || input.groupsConfigConflict;
@@ -27,8 +26,8 @@ export function readFreshnessScopeGuards(input) {
 export function readFreshnessEnvironment(input) {
     const surface = resolveFreshnessSurface(input);
     const surfaceLoading = surface === 'epm' ? input.epmLoading
+        : surface === 'epm_scenario' ? input.scenarioLoading
         : input.loading || input.productTasksLoading || input.techTasksLoading || input.alertCohortRef.current
-            || (surface === 'scenario' && input.scenarioLoading)
             || (surface === 'planning' && (input.planningReview?.getState().loading || input.capacityLoading))
             || (surface === 'stats' && input.statsLoading);
     return { surface, contextKey: JSON.stringify([input.authResumePrincipalRef.current, input.connectionRecoveryPrincipalRef.current,
@@ -58,7 +57,7 @@ function captureEngAnchor(input) {
     return block ? { epicKey: block.dataset.epicKey } : null;
 }
 
-export function createCatchUpFreshnessAdapter(readCurrent, { now = Date.now, board = false, planning = false, scenario = false } = {}) {
+export function createCatchUpFreshnessAdapter(readCurrent, { now = Date.now, board = false, planning = false } = {}) {
     const attempts = new WeakMap();
     const getAttempt = (job, anchor) => {
         if (!attempts.has(job)) {
@@ -72,10 +71,10 @@ export function createCatchUpFreshnessAdapter(readCurrent, { now = Date.now, boa
     const guard = (job, attempt) => job.shouldApply() && sameScope(readFreshnessScopeGuards(readCurrent()), attempt.guards);
     return {
         sources: () => ['eng_product', 'eng_tech'],
-        captureAnchor: () => board || scenario ? null : readCurrent().epicRefresh.captureAnchor?.() || captureEngAnchor(readCurrent()),
+        captureAnchor: () => board ? null : readCurrent().epicRefresh.captureAnchor?.() || captureEngAnchor(readCurrent()),
         async refreshAnchor(job, anchor) {
             const attempt = getAttempt(job, anchor);
-            if (board || scenario) return [];
+            if (board) return [];
             if (!anchor || !/^[A-Z][A-Z0-9_]*-\d+$/i.test(anchor.epicKey) || !guard(job, attempt)) return [];
             const started = now();
             const outcome = await readCurrent().epicRefresh.refreshEpic(anchor.epicKey, { source: 'automatic', signal: job.anchorSignal,
@@ -113,7 +112,7 @@ export function createCatchUpFreshnessAdapter(readCurrent, { now = Date.now, boa
             } finally { if (bridge && !accepted) ownerBridge?.cancelCommit?.(bridge); lanes.release(); }
         },
         async followUp(job) {
-            if (board || scenario) return [];
+            if (board) return [];
             const attempt = attempts.get(job);
             if (!attempt || !guard(job, attempt)) return;
             const input = readCurrent();
@@ -150,10 +149,6 @@ export function createCatchUpFreshnessAdapter(readCurrent, { now = Date.now, boa
                 anchorKeys: new Set(attempt.fetchedStories.filter(item => item.fields?.epicKey === attempt.anchor?.epicKey).map(item => item.key)) });
         },
     };
-}
-
-export function createScenarioFreshnessAdapter(readCurrent) {
-    return createCatchUpFreshnessAdapter(readCurrent, { scenario: true });
 }
 
 const deferredReadRegistries = new WeakMap();
@@ -251,6 +246,12 @@ export function createEpmFreshnessAdapter(readCurrent) {
         } };
 }
 
+// EPM Scenario owns no automatic checks: it has no sources, so focus and return never issue a request; a dirty draft still blocks via readFreshnessScopeGuards.
+// It does not join the refreshDueSprintCatalog follow-up loop below, which only runs after a source check succeeded.
+export function createEpmScenarioFreshnessAdapter() {
+    return { sources: () => [], captureAnchor: () => null, refreshAnchor: async () => [], followUp: async () => [], refreshScope: async () => [] };
+}
+
 export function createDashboardFreshnessOwners(freshness, inputs) {
     const readCurrent = () => freshness.ownersRef.current.inputs;
     freshness.automaticRefreshRef.createExplicitRecorder = source => {
@@ -267,9 +268,9 @@ export function createDashboardFreshnessOwners(freshness, inputs) {
         return record;
     };
     const adapter = createCatchUpFreshnessAdapter(readCurrent);
-    const planning = createPlanningFreshnessAdapter(readCurrent, freshness.automaticRefreshRef), scenario = createScenarioFreshnessAdapter(readCurrent);
+    const planning = createPlanningFreshnessAdapter(readCurrent, freshness.automaticRefreshRef);
     const board = createCatchUpFreshnessAdapter(readCurrent, { board: true });
-    const stats = createStatsFreshnessAdapter(readCurrent, board), epm = createEpmFreshnessAdapter(readCurrent);
+    const stats = createStatsFreshnessAdapter(readCurrent, board), epm = createEpmFreshnessAdapter(readCurrent), epmScenario = createEpmScenarioFreshnessAdapter();
     const strict = { sources: () => ['eng_board'], captureAnchor: () => null, refreshAnchor: async () => [], followUp: async () => [],
         async refreshScope(job) {
             const started = Date.now();
@@ -280,7 +281,7 @@ export function createDashboardFreshnessOwners(freshness, inputs) {
             return [{ source: 'eng_board', status: outcome === 'success' ? 'ok' : outcome === 'ignored' ? 'ignored' : outcome === 'denied' ? 'denied' : 'failed',
                 checkKind: 'forced', coverage: outcome === 'success' ? 'complete' : 'unknown', requestStartedAtMs: started }];
         } };
-    for (const owner of [adapter, planning, scenario, board, strict, stats, epm]) {
+    for (const owner of [adapter, planning, board, strict, stats, epm]) {
         const followUp = owner.followUp;
         owner.followUp = async job => {
             const result = await followUp(job);
@@ -289,7 +290,7 @@ export function createDashboardFreshnessOwners(freshness, inputs) {
         };
     }
     return { inputs, readEnvironment: () => readFreshnessEnvironment(readCurrent()), resolveFreshnessSurface: () => resolveFreshnessSurface(readCurrent()),
-        readAdapter: surface => ({ catch_up: adapter, planning, scenario, board, strict_board: strict, stats, epm })[surface] || null,
+        readAdapter: surface => ({ catch_up: adapter, planning, board, strict_board: strict, stats, epm, epm_scenario: epmScenario })[surface] || null,
         recordManualEpicRefresh(result) {
             const contextKey = readFreshnessEnvironment(readCurrent()).contextKey;
             void result.then(outcome => {
@@ -322,7 +323,7 @@ export function createDashboardFreshnessOwners(freshness, inputs) {
                 void result[key].then(outcome => { if (outcome === true || outcome?.status === 'ok') freshness.acceptChecks({ contextKey, checks: [{ source, status: 'ok', checkKind: 'forced', coverage: 'unknown', requestStartedAtMs: started }] }); }).catch(() => {});
             }
             // A catalog/configuration Promise is not evidence of a dispatched ENG lane.
-            if ((!['catch_up', 'planning', 'scenario', 'board', 'stats'].includes(surface) || (surface === 'stats' && !statsFreshnessSources(readCurrent().statsView).includes('eng_product'))) || !result?.product?.then || !result?.tech?.then || !('primaryReady' in result)) return;
+            if ((!['catch_up', 'planning', 'board', 'stats'].includes(surface) || (surface === 'stats' && !statsFreshnessSources(readCurrent().statsView).includes('eng_product'))) || !result?.product?.then || !result?.tech?.then || !('primaryReady' in result)) return;
             const started = Date.now();
             const contextKey = readFreshnessEnvironment(readCurrent()).contextKey;
             for (const lane of ['product', 'tech']) void result[lane].then(outcome => {

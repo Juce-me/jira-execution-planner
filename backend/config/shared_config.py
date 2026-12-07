@@ -14,14 +14,16 @@ from backend.config.view_validation import (
 ADMIN_CONFIG_SECTIONS = frozenset({
     'version', 'projects', 'board', 'capacity', 'sprintField',
     'storyPointsField', 'parentNameField', 'teamField', 'projectTrackField',
-    'deliveryOwnerField', 'statsPriorityWeights', 'issueTypes', 'scenarioPlanner',
+    'deliveryOwnerField', 'statsPriorityWeights', 'issueTypes',
 })
 # The quarterly work-configuration bundle is workspace-owned and has its own
 # transactional save path; it is not a section of the single-key admin writer.
 WORK_CONFIGURATIONS_SECTION = 'workConfigurations'
 PRIVATE_FORBIDDEN_TOP_LEVEL_SECTIONS = ADMIN_CONFIG_SECTIONS - {'version'}
-_PRIVATE_VIEW_STRIPPED_SECTIONS = PRIVATE_FORBIDDEN_TOP_LEVEL_SECTIONS | {WORK_CONFIGURATIONS_SECTION}
-LEGACY_EXCLUDED_TOP_LEVEL_SECTIONS = frozenset({'filters', 'eng', 'epm', 'teamGroups', 'teamCatalog'})
+# Legacy-key tolerance (D6): the removed Scenario access switch may still sit in an old stored payload.
+# 'scenarioPlanner' is stripped from private views and never exposed or validated on read.  # scenarioPlanner-legacy-key-allowed
+_PRIVATE_VIEW_STRIPPED_SECTIONS = PRIVATE_FORBIDDEN_TOP_LEVEL_SECTIONS | {WORK_CONFIGURATIONS_SECTION, 'scenarioPlanner'}  # scenarioPlanner-legacy-key-allowed
+LEGACY_EXCLUDED_TOP_LEVEL_SECTIONS = frozenset({'filters', 'eng', 'epm', 'teamGroups', 'teamCatalog', 'scenarioPlanner'})  # scenarioPlanner-legacy-key-allowed
 
 
 def _raise(path, message='unsupported configuration field'):
@@ -135,13 +137,6 @@ def normalize_workspace_admin_payload(payload, *, allow_legacy_excluded_fields=F
             for index, item in enumerate(value):
                 _reject_unknown(item, {'priority', 'weight'}, f'{section}[{index}]')
             result[section] = deepcopy(value)
-        elif section == 'scenarioPlanner':
-            value = _require_dict(value, section)
-            _reject_unknown(value, {'enabledForEveryone'}, section)
-            enabled = value.get('enabledForEveryone', False)
-            if not isinstance(enabled, bool):
-                _raise('scenarioPlanner.enabledForEveryone', 'configuration field must be a boolean')
-            result[section] = {'enabledForEveryone': enabled}
         elif section == 'issueTypes':
             if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
                 _raise(section, 'configuration field must be a string array')

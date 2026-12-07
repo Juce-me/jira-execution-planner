@@ -162,7 +162,7 @@ export function useDashboardAnalytics(React, {
     selectedView,
     showPlanning,
     showStats,
-    showScenario,
+    scenarioSurfaceActive,
     showBoard,
     statsView,
     serverConnectionError,
@@ -186,10 +186,10 @@ export function useDashboardAnalytics(React, {
 
     useEffect(() => {
         if (!analyticsReady || !authMode) return;
-        const engMode = showScenario ? 'scenario' : showStats ? 'statistics' : showPlanning ? 'planning' : showBoard ? 'board' : 'catch_up';
+        const engMode = showStats ? 'statistics' : showPlanning ? 'planning' : showBoard ? 'board' : 'catch_up';
         const subview = engMode === 'statistics' ? STATS_PAGE_SUBVIEWS.get(statsView) || 'teams'
             : engMode === 'planning' ? 'table' : '';
-        const pageName = selectedView === 'eng' ? `eng/${engMode}${subview ? `/${subview}` : ''}` : 'epm';
+        const pageName = scenarioSurfaceActive ? 'epm/scenario' : selectedView === 'eng' ? `eng/${engMode}${subview ? `/${subview}` : ''}` : 'epm';
         const pageParams = {
             page_name: pageName,
             dashboard_view: currentDashboardView(),
@@ -201,7 +201,7 @@ export function useDashboardAnalytics(React, {
         if (analyticsPageviewRef.current === signature) return;
         analyticsPageviewRef.current = signature;
         JepAnalytics.trackPageview(pageName, pageParams);
-    }, [analyticsReady, authMode, selectedView, showPlanning, showStats, showScenario, showBoard, statsView, currentDashboardView]);
+    }, [analyticsReady, authMode, selectedView, showPlanning, showStats, scenarioSurfaceActive, showBoard, statsView, currentDashboardView]);
 
     const trackProductEvent = useCallback(safeTrackEvent, []);
     const trackApiResult = useCallback(safeTrackApiResult, []);

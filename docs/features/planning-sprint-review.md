@@ -62,9 +62,59 @@ the compact header. The first document scroll brings that stack into its sticky
 position. The shared `EngFilterControls` module occupies the second dashboard controls row,
 before Catch Up alerts and Planning capacity content.
 Numeric headings, cells, editors and totals align right; text aligns left.
-A real Epic or Story row with 0 SP (a missing Jira value counts as 0) is tinted red
-across the whole row, with the same `#fff1f0` the alerts and board use. Awaiting-creation
+A real Story-kind row with 0 SP (a missing Jira value counts as 0) has its Summary and
+Story Points cells tinted red, with the same `#fff1f0` the alerts and board use, and carries the alert
+trigger described below. A parent's (Epic's) Sprint SP is a read-only rollup of its children and is a plain number
+for every parent; it is never tinted, since the row cannot fix it. Awaiting-creation
 placeholders and the No Epic group row are never tinted.
+Every real row has one trigger pinned to the right edge of its Summary cell (the title stays one ellipsized line; the copy-link icon
+that appears on hover sits directly left of the trigger): the `⚠️ N` pill for an Epic still missing Stories, else the Missing
+Story Points warning icon (an inline SVG: a disc with an exclamation mark in the `--alert-missing` ink, distinct from the (i) and
+the pill's sign) when the row needs points, else the (i). A Story-kind row without points shows the alert with the readout "Missing Story Points: type a
+number in this row"; clicking it focuses that row's points input (opening the inline editor) when it is editable, and does
+nothing otherwise. A parent with children whose children all lack points shows the alert with the readout "N Stories have no
+Story Points: click to show them" ("type a number in each row below, click to hide them" once they are open); clicking it opens the children and a second click
+collapses them again. When the parent also has missing-children
+requirements the pill keeps the trigger slot and its readout starts with the same zero-points line (only for a parent that has
+children of its own). Clicking the pill does what the warning icon does: it toggles the parent's rows in the same expanded set
+(a second click hides them again), children first and then the awaited-child placeholders. The other readout lines (missing
+children, dependencies, subtasks, Updated) are unchanged.
+In the Epics view a parent that has children or awaited children (requirements) starts its Summary line with a chevron button
+(class `planning-review-expand`, `aria-expanded`), the only control for opening them; other parents keep an empty slot of the same
+width so titles align.
+Clicking the chevron inserts that parent's children directly
+beneath it in the same table, in the sorted Stories-view order, with their titles indented slightly right of the parent's title
+(class `planning-review-child-row`); clicking again hides them. Children are the Stories-view rows built on demand (`planningReviewChildRows`): Key, Summary, Status, Priority, Story Points, Planned SP, Project, Assignee and
+Component carry values with the same editors, and every other column (Teams in scope, the parent's Team, Delivery Owner,
+Capacity, Project Track, custom and derived columns) is blank. A child's checkbox toggles that Story alone; editing its
+points saves through the Story path and the parent's rollup follows. Totals count parents only, so opening children never
+double counts. Expansion is component state for the session (not persisted) and drops only for a parent that leaves
+the row set. A parent with neither children nor awaited children and the No Epic group have no chevron. An open parent also lists one
+placeholder per entry in its requirements (one per uncovered Team) after its real children (`planningReviewRequirementRows`,
+indented like children, class `planning-review-requirement-row`): the Stories view's requirement row with the same wording
+("<Epic>: <Story> awaiting creation for <Team>", Key "Not created", Status "Awaiting creation"), filled with the ENG Stories
+Required alert's warm tint (`--alert-missing` at 10% over the page background, on every cell). They stay synthetic: never
+selectable or editable, never red, outside the totals, no `data-planning-row-key`, and the Story status and priority filters do
+not hide them. A readiness-only Epic expands to its placeholders alone. Child rows carry `data-epic-key` of their parent and
+no `data-planning-row-key`, so the reading anchor and share-focus capture keep working on parent rows only.
+A placeholder's Key cell (in both views) is a "Create in Jira" link (the existing `task-key-link` style, a new tab, no new class or
+glyph) to Jira's classic create screen, `/secure/CreateIssueDetails!init.jspa`, built by `buildJiraCreateEpicUrl` in
+`frontend/src/eng/jiraCreateLink.js` from the row's own data. The user confirms in Jira; the app writes nothing and adds no route.
+It prefills the summary (the parent's, bounded to 255), Epic Name (`customfield_10608`), a plain-text description ("Part of <parent
+key>: <parent summary>", Team, Sprint, and why it was opened), Team (`customfield_30101`, the requirement's Team id) and Sprint
+(`customfield_10101`, the numeric Sprint id), plus `parent` and `customfield_30102` (Parent Link) with the parent's issue id. These
+field ids are this deployment's (one constants module; Team and Sprint match the backend defaults, and the configured ids are not
+threaded through). Verified on a real Jira Cloud create screen for the Epic type: summary, description, Epic Name, Team and Sprint
+prefill; Priority and Project Track do not (they stay unset); system `parent` did not prefill, and Parent Link is unconfirmed (the
+form did not show it), so the parent key is also in the description for the user to pick. Parameters without a value are left out
+(no parent params without the parent's issue id), the description shrinks first past about 1800 characters, and the link is empty,
+so the text "Not created" stays, until the project id and the issue type id are known. Those ids come from the existing read routes
+`GET /api/projects?query=<KEY>&limit=25` (the exact key's `id`) and the issue type's id: the saved work configuration's own id for the
+child type when it has one (`entityNames.childTypeId`, no request), otherwise `GET /api/issue-types` (the non-subtask type named like
+the child label, only when exactly one type has that name: a site can hold several types called "Epic", and the link never guesses
+which one the project uses, so it stays "Not created"). Requested only once a placeholder is on screen, once per project key and once
+for the types (`jiraCreateTarget.js`), with a failure kept for the session so the row stays plain text. The unscoped issue-type
+catalog carries names only, so there the link never appears. Analytics: `external_link_opened` with `link_type=jira_issue_create`, no URL or name.
 Rows scroll with the page; column headings dock below the shared controls and totals remain visible at the viewport bottom until their natural row enters view.
 Stories expose the parent Epic summary in the Epic column, linked to that Epic in Jira (falling back to the key when its summary is missing). Assignee is a visible
 column, without a Fields menu; its cell and the Delivery Owner cell lead with the shared person mark (`PersonAvatarSlot`, photo or glyph, #336). Delivery Owner (Epic rows only, read-only, "Not set" when empty), Component, Project, Capacity and Project Track are optional and
@@ -112,8 +162,12 @@ and the separate palette and keyboard follow-ups.
 
 Epics show scoped child Story Points and contributing Teams. Story mode includes
 orphans and awaiting-creation placeholders, one per uncovered Team. Readiness-only
-Epics remain in the Epic table, marked with a "N Story awaited" chip beside the title
-(not a second line), so the row keeps its normal height even for a long, truncated title. Each
+Epics remain in the Epic table, marked with a "⚠️ N" chip beside the title (hover names the Teams still missing a child)
+(not a second line), so the row keeps its normal height even for a long, truncated title.
+That chip is the row's single info trigger: every other real row carries a small (i) glyph in its place, and both open the same
+one hover readout (click pins it). It lists only what applies, from data already loaded: the missing Teams, why the row is red, the
+related keys per dependency category (five at most), subtask progress and the last update date. There is no details popup and the
+hover makes no request; Summary editing hides the trigger. Each
 placeholder shows its Team and links its parent Epic; it has no Jira key or
 Story Points and cannot be selected or edited. Table placeholders remain visible
 through Story status/priority filters, while Department, Team, project, Project
@@ -186,6 +240,9 @@ each real Epic or Story row carries a Jira icon link (accessible name Open KEY i
 Summary, Summary freezes straight after the selection column, and Key is never part of the saved
 order (it appears in the saved hidden list only). Hiding a column also drops any sort on it; Show
 hidden restores it, Key at its pinned first position.
+Summary stays pinned in place but its width can be dragged wider from its header edge, from its 300px
+default (never narrower than 220px) up to 720px; the width is saved in the Sprint's layout like any column, and a
+double-click on the edge restores the default.
 On wide displays the bordered sheet shrinks to the width of its columns and sits centred in the
 region, with no blank frame beside it; a sheet wider than the region fills it and scrolls horizontally.
 Status and awaited-Story pills use the Catch Up and filter typography (Plex Mono capitals). While

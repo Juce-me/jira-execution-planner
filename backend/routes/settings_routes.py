@@ -1277,8 +1277,6 @@ def get_config():
             database_backed=is_db_auth_context(auth_context) and config_storage_db_enabled(),
         ),
         'userCanEditSettings': can_edit_shared_configuration,
-        # Scenario is for editors unless this workspace switch unlocks it; Scenario routes enforce the same rule.
-        'scenarioPlannerForEveryone': scenario_planner_for_everyone(shared_config),
         'userCanEditViewConfig': True,
         'userCanEditEpmConfig': True,
         'adminUserManagementAvailable': is_db_auth_context(auth_context),
@@ -2321,37 +2319,6 @@ def save_stats_priority_weights_config_endpoint():
         return jsonify({'error': 'Failed to save stats priority weights', 'message': str(e)}), 500
 
     result = {'weights': normalized, 'source': 'config'}
-    if revision is not None:
-        result['configRevision'] = revision
-    return jsonify(result)
-
-
-@bp.route('/api/scenario-access/config', methods=['GET'])
-def get_scenario_access_config_endpoint():
-    try:
-        payload = load_dashboard_config_snapshot().payload
-    except (ConfigStorageError, DatabaseConfigurationError, WorkspaceConfigFenceUnavailable):
-        return _config_fence_unavailable_response()
-    return jsonify(_with_config_revision({'enabledForEveryone': scenario_planner_for_everyone(payload)}))
-
-
-@bp.route('/api/scenario-access/config', methods=['POST'])
-def save_scenario_access_config_endpoint():
-    """Admin-owned workspace switch that unlocks Scenario Planner for every user; its own section."""
-    payload = request.get_json(silent=True)
-    try:
-        base_revision = _parse_shared_write(payload, {'enabledForEveryone'})
-        normalized = normalize_shared_admin_section(
-            SCENARIO_PLANNER_SECTION, {'enabledForEveryone': payload.get('enabledForEveryone')})
-    except ValueError as error:
-        return jsonify({'error': str(error)}), 400
-    try:
-        revision = _persist_shared_section(SCENARIO_PLANNER_SECTION, normalized, base_revision)
-    except WorkspaceConfigConflict as error:
-        return _workspace_conflict_response(error)
-    except WorkspaceConfigFenceUnavailable:
-        return _config_fence_unavailable_response()
-    result = dict(normalized)
     if revision is not None:
         result['configRevision'] = revision
     return jsonify(result)

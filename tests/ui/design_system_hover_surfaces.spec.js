@@ -24,9 +24,9 @@ async function installSurface(page, mode = 'catch-up', options = {}) {
     }
     await page.addInitScript(({ sprintId, sprintName, mode }) => {
         localStorage.setItem('jira_dashboard_ui_prefs_v1', JSON.stringify({
-            selectedView: 'eng', selectedSprint: sprintId, sprintName,
+            selectedView: mode === 'scenario' ? 'epm' : 'eng', selectedSprint: sprintId, sprintName,
             activeGroupId: 'hover-group', selectedTeams: ['all'],
-            showPlanning: false, showScenario: mode === 'scenario', showStats: mode === 'stats',
+            showPlanning: false, showStats: mode === 'stats',
             statsView: 'teams',
         }));
     }, { sprintId: selectedSprintId, sprintName: selectedSprintName, mode });
@@ -414,7 +414,7 @@ test('touch Settings and Scenario actions remain reachable without hover', async
         await epic.tap();
         await expect(epic).toHaveClass(/active/);
         await surfaceHover(page, panel.getByRole('button', { name: 'Run Scenario', exact: true }), testInfo, 'touch-scenario-run', { unchangedFill: true });
-        await page.getByRole('button', { name: /manage departments/i }).tap();
+        await page.getByRole('button', { name: /open epm settings/i }).tap();
         await expect(page.getByRole('dialog')).toBeVisible();
         await page.getByRole('dialog').getByRole('button', { name: 'EPM', exact: true }).tap();
         await expect(page.getByRole('tab', { name: 'Projects', exact: true })).toBeVisible();

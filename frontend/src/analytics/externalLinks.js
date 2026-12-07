@@ -39,6 +39,20 @@ export function buildJiraBrowseLinkAnalytics({
     };
 }
 
+// Jira's create screen opened from a placeholder row: enum metadata only, never the URL, summary, Team, Sprint or key.
+export function buildJiraCreateLinkAnalytics({
+    issueKind = 'story',
+    sourceSurface = 'dashboard',
+    result = 'success',
+} = {}) {
+    return {
+        linkType: 'jira_issue_create',
+        issueKind: normalizeIssueKind(issueKind),
+        sourceSurface: normalizeSourceSurface(sourceSurface),
+        result,
+    };
+}
+
 export function buildJiraHomeLinkAnalytics({
     linkType = 'jira_home_project',
     sourceSurface = 'epm',

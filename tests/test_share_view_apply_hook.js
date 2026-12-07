@@ -153,7 +153,7 @@ test('the Share control is disabled until the scope is settled, whatever the blo
     const blockers = [
         { selectedSprint: null }, { groupsLoading: true }, { onboardingRequired: true }, { adminSettingsGate: { status: 'missing' } },
         { teamSelectionScopeKey: '' }, { teamSelectionHydratedScopeRef: { current: 'another-scope' } },
-        { sprintCatalogState: { authority: 'display_only' } }, { selectedView: 'epm' }, { activeEngMode: 'scenario' },
+        { sprintCatalogState: { authority: 'display_only' } }, { selectedView: 'epm' },
     ];
     for (const blocker of blockers) {
         const { doubles, modules } = createDoubles();

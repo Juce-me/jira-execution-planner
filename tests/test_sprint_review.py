@@ -148,6 +148,11 @@ class SprintReviewTests(ReviewFixture, unittest.TestCase):
         result = self.save(schemas=[{'action': 'layout', 'rowKind': 'story', 'order': order, 'hidden': [], 'widths': widths}],
                            base=revision, view=0)
         self.assertEqual(result['layouts']['story'], {'order': order, 'hidden': [], 'widths': widths})
+        # Summary is pinned for order and visibility, yet its width may be widened.
+        summary_widths = {'summary': 420}
+        result = self.save(schemas=[{'action': 'layout', 'rowKind': 'story', 'order': order, 'hidden': [], 'widths': summary_widths}],
+                           view=result['viewRevision'])
+        self.assertEqual(result['layouts']['story']['widths'], summary_widths)
         for invalid in ({self.column['id']: 79}, {'status': 721}, {'status': 120.0}, {'status': True}, {'unknown': 120}):
             with self.subTest(invalid=invalid), self.assertRaises(review.ReviewError):
                 self.save(schemas=[{'action': 'layout', 'rowKind': 'story', 'order': order, 'hidden': [], 'widths': invalid}],

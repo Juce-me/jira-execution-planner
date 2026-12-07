@@ -50,6 +50,7 @@ export function useEpmViewData({
     initialEpmTab = 'active',
     initialEpmSelectedProjectId = '',
     selectedView,
+    enabled = true,
     epmConfigLoaded,
     hasSavedEpmScope,
     savedEpmSubGoalKeys = [],
@@ -89,6 +90,19 @@ export function useEpmViewData({
     const epmRollupRetryAfterProjectsRef = useRef(false);
     const epmLoadReporter = React.useMemo(() => createEpmLoadReporter(backendUrl, { gate: performanceGate }), [backendUrl, performanceGate]);
     const epmPendingMeasurementRef = useRef(null);
+    // `enabled` false pauses project reads without clearing anything: nothing new starts, in-flight reads are aborted,
+    // and `pausedRefetchRef` records that the retained rollup needs one refetch on resume (aborted or deferred read).
+    const enabledRef = useRef(enabled);
+    enabledRef.current = enabled;
+    const inFlightReadsRef = useRef(new Set());
+    const pausedRefetchRef = useRef(false);
+    const pausedIdentityRef = useRef(null);
+    const beginRead = () => {
+        const controller = new AbortController();
+        inFlightReadsRef.current.add(controller);
+        return controller;
+    };
+    const endRead = (controller) => { inFlightReadsRef.current.delete(controller); };
     const selectedSprintRef = useRef(selectedSprint);
     selectedSprintRef.current = selectedSprint;
     const normalizedSavedEpmSubGoalKeys = React.useMemo(
@@ -130,6 +144,10 @@ export function useEpmViewData({
     const workContextKey = contextKey(workContextInput === undefined ? activeWorkContext : workContextInput);
     const automaticScopeKey = JSON.stringify([epmTab, epmSelectedProjectId, selectedSprint, runtimeEpmSubGoalKeys, workContextKey]);
     const refreshEpmProjects = React.useCallback(async (options = {}) => {
+        if (!enabledRef.current) {
+            pausedRefetchRef.current = true;
+            return [];
+        }
         const background = Boolean(options.background);
         const tab = options.tab || epmTab;
         epmProjectsRequestIdRef.current += 1;
@@ -139,8 +157,9 @@ export function useEpmViewData({
         }
         setEpmProjectsLoading(true);
         setEpmProjectsError('');
+        const readController = beginRead();
         try {
-            const payload = await fetchEpmProjects(backendUrl, { tab, subGoalKeys: runtimeEpmSubGoalKeys });
+            const payload = await fetchEpmProjects(backendUrl, { tab, subGoalKeys: runtimeEpmSubGoalKeys, signal: readController.signal, suppressAbortResult: true });
             if (epmProjectsRequestIdRef.current !== requestId) {
                 return [];
             }
@@ -168,6 +187,7 @@ export function useEpmViewData({
             setEpmProjectsError(describeEpmReadError(err, 'Failed to load EPM projects.'));
             return [];
         } finally {
+            endRead(readController);
             if (epmProjectsRequestIdRef.current === requestId) {
                 if (!background) {
                     epmProjectsPendingSelectionRef.current = false;
@@ -188,6 +208,10 @@ export function useEpmViewData({
             setEpmAggregateTruncated(false);
             setEpmAggregateFallback(false);
             setEpmRollupLoading(false);
+            return;
+        }
+        if (!enabledRef.current) {
+            pausedRefetchRef.current = true;
             return;
         }
         if (!epmConfigLoaded) {
@@ -227,11 +251,14 @@ export function useEpmViewData({
         if (epmSelectedProjectId === '' && currentProjectId === '') {
             const measurement = takeMeasurement();
             setEpmRollupLoading(true);
+            const readController = beginRead();
             try {
                 const payload = await fetchEpmAllProjectsRollup(backendUrl, {
                     tab: epmTab,
                     sprint: selectedSprint,
                     subGoalKeys: runtimeEpmSubGoalKeys,
+                    signal: readController.signal,
+                    suppressAbortResult: true,
                 });
                 if (epmRollupRequestIdRef.current !== requestId) {
                     measurement?.cancel();
@@ -265,6 +292,7 @@ export function useEpmViewData({
                     setEpmAggregateFallback(false);
                 }
             } finally {
+                endRead(readController);
                 if (epmRollupRequestIdRef.current === requestId) {
                     setEpmRollupLoading(false);
                 }
@@ -292,11 +320,14 @@ export function useEpmViewData({
         const measurement = takeMeasurement();
         const projectStartedMs = epmRollupMilliseconds();
         setEpmRollupLoading(true);
+        const readController = beginRead();
         try {
             const payload = await fetchEpmProjectRollup(backendUrl, currentProjectId, {
                 tab: epmTab,
                 sprint: selectedSprint,
                 subGoalKeys: runtimeEpmSubGoalKeys,
+                signal: readController.signal,
+                suppressAbortResult: true,
             });
             if (epmRollupRequestIdRef.current !== requestId) {
                 measurement?.cancel();
@@ -324,6 +355,7 @@ export function useEpmViewData({
             }
             if (failure.outcome === 'failed') setEpmRollupTree(null);
         } finally {
+            endRead(readController);
             if (epmRollupRequestIdRef.current === requestId) {
                 setEpmRollupLoading(false);
             }
@@ -331,7 +363,7 @@ export function useEpmViewData({
     }, [backendUrl, epmConfigLoaded, epmLoadReporter, epmSelectedProjectId, epmTab, hasSavedEpmScope, invalidateEpmRollupRequest, onHomeAccessDenied, onServerConnectionFailure, runtimeEpmSubGoalKeys, selectedEpmProject, selectedSprint, selectedView, workContextKey]);
 
     const loadArchivedEpmProjectRollup = React.useCallback(async (project) => {
-        if (epmTab !== 'archived') return;
+        if (epmTab !== 'archived' || !enabledRef.current) return;
         const projectId = getEpmProjectIdentity(project);
         if (!projectId || !project?.label) return;
         const currentBoard = (epmRollupBoards || []).find((board) => getEpmProjectIdentity(board?.project) === projectId);
@@ -343,11 +375,14 @@ export function useEpmViewData({
             next.add(projectId);
             return next;
         });
+        const readController = beginRead();
         try {
             const payload = await fetchEpmProjectRollup(backendUrl, projectId, {
                 tab: epmTab,
                 sprint: selectedSprint,
                 subGoalKeys: runtimeEpmSubGoalKeys,
+                signal: readController.signal,
+                suppressAbortResult: true,
             });
             if (epmRollupRequestIdRef.current !== requestId) {
                 return;
@@ -370,6 +405,7 @@ export function useEpmViewData({
                 }
             }
         } finally {
+            endRead(readController);
             if (epmRollupRequestIdRef.current === requestId) {
                 setEpmProjectRollupLoadingIds((prev) => {
                     const next = new Set(prev);
@@ -382,6 +418,10 @@ export function useEpmViewData({
 
     const refreshEpmView = React.useCallback(async (options = {}) => {
         const job = options.job;
+        if (!enabledRef.current) {
+            pausedRefetchRef.current = true;
+            return job ? job.pendingSources.map(source => ({ source, status: 'ignored', checkKind: 'unknown', coverage: 'unknown', requestStartedAtMs: Date.now(), retryAtMs: null })) : undefined;
+        }
         if (job) {
             const started = Date.now(), checks = [], editState = options.issueEditState;
             const token = editState?.beginRead({ aggregate: true });
@@ -494,6 +534,7 @@ export function useEpmViewData({
 
     useEffect(() => {
         if (selectedView !== 'epm') return;
+        if (!enabledRef.current) return;
         if (!epmConfigLoaded) return;
         if (!hasSavedEpmScope) {
             setEpmProjects([]);
@@ -518,6 +559,34 @@ export function useEpmViewData({
         if (automaticProjectsRef.current === epmProjects && automaticRollupScopeRef.current === automaticScopeKey) return;
         void refreshEpmRollup();
     }, [selectedView, epmConfigLoaded, hasSavedEpmScope, epmSelectedProjectId, selectedEpmProject, epmTab, runtimeEpmSubGoalKeys, selectedSprint, workContextKey]);
+
+    // Pause aborts in-flight reads (the loaded rollup stays); resume does not refetch by itself, only when the
+    // rollup identity changed during the pause or a read was aborted or deferred.
+    const pauseIdentityKey = JSON.stringify([automaticScopeKey, normalizedSavedEpmSubGoalKeys, hasSavedEpmScope, epmConfigLoaded]);
+    useEffect(() => {
+        if (!enabled) {
+            pausedIdentityRef.current = pauseIdentityKey;
+            if (inFlightReadsRef.current.size) {
+                pausedRefetchRef.current = true;
+                epmProjectsRequestIdRef.current += 1;
+                epmRollupRequestIdRef.current += 1;
+                epmProjectsPendingSelectionRef.current = false;
+                epmRollupRetryAfterProjectsRef.current = false;
+                inFlightReadsRef.current.forEach(controller => controller.abort());
+                inFlightReadsRef.current.clear();
+                setEpmProjectsLoading(false);
+                setEpmRollupLoading(false);
+                setEpmProjectRollupLoadingIds(new Set());
+            }
+            return;
+        }
+        if (pausedIdentityRef.current === null) return;
+        const identityChanged = pausedIdentityRef.current !== pauseIdentityKey;
+        pausedIdentityRef.current = null;
+        const refetch = identityChanged || pausedRefetchRef.current;
+        pausedRefetchRef.current = false;
+        if (refetch && selectedView === 'epm') void refreshEpmView();
+    }, [enabled]);
 
     useEffect(() => {
         if (!epmRollupRetryAfterProjectsRef.current) return;

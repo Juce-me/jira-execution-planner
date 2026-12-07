@@ -32,7 +32,7 @@ function loadEngModeControl() {
 // isolates what applyEngMode itself writes.
 async function renderEngModeState(flags = {}) {
     const { useEngModeState } = await loadModule();
-    const setterCalls = { showPlanning: [], showStats: [], showScenario: [], showBoard: [] };
+    const setterCalls = { showPlanning: [], showStats: [], showBoard: [] };
     const selectContentCalls = [];
     let applyEngMode = null;
     let activeEngMode = null;
@@ -41,7 +41,6 @@ async function renderEngModeState(flags = {}) {
         const state = useEngModeState({
             showPlanning: Boolean(flags.showPlanning), setShowPlanning: (v) => setterCalls.showPlanning.push(v),
             showStats: Boolean(flags.showStats), setShowStats: (v) => setterCalls.showStats.push(v),
-            showScenario: Boolean(flags.showScenario), setShowScenario: (v) => setterCalls.showScenario.push(v),
             showBoard: Boolean(flags.showBoard), setShowBoard: (v) => setterCalls.showBoard.push(v),
             trackSelectContent: (...args) => selectContentCalls.push(args),
         });
@@ -56,26 +55,20 @@ async function renderEngModeState(flags = {}) {
 
 test('deriveActiveEngMode returns catch-up when all three flags are false', async () => {
     const { deriveActiveEngMode } = await loadModule();
-    assert.equal(deriveActiveEngMode({ showScenario: false, showStats: false, showPlanning: false }), 'catch-up');
+    assert.equal(deriveActiveEngMode({ showStats: false, showPlanning: false }), 'catch-up');
 });
 
 test('deriveActiveEngMode returns each mode for its own single flag', async () => {
     const { deriveActiveEngMode } = await loadModule();
-    assert.equal(deriveActiveEngMode({ showScenario: true, showStats: false, showPlanning: false }), 'scenario');
-    assert.equal(deriveActiveEngMode({ showScenario: false, showStats: true, showPlanning: false }), 'statistics');
-    assert.equal(deriveActiveEngMode({ showScenario: false, showStats: false, showPlanning: true }), 'planning');
+    assert.equal(deriveActiveEngMode({ showStats: true, showPlanning: false }), 'statistics');
+    assert.equal(deriveActiveEngMode({ showStats: false, showPlanning: true }), 'planning');
 });
 
-test('deriveActiveEngMode precedence: scenario beats statistics beats planning', async () => {
+test('deriveActiveEngMode precedence: statistics beats planning, and no Scenario mode exists', async () => {
     const { deriveActiveEngMode } = await loadModule();
-
-    // Every pair, both flags true.
-    assert.equal(deriveActiveEngMode({ showScenario: true, showStats: true, showPlanning: false }), 'scenario', 'scenario beats statistics');
-    assert.equal(deriveActiveEngMode({ showScenario: true, showStats: false, showPlanning: true }), 'scenario', 'scenario beats planning');
-    assert.equal(deriveActiveEngMode({ showScenario: false, showStats: true, showPlanning: true }), 'statistics', 'statistics beats planning');
-
-    // All three true.
-    assert.equal(deriveActiveEngMode({ showScenario: true, showStats: true, showPlanning: true }), 'scenario', 'scenario beats everything');
+    assert.equal(deriveActiveEngMode({ showStats: true, showPlanning: true }), 'statistics', 'statistics beats planning');
+    assert.equal(deriveActiveEngMode({ showStats: true, showPlanning: true, showBoard: true }), 'statistics', 'statistics beats everything');
+    assert.equal(deriveActiveEngMode({ showScenario: true }), 'catch-up', 'a stale Scenario flag derives no mode');
 });
 
 test('deriveActiveEngMode treats missing/undefined properties as false', async () => {
@@ -87,17 +80,16 @@ test('deriveActiveEngMode treats missing/undefined properties as false', async (
 
 test('deriveActiveEngMode returns board for showBoard alone and still defaults to catch-up', async () => {
     const { deriveActiveEngMode } = await loadModule();
-    assert.equal(deriveActiveEngMode({ showScenario: false, showStats: false, showPlanning: false, showBoard: true }), 'board');
+    assert.equal(deriveActiveEngMode({ showStats: false, showPlanning: false, showBoard: true }), 'board');
     assert.equal(deriveActiveEngMode({ showBoard: true }), 'board');
-    assert.equal(deriveActiveEngMode({ showScenario: false, showStats: false, showPlanning: false, showBoard: false }), 'catch-up');
+    assert.equal(deriveActiveEngMode({ showStats: false, showPlanning: false, showBoard: false }), 'catch-up');
 });
 
-test('deriveActiveEngMode precedence: board loses to planning, statistics and scenario', async () => {
+test('deriveActiveEngMode precedence: board loses to planning and statistics', async () => {
     const { deriveActiveEngMode } = await loadModule();
     assert.equal(deriveActiveEngMode({ showBoard: true, showPlanning: true }), 'planning', 'planning beats board');
     assert.equal(deriveActiveEngMode({ showBoard: true, showStats: true }), 'statistics', 'statistics beats board');
-    assert.equal(deriveActiveEngMode({ showBoard: true, showScenario: true }), 'scenario', 'scenario beats board');
-    assert.equal(deriveActiveEngMode({ showBoard: true, showPlanning: true, showStats: true, showScenario: true }), 'scenario', 'scenario beats everything');
+    assert.equal(deriveActiveEngMode({ showBoard: true, showPlanning: true, showStats: true }), 'statistics', 'statistics beats everything');
 });
 
 test('applyEngMode("board") sets exactly one mode boolean true', async () => {
@@ -106,13 +98,12 @@ test('applyEngMode("board") sets exactly one mode boolean true', async () => {
     assert.deepEqual(setterCalls, {
         showPlanning: [false],
         showStats: [false],
-        showScenario: [false],
         showBoard: [true],
     });
 });
 
 test('applyEngMode clears showBoard when another mode is chosen', async () => {
-    for (const mode of ['catch-up', 'planning', 'statistics', 'scenario']) {
+    for (const mode of ['catch-up', 'planning', 'statistics']) {
         const { applyEngMode, setterCalls } = await renderEngModeState({ showBoard: true });
         applyEngMode(mode);
         assert.deepEqual(setterCalls.showBoard, [false], `${mode} must clear showBoard`);
@@ -142,7 +133,7 @@ test('EngModeControl offers Board third, between Planning and Statistics, never 
     const markup = renderControl();
     assert.deepEqual(
         Array.from(markup.matchAll(/>([^<>]+)<\/button>/g), ([, label]) => label),
-        ['Catch Up', 'Planning', 'Board', 'Statistics', 'Scenario']
+        ['Catch Up', 'Planning', 'Board', 'Statistics']
     );
     assert.match(markup, /aria-checked="true"[^>]*>Board</, 'Board renders as the checked radio for activeMode="board"');
 

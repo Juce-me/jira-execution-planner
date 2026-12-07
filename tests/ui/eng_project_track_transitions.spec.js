@@ -448,7 +448,7 @@ test('menu options are clickable above sibling cards', async ({ page }) => {
     await expect(trackTrigger(page, 'COMMIT-1')).toHaveText('🤷');
 });
 
-test('Statistics, Scenario, and Settings-open ENG surfaces never call Project Track APIs and render no interactive trigger', async ({ page }) => {
+test('Statistics and Settings-open ENG surfaces never call Project Track APIs and render no interactive trigger', async ({ page }) => {
     await setPrefs(page, catchUpPrefs());
     const { calls } = await installEngProjectTrackFixture(page);
     await page.goto(appBaseUrl);
@@ -457,9 +457,6 @@ test('Statistics, Scenario, and Settings-open ENG surfaces never call Project Tr
 
     const modeControl = page.locator('.view-selector .eng-mode-control');
     await modeControl.getByRole('radio', { name: 'Statistics' }).click();
-    await expect(page.locator('[data-project-track-transition-trigger]')).toHaveCount(0);
-
-    await modeControl.getByRole('radio', { name: 'Scenario' }).click();
     await expect(page.locator('[data-project-track-transition-trigger]')).toHaveCount(0);
 
     await modeControl.getByRole('radio', { name: 'Catch Up' }).click();

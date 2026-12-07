@@ -38,7 +38,7 @@ test('Planning-only reconnect retains its backup while baseline recovery is held
         activeGroupId: 'g', selectedSprint: '17', availableSprints: [{ id: '17' }], visibleControlGroups: [{ id: 'g' }],
         groupsLoading: false, sprintsLoading: false, pendingRecoveryRef, pendingShellRef: { current: null },
         runScenario: async () => { throw new Error('Scenario must not run'); }, releaseOwnership: status => h.released.push(status),
-        scenarioScopeKey: '', scenarioStartedRef: { current: false }, setNotice() {}, setStatus() {}, showScenario: false, stagedRevision: 1,
+        scenarioScopeKey: '', scenarioStartedRef: { current: false }, setNotice() {}, setStatus() {}, scenarioSurfaceActive: false, stagedRevision: 1,
     }) });
     try {
         hook.render();
@@ -126,7 +126,7 @@ test('a Scenario owner already restored once is not reapplied while Planning rem
         groupsLoading: false, sprintsLoading: false, pendingRecoveryRef, pendingShellRef: { current: null },
         runScenario: async ({ recovery: current }) => { runs++; module.exports.completeConnectionRecoveryOwner({ pendingRecoveryRef, owner: 'scenario', recovery: current, releaseOwnership() {} }); },
         releaseOwnership() {}, scenarioScopeKey: 'scenario-scope', scenarioStartedRef: { current: false },
-        setNotice: notice => { if (notice.kind === 'failed') failures++; }, setStatus() {}, showScenario: true, stagedRevision: 1 };
+        setNotice: notice => { if (notice.kind === 'failed') failures++; }, setStatus() {}, scenarioSurfaceActive: true, stagedRevision: 1 };
     const render = overrides => { runtime.begin(); module.exports.useConnectionScenarioRecovery({ ...props, ...overrides }); runtime.commit(); };
     try {
         render(); await Promise.resolve();
@@ -136,4 +136,86 @@ test('a Scenario owner already restored once is not reapplied while Planning rem
         assert.equal(runs, 1, 'explicit retry for the remaining owner must not overwrite later Scenario edits');
         assert.equal(h.values.has('jira_dashboard_connection_recovery_v1'), true);
     } finally { runtime.unmount(); h.close(); }
+});
+
+function mountEpmScenarioRecovery({ selectedView, engMode = 'scenario', epmScenarioUnavailable, droppedSettings = false }) {
+    const h = browserStorage(), notices = [];
+    const pendingRecoveryRef = { current: { ...recovery({ planning: false }), droppedSettings,
+        view: { selectedView, activeGroupId: 'g', selectedSprint: '17', engMode, scrollX: 0, scrollY: 0 } } };
+    const hook = mountBundledHook({ entry: path.resolve('frontend/src/scenario/connectionScenarioRecovery.js'), exportName: 'useConnectionScenarioRecovery', makeProps: () => ({
+        activeGroupId: 'g', selectedSprint: '17', availableSprints: [{ id: '17' }], visibleControlGroups: [{ id: 'g' }],
+        groupsLoading: false, sprintsLoading: false, pendingRecoveryRef, pendingShellRef: { current: null },
+        runScenario: async () => { throw new Error('Scenario must not run'); }, releaseOwnership: status => h.released.push(status),
+        scenarioScopeKey: '', scenarioStartedRef: { current: false }, setNotice: notice => notices.push(notice), setStatus() {},
+        scenarioSurfaceActive: false, epmScenarioUnavailable, stagedRevision: 1,
+    }) });
+    return { h, hook, notices, pendingRecoveryRef };
+}
+
+test('a dirty EPM Scenario capsule whose surface cannot open raises the blocked_scope notice instead of waiting silently', () => {
+    const { h, hook, notices, pendingRecoveryRef } = mountEpmScenarioRecovery({ selectedView: 'epm', epmScenarioUnavailable: true, droppedSettings: true });
+    try {
+        hook.render();
+        assert.deepEqual(h.released, ['blocked_scope']);
+        assert.equal(notices.length, 1);
+        assert.equal(notices[0].kind, 'blocked_scope');
+        assert.match(notices[0].message, /^Unsaved configuration changes were discarded\. /);
+        assert.ok(pendingRecoveryRef.current, 'the recovery copy is kept for Recover or Discard');
+        assert.equal(h.values.has('jira_dashboard_connection_recovery_v1'), true);
+    } finally { hook.unmount(); h.close(); }
+});
+
+test('an EPM Scenario capsule waits while the surface may still open', () => {
+    const { h, hook, notices } = mountEpmScenarioRecovery({ selectedView: 'epm', epmScenarioUnavailable: false });
+    try {
+        hook.render();
+        assert.deepEqual(h.released, []);
+        assert.deepEqual(notices, []);
+    } finally { hook.unmount(); h.close(); }
+});
+
+// Old-bundle capsule: written by a bundle that still had the ENG Scenario mode (`selectedView: 'eng', engMode: 'scenario'`).
+test('old-bundle ENG Scenario capsule: EPM access null waits, resolved unavailable or failed raises blocked_scope', () => {
+    const waiting = mountEpmScenarioRecovery({ selectedView: 'eng', epmScenarioUnavailable: false });
+    try {
+        waiting.hook.render();
+        assert.deepEqual(waiting.h.released, [], 'a null EPM access has not resolved, so nothing is mapped yet');
+        assert.deepEqual(waiting.notices, []);
+        assert.ok(waiting.pendingRecoveryRef.current);
+    } finally { waiting.hook.unmount(); waiting.h.close(); }
+    const blocked = mountEpmScenarioRecovery({ selectedView: 'eng', epmScenarioUnavailable: true });
+    try {
+        blocked.hook.render();
+        assert.deepEqual(blocked.h.released, ['blocked_scope']);
+        assert.equal(blocked.notices.length, 1);
+        assert.equal(blocked.notices[0].kind, 'blocked_scope');
+        assert.ok(blocked.pendingRecoveryRef.current, 'the recovery copy is kept for Recover or Discard');
+    } finally { blocked.hook.unmount(); blocked.h.close(); }
+});
+
+test('old-bundle ENG Scenario capsule: resolved available maps to the EPM Scenario surface and restores the draft there', async () => {
+    const h = browserStorage(), pendingRecoveryRef = { current: { ...recovery({ planning: false }),
+        view: { selectedView: 'eng', activeGroupId: 'g', selectedSprint: '17', engMode: 'scenario', scrollX: 0, scrollY: 0 } } };
+    const runs = [];
+    const hook = mountBundledHook({ entry: path.resolve('frontend/src/scenario/connectionScenarioRecovery.js'), exportName: 'useConnectionScenarioRecovery', makeProps: () => ({
+        activeGroupId: 'g', selectedSprint: '17', availableSprints: [{ id: '17' }], visibleControlGroups: [{ id: 'g' }],
+        groupsLoading: false, sprintsLoading: false, pendingRecoveryRef, pendingShellRef: { current: null },
+        runScenario: async ({ recovery: current }) => { runs.push(current); }, releaseOwnership() {},
+        scenarioScopeKey: 'scenario-scope', scenarioStartedRef: { current: false }, setNotice() {}, setStatus() {},
+        scenarioSurfaceActive: true, epmScenarioUnavailable: false, stagedRevision: 1,
+    }) });
+    try {
+        hook.render(); await Promise.resolve();
+        assert.equal(runs.length, 1, 'once the restore opens the EPM Scenario surface the draft recovery runs there');
+    } finally { hook.unmount(); h.close(); }
+});
+
+test('the dashboard restore effect maps an old-bundle ENG Scenario capsule by the resolved EPM access', () => {
+    const source = require('node:fs').readFileSync(path.resolve('frontend/src/dashboard.jsx'), 'utf8');
+    assert.match(source, /const legacyEngScenario = resume\.selectedView === 'eng' && resume\.engMode === 'scenario';/);
+    assert.match(source, /const nextView = \(resume\.selectedView === 'epm' \|\| \(legacyEngScenario && !isCompletedSprintSelected\)\) && showEpmNavigation \? 'epm' : 'eng';/);
+    assert.match(source, /\(resume\.engMode === 'scenario' && nextView !== 'epm'\)/);
+    // A null access waits: the same effect returns before mapping until EPM access has resolved.
+    assert.match(source, /if \(!sharedConfigReady \|\| !epmHomeReadReady\) return;\n\n\s+\/\/ An old-bundle capsule/);
+    assert.doesNotMatch(source, /setShowScenario/);
 });

@@ -19,12 +19,12 @@
   },
   "dashboard": {
     "path": "frontend/src/dashboard.jsx",
-    "lineCeiling": 7509,
+    "lineCeiling": 7587,
     "hookCeilings": {
-      "useState": 122,
-      "useEffect": 74,
-      "useRef": 86,
-      "useMemo": 72,
+      "useState": 116,
+      "useEffect": 76,
+      "useRef": 87,
+      "useMemo": 71,
       "useCallback": 25,
       "useReducer": 0,
       "useLayoutEffect": 0
@@ -1406,6 +1406,7 @@
             "jiraUrl",
             "loadArchivedEpmProjectRollup",
             "openEpmSettingsTab",
+            "scenarioSlot",
             "searchQuery",
             "selectedEpmProject",
             "selectedEpmProjectUpdateLine",
@@ -1431,6 +1432,7 @@
             "jiraUrl",
             "loadArchivedEpmProjectRollup",
             "openEpmSettingsTab",
+            "scenarioSlot",
             "searchQuery",
             "selectedEpmProject",
             "selectedEpmProjectUpdateLine",
@@ -1440,13 +1442,13 @@
             "visibleEpmRollupBoards"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 23,
+          "expandedInputCount": 24,
           "returnCount": 0,
-          "propCount": 23,
+          "propCount": 24,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 23,
+          "expandedInputCeiling": 24,
           "returnCeiling": 0,
-          "propCeiling": 23,
+          "propCeiling": 24,
           "unresolved": [],
           "inventory": {
             "memberNames": [
@@ -1466,6 +1468,7 @@
               "jiraUrl",
               "loadArchivedEpmProjectRollup",
               "openEpmSettingsTab",
+              "scenarioSlot",
               "searchQuery",
               "selectedEpmProject",
               "selectedEpmProjectUpdateLine",
@@ -1480,7 +1483,7 @@
             {
               "path": "frontend/src/dashboard.jsx",
               "symbol": "EpmView",
-              "line": 7055,
+              "line": 7035,
               "phase": "render"
             }
           ],
@@ -1488,6 +1491,87 @@
           "getters": []
         }
       ]
+    },
+    {
+      "id": "epm.EpmSurfaceControl",
+      "path": "frontend/src/epm/EpmSurfaceControl.jsx",
+      "features": [
+        "settings"
+      ],
+      "exports": [
+        "EpmSurfaceControl"
+      ],
+      "lineCeiling": 30,
+      "interfaces": [
+        {
+          "exportName": "EpmSurfaceControl",
+          "inputNames": [],
+          "returnNames": [],
+          "propNames": [
+            "activeSurface",
+            "onChange",
+            "scenarioAvailability"
+          ],
+          "expandedInputNames": [
+            "activeSurface",
+            "onChange",
+            "scenarioAvailability",
+            "scenarioAvailability.disabled",
+            "scenarioAvailability.reason"
+          ],
+          "outerParameterCount": 1,
+          "expandedInputCount": 5,
+          "returnCount": 0,
+          "propCount": 3,
+          "outerParameterCeiling": 1,
+          "expandedInputCeiling": 5,
+          "returnCeiling": 0,
+          "propCeiling": 3,
+          "unresolved": [],
+          "inventory": {
+            "memberNames": [
+              "disabled",
+              "reason"
+            ],
+            "rationale": "scenarioAvailability is the plain {disabled, reason} result of getScenarioSurfaceAvailability (a boolean and a string); no callable or nested members. Reviewed 2026-12-04 for the Scenario-in-EPM switch."
+          },
+          "callers": [
+            {
+              "path": "frontend/src/dashboard.jsx",
+              "symbol": "EpmSurfaceControl",
+              "line": 5758,
+              "phase": "render"
+            }
+          ],
+          "remainingAppReaders": [],
+          "getters": []
+        }
+      ]
+    },
+    {
+      "id": "epm.epmAccessEviction",
+      "path": "frontend/src/epm/epmAccessEviction.mjs",
+      "features": [
+        "settings"
+      ],
+      "exports": [
+        "decideEpmAccessEviction"
+      ],
+      "lineCeiling": 10,
+      "interfaces": []
+    },
+    {
+      "id": "epm.epmSurfaceAvailability",
+      "path": "frontend/src/epm/epmSurfaceAvailability.mjs",
+      "features": [
+        "settings"
+      ],
+      "exports": [
+        "getScenarioSurfaceAvailability",
+        "isEpmScenarioUnavailable"
+      ],
+      "lineCeiling": 30,
+      "interfaces": []
     },
     {
       "id": "epm.epmProjectUtils",
@@ -1543,12 +1627,13 @@
       "exports": [
         "useEpmViewData"
       ],
-      "lineCeiling": 570,
+      "lineCeiling": 690,
       "interfaces": [
         {
           "exportName": "useEpmViewData",
           "inputNames": [
             "backendUrl",
+            "enabled",
             "epmConfigLoaded",
             "epmProjectSearch",
             "epmProjectSort",
@@ -1597,6 +1682,7 @@
           "propNames": [],
           "expandedInputNames": [
             "backendUrl",
+            "enabled",
             "epmConfigLoaded",
             "epmProjectSearch",
             "epmProjectSearch.trim",
@@ -1614,23 +1700,26 @@
             "workContext"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 16,
+          "expandedInputCount": 17,
           "returnCount": 28,
           "propCount": 0,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 16,
+          "expandedInputCeiling": 17,
           "returnCeiling": 28,
           "propCeiling": 0,
           "unresolved": [
             "forwarded input backendUrl",
+            "forwarded input enabled",
+            "forwarded input selectedSprint",
             "forwarded input epmProjectSort",
             "forwarded input searchQuery"
           ],
           "inventory": {
-            "sourceDigest": "bde6970c8e6924b05685842bb14ff08eb0cd5a5791485a441821b40764b8888a",
+            "sourceDigest": "6dc041a799ae76d6d88866291893de8b27a38e7d522dc76ec265e733f94f1dcd",
             "reviewed": true,
             "memberNames": [
               "backendUrl",
+              "enabled",
               "epmConfigLoaded",
               "epmProjectSearch",
               "epmProjectSearch.trim",
@@ -1647,13 +1736,13 @@
               "selectedView",
               "workContext"
             ],
-            "rationale": "backendUrl is an endpoint-base string passed to API wrappers; it has no callable or nested dependency members. epmProjectSort/searchQuery, where present, are strings. All statically read member names are inventoried. Reviewed EPM acceptance fix: epmProjectsLoaded is an owner-produced scalar indicating accepted metadata for the current Project-query scope; Controls and EpmView consume it for unavailable-selection guidance, without component-local load history. No new nested protocol or hook inputs. Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext/workScope/work-setup data read by the same consumers."
+            "rationale": "backendUrl is an endpoint-base string passed to API wrappers; it has no callable or nested dependency members. epmProjectSort/searchQuery, where present, are strings. All statically read member names are inventoried. Reviewed EPM acceptance fix: epmProjectsLoaded is an owner-produced scalar indicating accepted metadata for the current Project-query scope; Controls and EpmView consume it for unavailable-selection guidance, without component-local load history. No new nested protocol or hook inputs. Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext/workScope/work-setup data read by the same consumers. Re-reviewed 2026-12-04 for the Scenario-in-EPM pause: added member enabled is a boolean flag that pauses project reads without clearing state; it has no callable or nested members."
           },
           "callers": [
             {
               "path": "frontend/src/dashboard.jsx",
               "symbol": "useEpmViewData",
-              "line": 1875,
+              "line": 2049,
               "phase": "hook execution"
             }
           ],
@@ -2021,13 +2110,14 @@
         "isConnectionRecoveryOwnerComplete",
         "useConnectionScenarioRecovery"
       ],
-      "lineCeiling": 180,
+      "lineCeiling": 200,
       "interfaces": [
         {
           "exportName": "useConnectionScenarioRecovery",
           "inputNames": [
             "activeGroupId",
             "availableSprints",
+            "epmScenarioUnavailable",
             "groupsLoading",
             "pendingRecoveryRef",
             "pendingShellRef",
@@ -2035,10 +2125,10 @@
             "runScenario",
             "scenarioScopeKey",
             "scenarioStartedRef",
+            "scenarioSurfaceActive",
             "selectedSprint",
             "setNotice",
             "setStatus",
-            "showScenario",
             "sprintsLoading",
             "stagedRevision",
             "visibleControlGroups"
@@ -2049,6 +2139,7 @@
             "activeGroupId",
             "availableSprints",
             "availableSprints.some",
+            "epmScenarioUnavailable",
             "groupsLoading",
             "pendingRecoveryRef",
             "pendingRecoveryRef.current",
@@ -2072,6 +2163,7 @@
             "pendingRecoveryRef.current.view.scrollX",
             "pendingRecoveryRef.current.view.scrollY",
             "pendingRecoveryRef.current.view.selectedSprint",
+            "pendingRecoveryRef.current.view.selectedView",
             "pendingShellRef",
             "pendingShellRef.current",
             "releaseOwnership",
@@ -2079,33 +2171,34 @@
             "scenarioScopeKey",
             "scenarioStartedRef",
             "scenarioStartedRef.current",
+            "scenarioSurfaceActive",
             "selectedSprint",
             "setNotice",
             "setStatus",
-            "showScenario",
             "sprintsLoading",
             "stagedRevision",
             "visibleControlGroups",
             "visibleControlGroups.some"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 41,
+          "expandedInputCount": 43,
           "returnCount": 0,
           "propCount": 0,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 41,
+          "expandedInputCeiling": 43,
           "returnCeiling": 0,
           "propCeiling": 0,
           "unresolved": [
             "bag pendingRecoveryRef member alias recovery"
           ],
           "inventory": {
-            "sourceDigest": "728728ac4ccb424bbaf474a7b5bad31d1e64a74a86cedc2819bde4d02e9d9ea7",
+            "sourceDigest": "6466253a8f7121334868766bbf44d345d5b50729171906a9b07880a5a2a00c1d",
             "reviewed": true,
             "memberNames": [
               "activeGroupId",
               "availableSprints",
               "availableSprints.some",
+              "epmScenarioUnavailable",
               "groupsLoading",
               "pendingRecoveryRef",
               "pendingRecoveryRef.current",
@@ -2129,6 +2222,7 @@
               "pendingRecoveryRef.current.view.scrollX",
               "pendingRecoveryRef.current.view.scrollY",
               "pendingRecoveryRef.current.view.selectedSprint",
+              "pendingRecoveryRef.current.view.selectedView",
               "pendingShellRef",
               "pendingShellRef.current",
               "releaseOwnership",
@@ -2136,10 +2230,10 @@
               "scenarioScopeKey",
               "scenarioStartedRef",
               "scenarioStartedRef.current",
+              "scenarioSurfaceActive",
               "selectedSprint",
               "setNotice",
               "setStatus",
-              "showScenario",
               "sprintsLoading",
               "stagedRevision",
               "visibleControlGroups",
@@ -2247,6 +2341,20 @@
         "buildScenarioVisibleLanes"
       ],
       "lineCeiling": 850,
+      "interfaces": []
+    },
+    {
+      "id": "scenario.scenarioTeamScope",
+      "path": "frontend/src/scenario/scenarioTeamScope.mjs",
+      "features": [
+        "scenario"
+      ],
+      "exports": [
+        "SCENARIO_TEAMS_REQUIRED_MESSAGE",
+        "reconcileScenarioTeamSelection",
+        "resolveScenarioTeamIds"
+      ],
+      "lineCeiling": 20,
       "interfaces": []
     },
     {
@@ -2379,10 +2487,12 @@
             "BACKEND_URL",
             "activeGroup",
             "activeGroupId",
+            "activeGroupTeamIds",
             "availableSprints",
             "cleanupSprintFetch",
             "connectionRecoveryScenarioStartedRef",
             "connectionRecoveryStagedRevision",
+            "epmScenarioUnavailable",
             "excludedEpicSet",
             "groupsLoading",
             "isAllTeamsSelected",
@@ -2392,17 +2502,18 @@
             "registerSprintFetch",
             "releaseConnectionRecoveryOwnership",
             "scenarioState",
+            "scenarioSurfaceActive",
             "selectedSprint",
             "selectedSprintInfo",
             "selectedSprintState",
             "selectedTeamSet",
             "setConnectionRecoveryNotice",
             "setConnectionRecoveryStatus",
-            "showScenario",
             "sprintsLoading",
-            "teamOptions",
             "trackScenarioAction",
-            "visibleControlGroups"
+            "visibleControlGroups",
+            "workConfigurationId",
+            "workModel"
           ],
           "returnNames": [
             "buildScenarioDraftScope",
@@ -2428,10 +2539,13 @@
             "activeGroup",
             "activeGroup.name",
             "activeGroupId",
+            "activeGroupTeamIds",
+            "activeGroupTeamIds.length",
             "availableSprints",
             "cleanupSprintFetch",
             "connectionRecoveryScenarioStartedRef",
             "connectionRecoveryStagedRevision",
+            "epmScenarioUnavailable",
             "excludedEpicSet",
             "groupsLoading",
             "isAllTeamsSelected",
@@ -2477,6 +2591,7 @@
             "scenarioState.setScenarioLoading",
             "scenarioState.setScenarioOverrides",
             "scenarioState.setScenarioUndoVersion",
+            "scenarioSurfaceActive",
             "selectedSprint",
             "selectedSprintInfo",
             "selectedSprintInfo.name",
@@ -2484,39 +2599,42 @@
             "selectedTeamSet",
             "setConnectionRecoveryNotice",
             "setConnectionRecoveryStatus",
-            "showScenario",
             "sprintsLoading",
-            "teamOptions",
             "teamOptions.filter",
             "trackScenarioAction",
-            "visibleControlGroups"
+            "visibleControlGroups",
+            "workConfigurationId",
+            "workModel"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 66,
+          "expandedInputCount": 70,
           "returnCount": 16,
           "propCount": 0,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 66,
+          "expandedInputCeiling": 70,
           "returnCeiling": 16,
           "propCeiling": 0,
           "unresolved": [
             "forwarded input BACKEND_URL",
             "forwarded input selectedSprint",
-            "forwarded input selectedTeamSet",
-            "forwarded input excludedEpicSet"
+            "forwarded input excludedEpicSet",
+            "forwarded input workModel"
           ],
           "inventory": {
-            "sourceDigest": "6778731d3fb23b575a5ac34777848ec62461deca37d1e75aa495ad3dcd6fa9de",
+            "sourceDigest": "cf3e9dc1e72ca464cef4737d5b0ea9e3f74f906fc64d9e5c140f9d36cca012fa",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
               "activeGroup",
               "activeGroup.name",
               "activeGroupId",
+              "activeGroupTeamIds",
+              "activeGroupTeamIds.length",
               "availableSprints",
               "cleanupSprintFetch",
               "connectionRecoveryScenarioStartedRef",
               "connectionRecoveryStagedRevision",
+              "epmScenarioUnavailable",
               "excludedEpicSet",
               "groupsLoading",
               "isAllTeamsSelected",
@@ -2562,6 +2680,7 @@
               "scenarioState.setScenarioLoading",
               "scenarioState.setScenarioOverrides",
               "scenarioState.setScenarioUndoVersion",
+              "scenarioSurfaceActive",
               "selectedSprint",
               "selectedSprintInfo",
               "selectedSprintInfo.name",
@@ -2569,20 +2688,20 @@
               "selectedTeamSet",
               "setConnectionRecoveryNotice",
               "setConnectionRecoveryStatus",
-              "showScenario",
               "sprintsLoading",
-              "teamOptions",
               "teamOptions.filter",
               "trackScenarioAction",
-              "visibleControlGroups"
+              "visibleControlGroups",
+              "workConfigurationId",
+              "workModel"
             ],
-            "rationale": "Reviewed at SC3 H1 R4 (2026-10-04): BACKEND_URL is the existing URL scalar; selectedSprint is the string/id scalar forwarded to APIs; selectedTeamSet and excludedEpicSet are existing Set collections passed to Array.from in runScenario/buildScenarioPayload. Member paths moved verbatim from useScenarioPlanner H1 statements (150-191, 315-567, 684-689, 697-753 at f2e2b510), including 21 scenarioState bindings and their nested record/ref paths."
+            "rationale": "Reviewed at SC3 H1 R4 (2026-10-04): BACKEND_URL is the existing URL scalar; selectedSprint is the string/id scalar forwarded to APIs; selectedTeamSet and excludedEpicSet are existing Set collections passed to Array.from in runScenario/buildScenarioPayload. Member paths moved verbatim from useScenarioPlanner H1 statements (150-191, 315-567, 684-689, 697-753 at f2e2b510), including 21 scenarioState bindings and their nested record/ref paths. Re-reviewed 2026-12-04 (Scenario-in-EPM T1c2): activeGroupTeamIds is the Department's configured Team-id string array (read for length and passed to resolveScenarioTeamIds); workModel is the work-model string forwarded to isCombinedWorkModel/buildScenarioDraftScopeKey (already read before this change). No callable or nested member was added."
           },
           "callers": [
             {
               "path": "frontend/src/scenario/useScenarioPlanner.js",
               "symbol": "useScenarioDraft",
-              "line": 61,
+              "line": 66,
               "phase": "hook execution"
             }
           ],
@@ -2802,12 +2921,13 @@
             "scenarioSearchQuery",
             "scenarioState",
             "scenarioSummary",
+            "scenarioSurfaceActive",
             "scenarioTimelineIssueKeys",
             "scenarioTimelineIssues",
             "scenarioTimelineWithSegments",
             "scenarioViewEnd",
             "scenarioViewStart",
-            "showScenario"
+            "workModel"
           ],
           "returnNames": [
             "SCENARIO_LANE_HEIGHT",
@@ -2952,27 +3072,28 @@
             "scenarioState.setScenarioTooltip",
             "scenarioState.setScenarioViewportHeight",
             "scenarioSummary",
+            "scenarioSurfaceActive",
             "scenarioTimelineIssueKeys",
             "scenarioTimelineIssues",
             "scenarioTimelineIssues.filter",
             "scenarioTimelineWithSegments",
             "scenarioViewEnd",
             "scenarioViewStart",
-            "showScenario"
+            "workModel"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 115,
+          "expandedInputCount": 116,
           "returnCount": 31,
           "propCount": 0,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 115,
+          "expandedInputCeiling": 116,
           "returnCeiling": 31,
           "propCeiling": 0,
           "unresolved": [
             "forwarded input scenarioTimelineWithSegments"
           ],
           "inventory": {
-            "sourceDigest": "deccde329713d320a91539800f0b251f74d86cfb76638280b5b94d6088d36de9",
+            "sourceDigest": "392830bcf262808da1c0d14001320b086bf60ccad386833af3ae6fcff0687f56",
             "reviewed": true,
             "memberNames": [
               "excludedEpicSet",
@@ -3082,13 +3203,13 @@
               "scenarioState.setScenarioTooltip",
               "scenarioState.setScenarioViewportHeight",
               "scenarioSummary",
+              "scenarioSurfaceActive",
               "scenarioTimelineIssueKeys",
               "scenarioTimelineIssues",
               "scenarioTimelineIssues.filter",
               "scenarioTimelineWithSegments",
               "scenarioViewEnd",
-              "scenarioViewStart",
-              "showScenario"
+              "scenarioViewStart"
             ],
             "rationale": "SC3 H6 checkpoint (frozen from the current-base scratch dry run before R4; reported to the operator with the R4 commit). scenarioTimelineWithSegments is the existing H3 issue-segment array forwarded to buildLaneIssues (scenarioLaneUtils.js, an independently owned helper). Member paths are the statically read paths of the moved H6 statements in useScenarioLayout.js, including 33 scenarioState bindings with their ref/DOM paths and the tooltip-anchor rect aliases; reads inside the scenarioLayout.js pure cores are passed by name in literal argument objects. The unresolved forwarded input scenarioTimelineWithSegments is passed to buildLaneIssues, whose own reads (.length, .forEach and the element fields status, assignee and start) are callee reads of an existing shared helper and, as for the other Scenario hooks' forwarded inputs, are not counted in this frozen 114-path list."
           },
@@ -3124,11 +3245,13 @@
             "EMPTY_OBJECT",
             "activeGroup",
             "activeGroupId",
+            "activeGroupTeamIds",
             "availableSprints",
             "cleanupSprintFetch",
             "connectionRecoveryScenarioStartedRef",
             "connectionRecoveryStagedRevision",
             "entityNames",
+            "epmScenarioUnavailable",
             "excludedEpicSet",
             "groupsLoading",
             "isAllTeamsSelected",
@@ -3142,6 +3265,7 @@
             "registerSprintFetch",
             "releaseConnectionRecoveryOwnership",
             "scenarioState",
+            "scenarioSurfaceActive",
             "searchQuery",
             "selectedSprint",
             "selectedSprintInfo",
@@ -3149,11 +3273,11 @@
             "selectedTeamSet",
             "setConnectionRecoveryNotice",
             "setConnectionRecoveryStatus",
-            "showScenario",
             "sprintsLoading",
-            "teamOptions",
             "trackScenarioAction",
-            "visibleControlGroups"
+            "visibleControlGroups",
+            "workConfigurationId",
+            "workModel"
           ],
           "returnNames": [
             "SCENARIO_LANE_HEIGHT",
@@ -3231,11 +3355,13 @@
             "EMPTY_OBJECT",
             "activeGroup",
             "activeGroupId",
+            "activeGroupTeamIds",
             "availableSprints",
             "cleanupSprintFetch",
             "connectionRecoveryScenarioStartedRef",
             "connectionRecoveryStagedRevision",
             "entityNames",
+            "epmScenarioUnavailable",
             "excludedEpicSet",
             "groupsLoading",
             "isAllTeamsSelected",
@@ -3249,6 +3375,7 @@
             "registerSprintFetch",
             "releaseConnectionRecoveryOwnership",
             "scenarioState",
+            "scenarioSurfaceActive",
             "searchQuery",
             "selectedSprint",
             "selectedSprintInfo",
@@ -3256,18 +3383,18 @@
             "selectedTeamSet",
             "setConnectionRecoveryNotice",
             "setConnectionRecoveryStatus",
-            "showScenario",
             "sprintsLoading",
-            "teamOptions",
             "trackScenarioAction",
-            "visibleControlGroups"
+            "visibleControlGroups",
+            "workConfigurationId",
+            "workModel"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 35,
+          "expandedInputCount": 38,
           "returnCount": 67,
           "propCount": 0,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 35,
+          "expandedInputCeiling": 38,
           "returnCeiling": 67,
           "propCeiling": 0,
           "unresolved": [],
@@ -3283,6 +3410,7 @@
               "cleanupSprintFetch",
               "connectionRecoveryScenarioStartedRef",
               "connectionRecoveryStagedRevision",
+              "epmScenarioUnavailable",
               "excludedEpicSet",
               "groupsLoading",
               "isAllTeamsSelected",
@@ -3296,6 +3424,7 @@
               "registerSprintFetch",
               "releaseConnectionRecoveryOwnership",
               "scenarioState",
+              "scenarioSurfaceActive",
               "searchQuery",
               "selectedSprint",
               "selectedSprintInfo",
@@ -3303,11 +3432,11 @@
               "selectedTeamSet",
               "setConnectionRecoveryNotice",
               "setConnectionRecoveryStatus",
-              "showScenario",
               "sprintsLoading",
-              "teamOptions",
               "trackScenarioAction",
-              "visibleControlGroups"
+              "visibleControlGroups",
+              "workConfigurationId",
+              "workModel"
             ],
             "rationale": "SC3 R5: after H1-H6 the planner is a composition that only forwards its parameters by name to six sub-hooks and returns their results; it reads no scenarioState member and no input member path itself, so its honest expanded count is its 34 input names (the earlier reviewed 235-path list described reads that now live in the sub-hooks' own inventories). The ceiling is ratcheted to the measured value; no unresolved input remains."
           },
@@ -3315,7 +3444,7 @@
             {
               "path": "frontend/src/dashboard.jsx",
               "symbol": "useScenarioPlanner",
-              "line": 4313,
+              "line": 4344,
               "phase": "hook execution"
             }
           ],
@@ -3323,9 +3452,12 @@
             {
               "name": "scenario",
               "lines": [
-                5315,
-                8252,
-                10191
+                4390,
+                5964,
+                6510,
+                6511,
+                6974,
+                7118
               ]
             }
           ],
@@ -13240,7 +13372,7 @@
             "saveSprintFieldConfig",
             "saveStoryPointsFieldConfig",
             "saveTeamFieldConfig",
-            "scenarioPlannerAccess",
+            "scenarioSurfaceActive",
             "seedSharedFieldConfigs",
             "selectedProjectsDraft",
             "selectedSprint",
@@ -13284,7 +13416,6 @@
             "setWorkspaceConfigConflict",
             "sharedConfigReady",
             "sharedConfigRevisionRef",
-            "showScenario",
             "sprintCatalogControllerRef",
             "sprintFieldIdDraft",
             "storyPointsFieldIdDraft",
@@ -13410,10 +13541,7 @@
             "saveSprintFieldConfig",
             "saveStoryPointsFieldConfig",
             "saveTeamFieldConfig",
-            "scenarioPlannerAccess",
-            "scenarioPlannerAccess.isDirty",
-            "scenarioPlannerAccess.save",
-            "scenarioPlannerAccess.setEnabled",
+            "scenarioSurfaceActive",
             "seedSharedFieldConfigs",
             "selectedProjectsDraft",
             "selectedProjectsDraft.length",
@@ -13459,7 +13587,6 @@
             "sharedConfigReady",
             "sharedConfigRevisionRef",
             "sharedConfigRevisionRef.current",
-            "showScenario",
             "sprintCatalogControllerRef",
             "sprintCatalogControllerRef.current",
             "sprintCatalogControllerRef.current.acceptSource",
@@ -13484,11 +13611,11 @@
             "workspaceConfigConflict.workConfigurations"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 174,
+          "expandedInputCount": 170,
           "returnCount": 11,
           "propCount": 0,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 174,
+          "expandedInputCeiling": 170,
           "returnCeiling": 11,
           "propCeiling": 0,
           "unresolved": [
@@ -13513,7 +13640,7 @@
             "forwarded input workspaceConfigConflict"
           ],
           "inventory": {
-            "sourceDigest": "1e88721e6382b1d19fb5e0f53c59be14a5ad6257e37452722d69d8cd4bfdae53",
+            "sourceDigest": "06422181856fec5832792b17b0ac2dd32faae959270f197f07e0583845a2153b",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
@@ -13618,10 +13745,7 @@
               "saveSprintFieldConfig",
               "saveStoryPointsFieldConfig",
               "saveTeamFieldConfig",
-              "scenarioPlannerAccess",
-              "scenarioPlannerAccess.isDirty",
-              "scenarioPlannerAccess.save",
-              "scenarioPlannerAccess.setEnabled",
+              "scenarioSurfaceActive",
               "seedSharedFieldConfigs",
               "selectedProjectsDraft",
               "selectedProjectsDraft.length",
@@ -13667,7 +13791,6 @@
               "sharedConfigReady",
               "sharedConfigRevisionRef",
               "sharedConfigRevisionRef.current",
-              "showScenario",
               "sprintCatalogControllerRef",
               "sprintCatalogControllerRef.current",
               "sprintCatalogControllerRef.current.acceptSource",
@@ -13691,7 +13814,7 @@
               "workspaceConfigConflict.currentRevision",
               "workspaceConfigConflict.workConfigurations"
             ],
-            "rationale": "BACKEND_URL is the module-constant API base string forwarded to fetchAppConfig and the groups request wrapper; activeGroupId, groupDraft, groupsConfig, groupsConfigConflict, groupManageTab, favoriteGroupValidationError and priorityWeightsValidationError are values read by find, buildSharedGroupsPayload or errors.push and never spread; the ten set*FieldIdDraft/NameDraft inputs are state setters handed to the local restoreField(key, setId, setName) callback; isAdminAccessDirty is a boolean alias of adminAccess.isDirty. None is a dependency bag; the 123 inputs are the section hooks' drafts, dirty flags, setters and savers, the permission outputs, App cells and the later-declared bindings supplied through three getters. Added by the quarterly Project config change: workConfig/workConfigMode/workCatalogScope/catalogScope style inputs are closed read/forward values owned by the new editor hooks; no persistence or API call happens in this module. Re-reviewed 2026-10-31: restoreDraft is now a stable useCallback and the restore callback depends on it; no new members. Re-reviewed 2026-11-03: workConfig.namesOnly keeps a names-only bundle Save out of Board invalidation and admin analytics; the scenarioPlannerAccess members were already read here and are now registered. Re-reviewed 2026-11-10: Shared Department validation and snapshot invalidation include allocationTypes via pure group helpers. CAS errors preserve the draft; no administrator or private payload receives this mapping. Re-reviewed 2026-12-03 for the Department editor regroup: copy-only edit of the Department wording; every member is unchanged."
+            "rationale": "BACKEND_URL is the module-constant API base string forwarded to fetchAppConfig and the groups request wrapper; activeGroupId, groupDraft, groupsConfig, groupsConfigConflict, groupManageTab, favoriteGroupValidationError and priorityWeightsValidationError are values read by find, buildSharedGroupsPayload or errors.push and never spread; the ten set*FieldIdDraft/NameDraft inputs are state setters handed to the local restoreField(key, setId, setName) callback; isAdminAccessDirty is a boolean alias of adminAccess.isDirty. None is a dependency bag; the 122 inputs are the section hooks' drafts, dirty flags, setters and savers, the permission outputs, App cells and the later-declared bindings supplied through three getters. Added by the quarterly Project config change: workConfig/workConfigMode/workCatalogScope/catalogScope style inputs are closed read/forward values owned by the new editor hooks; no persistence or API call happens in this module. Re-reviewed 2026-10-31: restoreDraft is now a stable useCallback and the restore callback depends on it; no new members. Re-reviewed 2026-11-03: workConfig.namesOnly keeps a names-only bundle Save out of Board invalidation and admin analytics. Re-reviewed 2026-11-10: Shared Department validation and snapshot invalidation include allocationTypes via pure group helpers. CAS errors preserve the draft; no administrator or private payload receives this mapping. Re-reviewed 2026-12-03 for the Department editor regroup: copy-only edit of the Department wording; every member is unchanged. Re-reviewed 2026-12-04 for removing the Scenario access switch: the scenarioPlannerAccess input and its isDirty, save and setEnabled members are gone; no new member."
           },
           "callers": [
             {
@@ -18512,25 +18635,25 @@
             {
               "path": "frontend/src/dashboard.jsx",
               "symbol": "LazyViewBoundary",
-              "line": 6869,
+              "line": 6935,
               "phase": "render"
             },
             {
               "path": "frontend/src/dashboard.jsx",
               "symbol": "LazyViewBoundary",
-              "line": 7008,
+              "line": 7084,
               "phase": "render"
             },
             {
               "path": "frontend/src/dashboard.jsx",
               "symbol": "LazyViewBoundary",
-              "line": 7203,
+              "line": 7101,
               "phase": "render"
             },
             {
               "path": "frontend/src/dashboard.jsx",
               "symbol": "LazyViewBoundary",
-              "line": 7247,
+              "line": 7157,
               "phase": "render"
             }
           ],

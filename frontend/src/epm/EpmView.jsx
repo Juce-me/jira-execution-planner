@@ -27,8 +27,10 @@ export function EpmView({
     openEpmSettingsTab,
     jiraUrl,
     InitiativeIcon,
+    scenarioSlot = null,
 }) {
     if (selectedView !== 'epm') return null;
+    if (scenarioSlot) return scenarioSlot;
 
     return (
         <>

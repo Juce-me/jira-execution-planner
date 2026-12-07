@@ -32,7 +32,8 @@ const CEILINGS = {
     groupSwitchBtoA: { renders: 10, snapshotRuns: 4, storageWrites: 16, storageKeys: KEYS },
     statsViewSwitch: { renders: 4, snapshotRuns: 2, storageWrites: 5, storageKeys: KEYS },
     dependencyHover: { renders: 6, snapshotRuns: 0, storageWrites: 6, storageKeys: NO_PREFS },
-    scenarioHover: { renders: 6, snapshotRuns: 3, storageWrites: 6, storageKeys: NO_PREFS },
+    // Measured on the EPM Scenario surface (Scenario is no longer an ENG mode): 4 renders, 2 snapshot runs, no storage write.
+    scenarioHover: { renders: 6, snapshotRuns: 3, storageWrites: 6, storageKeys: [] },
 };
 
 test.skip(!PROBE, 'opt-in runtime probe (JEP_RUNTIME_PROBE=1)');
@@ -52,7 +53,7 @@ test.beforeAll(() => {
 const json = (route, body) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 
 async function openProbe(page, { prefs = {}, scenario = false } = {}) {
-    await installPinFixture(page, { prefs });
+    await installPinFixture(page, { prefs: scenario ? { selectedView: 'epm', ...prefs } : prefs, epmAvailable: scenario });
     await page.route('**/frontend/dist/dashboard.js', route => route.fulfill({
         status: 200, contentType: 'application/javascript', body: probeBundle,
     }));

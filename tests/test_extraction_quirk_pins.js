@@ -79,7 +79,7 @@ test('Stats analytics call expressions retain the frozen baseline across the pla
 
 test('analytics call counts do not change when code moves between owner files', () => {
     const source = readOwnerSource(OWNERS, { anchor: 'trackScenarioAction(' });
-    assert.equal(count(source, 'trackScenarioAction('), 17);
+    assert.equal(count(source, 'trackScenarioAction('), 18);
     assert.equal(count(source, 'trackSettingsAction('), 33);
 });
 

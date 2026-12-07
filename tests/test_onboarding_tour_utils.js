@@ -113,7 +113,7 @@ test('catch-up catalog ends with the approved top-control sequence', async () =>
         assert.equal(Object.hasOwn(step, 'moduleId'), false, step.id);
     });
     assert.match(topControls[0].title, /tools/i);
-    assert.match(topControls[0].body, /switch between Catch Up, Planning, Board, Statistics, and Scenario/i);
+    assert.match(topControls[0].body, /switch between Catch Up, Planning, Board, and Statistics/i);
     assert.match(topControls[4].body, /add or manage Departments/i);
     assert.doesNotMatch(topControls.map((step) => step.body).join(' '), /\bopen (?:Settings|Planning|Board|Statistics)\b/i);
     assert.equal(ONBOARDING_STEP_CATALOG.some((step) => step.progression === 'module-launch'), false);

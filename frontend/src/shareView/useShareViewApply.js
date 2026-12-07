@@ -37,7 +37,7 @@ export function useShareViewPlanningTableKey() {
 const isShareDisabled = (o, applyTerminal) => !applyTerminal
     || o.selectedSprint === null || o.groupsLoading || o.onboardingRequired || o.adminSettingsGate.status === 'missing'
     || !o.teamSelectionScopeKey || (o.engLoadsTasks && o.teamSelectionHydratedScopeRef.current !== o.teamSelectionScopeKey)
-    || o.sprintCatalogState.authority !== 'validated' || o.selectedView !== 'eng' || o.activeEngMode === 'scenario'
+    || o.sprintCatalogState.authority !== 'validated' || o.selectedView !== 'eng'
     || Boolean(readPendingAuthenticationRequired());
 
 // One transient copy owner per mounted dashboard, shared by every header/Epic control.

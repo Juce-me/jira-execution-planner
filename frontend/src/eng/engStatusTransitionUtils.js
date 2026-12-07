@@ -54,9 +54,9 @@ function issueStatusName(statusValue) {
     return typeof statusValue === 'string' ? statusValue : String(statusValue.name || '');
 }
 
-export function isStatusTransitionSurfaceEnabled({ selectedView, showPlanning, showStats, showScenario } = {}) {
+export function isStatusTransitionSurfaceEnabled({ selectedView, showPlanning, showStats } = {}) {
     if (selectedView !== 'eng') return false;
-    if (showStats || showScenario) return false;
+    if (showStats) return false;
     // Whatever remains is Catch Up, Planning or Board: all three are enabled surfaces.
     // Board is deliberately included — its epic cards carry the same status pills, and a
     // card drag is a trigger for this same transition (plan §6.4).

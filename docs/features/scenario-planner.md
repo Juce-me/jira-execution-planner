@@ -4,9 +4,29 @@ The Scenario Planner builds a quarter timeline from Jira data so users can inspe
 
 Existing actions use the shared [hover vocabulary](../design-system.md): ordinary actions shade within their bounds and gain a ring, selected toggles keep their fill, clickable section headings and inline Exit underline. Lane labels retain their approved blue hover tint and an inset ring so existing green/red status text keeps its meaning and contrast. Resting typography, focus paint, bar/readout behavior, disabled locks and tap actions stay unchanged. This presentation migration adds no planning or Jira publication authority.
 
+## Where It Lives
+
+Scenario is a surface of the EPM view, not an ENG mode. In the EPM header a **Projects | Scenario** switch (`EpmSurfaceControl`, the shared `SegmentedControl` with its `eng-mode-control` class; state `epmSurface`) chooses the surface, and the header keeps the Sprint, Group and Team controls of the other views. The ENG mode control no longer has a Scenario segment, and a share link never opens Scenario (see [Shareable view links](shareable-view-links.md)).
+
+The switch is enabled when the workspace is configured, the Sprint catalog has validated, a non-completed Sprint is selected and the active Department has Team ids; otherwise the Scenario option is disabled and its reason is shown (see Department Teams Requirement). On Scenario the Project picker, sub-goal controls, Sort, state tabs and collapse-all are hidden, and the header does not move when you switch surfaces. While Scenario is shown, EPM data reads (`/api/epm/projects*`) pause; Projects loads them again when you return. Header Refresh on Scenario reruns the Scenario with the same inputs, and a Department save from Settings reruns it once (a dirty draft keeps its overrides and refuses the rerun with the existing message). A saved EPM view that held Scenario reopens on Projects after a normal page load; only sign-in navigation and connection recovery restore Scenario, as below.
+
+Page analytics report `epm/scenario` for the surface and one `select_content` event (`content_type=epm_surface`) per switch change; the Scenario freshness surface id is `epm_scenario` and it has no source checks, so no freshness readout shows there ([analytics taxonomy](../README_ANALYTICS.md)).
+
+## When EPM Access Is Lost
+
+Opening Scenario needs the EPM view to be visible to the user; this is a UI gate only. If Home access is lost while Scenario is open and the draft is clean, the app returns to ENG. If the draft is dirty it is held: Scenario stays mounted, a notice (kind `epm_access_hold`) says "EPM access was lost. Your unsaved Scenario changes are still here. Save or discard them to continue." with **Save** (offered only when the draft can be saved) and **Discard**, and the Projects segment is disabled meanwhile. The hold clears by itself when access returns, or after Save or Discard when the app leaves EPM. Nothing is dropped silently.
+
+## Sign-in And Recovery
+
+After a 401 and sign-in the auth-resume capsule restores the view only: EPM Scenario reopens, but the draft is not carried (the capsule has no Scenario draft field; this was already true for the former ENG Scenario, decision D8 of [the Scenario-in-EPM plan](../plans/DONE-scenario-planner-in-epm-view.md); extending it is in `docs/TODO.md`). The separate connection-recovery capsule (backend outage, expired perimeter session) still preserves dirty overrides and recomputes after exact Sprint and Group restoration. A capsule written by an older bundle with ENG mode `scenario` is mapped on restore: EPM access available opens EPM Scenario, unavailable opens ENG Catch Up with the blocked-scope notice, and a completed Sprint opens Catch Up.
+
 ## Who Can Use It
 
-Scenario Planner is for administrators (the shared settings-edit grant, `userCanEditSettings`). One workspace switch, Settings -> Admin -> Access -> **Scenario planner for everyone**, unlocks it for every user of the environment. It is stored in the workspace administrator configuration (`scenarioPlanner.enabledForEveryone`, default off), written only by `POST /api/scenario-access/config` (`shared_admin_write`, its own footer-Save section) and exposed as `scenarioPlannerForEveryone` in `/api/config`. While it is off, a non-admin sees no Scenario mode entry (no disabled button and no notice), a saved or shared Scenario view falls back to the default mode, and every Scenario route (`/api/scenario*`, including drafts and overrides) answers `403 scenario_locked` before any Jira work. Admins are never locked.
+Every signed-in workspace user can use Scenario Planner; there is no access switch. The Scenario routes (`/api/scenario*`, including drafts and overrides) require the signed-in user's OAuth session and the existing CSRF headers (`POST /api/scenario` needs `X-Requested-With`; draft writes also need the single-use token). Reaching Scenario in the UI needs the EPM view, which is a UI gate only: the server does not check EPM access. Jira write-back stays blocked (`403 jira_writeback_gate_blocked`). The former workspace switch (`scenarioPlanner.enabledForEveryone`, `/api/scenario-access/config`, `scenarioPlannerForEveryone` in `/api/config`) is removed; a stale browser bundle that still posts the old path gets `501 route_not_oauth_ready`, and a legacy `scenarioPlanner` key left in a stored workspace configuration is never read or validated and disappears with the next administrator section save.
+
+## Department Teams Requirement
+
+Scenario runs on the Department's configured Team ids and never sends an empty Team list: with "All teams" it posts exactly the active Department's Team ids, and it never falls back to Teams derived from loaded tasks for a Department that has configured Teams. A Department with no configured Teams (a Component-only or Allocation-only Department, which still exists elsewhere in the app) cannot run Scenario in the EPM view: the Projects | Scenario control's Scenario option is disabled with the reason and the action "Add Teams to this Department in Settings", and no request is sent. Global enforcement of "a Department has at least one Team" is a separate, open operator decision (D7 of [the Scenario-in-EPM plan](../plans/DONE-scenario-planner-in-epm-view.md)).
 
 ## What It Uses
 
@@ -234,10 +254,15 @@ Key regression coverage lives in:
 - `tests/test_scenario_drafts_db.py`
 - `tests/test_scenario_draft_routes.py`
 - `tests/test_scenario_draft_security_source_guards.py`
-- `tests/test_scheduler_product_33712_active_sprint.py`
+- `tests/test_scheduler_active_sprint_anchor.py`
 - `tests/test_date_parsing.py`
+- `tests/test_scenario_access_removal.py`
+- `tests/test_epm_surface_availability.js`
+- `tests/test_dashboard_epm_surface_flags.js`
+- `tests/ui/epm_scenario_surface.spec.js` (surface, header geometry, hold, capsules, paused EPM reads)
+- `tests/ui/scenario_initiative_lane.spec.js`
 
-These tests cover DB draft migrations and persistence, draft route auth and legacy alias behavior, source guards against Jira/Home write paths, active-sprint anchoring, dependency ordering, valid scheduled dates, and timezone-safe parsing.
+These tests cover DB draft migrations and persistence, draft route auth, removal of the access switch and legacy alias behavior, the EPM surface control and its availability reasons, source guards against Jira/Home write paths, active-sprint anchoring, dependency ordering, valid scheduled dates, and timezone-safe parsing.
 
 ### Common Pitfalls
 

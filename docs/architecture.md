@@ -115,7 +115,8 @@ state scoped to the selected sprint, team group, view, and EPM project scope.
 ## Critical Systems
 
 - Scenario planner
-  - Backend anchor: `planning/scheduler.py`.
+  - Backend anchor: `planning/scheduler.py`. Routes need only an authenticated
+    workspace user (no access switch); reached from the EPM view.
   - Frontend anchors: `frontend/src/scenario/*` plus scenario state/rendering in
     `frontend/src/dashboard.jsx`.
   - Preserve dependency ordering, active-sprint anchoring, unscheduled issue

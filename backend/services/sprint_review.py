@@ -321,7 +321,8 @@ def apply_layouts(layouts, columns, changes, configuration_id=None):
         # Every column but the pinned Summary can be hidden; Key is pinned first, so it hides but is never part of the order.
         if not set(change['order']) <= allowed or not set(change['hidden']) <= allowed | {'key'}:
             raise ReviewError()
-        if not set(change.get('widths', {})) <= allowed:
+        # Summary is pinned for order and visibility only; its width is the one size a view may widen.
+        if not set(change.get('widths', {})) <= allowed | {'summary'}:
             raise ReviewError()
         result[kind] = {'order': list(change['order']), 'hidden': list(change['hidden'])}
         if change.get('widths'):

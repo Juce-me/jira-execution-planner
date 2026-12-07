@@ -348,7 +348,7 @@ test('Planning requests readiness without starting Catch Up alert sources', asyn
     const epicRow = page.locator('.planning-review-table tbody tr').filter({ has: page.getByRole('link', { name: 'ZERO-EPIC', exact: true }) });
     await expect(epicRow).toHaveCount(1);
     await expect(epicRow.locator('.planning-review-awaiting')).toBeVisible();
-    await expect(epicRow.locator('.planning-review-awaiting')).toContainText('1 Story awaited');
+    await expect(epicRow.locator('.planning-review-awaiting')).toHaveText('⚠️1');
     await page.getByRole('radio', { name: 'Stories', exact: true }).click();
     await expect(page.locator('.planning-review-table tbody tr').filter({ hasText: 'awaiting creation' }).filter({ has: page.locator('a[href$="/browse/ZERO-EPIC"]') })).toHaveCount(1);
     await waitForCall(calls, '/api/eng/story-readiness');

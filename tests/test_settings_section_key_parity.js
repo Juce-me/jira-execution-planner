@@ -12,7 +12,7 @@ const OWNERS = ['frontend/src/dashboard.jsx', 'frontend/src/settings'];
 
 const ADMIN_SECTIONS = [
     'projects', 'priorityWeights', 'board', 'capacity', 'sprintField', 'parentNameField',
-    'storyPointsField', 'teamField', 'deliveryOwnerField', 'issueTypes', 'adminAccess', 'scenarioPlanner', 'workConfigurations',
+    'storyPointsField', 'teamField', 'deliveryOwnerField', 'issueTypes', 'adminAccess', 'workConfigurations',
 ];
 
 // Keys declared directly on the object literal that opens at `source[open]`.
@@ -94,6 +94,6 @@ test('the render-time draft snapshot projects the 10 sections that have a draft,
     const keys = objectKeysAfter(source, 'settingsDraftSnapshotRef.current = {');
     assert.equal(keys.length, 10);
     // workConfigurations keeps its own draft/baseline refs in useWorkConfigurationSettings, outside this projection.
-    assert.deepEqual([...keys].sort(), ADMIN_SECTIONS.filter(key => !['adminAccess', 'scenarioPlanner', 'workConfigurations'].includes(key)).sort());
+    assert.deepEqual([...keys].sort(), ADMIN_SECTIONS.filter(key => !['adminAccess', 'workConfigurations'].includes(key)).sort());
     assert.equal(keys.includes('adminAccess'), false);
 });

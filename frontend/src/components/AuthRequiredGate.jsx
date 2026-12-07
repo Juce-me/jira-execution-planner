@@ -167,7 +167,7 @@ export default function AuthRequiredGate({ children }) {
                                 ? 'Sign-in is continuing in another tab. This tab will resume automatically.'
                                 : 'Your session can no longer access this application. Sign in again to continue.'}
                         </p>
-                        {preservationFailed && <p role="alert">Your unsaved Planning changes could not be preserved in this tab. Stay here to retain them, or continue without preserving changes.</p>}
+                        {preservationFailed && <p role="alert">Your unsaved Planning or Scenario changes could not be preserved in this tab. Stay here to retain them, or continue without preserving changes.</p>}
                         <a
                             className="auth-required-action"
                             href={loginUrl}

@@ -37,7 +37,7 @@ import ConnectionRecoveryNotice, { EPM_ACCESS_HOLD_KIND, EPM_ACCESS_HOLD_MESSAGE
 import { AUTH_REQUIRED_EVENT, AUTHENTICATION_REQUIRED_CODE, isAuthenticationRequiredError, readPendingAuthenticationRequired } from './api/authRequired.js';
 import { completeAuthRecovery, getAuthRecoveryStores, registerAuthResumeCapture } from './api/authRecoveryCoordinator.js';
 import { getAuthResumeStorage, readAuthResumeState, writeAuthResumeState } from './api/authResumeState.js';
-import { connectionRecoveryPrincipalFromConfig } from './api/connectionRecoveryState.js';
+import { connectionRecoveryPrincipalFromConfig, getConnectionRecoveryStorage, writeConnectionRecoveryState } from './api/connectionRecoveryState.js';
 import { buildConnectionRecoverySnapshot, useConnectionRecovery } from './api/useConnectionRecovery.js';
 import { IssueCardContext } from './issues/IssueCard.jsx';
 import { buildDependencyFocusPayload, buildDependencyFocusWithScreenState, buildDependencyKeySignature, buildIssueByKey } from './issues/dependencyFocusUtils.js';
@@ -1874,6 +1874,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
 
             useTeamGroupSelectionEffect({
                 activeGroupDraftId,
+                activeGroupId,
                 firstRunConfigurationActive,
                 firstRunConfigurationTargetGroupId,
                 groupDraft,
@@ -2668,6 +2669,11 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             useEffect(() => {
                 const captureAuthResume = () => {
                     if (authResumeCapturedRef.current) return true;
+                    // A dirty Scenario draft rides the connection-recovery capsule, which bootstrap already consumes.
+                    let scenarioSnapshot = null;
+                    try { const snapshot = connectionRecoverySnapshotRef.current?.(); scenarioSnapshot = snapshot?.scenario ? snapshot : null; } catch (error) { scenarioSnapshot = null; }
+                    const scenarioPreserved = !scenarioSnapshot || writeConnectionRecoveryState(getConnectionRecoveryStorage(window), { ...scenarioSnapshot, outage: { id: `auth-${Date.now().toString(36)}` } });
+                    if (!scenarioPreserved) return false;
                     const current = planningReviewController.getState();
                     const pendingRecovery = pendingPlanningAuthResumeRef.current;
                     const required = Boolean(pendingRecovery || current.dirty || current.saving || current.unconfirmed || current.pendingOperation);

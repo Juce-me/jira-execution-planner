@@ -1,8 +1,8 @@
 # My Team workspace design (#311)
 
-> **Status:** Draft design, rev 3 (2026-12-07), simplified to a first iteration after an operator interview and a block-layout mock review (section 18). Not an implementation plan: no `EXEC-*` plan exists until the open rules in section 13 are decided, the probes in section 15 slice 0 pass and the mock-first gate in section 17 passes. Branch: `feature/311-my-team-workspace-design`, cut from `origin/main` at `bd98628b`.
+> **Status:** Draft design, rev 4 (2026-12-07), simplified to a first iteration after an operator interview and a block-layout mock review (section 18). Not an implementation plan: no `EXEC-*` plan exists until the open rules in section 13 are decided, the probes in section 15 slice 0 pass and the mock-first gate in section 17 passes. Branch: `feature/311-my-team-workspace-design`, cut from `origin/main` at `bd98628b`.
 
-**Scope of this document.** The written design: structure, rules, data needs and open decisions, plus one wireframe. Rev 3 narrows v1 to three blocks (team strip, "Needs your attention", capacity and People); the update wall and time logging stay in the document as later slices (sections 9, 15). The visual direction was reviewed in a standalone HTML mock built from the repository's built CSS (synthetic data, not committed: it lives in the gitignored `tmp/`); section 17 lists what that mock still has to settle before code. Colours beyond the existing tokens are deferred.
+**Scope of this document.** The written design: structure, rules, data needs and open decisions, plus one wireframe. Rev 3 and rev 4 narrow v1 to three blocks (team strip, "Needs your attention", capacity and People); the update wall and time logging stay in the document as later slices (sections 9, 15). The visual direction was reviewed in a standalone HTML mock built from the repository's built CSS (synthetic data, not committed: it lives in the gitignored `tmp/`); section 17 lists what that mock still has to settle before code. Colours beyond the existing tokens are deferred.
 
 Verification basis: every "today" statement was read from the repository at that commit (section 2). **(needs data)** marks capabilities the repository does not have. **(proposed)** marks a choice made by this design that is not a repository fact or an operator decision. **(convention)** marks an organizational convention taken from the brief that no code confirms. **(decided)** marks an operator decision of 2026-12-07.
 
@@ -10,9 +10,10 @@ Verification basis: every "today" statement was read from the repository at that
 
 - **Who sees what.** The My Team entry is visible to every signed-in user. A reporter of a quarterly capacity ticket (the team lead) sees that team. A watcher sees the team they watch, with the same view as the lead. A user with no role sees "No team matched". An EPM (ticket assignee) department-level view is a later, different UI, not v1.
 - **Team.** One team at a time. A switcher lists the user's reporter and watcher teams alphabetically with role labels. It opens on the last used team (when the user still has a role on it in the selected quarter), else the first led team, else the first watched team, alphabetically.
-- **Scope.** The existing header Sprint selector (a Sprint is the `YYYYQn` quarter) drives the capacity block and the People block; its default is the current quarter. "All work" (no Sprint) is a Board-style option on that same selector, with its own capacity view. No new quarter selector.
+- **Scope.** The existing header Sprint selector (a Sprint is the `YYYYQn` quarter) drives everything on the page: the team strip roster, the attention list, the capacity block and the People block. Its default is the current quarter. "All work" (no Sprint) is a Board-style option on that same selector: it shows the current quarter's members, attention for the current and next quarter, and two side-by-side capacity panels. No new quarter selector.
+- **Members are quarter-specific (decided).** Each quarter has its own capacity ticket and its own watchers. A future quarter may have more, fewer or no members yet; then the strip says "Members not set yet". All work uses the current quarter's ticket members.
 - **Blocks, top to bottom.** (1) Team strip: team switcher, lead and EPM, members. (2) "Needs your attention". (3) Capacity and People for the selected Sprint, or the two capacity panels for All work.
-- **Attention.** Existing alert rules only (Unblock, Finish, Analyze, Start incl. Epic required) plus one new item: set team capacity for a future quarter that has none. Alert rules are extracted into one pure derivation (Option 2, section 7).
+- **Attention.** Existing alert rules only (Unblock, Finish, Analyze, Start incl. Epic required) plus one new item: set team capacity for a future quarter that has none. The list covers the selected Sprint only (current and next under All work). Alert rules are extracted into one pure derivation (Option 2, section 7).
 - **Capacity model.** Capacity exists only at team level. A person's load is the sum of Story Points of the work assigned to them in the selected quarter. No per-person capacity value is read.
 - **Parked for later.** EPM and department view, landing default, Extend / Review carryover / Queue alert categories, the "add members to the capacity ticket watchers" item, per-person effort spreading, update wall, time logging, in-app Epic creation.
 
@@ -29,7 +30,7 @@ Non-goals
 - No automatic Jira writes, reassignment or remediation. The only user-initiated write in v1 is Story Points through the existing inline editor (section 7); it needs a design-system contract entry and a call-site pin before implementation, and writes only its own issue key (section 16).
 - No composite scores, no good/bad judgement colouring, no compliance scores and no story-point-to-time conversion. Per-person numbers may be sorted (operator decision) but each is labelled with what it counts (Done SP, In progress SP, Left SP).
 - No replacement of the capacity-ticket model by reference products' structures.
-- No new page-level quarter/Sprint selector. The attention block has its own focus filter that reuses the existing dropdown classes and changes only that block (section 7).
+- No new quarter/Sprint selector: everything follows the existing header Sprint selector (section 7).
 
 Anti-goals (a failure even if it works)
 - Silently mixing historical work, today's roster and future capacity.
@@ -99,7 +100,7 @@ People model: one person per accountId with `roles`. Browser-facing person id is
 
 Duplicate tickets never resolve as last-wins: both keys are listed and **none is used** for roster or capacity until a lead picks one; the pick is My Team view state (private, not a share key). Missing reporter or assignee shows "Not set" with the ticket link. Ticket keys stay out of logs and PR text.
 
-Historical membership: a ticket's watcher list is only the current list; see section 13.
+Membership is quarter-specific (decided): each quarter's members are the watchers of that quarter's ticket, so the roster follows the selected Sprint and All work uses the current quarter's ticket. A future ticket may list more, fewer or no watchers; an empty list renders "Members not set yet", never zero people. Jira keeps only a ticket's current watcher list, so a past quarter's roster is "as of today" (section 13).
 
 ## 6. Layout (desktop-first, v1)
 
@@ -111,7 +112,7 @@ Hierarchy inside the existing ENG shell. Only existing ENG controls are in the h
 [Team Atlas ▾]
 (AR) A. Rivera  Lead   (JO) J. Okafor  EPM  │  (BL)(CN)(DP)(EK)(FM)(+8)  13 members
 ──────────────────────────────────────────────────────────────────────────────────────────────
-(55) need you  [Current focus ▾]
+(55) need you
  CREATE EPIC  INI-12 Payments revamp  2027Q1                       Create in Jira →   ×
  CREATE EPIC  INI-15 Self-serve onboarding  2027Q1                 Create in Jira →   ×
  CREATE EPIC  INI-18 Audit and compliance  2027Q1                  Create in Jira →   ×
@@ -121,24 +122,24 @@ Hierarchy inside the existing ENG shell. Only existing ENG controls are in the h
  Quarter selected:   CAPACITY · 2026Q4  [Done|In progress|Left ........ | capacity]   56 / 60
                       (AR) A. Rivera   [bar]   14
                       ...              (BL) (CN) (DP)   (?) Unassigned
- All work selected:  2026Q4 · now   [Done|In progress|Left]  Done 22 · In progress 12 · Left 22 · capacity 60
-                      2027Q1 · next  [taken|rest ...... | capacity]  Epics 81 SP · capacity 46 · 35 over
-                      (the two panels are stacked, one under the other; no People list)
+ All work selected:  [ 2026Q4 · now  [Done|In progress|Left] ]   [ 2027Q1 · next  [taken|rest ... | capacity] ]
+                      (two sections on the same level, now left, next right; no People list;
+                       members = the current quarter's ticket)
 ```
 
 Rules
-- **Team strip (decided).** Every person is one design: avatar, bold name, muted role line (Lead, EPM, Member). The lead's avatar is larger (48px against 34px) and nothing else differs. A person with several roles appears once with their role labels. With many members the strip shows the lead, the EPM and a stack of five small overlapping avatars plus a "+N" chip and "N members"; hover titles carry names; the full named list is the People block. Avatars use the existing `PersonAvatar` and host allowlist in the real build (the mock's initials are placeholders).
+- **Team strip (decided).** The roster is the selected quarter's ticket watchers (the current quarter's under All work; "Members not set yet" when a future ticket has none). Every person is one design: avatar, bold name, muted role line (Lead, EPM, Member). The lead's avatar is larger (48px against 34px) and nothing else differs. A person with several roles appears once with their role labels. With many members the strip shows the lead, the EPM and a stack of five small overlapping avatars plus a "+N" chip and "N members"; hover titles carry names; the full named list is the People block. Avatars use the existing `PersonAvatar` and host allowlist in the real build (the mock's initials are placeholders).
 - **Needs your attention (decided).** A flat list of the four highest-priority items, then one "Show N more" button that reveals everything else flat, under plain category headers, all unfolded; the same button becomes "Show less". Epic required (create an Epic for an initiative) always sorts first, because the team is waiting on the lead for it. No grouped or aggregated rows: showing individual items keeps the focus. The badge counts items, not rows. Details in section 7.
 - **Capacity bar (decided).** Reuses the Planning team-capacity bar grammar: `.team-stat-card`, `.team-stat-label`, `.microbar`, `.microbar-fill`, `.microbar-marker` (dashed capacity marker), `.microbar-label`, `.microbar-meta` with its `.over` state, and the existing number typography (`.team-stat-value`). Segments reuse the existing progress colours: Done green, In progress blue (the existing in-progress treatment), Left grey. Future quarters use the same bar: work already taken (Accepted or In progress) in the existing in-progress blue, the rest of the epics' Story Points in grey, with the capacity marker; no purple or other new colours.
-- **Responsive (decided).** Everything stacks under each other at every width; the layout does not rearrange by screen width. Desktop, laptop and wide screens only (mobile and touch are not supported, decision 2026-12-02).
-- **Declared design-system review stops** (new kinds, each needs approval at the mock gate, a registered class and a ratchet allowlist entry): the person chip with a larger lead avatar; the overlapping avatar stack with the "+N" chip; the attention row's "Show more" toggle and category headers inside the list; the People row (avatar, name, bar, number); the multi-segment `microbar` fill for Done / In progress / Left and for taken / rest; the Sprint-selector "All work" option on My Team; the attention focus dropdown (reuse `sprint-dropdown-compact`). The attention row reuses the `.alert-story` composition and is **not** a new kind (section 7). `SegmentedControl` via `eng-mode-control`, `StatusPill`, `PersonAvatar`, `EmptyState` and `LoadingRows` are reused as they are.
+- **Layout width (decided).** The main blocks stack under each other at every width; the layout does not rearrange by screen width. The two All work panels are the one exception by design: they stay two columns on the same level (now left, next right), not stacked or joined. Desktop, laptop and wide screens only (mobile and touch are not supported, decision 2026-12-02).
+- **Declared design-system review stops** (new kinds, each needs approval at the mock gate, a registered class and a ratchet allowlist entry): the person chip with a larger lead avatar; the overlapping avatar stack with the "+N" chip; the attention row's "Show more" toggle and category headers inside the list; the People row (avatar, name, bar, number); the multi-segment `microbar` fill for Done / In progress / Left and for taken / rest; the Sprint-selector "All work" option on My Team and its two-column capacity panels. The attention row reuses the `.alert-story` composition and is **not** a new kind (section 7). `SegmentedControl` via `eng-mode-control`, `StatusPill`, `PersonAvatar`, `EmptyState` and `LoadingRows` are reused as they are.
 - Hover and focus use the foundation tokens; no transform in `:hover`/`:active`, no `transition: all`; every new control kind gets a settled element-level Playwright hover assertion. The bar hover readout (Done, In progress, Left, Free) is a pointer-positioned in-app readout, never a native `title`.
 - The overview is not sticky; no sticky offsets or z-index change (MRT009); sticky stacks re-verified in all five modes with the inherited-view hint row present and dismissed.
 - Each block states its time scope (section 11).
 
 ## 7. Needs your attention
 
-Each item shows its category verb, the issue or initiative, its quarter when it is not the current one, the person (avatar) when one applies, and one action. The row reuses the `.alert-story` title / note / dismiss composition and styles; native button semantics neutralize the global button surface; no secondary row action is added.
+Each item shows its category verb, the issue or initiative, its quarter (only under All work), the person (avatar) when one applies, and one action. The row reuses the `.alert-story` title / note / dismiss composition and styles; native button semantics neutralize the global button surface; no secondary row action is added.
 
 **v1 categories (decided).** Only the existing alert rules, plus one new item:
 
@@ -154,7 +155,7 @@ Deferred, not in v1: Extend, Review carryover, Plan / Queue, Review time logging
 
 **Order and size (decided).** Epic required first, then Unblock, Finish, the rest. The collapsed list shows four items; one "Show N more" button reveals all remaining items flat under plain category headers (no per-group fold buttons), and "Show less" collapses back. No aggregation by initiative: individual items keep the focus. A big count (for example 11 Epic-required initiatives and 44 not-ready Epics for one team in a future quarter) is therefore four rows plus the toggle.
 
-**Window and focus filter (decided).** By default attention covers the current quarter, the next quarter, and one previous quarter (previous-quarter items appear only while still unresolved under the existing rules). Older quarters are reachable only through the focus filter and are loaded on demand, so the default is a fixed, measured fan-out. The filter lives inside the attention block, reuses the existing `sprint-dropdown-*` classes (compact variant) and only changes which quarters the attention list covers; it never changes the header Sprint, the capacity block or the People block. Every item carries its quarter label when it is not the current quarter, so old and recent items are never mixed silently.
+**Window (decided, 2026-12-07).** The attention list follows the header Sprint and nothing else: with 2026Q4 selected it holds only 2026Q4 items, with 2027Q1 selected only 2027Q1 items (including the "Set team capacity" item for a quarter with none). With All work selected it covers the current and the next quarter, and each item carries its quarter label (in a single-quarter view the label is omitted as redundant). There is no focus filter and no previous-quarter carry-in; to review an earlier quarter, select it. This keeps the fan-out to one quarter (two under All work) and the attention list in the same time scope as the rest of the page.
 
 **In-place Story Points edit (decided).** On a Fill info row the Story Points slot is the existing inline editor: Enter saves, Escape cancels, 23px minimum width, no Save/Cancel buttons or popup, inherited typography, the same editor component and write path as Planning and Catch Up. The same change applies to the Catch Up alert row so both views behave alike. A saved edit must update the loaded data at once (not only on the next refresh) so the item leaves both views immediately. This is a user-initiated write and writes only its own issue key through the signed-in user's OAuth (section 16). Every other action is a link.
 
@@ -167,6 +168,8 @@ Deferred, not in v1: Extend, Review carryover, Plan / Queue, Review time logging
 
 ## 8. Capacity and People
 
+**Roster (decided).** The People rows are the selected quarter's ticket members plus an Unassigned row; work assigned to someone not on that ticket is still shown under that person labelled "Not in ticket roster", so no work is hidden. A future quarter with no watchers shows "Members not set yet" and only the assigned and Unassigned rows.
+
 **Capacity model (decided).** Capacity exists only at team level (the existing Planning team capacity, read as it is). A person's load is the sum of Story Points of the work assigned to them in the selected quarter; there is no per-person capacity value, so v1 does not read the optional per-assignee capacity store (`backend/services/assignee_capacity.py`). Watchers define the roster only. Buckets follow the Department's board status mapping, not hard-coded status names: Done, In progress, Left (= total minus Done minus In progress, that is To Do or Accepted).
 
 **When a quarter is selected.** The Capacity block shows the team bar for that quarter and the People block lists one row per member (alphabetical by default) plus an Unassigned row.
@@ -175,7 +178,7 @@ Deferred, not in v1: Extend, Review carryover, Plan / Queue, Review time logging
 - A click on a row expands that member's issues inline (issue, status pill, Story Points). Rows are sortable by Total, Done, In progress and Left (operator accepted ranking as a team-lead tool); there is no "Share of team" column, no composite score and no good/bad colouring.
 - With no capacity set, the bar is replaced by "No capacity set for <quarter>" and the attention item "Set team capacity" (section 7).
 
-**When All work is selected (decided).** The People block is not shown. Two panels, stacked, one under the other, each with horizontal bars in the same bar grammar: "<quarter> · now" (what is happening: Done, In progress, Left against capacity) and "<quarter> · next" (what is planned and awaiting the team: the total Story Points of the quarter's Epics against the team capacity, with the part already taken in blue). The pair tells the lead whether next quarter's work fits the team's capacity.
+**When All work is selected (decided).** The People block is not shown. Two sections on the same level, now on the left and next on the right (not stacked, not joined), each with horizontal bars in the same bar grammar: "<quarter> · now" (what is happening: Done, In progress, Left against capacity) and "<quarter> · next" (what is planned and awaiting the team: the total Story Points of the quarter's Epics against the team capacity, with the part already taken in blue). The pair tells the lead whether next quarter's work fits the team's capacity. The team strip shows the current quarter's ticket members.
 
 - Roster versus assigned-work identity: members come from the ticket watchers (accountId); issue assignees must be matched to them. The EXEC plan's first task checks that the assignee identity used in the existing data is comparable to the watcher accountId; mismatches show "Not in ticket roster".
 - Accessible label per avatar: name and roles; no load verdict in the label. Keyboard-only accessibility is deprioritized (decision recorded in `AGENTS.md`).
@@ -199,20 +202,20 @@ Events: started, completed, blocker raised/resolved, assignee changed, sprint/pl
 
 ## 10. Periods
 
-One layout for every period (decided). The header Sprint (quarter) sets the period for the capacity and People blocks; the attention list has its own fixed window and focus filter (section 7). Period state: Sprint `state` when a Sprint is admitted, else the calendar-quarter comparison of the selected label with today (section 13). Sprint-bound reads are marked unavailable, not empty, when no Sprint exists.
+One layout for every period (decided). The header Sprint (quarter) sets the period for the capacity and People blocks; the attention list and the team strip roster follow the same Sprint (section 7). Period state: Sprint `state` when a Sprint is admitted, else the calendar-quarter comparison of the selected label with today (section 13). Sprint-bound reads are marked unavailable, not empty, when no Sprint exists.
 
 | Selected | Capacity block | People block |
 | --- | --- | --- |
 | Current quarter | Done / In progress / Left against capacity | per-person bars and totals |
 | Past quarter | the same, as delivered (roster labelled "as of today") | the same |
 | Future quarter | epics' Story Points against capacity, taken part in blue; "No capacity set" when none | per-person assigned Story Points against team capacity, plus Unassigned |
-| All work | two stacked panels: now and next | not shown |
+| All work | two side-by-side panels: now (left) and next (right) | not shown |
 
 Nothing is hidden by period; the periods change what the bars compare, not which work is reachable.
 
 ## 11. Time scope labelling
 
-Every block states its scope. Team strip: the roster and ticket are shown **as of today**, labelled so when a past quarter is selected. Capacity and People: the **selected Sprint (quarter)** in the block label ("Capacity · 2026Q4"). Attention: its own window (current, next and one previous quarter) with each non-current item carrying its quarter label; the focus filter names the focus. Under All work the two panels each carry their quarter and "now" / "next". The update wall and time logging (later) will carry **Now** and the selected period respectively. Whether the pulse follows the period or stays live is open (section 13); labels ship either way.
+Every block states its scope. Team strip: the roster is the selected quarter's ticket watchers (the current quarter's under All work), **as of today**, labelled so when a past quarter is selected. Capacity and People: the **selected Sprint (quarter)** in the block label ("Capacity · 2026Q4"). Attention: the selected Sprint (current and next under All work, each item labelled with its quarter). Under All work the two sections each carry their quarter and "now" / "next". The update wall and time logging (later) will carry **Now** and the selected period respectively. Whether the pulse follows the period or stays live is open (section 13); labels ship either way.
 
 ## 12. States
 
@@ -221,6 +224,7 @@ Every block states its scope. Team strip: the roster and ticket are shown **as o
 | No team matched | The user is neither reporter nor watcher of any capacity ticket (decided); shows the quarter and capacity project searched; link to Catch Up. |
 | Several teams | Team switcher, alphabetical, with role labels; one team at a time; no "All my teams" in v1. Opens on the last used team if the user still has a role on it in the selected quarter, else the first led team, else the first watched team, alphabetically. The last used team is a private preference. |
 | Quarter change | The same team stays selected when the user has a role on it in the new quarter (decided). Otherwise the team stays selected and the page shows "No capacity ticket for <team> in <quarter>" with the switcher available; no silent jump to another team. With no role on any team in that quarter: No team matched. |
+| Members not set yet | The selected quarter's ticket has no watchers (typical for a future quarter): the strip says "Members not set yet" and People shows only assigned and Unassigned rows; never rendered as zero people. |
 | Missing ticket | "No capacity ticket for <quarter>" with the searched summary pattern; also raises the "Set team capacity" attention item for a future quarter. |
 | Duplicate tickets | Section 5. |
 | Missing reporter / assignee | "Not set" plus ticket link. |
@@ -248,8 +252,10 @@ The brief asks for unresolved rules to be identified, not answered. Decisions be
 | Team on quarter change | Keep the same team; explicit empty state when no ticket |
 | Scope | Header Sprint drives capacity and People; All work option; default current quarter |
 | Attention rules | Existing alert rules only; plus the "Set team capacity" item |
-| Attention window | Current, next and one previous quarter (unresolved), focus filter inside the block |
+| Attention window | Follows the selected Sprint only; All work shows current and next; no focus filter |
 | Attention presentation | Four items, "Show more" flat list, Epic required first, no aggregation |
+| Members | Quarter-specific: each quarter's ticket watchers; All work uses the current quarter's |
+| All work layout | Two sections side by side (now left, next right); no People list |
 | Alert sourcing | Option 2 (pure derivation extracted) |
 | Dismissal | Session-only, shared with Catch Up; resolved work disappears from both |
 | Story Points | Edited in place in the attention row and in the Catch Up alert row |
@@ -266,7 +272,7 @@ The brief asks for unresolved rules to be identified, not answered. Decisions be
 | Story-point-to-time conversion | None | (a) none, never shown; (b) an organization-supplied rule, once one exists |
 | Satisfactory time-logging criteria | None | (a) factual states only; (b) a defined rule, approved first |
 | Pulse live or period-following | n/a | (a) live roster and updates labelled Now; (b) follow the selected period; (c) a toggle |
-| Historical membership | Only the current watcher list | (a) current list labelled "as of <date>" for past quarters; (b) current list plus people seen on that quarter's issues; (c) a per-quarter snapshot (needs storage); (d) Jira watcher history if obtainable |
+| Past-quarter membership | Each quarter has its own ticket, but Jira keeps only the ticket's current watcher list | (a) label the roster "as of <date>" for past quarters; (b) add people seen on that quarter's issues (already shown as "Not in ticket roster"); (c) a per-quarter snapshot (needs storage) |
 | Working-time convention | None | Hours only until configured |
 | Contributor visibility to watchers | Operator: same view as the lead | Re-confirm for the time-logging slice (privacy) |
 | Queue source, Extend, Review carryover | none | Deferred; a rule must be approved before any returns |
@@ -307,7 +313,7 @@ All routes are GET, read-only, OAuth-user context only (no Basic, no service tok
 1. Backend: `my-team` `teams` and `roster` routes, opaque handles, caps and cache, concrete-symbol source guards (patch the Basic/service-credential helpers and any write method to fail), no-request-context tests.
 2. Mode shell: fifth mode across every enumerated site, guard test, reserved header slot, share link, analytics, No-team-matched state. The All work option on the My Team Sprint selector.
 3. Team strip, capacity block and People (current, past, future quarter and All work views).
-4. Attention: extract the pure rule derivation (Catch Up alert tests are the regression gate, numeric load gate), the My Team list with "Show more" and the focus filter, shared dismissal, the "Set team capacity" item, and in-place Story Points in both views (contract entry and call-site pin first).
+4. Attention: extract the pure rule derivation (Catch Up alert tests are the regression gate, numeric load gate), the My Team list with "Show more", scoped to the selected Sprint (current and next under All work), shared dismissal, the "Set team capacity" item, and in-place Story Points in both views (contract entry and call-site pin first).
 5. Update wall (later).
 6. Time logging, summary then drawer (later; probe first).
 
@@ -316,16 +322,16 @@ All routes are GET, read-only, OAuth-user context only (no Basic, no service tok
 - Ownership: add a row to `backend/security/CONFIGURATION_OWNERSHIP.md` (read it before any storage change): derived per-user read-only view; the only stored state is the private last-used-team preference, named by its exact private-view key in the EXEC plan. Existing permissions stay authoritative: every row returned is one the caller's token can browse.
 - Credentials: user OAuth only, enforced by negative tests against named symbols.
 - Jira write (Story Points): the one user-initiated write. It is the existing Jira write element: it writes only its own issue key, through the signed-in user's OAuth, with a `docs/design-system.md` contract entry and a call-site pin for each place that writes (Planning, Catch Up, Catch Up alert row, My Team alert row) before implementation. No automatic writes.
-- Performance: the role lookup is one bounded request that must not sit on the cold-load critical path (entry appears in its reserved slot); the default attention window is a fixed three-quarter fan-out and older quarters load only on demand; Option 2 alert sourcing and any new request carry a numeric before/after gate measured with the existing load measurement; updates and worklogs (later) never load on initial load.
+- Performance: the role lookup is one bounded request that must not sit on the cold-load critical path (entry appears in its reserved slot); the attention fan-out is one quarter (two under All work) and the roster is one ticket read per quarter; Option 2 alert sourcing and any new request carry a numeric before/after gate measured with the existing load measurement; updates and worklogs (later) never load on initial load.
 - Analytics: `eng_mode=my_team`, page `eng/my_team`; typed `userevent` rows for team switch, row expand, attention "Show more" and the in-place edit, with bucketed counts only (no team index, person handle, issue key, or role flag); `docs/README_ANALYTICS.md` taxonomy and no-event allowlist updated.
 - Docs at execution: new `docs/features/my-team.md`, `docs/ontology.md` entries and verification dates, `docs/design-system.md` (new kinds and the write contract), `shareable-view-links.md`, `docs/plans/README.md`.
 - Reference products (Leantime landing/updates, Worklenz workload, Plane scoped views, Kimai time records) informed patterns only.
 
 ## 17. Mock-first gate and verification
 
-- The first-iteration block mock (rev 3 layout: team strip with the larger lead avatar and avatar stack, flat attention list with "Show more", capacity bar and People for a current quarter, the future-quarter view and the All work view) was built and reviewed by the operator on 2026-12-07 as a standalone HTML file from the repository's built CSS with synthetic data, and accepted as the first iteration. It is a local artifact (gitignored `tmp/`); rebuild it from the repository CSS if needed.
-- Still to settle before code, as declared review stops (section 6): the person chip and avatar stack, the attention "Show more" and category headers, the People row, the multi-segment `microbar`, the All work option, and the focus dropdown; then the mock additions for the later slices (update wall, time drawer) and the empty and unavailable states of section 12.
-- Acceptance: element-level Playwright geometry for every reused control kind (single row, fixed height, label unclipped) and settled hover assertions for every new kind; header stability matrix; sticky checks in all five modes; screenshots of each reachable state (quarter selected current and future, All work, Show more expanded, empty and error states); backend tests for role resolution, roster, duplicate, missing, restricted, `no_team_access`, caps; Catch Up alert regression tests after the extraction; source guards; share-link codec tests; mode-site guard test; `make verify`.
+- The first-iteration block mock (rev 3 layout: team strip with the larger lead avatar and avatar stack, flat attention list with "Show more" for the selected quarter, capacity bar and People for a current quarter, the future-quarter view and the two-column All work view) was built and reviewed by the operator on 2026-12-07 as a standalone HTML file from the repository's built CSS with synthetic data, and accepted as the first iteration. It is a local artifact (gitignored `tmp/`); rebuild it from the repository CSS if needed.
+- Still to settle before code, as declared review stops (section 6): the person chip and avatar stack, the attention "Show more" and category headers, the People row, the multi-segment `microbar`, and the All work option; then the mock additions for the later slices (update wall, time drawer) and the empty and unavailable states of section 12.
+- Acceptance: element-level Playwright geometry for every reused control kind (single row, fixed height, label unclipped) and settled hover assertions for every new kind; header stability matrix; sticky checks in all five modes; screenshots of each reachable state (quarter selected current and future, All work, Show more expanded, Members not set yet, empty and error states); backend tests for role resolution, roster, duplicate, missing, restricted, `no_team_access`, caps; Catch Up alert regression tests after the extraction; source guards; share-link codec tests; mode-site guard test; `make verify`.
 
 ## 18. Review record
 
@@ -333,10 +339,12 @@ Rev 1 was reviewed by three fresh subagents (repository feasibility; requirement
 
 Rev 3 (2026-12-07) records an operator interview, one question at a time, plus a visual review of a block mock. It replaced the lead-only rule with reporter/watcher access, the per-person capacity and "share of team" material with the team-level model, and the capped attention list with the four-item list plus "Show more". It added the capacity action, the focus filter, the All work view and shared dismissal, and moved the update wall and time logging to later slices. It was not re-reviewed by independent reviewers; run the plan review prompt in `docs/plans/AGENTS.md` before writing the EXEC plan.
 
+Rev 4 (2026-12-07, same day) amends rev 3 after the operator reviewed the layout: members are quarter-specific; the attention list follows the selected Sprint (current and next under All work) and the in-block focus filter and previous-quarter carry-in are removed; All work panels return to two side-by-side sections.
+
 ## Outcome
 
 Not executed. Design only.
 
 ## Current Accuracy
 
-Accurate as of `origin/main` `bd98628b` (2026-12-04) for the repository facts in section 2; the design itself was revised on 2026-12-07 (rev 3). Re-verify section 2 (line numbers especially) before executing.
+Accurate as of `origin/main` `bd98628b` (2026-12-04) for the repository facts in section 2; the design itself was revised on 2026-12-07 (rev 4). Re-verify section 2 (line numbers especially) before executing.

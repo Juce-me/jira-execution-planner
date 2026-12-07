@@ -519,7 +519,7 @@ test('an old-bundle ENG Scenario capsule with a completed Sprint opens ENG Catch
 });
 
 for (const surface of ['scenario']) {
-    test(`a real 401 with the ${surface} surface visible restores that surface after sign-in, with no draft promise (D8)`, async ({ page }) => {
+    test(`a real 401 with the ${surface} surface visible restores that surface after sign-in, and carries the dirty draft`, async ({ page }) => {
         const { log } = await openEpm(page);
         await makeDirtyDraft(page, log);
         let armed = false;
@@ -541,9 +541,32 @@ for (const surface of ['scenario']) {
         await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
         await expect(page.locator('.scenario-title')).toBeVisible();
         await expect(surfaceControl(page).locator('[aria-checked="true"]')).toHaveText('Scenario');
-        await expect(dirtyIndicator(page)).toHaveCount(0);
+        await expect(page.getByText('Unsaved Scenario changes were restored after reconnecting.')).toBeVisible();
+        await expect(page.locator('.scenario-bar', { hasText: 'Ingest pipeline' }).getByText('OVERRIDE')).toBeVisible();
     });
 }
+
+test('a real 401 with a dirty draft stays on the page when the draft cannot be preserved', async ({ page }) => {
+    const { log } = await openEpm(page);
+    await makeDirtyDraft(page, log);
+    await page.route(/\/api\/scenario\/drafts(\?|$)/, route => (route.request().method() === 'GET'
+        ? route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: 'auth_required', loginUrl: '/login?reason=session_expired' }) })
+        : route.fallback()));
+    await page.evaluate(() => {
+        const original = Storage.prototype.setItem;
+        Storage.prototype.setItem = function setItem(key, value) {
+            if (key === 'jira_dashboard_connection_recovery_v1') throw new Error('quota');
+            return original.call(this, key, value);
+        };
+    });
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    const gate = page.getByRole('alertdialog');
+    await expect(gate).toContainText('Sign in required');
+    await gate.getByRole('link', { name: 'Sign in again' }).click();
+    await expect(gate.getByRole('alert')).toContainText('could not be preserved in this tab');
+    await expect(page).not.toHaveURL(/\/login/);
+    expect(await page.evaluate(() => window.sessionStorage.getItem('jira_dashboard_auth_resume_v1'))).toBeNull();
+});
 
 test('a real 401 with Projects visible restores Projects after sign-in', async ({ page }) => {
     const { fixture } = await openEpm(page);
@@ -1136,4 +1159,26 @@ test('--scenario-sticky-top on EPM is only the compact header offset: no Plannin
     await scrollToCompact(page);
     const projects = await stickyVars();
     expect(projects.scenario).toBe(compact.scenario);
+});
+
+test('the Sprint selector opens, moves and selects by keyboard on the Scenario surface', async ({ page }) => {
+    const next = { id: 35000, name: '2026Q2 Sprint 40', state: 'future' };
+    const { log } = await openEpm(page, { extraSprints: [next] });
+    await goScenario(page);
+    const trigger = page.locator('.view-selector').getByRole('button', { name: /Select sprint/i }).first();
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    const filter = page.getByRole('combobox', { name: /Filter sprints/i });
+    await expect(filter).toBeFocused();
+    await expect(page.getByRole('listbox').first()).toBeVisible();
+    const active = () => page.locator('.sprint-dropdown-option.is-active').first().getAttribute('aria-label');
+    const first = await active();
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(active).not.toBe(first);
+    const target = await active();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await expect(page.locator('.scenario-title')).toBeVisible();
+    await expect(trigger).toContainText(target.replace(/\s*\[[CAF]\]\s*/, '').trim().slice(0, 8));
+    expect(scenarioCalls(log).filter(call => call.method === 'POST' && call.pathname === '/api/scenario').length).toBe(0);
 });

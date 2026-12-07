@@ -14,7 +14,7 @@ import {
     validateFirstRunPendingGroup,
     verifyFirstRunGroupsSaveSnapshot,
 } from './FirstRunGroupConfigurationGuide.jsx';
-import { groupClassificationSignature, normalizeGroupsConfig, validateAllocationTypes } from './groupConfigUtils.js';
+import { departmentsWithoutTeams, groupClassificationSignature, groupHasScope, normalizeGroupsConfig, validateAllocationTypes } from './groupConfigUtils.js';
 import { validatePresentGroupBoards } from './groupBoardModel.js';
 import { committedSectionLabels, rebaseSharedGroupsPayload } from './groupsConfigConflict.js';
 import { committedWorkspaceSectionLabels } from './workspaceConfigConflict.js';
@@ -284,12 +284,20 @@ export function useSharedConfigSave({
                 errors.push(`${groupName}: ${overlap[0]} cannot be both excluded capacity and Ad Hoc capacity.`);
             }
         });
+        const teamlessGroups = departmentsWithoutTeams(groupDraft?.groups, groupsConfig?.groups);
+        // The Department in use also blocks Save while it has no Team, even a stored legacy one left untouched.
+        const activeGroup = (groupDraft?.groups || []).find(group => group?.id === activeGroupId);
+        if (activeGroup && !groupHasScope(activeGroup) && !teamlessGroups.includes(activeGroup)) teamlessGroups.push(activeGroup);
+        // First run has its own Team-required guide step and pending-Department validation.
+        (firstRunConfigurationActive ? [] : teamlessGroups).forEach(group => {
+            errors.push(`Department "${String(group?.name || group?.id || 'Department').trim()}" must include at least one Team.`);
+        });
         if (favoriteGroupValidationError && !firstRunConfigurationActive) {
             errors.push(favoriteGroupValidationError);
         }
         errors.push(...validatePresentGroupBoards(groupDraft?.groups));
         return errors;
-    }, [shouldValidateAdminSettings, workConfigActive, flatStructural, workConfig?.validationMessages, selectedProjectsDraft, sprintFieldIdDraft, parentNameFieldIdDraft, storyPointsFieldIdDraft, teamFieldIdDraft, capacityProjectDraft, capacityFieldIdDraft, priorityWeightsValidationError, groupDraft, favoriteGroupValidationError, firstRunConfigurationActive]);
+    }, [shouldValidateAdminSettings, workConfigActive, flatStructural, workConfig?.validationMessages, selectedProjectsDraft, sprintFieldIdDraft, parentNameFieldIdDraft, storyPointsFieldIdDraft, teamFieldIdDraft, capacityProjectDraft, capacityFieldIdDraft, priorityWeightsValidationError, groupDraft, groupsConfig?.groups, activeGroupId, favoriteGroupValidationError, firstRunConfigurationActive]);
     const saveBlockedReason = React.useMemo(() => {
         if (groupSaving || epmConfigSaving) return 'Save in progress';
         if (firstRunConfigurationActive && !firstRunConfigurationSession.guideComplete) return 'Complete the configuration guide before saving';

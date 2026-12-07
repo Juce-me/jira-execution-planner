@@ -763,7 +763,7 @@ test.describe('Department editor Components, Ad Hoc and Excluded sections', () =
                     paintedInsideRow: [...range.getClientRects()].every((box) => box.left >= rowBox.left && box.right <= rowBox.right),
                 };
             });
-            expect(geometry.text).toBe('Add Teams, Components or Allocation values first');
+            expect(geometry.text).toBe('Add a Team first');
             expect(geometry.heartDisabled).toBe(true);
             expect(geometry.clipped, 'reason text is not clipped').toBe(false);
             expect(geometry.inside, 'reason box sits inside the row').toBe(true);

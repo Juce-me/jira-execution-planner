@@ -435,6 +435,22 @@ test('Department Allocation normalization is empty by default, strict, case-sens
         allocationTypes: [{ value: 'Growth', type: 'tech' }, { value: 'growth', type: 'product' }], error: null,
     });
     for (const bad of [null, {}, '', [{ value: '', type: 'tech' }], [{ value: 'a'.repeat(256), type: 'product' }], [{ value: 2, type: 'tech' }], [{ value: 'x', type: 'Tech' }], [{ value: 'x', type: 'tech', extra: 1 }], Array(201).fill({ value: 'x', type: 'tech' })]) assert.ok(validateAllocationTypes(bad).error);
-    assert.equal(groupHasScope({ allocationTypes: [{ value: 'Growth', type: 'tech' }] }), true);
-    assert.equal(groupHasScope({ allocationTypes: [] }), false);
+    assert.equal(groupHasScope({ allocationTypes: [{ value: 'Growth', type: 'tech' }], missingInfoComponents: ['Legacy'] }), false);
+    assert.equal(groupHasScope({ teamIds: [' '] }), false);
+    assert.equal(groupHasScope({ teamIds: ['team-a'] }), true);
+});
+
+test('departmentsWithoutTeams blocks added or edited Teamless Departments but tolerates an untouched stored one', async () => {
+    const { departmentsWithoutTeams } = await import('../frontend/src/settings/groupConfigUtils.js');
+    const stored = [
+        { id: 'a', name: 'A', teamIds: ['team-a'] },
+        { id: 'legacy', name: 'Legacy', teamIds: [], missingInfoComponents: ['Backend'] },
+    ];
+    const ids = (draft) => departmentsWithoutTeams(draft, stored).map(group => group.id);
+    assert.deepEqual(ids(stored), []);
+    assert.deepEqual(ids([...stored, { id: 'new', name: 'New', teamIds: [] }]), ['new']);
+    assert.deepEqual(ids([stored[0], { ...stored[1], name: 'Legacy 2' }]), ['legacy']);
+    assert.deepEqual(ids([stored[0], { ...stored[1], missingInfoComponents: [] }]), ['legacy']);
+    assert.deepEqual(ids([{ ...stored[0], teamIds: [] }, stored[1]]), ['a']);
+    assert.deepEqual(ids([stored[0], { ...stored[1], teamIds: ['team-b'] }]), []);
 });

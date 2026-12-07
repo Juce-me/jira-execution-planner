@@ -437,7 +437,7 @@ test('recovery states remain renderable after the guide is complete', () => {
     assert.ok(firstRunHook.includes("['sections_pending', 'preference_pending'].includes(firstRunConfigurationSession.status)"));
 });
 
-test('configuration guide accepts either Team or Component scope', () => {
+test('configuration guide requires a Team; Components or Allocation alone never suffice', () => {
     const {
         FIRST_RUN_CONFIGURATION_GUIDE_STEPS,
         canAdvanceFirstRunConfigurationGuide,
@@ -446,13 +446,16 @@ test('configuration guide accepts either Team or Component scope', () => {
     assert.deepEqual(FIRST_RUN_CONFIGURATION_GUIDE_STEPS, ['name', 'teams', 'components', 'favorite', 'visibility']);
     assert.equal(canAdvanceFirstRunConfigurationGuide('name', { name: '  Growth  ', teamIds: [] }, []), true);
     assert.equal(canAdvanceFirstRunConfigurationGuide('name', { id: 'a', name: ' Growth ' }, [{ id: 'b', name: 'growth' }]), false);
-    assert.equal(canAdvanceFirstRunConfigurationGuide('teams', { teamIds: [] }, []), true);
+    assert.equal(canAdvanceFirstRunConfigurationGuide('teams', { teamIds: [] }, []), false);
     assert.equal(canAdvanceFirstRunConfigurationGuide('teams', { teamIds: ['team-a'] }, []), true);
-    assert.equal(canAdvanceFirstRunConfigurationGuide('teams', { teamIds: [], missingInfoComponents: ['Backend'] }, []), true);
+    assert.equal(canAdvanceFirstRunConfigurationGuide('teams', { teamIds: [], missingInfoComponents: ['Backend'] }, []), false);
     assert.equal(canAdvanceFirstRunConfigurationGuide('components', { missingInfoComponents: [] }, []), true);
     assert.equal(validateFirstRunPendingGroup([
         { id: 'component-only', name: 'Component Only', teamIds: [], missingInfoComponents: ['Backend'] },
-    ], 'component-only').ok, true);
+    ], 'component-only').ok, false);
+    assert.equal(validateFirstRunPendingGroup([
+        { id: 'team', name: 'Team', teamIds: ['team-a'], missingInfoComponents: [] },
+    ], 'team').ok, true);
     assert.equal(validateFirstRunPendingGroup([
         { id: 'empty', name: 'Empty', teamIds: [], missingInfoComponents: [] },
     ], 'empty').ok, false);
@@ -548,11 +551,11 @@ test('dashboard owns one reducer session and ordered first-run preference handof
     assert.equal(preferences.includes('const [firstRunConfigurationActive'), false);
 });
 
-test('first-run Department chooser treats Team or Component scope as eligible', () => {
+test('first-run Department chooser treats only a Team as eligible', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'src', 'settings', 'FirstRunGroupSelectionModal.jsx'), 'utf8');
-    assert.match(source, /const hasScope = teamCount > 0 \|\| componentCount > 0/);
+    assert.match(source, /const hasScope = teamCount > 0;/);
     assert.match(source, /disabled=\{saving \|\| !hasScope\}/);
-    assert.ok(source.includes('Add at least one Team, Component or Allocation before choosing this Department'));
+    assert.ok(source.includes('Add at least one Team before choosing this Department'));
 });
 
 test('group save returns the normalized committed snapshot to first-run preference save', () => {
@@ -655,13 +658,14 @@ test('duplicate draft keeps the Board colour inheritance flag', () => {
     assert.deepEqual(draft.board, sourceGroup.board);
 });
 
-test('Allocation-only Departments pass first-run validation and duplication preserves their map when Legacy Components are removed', () => {
+test('Allocation-only Departments fail first-run validation until a Team is added and duplication preserves their map when Legacy Components are removed', () => {
     const { buildFirstRunGroupDraft, validateFirstRunPendingGroup } = loadFirstRunGroupConfiguration();
     const group = { id: 'allocation', name: 'Allocation only', teamIds: [], missingInfoComponents: ['Legacy'], allocationTypes: [{ value: 'Growth', type: 'tech' }] };
     const duplicate = buildFirstRunGroupDraft({ mode: 'duplicate', sourceGroup: group, existingGroups: [group], removeTeams: true, removeComponents: true });
     assert.deepEqual(duplicate.missingInfoComponents, []);
     assert.deepEqual(duplicate.allocationTypes, group.allocationTypes);
-    assert.equal(validateFirstRunPendingGroup([duplicate], duplicate.id).ok, true);
+    assert.equal(validateFirstRunPendingGroup([duplicate], duplicate.id).ok, false);
+    assert.equal(validateFirstRunPendingGroup([{ ...duplicate, teamIds: ['team-a'] }], duplicate.id).ok, true);
 });
 
 // Task 6 of the Department editor clarity plan: the guide's Components step speaks the editor's purpose sentence
@@ -692,10 +696,10 @@ test('the guide Components step repeats the editor purpose sentence with the con
 
 test('Department editor and guide copy capitalise Team and Component', () => {
     const { validateFirstRunPendingGroup } = loadFirstRunGroupConfiguration();
-    assert.equal(validateFirstRunPendingGroup([{ id: 'g', name: 'G', teamIds: [] }], 'g').error, 'Add at least one Team, Component or Allocation before saving.');
+    assert.equal(validateFirstRunPendingGroup([{ id: 'g', name: 'G', teamIds: [] }], 'g').error, 'Add at least one Team before saving.');
     const settings = path.join(__dirname, '..', 'frontend', 'src', 'settings');
     const preferences = fs.readFileSync(path.join(settings, 'useGroupVisibilityPreferences.js'), 'utf8');
-    assert.ok(preferences.includes('Configure Teams, Components or Allocation before setting this Department as your favorite.'));
+    assert.ok(preferences.includes('Add a Team before setting this Department as your favorite.'));
     assert.ok(!preferences.includes('Configure teams, components'));
     const modal = fs.readFileSync(path.join(settings, 'FirstRunGroupSelectionModal.jsx'), 'utf8');
     assert.ok(!modal.includes('at least one team, component'));

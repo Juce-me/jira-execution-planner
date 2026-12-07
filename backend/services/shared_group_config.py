@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from backend.auth.db_context import is_db_auth_context
 from backend.db import engine as db_engine
 from backend.db import models
-from backend.services.allocation_classification import department_allocation_types
+from backend.services.group_config import teamless_group_errors
 
 
 GROUPS_SOURCE_DB = 'workspace_db'
@@ -314,6 +314,9 @@ def save_shared_groups(context, payload, base_revision, validate_groups_config_f
         for group in normalized['groups']:
             if 'allocationTypes' not in raw_groups.get(group['id'], {}):
                 group['allocationTypes'] = deepcopy(existing.get(group['id'], {}).get('allocationTypes', []))
+        team_errors = teamless_group_errors(normalized['groups'], current['groups'])
+        if team_errors:
+            raise InvalidSharedGroupConfig(team_errors, warnings)
         statement = (
             update(models.WorkspaceGroupConfig)
             .where(
@@ -358,7 +361,9 @@ def _uses_personal_preferences(groups_config):
 
 
 def _group_has_work_scope(group):
-    return bool(department_allocation_types(group) or [
+    # Every Department needs at least one Team; Components or Allocation alone
+    # are not a work scope. Stored legacy empties stay readable but not favorable.
+    return bool([
         str(team_id or '').strip()
         for team_id in (group or {}).get('teamIds') or []
         if str(team_id or '').strip()
@@ -504,7 +509,7 @@ def _validate_raw_group_preferences(payload, groups_config, preference_exists):
     if favorite_group is None:
         raise InvalidGroupPreferences('personal favorite group must be a known group')
     if not _group_has_work_scope(favorite_group):
-        raise InvalidGroupPreferences('personal favorite group must have at least one configured team or Allocation value')
+        raise InvalidGroupPreferences('personal favorite group must have at least one configured Team')
 
     return {
         'visibleGroupIds': normalized_visible_ids,

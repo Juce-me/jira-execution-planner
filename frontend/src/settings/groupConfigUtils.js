@@ -183,11 +183,31 @@ export function validateAllocationTypes(raw) {
     return { allocationTypes, error: null };
 }
 
+// Every Department needs at least one Team; Components or Allocation alone are not a scope.
 export const groupHasScope = group => Boolean(
     (group?.teamIds || []).some(value => String(value || '').trim())
-    || (group?.missingInfoComponents || []).some(value => String(value || '').trim())
-    || (group?.allocationTypes || []).some(entry => String(entry?.value || '').trim())
 );
+
+// Mirrors the server write rule: only a Department that is added or edited in
+// this save needs a Team; a stored legacy Department without Teams that is left
+// unchanged never blocks a save of another Department.
+export function departmentsWithoutTeams(draftGroups = [], storedGroups = []) {
+    const comparable = group => JSON.stringify([
+        String(group?.name || '').trim(),
+        group?.missingInfoComponents || [],
+        group?.allocationTypes || [],
+        group?.excludedCapacityEpics || [],
+        group?.adHocCapacityEpics || [],
+        group?.teamLabels || {},
+        group?.board || null,
+    ]);
+    const stored = new Map((storedGroups || []).map(group => [group?.id, group]));
+    return (draftGroups || []).filter(group => {
+        if (groupHasScope(group)) return false;
+        const previous = stored.get(group?.id);
+        return !(previous && !groupHasScope(previous) && comparable(previous) === comparable(group));
+    });
+}
 
 export const groupClassificationSignature = group => JSON.stringify([
     group?.teamIds || [], group?.allocationTypes || [],

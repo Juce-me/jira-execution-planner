@@ -573,6 +573,37 @@ class SharedGroupConfigRouteTests(unittest.TestCase):
         self.assertEqual(implicit.get_json()['error'], 'team_groups_cannot_be_cleared_implicitly')
         self.assertEqual(explicit.status_code, 200, explicit.get_data(as_text=True))
 
+    def _post_groups(self, payload):
+        with self._env_patch(), \
+             patch.object(jira_server, 'JIRA_AUTH_MODE', 'atlassian_oauth'), \
+             patch.object(jira_server, 'SETTINGS_ADMIN_ONLY', False):
+            return self.client.post('/api/groups-config', json=payload, headers=self._csrf_headers())
+
+    def test_post_groups_config_refuses_added_department_without_teams(self):
+        loaded = self._get_groups_config(fallback=self._favorite_config()).get_json()
+        groups = [group for group in loaded['groups']]
+        groups.append({'id': 'new', 'name': 'New', 'teamIds': [], 'missingInfoComponents': ['Backend']})
+        response = self._post_groups({
+            'version': 1, 'baseRevision': loaded['configRevision'],
+            'groups': groups, 'defaultGroupId': 'default',
+        })
+        self.assertEqual(response.status_code, 400, response.get_data(as_text=True))
+        body = response.get_json()
+        self.assertEqual(body['error'], 'invalid_groups_config')
+        self.assertEqual(body['errors'], ['Department "New" must include at least one Team.'])
+
+    def test_post_groups_config_saves_beside_untouched_legacy_empty_department(self):
+        loaded = self._get_groups_config(fallback=self._favorite_config()).get_json()
+        self.assertIn('empty', [group['id'] for group in loaded['groups']])
+        groups = [dict(group) for group in loaded['groups']]
+        groups[1]['teamIds'] = ['team-platform', 'team-extra']
+        response = self._post_groups({
+            'version': 1, 'baseRevision': loaded['configRevision'],
+            'groups': groups, 'defaultGroupId': 'default',
+        })
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        self.assertEqual(response.get_json()['groups'][3]['teamIds'], [])
+
     def test_post_group_preferences_saves_user_visibility_without_catalog_change(self):
         before = self._get_groups_config().get_json()
         with self._env_patch(), patch.object(jira_server, 'JIRA_AUTH_MODE', 'atlassian_oauth'):

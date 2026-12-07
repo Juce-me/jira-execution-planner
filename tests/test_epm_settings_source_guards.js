@@ -481,7 +481,7 @@ test('dashboard calls the Team Groups hook and its effects layers at their origi
     assert.ok(mainStart >= 0 && mainEnd > mainStart);
     assert.ok(!/(?:React\.)?useEffect\(/.test(mainSource), 'The main Team Groups hook must register no effect of its own; effects live in the three layers at their original positions');
     assert.ok(!mainSource.includes('setActiveGroupDraftId(groups[0].id)'), 'The normalization effect must never sit in the early hook');
-    assert.ok(teamGroupHookSource.indexOf('export function useTeamGroupSelectionEffect(') > 0 && teamGroupHookSource.includes("}, [showGroupManage, groupDraft, activeGroupDraftId, firstRunConfigurationActive, firstRunConfigurationTargetGroupId]);"), 'Expected the selection layer to keep its dependency array');
+    assert.ok(teamGroupHookSource.indexOf('export function useTeamGroupSelectionEffect(') > 0 && teamGroupHookSource.includes("}, [showGroupManage, groupDraft, activeGroupDraftId, activeGroupId, firstRunConfigurationActive, firstRunConfigurationTargetGroupId]);"), 'Expected the selection layer to keep its dependency array');
     assert.ok(!dashboardSource.includes('} = useGroupVisibilityPreferences({'), 'Expected the Team Groups hook to call the group-visibility hook internally');
     assert.ok(positionOf(teamGroupHookSource, 'const applyPreferenceGroupsSnapshot', 'hook') < positionOf(teamGroupHookSource, '} = useGroupVisibilityPreferences({', 'hook'), 'Expected applyPreferenceGroupsSnapshot before the group-visibility call that consumes it');
     const getterReads = teamGroupHookSource.split('getTeamOptions(').length - 1;

@@ -206,7 +206,7 @@ export const canAdvanceFirstRunConfigurationGuide = (step, group, groups = []) =
             && String(candidate?.name || '').trim().toLowerCase() === name.toLowerCase());
     }
     if (step === 'teams') {
-        return true;
+        return (group?.teamIds || []).some(teamId => String(teamId || '').trim());
     }
     return FIRST_RUN_CONFIGURATION_GUIDE_STEPS.includes(step);
 };
@@ -221,9 +221,8 @@ export const validateFirstRunPendingGroup = (groups = [], pendingGroupId = null)
         && String(candidate?.name || '').trim().toLowerCase() === name.toLowerCase());
     if (duplicate) return { ok: false, step: 'name', error: 'Department names must be unique.' };
     const hasTeam = (group.teamIds || []).some(teamId => String(teamId || '').trim());
-    const hasComponent = (group.missingInfoComponents || []).some(component => String(component || '').trim());
-    if (!hasTeam && !hasComponent && !(group.allocationTypes || []).length) {
-        return { ok: false, step: 'teams', error: 'Add at least one Team, Component or Allocation before saving.' };
+    if (!hasTeam) {
+        return { ok: false, step: 'teams', error: 'Add at least one Team before saving.' };
     }
     return { ok: true, step: null, error: '' };
 };
@@ -234,8 +233,8 @@ const COPY = {
         body: 'Use a short, unique name. This name appears everywhere the Department is selected.',
     },
     teams: {
-        title: 'Choose Teams (optional)',
-        body: 'Teams define which Jira work appears for this Department. You can continue and use Jira Components instead.',
+        title: 'Choose Teams',
+        body: 'Teams define which Jira work appears for this Department. At least one is required.',
     },
     components: {
         title: 'Choose Jira Components (optional)',
@@ -251,22 +250,28 @@ const COPY = {
     },
 };
 
+const TEAM_REQUIRED_COPY = {
+    title: 'Add a Team',
+    body: 'This Department needs at least one Team. Search below and add one to continue.',
+};
+
 const targetSelector = (step) => `[data-first-run-guide-target="${step}"]`;
 
 export default function FirstRunGroupConfigurationGuide({
     step,
     group,
     groups,
-    onBack,
-    onContinue,
-    onCancel,
-    onRetry,
-    onReturn,
+    onBack = null,
+    onContinue = null,
+    onCancel = null,
+    onRetry = null,
+    onReturn = null,
     status = 'editing',
     busy = false,
     error = '',
     interactionReady = true,
     entityNames,
+    teamRequired = false,
 }) {
     const coachmarkRef = React.useRef(null);
     const [placement, setPlacement] = React.useState({ top: 12, left: 12 });
@@ -284,7 +289,7 @@ export default function FirstRunGroupConfigurationGuide({
         const describedBy = [priorDescription, descriptionId].filter(Boolean).join(' ');
         target.setAttribute('aria-describedby', describedBy);
         target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-        if (typeof target.focus === 'function') target.focus({ preventScroll: true });
+        if (!teamRequired && typeof target.focus === 'function') target.focus({ preventScroll: true });
         const focusableSelector = 'button, input, select, textarea, a[href], [tabindex]';
         const suppressed = new Map();
         const isOwned = (node) => (
@@ -306,7 +311,8 @@ export default function FirstRunGroupConfigurationGuide({
             node.setAttribute('tabindex', '-1');
             node.setAttribute('aria-hidden', 'true');
         };
-        document.querySelectorAll(focusableSelector).forEach(suppress);
+        // The Team-required bubble only points at the picker; it never traps focus or inerts the dialog.
+        if (!teamRequired) document.querySelectorAll(focusableSelector).forEach(suppress);
 
         const ownedCandidates = () => ([...new Set([
                 target,
@@ -343,9 +349,11 @@ export default function FirstRunGroupConfigurationGuide({
                 node.querySelectorAll?.(focusableSelector).forEach(suppress);
             }));
         });
-        observer.observe(document.body, { childList: true, subtree: true });
-        document.addEventListener('focusin', handleFocusIn, true);
-        document.addEventListener('keydown', handleKeyDown, true);
+        if (!teamRequired) {
+            observer.observe(document.body, { childList: true, subtree: true });
+            document.addEventListener('focusin', handleFocusIn, true);
+            document.addEventListener('keydown', handleKeyDown, true);
+        }
 
         const updatePlacement = () => {
             if (!target.isConnected || !coachmarkRef.current) return;
@@ -396,19 +404,17 @@ export default function FirstRunGroupConfigurationGuide({
             if (priorDescription) target.setAttribute('aria-describedby', priorDescription);
             else target.removeAttribute('aria-describedby');
         };
-    }, [descriptionId, interactionReady, step]);
+    }, [descriptionId, interactionReady, step, teamRequired]);
 
-    const copy = COPY[step] || COPY.name;
+    const copy = teamRequired ? TEAM_REQUIRED_COPY : (COPY[step] || COPY.name);
     // The Components purpose sentence of the Department editor, with the configured parent noun.
     const body = step === 'components'
         ? `Jira Components that scope this Department's ${entityNames.parentPlural}: Missing Information, Lead Times, and the Legacy Board (Boards tab).`
         : copy.body;
-    const continueLabel = step === 'teams' && !(group?.teamIds || []).length
-        ? 'Continue without teams'
-        : (step === 'components' && !(group?.missingInfoComponents || []).length
-            ? 'Continue without components'
-            : (isLast ? 'Done' : 'Continue'));
-    const recoveryVisible = targetMissing || status === 'sections_pending' || (status === 'preference_pending' && error);
+    const continueLabel = step === 'components' && !(group?.missingInfoComponents || []).length
+        ? 'Continue without components'
+        : (isLast ? 'Done' : 'Continue');
+    const recoveryVisible = !teamRequired && (targetMissing || status === 'sections_pending' || (status === 'preference_pending' && error));
     const visibleError = targetMissing
         ? 'The configuration target is no longer available. Return and choose the Department again.'
         : error;
@@ -421,7 +427,7 @@ export default function FirstRunGroupConfigurationGuide({
             aria-live="polite"
             style={{ top: placement.top, left: placement.left }}
         >
-            <div className="first-run-configuration-progress">Step {stepIndex + 1} of {FIRST_RUN_CONFIGURATION_GUIDE_STEPS.length}</div>
+            {!teamRequired && <div className="first-run-configuration-progress">Step {stepIndex + 1} of {FIRST_RUN_CONFIGURATION_GUIDE_STEPS.length}</div>}
             <div className="first-run-configuration-title">{copy.title}</div>
             <div id={descriptionId} className="first-run-configuration-body">{body}</div>
             {visibleError && <div className="first-run-configuration-error" role="alert">{visibleError}</div>}
@@ -434,7 +440,7 @@ export default function FirstRunGroupConfigurationGuide({
                         </button>
                     )}
                 </div>
-            ) : (
+            ) : teamRequired ? null : (
                 <div className="first-run-configuration-actions">
                     <button type="button" className="secondary compact" onClick={onCancel} disabled={busy}>Cancel</button>
                     {stepIndex > 0 && <button type="button" className="secondary compact" onClick={onBack} disabled={busy}>Back</button>}

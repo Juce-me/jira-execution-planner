@@ -71,7 +71,7 @@ test('the favorite Department keeps its recorded always-shown helper beside the 
     assert.ok(text.includes('Only affects your own Department menu.'));
 });
 
-test('a Department without scope shows why its heart is disabled; Components alone are scope', async () => {
+test('a Department without Teams shows why its heart is disabled; Components alone are not a scope', async () => {
     const { fixture } = await load();
     const blank = fixture.referenceDepartment({
         id: 'blank', name: 'New Department', teamIds: [], missingInfoComponents: [], excludedCapacityEpics: [],
@@ -80,7 +80,7 @@ test('a Department without scope shows why its heart is disabled; Components alo
     const departments = fixture.referenceDepartments();
     const withBlank = [...departments, blank];
     const markupBlank = await render({ filteredGroupDrafts: withBlank, groupDraft: { groups: withBlank, defaultGroupId: '' } });
-    assert.equal(count(visibleText(markupBlank), 'Add Teams, Components or Allocation values first'), 1);
+    assert.equal(count(visibleText(markupBlank), 'Add a Team first'), 1);
     assert.match(markupBlank, /class="group-list-star"[^>]*disabled=""[^>]*>♡<\/button>/);
 
     const componentsOnly = fixture.referenceDepartment({
@@ -89,7 +89,7 @@ test('a Department without scope shows why its heart is disabled; Components alo
     });
     const list = [...departments, componentsOnly];
     const markupScoped = await render({ filteredGroupDrafts: list, groupDraft: { groups: list, defaultGroupId: '' } });
-    assert.ok(!visibleText(markupScoped).includes('Add Teams, Components or Allocation values first'));
+    assert.equal(count(visibleText(markupScoped), 'Add a Team first'), 1);
 });
 
 test('the Teams section names its purpose, count, search list and every selected Team', async () => {
@@ -217,14 +217,14 @@ test('the DELIVERY Allocation section renders for a promoted workspace or when t
     assert.match(loading, /Remove tech value Operations/);
 });
 
-test('a Department with no Teams but Components keeps the heart enabled and the scope-aware empty text', async () => {
+test('a Department with no Teams but Components keeps its heart disabled with the Team reason', async () => {
     const { fixture } = await load();
     const components = fixture.referenceDepartment({ teamIds: [], allocationTypes: [] });
     const markup = await render({
         activeGroupDraft: components, filteredGroupDrafts: [components], groupDraft: { groups: [components], defaultGroupId: '' },
     });
-    assert.match(markup, /class="group-list-star"(?![^>]*disabled)/);
-    assert.ok(!visibleText(markup).includes('Add Teams, Components or Allocation values first'));
+    assert.match(markup, /class="group-list-star"[^>]*disabled=""/);
+    assert.ok(visibleText(markup).includes('Add a Team first'));
 });
 
 test('the unavailable Team list names the Refresh button in the same section', async () => {

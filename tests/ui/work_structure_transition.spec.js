@@ -389,33 +389,6 @@ test('switching a Legacy Component Board to the DELIVERY Allocation scope sends 
     expect(failedBoardRequests).toEqual([]);
 });
 
-test('Allocation-only Department: switching from Allocation Board to Sprint never falls back to an unscoped task request', async ({ page }) => {
-    const state = await start(page, {
-        teamIds: [], allocationTypes: [{ value: 'Platform', type: 'product' }],
-        boardSets: { allocation: boardFrames({ scope: 'allocation', epics: [boardEpic('PLAN-100', 'Allocation-only initiative', 'todo', 'To Do', null)] }) },
-    });
-    await page.getByRole('radio', { name: 'Board', exact: true }).click();
-    await trigger(page).click();
-    await page.getByRole('option', { name: 'Allocation', exact: true }).click();
-    await expect(trigger(page)).toHaveText('Allocation');
-    await expect(page.locator('.ecard')).toHaveCount(1);
-    await quiesce(page, state);
-    expect(state.boardRequests.length).toBeGreaterThan(0);
-    expect(state.boardRequests.every(call => call.scope === 'allocation')).toBe(true);
-    expect(work(state)).toEqual([]);
-
-    await pickQuarter(page, '2027Q1');
-    await quiesce(page, state);
-    await expect(page.locator('.ecard')).toHaveCount(0);
-    expect(work(state)).toEqual([]);
-    expect(state.boardRequests.every(call => call.scope === 'allocation')).toBe(true);
-    await page.getByRole('radio', { name: 'Catch Up', exact: true }).click();
-    await expect(page.locator('.story-readiness-notice')).toContainText('Epics Required needs at least one Team in this Department. Open Settings to add Teams to the Department.');
-    await quiesce(page, state);
-    expect(work(state)).toEqual([]);
-    await page.screenshot({ path: path.join(shotDir, 'board-allocation-only-sprint.png') });
-});
-
 test('quarter stays visible in each scoped view and no Settings dialog opens by itself', async ({ page }) => {
     const state = await start(page);
     await expect(trigger(page)).toHaveText('2027Q1');

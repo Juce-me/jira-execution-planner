@@ -294,24 +294,6 @@ test('Legacy Board scope keeps Component and its Component search label', async 
     await expect(selector.getByRole('option', { name: 'Component', exact: true })).not.toHaveAttribute('aria-disabled', 'true');
 });
 
-test('DELIVERY All work without Department membership shows Allocation guidance without a stream request', async ({ page }) => {
-    const boardRequests = [];
-    page.on('request', request => {
-        if (new URL(request.url()).pathname === '/api/eng/board') boardRequests.push(request.url());
-    });
-    await mockApp(page, 'delivery', { boardScope: true, emptyMembership: true });
-    await page.getByRole('radio', { name: 'Board', exact: true }).click();
-    const selector = page.locator('.sprint-dropdown').first();
-    await selector.getByRole('button', { name: 'Select scope', exact: true }).click();
-    await selector.getByRole('option', { name: 'All work', exact: true }).click();
-    const status = page.getByRole('status', { name: 'Board scope status', exact: true });
-    await expect(status.getByRole('heading', { level: 2 })).toHaveText('Add Teams or Allocation values to this Department to use All work.');
-    await expect(status.getByRole('button', { name: 'Configure Department membership', exact: true })).toBeVisible();
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    expect(boardRequests).toEqual([]);
-    await page.screenshot({ path: path.join(__dirname, '..', '..', 'tmp', 'screenshots', 'delivery-all-work-membership-guidance.png'), animations: 'disabled' });
-});
-
 for (const initial of ['legacy', 'delivery']) test(`Board switches Component and Allocation from ${initial} without changing the quarter manually`, async ({ page }) => {
     const calls = [];
     page.on('request', req => { if (new URL(req.url()).pathname === '/api/eng/board') calls.push(new URL(req.url())); });

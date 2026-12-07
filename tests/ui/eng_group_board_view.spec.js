@@ -1295,26 +1295,6 @@ test('selector blocked state: non-admin project setup gives administrator guidan
     await page.screenshot({ path: path.join(screenshotDir, 'semantic-selector-blocked.png'), animations: 'disabled' });
 });
 
-test('selector blocked state: All work requires Department membership', async ({ page }) => {
-    await openBoard(page, {
-        strictBoard: true,
-        sourceBundle: true,
-        groups: [{
-            id: 'grp-default',
-            name: 'Default',
-            teamIds: [],
-            missingInfoComponents: [],
-            board: { columns: BOARD_COLUMNS },
-        }],
-        expectBoardColumns: false,
-    });
-    await page.getByRole('button', { name: /^Select (?:scope|sprint)$/ }).first().click();
-    await page.getByRole('option', { name: 'All work', exact: true }).click();
-    await expect(page.getByRole('status', { name: 'Board scope status', exact: true })).toContainText(
-        'Add Teams or Components to this Department to use All work.'
-    );
-});
-
 test('selector blocked state: Component setup opens Department setup', async ({ page }) => {
     await openBoard(page, {
         strictBoard: true,
@@ -1477,34 +1457,6 @@ const boardAuthorityReadinessProfiles = [
         }],
         component: { reason: 'Add Components to this Department to use Component scope.' },
         all_work: { ready: true },
-    },
-    {
-        name: 'Components-only Department',
-        groups: [{
-            id: 'grp-default',
-            name: 'Default',
-            teamIds: [],
-            teamLabels: {},
-            missingInfoComponents: ['Platform'],
-            board: { columns: BOARD_COLUMNS },
-        }],
-        expectBoardColumns: false,
-        component: { ready: true },
-        all_work: { ready: true },
-    },
-    {
-        name: 'Department without membership',
-        groups: [{
-            id: 'grp-default',
-            name: 'Default',
-            teamIds: [],
-            teamLabels: {},
-            missingInfoComponents: [],
-            board: { columns: BOARD_COLUMNS },
-        }],
-        expectBoardColumns: false,
-        component: { reason: 'Add Components to this Department to use Component scope.' },
-        all_work: { reason: 'Add Teams or Components to this Department to use All work.' },
     },
     {
         name: 'configuration pending',

@@ -21,6 +21,7 @@ from backend.services import eng_board, shared_group_config
 from backend.services import work_structure as work_structure_service
 from backend.services import shared_capacity_config
 from backend.services.capacity import CapacityUpstreamUnauthorized
+from backend.services.group_config import teamless_group_errors
 from backend.services.user_view_config import UserViewConfigStorageError
 from backend.services.workspace_dashboard_config import (
     TeamCatalogConflict,
@@ -1423,6 +1424,12 @@ def save_groups_config():
         dashboard_config = load_dashboard_config() or {'version': 1, 'projects': {'selected': []}}
         existing_team_groups = dashboard_config.get('teamGroups') or {}
         existing_groups = existing_team_groups.get('groups') if isinstance(existing_team_groups, dict) else []
+        stored_groups, _stored_errors, _stored_warnings = validate_groups_config(
+            {'groups': existing_groups or []}, allow_empty=True,
+        )
+        team_errors = teamless_group_errors(normalized.get('groups'), (stored_groups or {}).get('groups'))
+        if team_errors:
+            return jsonify({'errors': team_errors}), 400
         if not payload.get('clearGroups') and not normalized.get('groups') and _has_dashboard_config_value(existing_groups):
             return jsonify({'error': 'team groups cannot be cleared implicitly'}), 400
         dashboard_config['teamGroups'] = normalized

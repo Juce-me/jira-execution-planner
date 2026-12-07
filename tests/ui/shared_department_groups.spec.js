@@ -521,6 +521,13 @@ async function openFirstRunDuplicateDepartment(page, sourceGroupId) {
     await choice.getByRole('button', { name: 'Continue to Departments' }).click();
 }
 
+async function addGuideTeam(dialog, guide, name = 'New Team') {
+    await dialog.getByPlaceholder('Search teams to add...').fill(name);
+    await dialog.locator('.team-search-result-item', { hasText: name }).click();
+    await dialog.getByPlaceholder('Search teams to add...').fill('');
+    await guide.getByRole('button', { name: 'Continue', exact: true }).click();
+}
+
 async function finishFirstRunConfigurationGuide(page) {
     const guide = page.locator('.first-run-configuration-guide');
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -535,9 +542,9 @@ async function finishFirstRunConfigurationGuideWithTeamRepair(page) {
     const dialog = page.locator('.group-modal');
     const guide = dialog.locator('.first-run-configuration-guide');
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
-    const continueWithoutTeams = guide.getByRole('button', { name: 'Continue without teams', exact: true });
-    if (await continueWithoutTeams.count()) await continueWithoutTeams.click();
-    else await guide.getByRole('button', { name: 'Continue', exact: true }).click();
+    const continueButton = guide.getByRole('button', { name: 'Continue', exact: true });
+    if (await continueButton.isDisabled()) await addGuideTeam(dialog, guide);
+    else await continueButton.click();
     await expect(guide).toContainText('Choose Jira Components');
     const continueWithoutComponents = guide.getByRole('button', { name: 'Continue without components', exact: true });
     if (await continueWithoutComponents.count()) {
@@ -1008,7 +1015,7 @@ test('first-run department selection blocks group-scoped task loads until prefer
     await expect(dialog).toContainText('Next: dashboard');
     await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled();
     await expect(dialog.getByRole('radio', { name: /Empty/ })).toBeDisabled();
-    await expect(page.getByText('Add at least one Team, Component or Allocation before choosing this Department')).toBeVisible();
+    await expect(page.getByText('Add at least one Team before choosing this Department')).toBeVisible();
     await captureDomParity(page, 'first-run-selection', '[role="dialog"]');
     await dialog.getByRole('radio', { name: /Platform/ }).check();
     await expect(dialog.getByRole('radio', { name: /Platform/ })).toBeChecked();
@@ -1362,7 +1369,7 @@ test('first-run Add Department keeps the guide and canonical name keyboard-safe 
     await expectGuideTargetGeometry(settingsDialog.locator('[data-first-run-guide-target="teams"]'), guide);
     await settingsDialog.getByRole('button', { name: 'Refresh teams' }).focus();
     await page.keyboard.press('Enter');
-    await guide.getByRole('button', { name: 'Continue without teams', exact: true }).click();
+    await addGuideTeam(settingsDialog, guide);
     await expectGuideTargetGeometry(settingsDialog.locator('[data-first-run-guide-target="components"]'), guide);
     await settingsDialog.getByPlaceholder('Search Components to add...').fill('backend');
     await settingsDialog.locator('.team-search-result-item', { hasText: 'Backend' }).click();
@@ -1484,7 +1491,7 @@ test('first-run no-groups configuration recovers from validation, saves a team g
     const guide = settingsDialog.locator('.first-run-configuration-guide');
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(settingsDialog.getByPlaceholder('Search teams to add...')).toBeVisible();
-    await guide.getByRole('button', { name: 'Continue without teams', exact: true }).click();
+    await addGuideTeam(settingsDialog, guide);
     await settingsDialog.getByPlaceholder('Search Components to add...').fill('backend');
     await settingsDialog.locator('.team-search-result-item', { hasText: 'Backend' }).click();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -1634,7 +1641,7 @@ test('first-run configuration blocks Save until Done and Cancel restores exact p
     await expect(settingsDialog.getByPlaceholder('Department name')).toHaveValue('New Department');
     await settingsDialog.locator('.first-run-configuration-guide').getByRole('button', { name: 'Continue', exact: true }).click();
     const guide = settingsDialog.locator('.first-run-configuration-guide');
-    await guide.getByRole('button', { name: 'Continue without teams', exact: true }).click();
+    await addGuideTeam(settingsDialog, guide);
     await settingsDialog.getByPlaceholder('Search Components to add...').fill('backend');
     await settingsDialog.locator('.team-search-result-item', { hasText: 'Backend' }).click();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -1646,7 +1653,7 @@ test('first-run configuration blocks Save until Done and Cancel restores exact p
     await expect(settingsDialog).toHaveCount(0);
 });
 
-test('component-only first-run saves without Team membership', async ({ page }) => {
+test('first-run refuses a Department without Teams: Components alone neither choose nor advance it', async ({ page }) => {
     const calls = await mockFirstRunDashboard(page, {
         groupsConfig: {
             version: 1,
@@ -1670,30 +1677,16 @@ test('component-only first-run saves without Team membership', async ({ page }) 
     await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
     const picker = page.getByRole('dialog', { name: 'Choose your Department' });
     const componentOnlyOption = picker.locator('.department-first-run-option', { hasText: 'Components Only' });
-    await expect(componentOnlyOption.getByRole('radio')).toBeEnabled();
-    await expect(componentOnlyOption).toContainText('0 Teams · 1 Component');
+    await expect(componentOnlyOption.getByRole('radio')).toBeDisabled();
+    await expect(componentOnlyOption).toContainText('Add at least one Team before choosing this Department');
     await openFirstRunDuplicateDepartment(page, 'platform');
     const settingsDialog = page.locator('.group-modal');
     const guide = settingsDialog.locator('.first-run-configuration-guide');
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
-    expect(calls.filter(call => call.pathname === '/api/teams')).toHaveLength(0);
     await settingsDialog.locator('.team-selector .selected-team-chip button.remove-btn').click();
     await expect(settingsDialog.locator('.team-selector .selected-team-chip')).toHaveCount(0);
-    await guide.getByRole('button', { name: 'Continue without teams', exact: true }).click();
-    await expect(settingsDialog.locator('.selected-team-chip', { hasText: 'Backend' })).toBeVisible();
-    await guide.getByRole('button', { name: 'Continue', exact: true }).click();
-    await guide.getByRole('button', { name: 'Continue', exact: true }).click();
-    await guide.getByRole('button', { name: 'Done', exact: true }).click();
-    await settingsDialog.getByRole('button', { name: /^Save/ }).click();
-    await expect.poll(() => calls.filter(call => call.method === 'POST' && call.pathname === '/api/groups-config').length).toBe(1);
-    const groupPost = calls.find(call => call.method === 'POST' && call.pathname === '/api/groups-config');
-    const savedGroup = groupPost.body.groups.find(group => group.name === 'Platform Copy');
-    expect(savedGroup).toEqual(expect.objectContaining({ teamIds: [], missingInfoComponents: ['Backend'] }));
-    await expect.poll(() => calls.filter(call => call.method === 'POST' && call.pathname === '/api/groups-preferences').length).toBe(1);
-    const preferencePost = calls.find(call => call.method === 'POST' && call.pathname === '/api/groups-preferences');
-    expect(preferencePost.body.activeGroupId).toBe(savedGroup.id);
-    expect(preferencePost.body.visibleGroupIds).toContain(savedGroup.id);
-    await expect(settingsDialog).toHaveCount(0);
+    await expect(guide.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+    expect(calls.filter(call => call.method === 'POST' && call.pathname === '/api/groups-config')).toHaveLength(0);
 });
 
 test('first-run preference pending recovery survives Done and retries only the private preference', async ({ page }) => {
@@ -1709,7 +1702,7 @@ test('first-run preference pending recovery survives Done and retries only the p
     const settingsDialog = page.locator('.group-modal');
     const guide = settingsDialog.locator('.first-run-configuration-guide');
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
-    await guide.getByRole('button', { name: 'Continue without teams', exact: true }).click();
+    await addGuideTeam(settingsDialog, guide);
     await settingsDialog.getByPlaceholder('Search Components to add...').fill('backend');
     await settingsDialog.locator('.team-search-result-item', { hasText: 'Backend' }).click();
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -2560,7 +2553,7 @@ test('personal favorite star is separate from shared default and temporary group
             { id: 'default', name: 'Default', teamIds: ['team-default'] },
             { id: 'platform', name: 'Platform', teamIds: ['team-platform'] },
             { id: 'growth', name: 'Growth', teamIds: ['team-growth'] },
-            { id: 'components', name: 'Components', teamIds: [], missingInfoComponents: ['Backend'] },
+            { id: 'components', name: 'Components', teamIds: ['team-components'], missingInfoComponents: ['Backend'] },
             { id: 'empty', name: 'Empty', teamIds: [] },
         ],
         defaultGroupId: 'default',
@@ -3475,3 +3468,71 @@ for (const viewport of [{ name: 'desktop', width: 1280, height: 800 }]) {
         await captureAliasPane(page, pane, `after-three-labels-${viewport.name}.png`);
     });
 }
+
+test('a Department in use without Teams opens Settings on it with a Team-required bubble on its Teams picker', async ({ page }) => {
+    const groupsConfig = {
+        version: 1,
+        groups: [
+            { id: 'platform', name: 'Platform', teamIds: ['team-platform'] },
+            { id: 'blank', name: 'Blank Department', teamIds: [], missingInfoComponents: ['Backend'] },
+        ],
+        defaultGroupId: 'blank',
+        configRevision: 5,
+        source: 'workspace_db',
+    };
+    const calls = await mockFirstRunDashboard(page, {
+        groupsConfig,
+        preferences: defaultGroupPreferences({
+            customized: true,
+            preferenceExists: true,
+            onboardingRequired: false,
+            visibleGroupIds: ['platform', 'blank'],
+            activeGroupId: 'blank',
+            effectiveVisibleGroupIds: ['platform', 'blank'],
+        }),
+    });
+    await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+
+    const dialog = page.locator('.group-modal');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('tab', { name: 'Department setup' })).toHaveAttribute('aria-selected', 'true');
+    await expect(dialog.locator('.group-list-item.active .group-list-name-input')).toHaveValue('Blank Department');
+    const bubble = page.locator('.first-run-configuration-guide');
+    await expect(bubble).toHaveCount(1);
+    await expect(bubble).toContainText('This Department needs at least one Team');
+    await expect(bubble.locator('.first-run-configuration-progress')).toHaveCount(0);
+    await expect(bubble.locator('button')).toHaveCount(0);
+    const picker = dialog.locator('[data-first-run-guide-target="teams"]');
+    await expect(dialog.getByPlaceholder('Search teams to add...')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: /^Save/ })).toBeDisabled();
+
+    const geometry = await page.evaluate(() => {
+        const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
+        const bubbleBox = rect('.first-run-configuration-guide');
+        const pickerBox = rect('.group-modal [data-first-run-guide-target="teams"]');
+        const hit = document.elementFromPoint(bubbleBox.left + 4, bubbleBox.top + 4);
+        return {
+            bubble: { left: bubbleBox.left, right: bubbleBox.right, top: bubbleBox.top, bottom: bubbleBox.bottom },
+            picker: { left: pickerBox.left, right: pickerBox.right, top: pickerBox.top, bottom: pickerBox.bottom },
+            bubbleOnTop: Boolean(hit?.closest('.first-run-configuration-guide')),
+        };
+    });
+    const horizontalOverlap = Math.min(geometry.bubble.right, geometry.picker.right) - Math.max(geometry.bubble.left, geometry.picker.left);
+    const gapBelow = geometry.bubble.top - geometry.picker.bottom;
+    const gapAbove = geometry.picker.top - geometry.bubble.bottom;
+    expect(horizontalOverlap, 'bubble shares horizontal extent with the Teams picker').toBeGreaterThan(40);
+    expect(Math.max(gapBelow, gapAbove), 'bubble touches the picker edge within the 10px gap').toBeGreaterThanOrEqual(0);
+    expect(Math.max(gapBelow, gapAbove)).toBeLessThanOrEqual(12);
+    expect(geometry.bubbleOnTop).toBe(true);
+    await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; }' });
+    await dialog.screenshot({ path: path.join(__dirname, '..', '..', 'test-results', 'department-requires-team-bubble.png'), animations: 'disabled' });
+    await page.screenshot({ path: path.join(__dirname, '..', '..', 'test-results', 'department-requires-team-page.png'), animations: 'disabled' });
+
+    await dialog.getByPlaceholder('Search teams to add...').fill('New Team');
+    await dialog.locator('.team-search-result-item', { hasText: 'New Team' }).click();
+    await expect(dialog.locator('.selected-team-chip', { hasText: 'New Team' })).toBeVisible();
+    await expect(bubble).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: /^Save/ })).toBeEnabled();
+    expect(picker).toBeTruthy();
+    expect(calls.filter(call => call.method === 'POST' && call.pathname === '/api/groups-config')).toHaveLength(0);
+});

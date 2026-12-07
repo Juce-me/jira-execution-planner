@@ -352,18 +352,47 @@ test('retry re-runs the unified save on the reported revision with the first-run
 
 test('the reset effect fires once the modal closes during an active session and keeps its dependencies', async () => {
     const closed = await handlers({ overrides: { showGroupManage: false, firstRunConfigurationActive: true } });
-    assert.equal(closed.effects.length, 1);
-    assert.deepEqual(closed.effects[0].deps, [false, true]);
-    closed.effects[0].fn();
+    assert.equal(closed.effects.length, 2);
+    assert.deepEqual(closed.effects[1].deps, [false, true]);
+    closed.effects[1].fn();
     assert.equal(closed.input.pendingFirstRunGroupPreferencesRef.current, null);
     assert.deepEqual(closed.log, [['setFirstRunConfigurationTargetGroupId', null]]);
     const open = await handlers({ overrides: { showGroupManage: true, firstRunConfigurationActive: true } });
-    open.effects[0].fn();
+    open.effects[1].fn();
     assert.deepEqual(open.log, []);
     assert.deepEqual(open.input.pendingFirstRunGroupPreferencesRef.current, { stale: true });
     const inactive = await handlers({ overrides: { showGroupManage: false, firstRunConfigurationActive: false } });
-    inactive.effects[0].fn();
+    inactive.effects[1].fn();
     assert.deepEqual(inactive.log, []);
+});
+
+test('a Department in use without Teams opens Settings on Department setup once; every other state stays closed', async () => {
+    const groupsConfig = { groups: [{ id: 'g1', name: 'Alpha', teamIds: ['t1'] }, { id: 'g2', name: 'Blank', teamIds: [] }] };
+    const ready = { groupsConfig, activeGroupId: 'g2', firstRunConfigurationActive: false, groupPreferences: { onboardingRequired: false } };
+    const open = await handlers({ overrides: ready });
+    assert.equal(open.effects.length, 2);
+    assert.equal(open.effects[0].deps.length, 7);
+    open.effects[0].fn();
+    assert.deepEqual(open.log.map(entry => entry.slice(0, 2)), [
+        ['setGroupManageTab', 'teams'], ['setDepartmentSettingsTab', 'teams'], ['setShowGroupListMobile', true], ['setShowGroupManage', true],
+    ]);
+    open.log.length = 0;
+    open.effects[0].fn();
+    assert.deepEqual(open.log, [], 'the prompt fires once per Department and page load');
+    const stayClosed = [
+        { activeGroupId: 'g1' },
+        { activeGroupId: 'missing' },
+        { showGroupManage: true },
+        { firstRunConfigurationActive: true },
+        { firstRunSetupChoice: { mode: 'create' } },
+        { groupPreferences: { onboardingRequired: true } },
+        { groupPreferences: {} },
+    ];
+    for (const override of stayClosed) {
+        const closed = await handlers({ overrides: { ...ready, ...override } });
+        closed.effects[0].fn();
+        assert.deepEqual(closed.log, [], JSON.stringify(override));
+    }
 });
 
 test('the guide is visible only for an active session with a draft until completion or a pending recovery state', async () => {

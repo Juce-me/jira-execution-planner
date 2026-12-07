@@ -7,6 +7,7 @@ import {
     addTeamLabelAlias,
     applyLocalGroupPreferences,
     buildGroupId,
+    groupHasScope,
     normalizeGroupsConfig,
     removeTeamLabelAlias,
     validateImportedTeamLabels,
@@ -935,7 +936,8 @@ export function useTeamGroupSettings({
         });
         return directory;
     }, [teamCatalogState, teamNameInputs]);
-    const sprintGated = !isCombinedWorkModel(workModel);
+    // First-run configuration has no Sprint to gate on (sprint discovery waits for it), and a Department now needs a Team.
+    const sprintGated = !isCombinedWorkModel(workModel) && !firstRunConfigurationActive;
     const availableTeams = React.useMemo(() => buildTeamAvailability({
         directory: teamNameDirectory,
         sprintTeams: teamMembershipState.snapshot,
@@ -944,7 +946,7 @@ export function useTeamGroupSettings({
             || teamMembershipState.validated === true,
         generation: teamMembershipState.generation,
         sprintGated,
-    }), [teamNameDirectory, teamMembershipState, configuredTeamIds, workModel]);
+    }), [teamNameDirectory, teamMembershipState, configuredTeamIds, workModel, sprintGated]);
     const teamNameLookup = React.useMemo(() => Object.fromEntries(
         availableTeams.filter(team => team.name && team.name !== team.id).map(team => [team.id, team.name])
     ), [availableTeams]);
@@ -1295,6 +1297,7 @@ export function useTeamGroupSettings({
 
 export function useTeamGroupSelectionEffect({
     activeGroupDraftId,
+    activeGroupId,
     firstRunConfigurationActive,
     firstRunConfigurationTargetGroupId,
     groupDraft,
@@ -1313,9 +1316,10 @@ export function useTeamGroupSelectionEffect({
             if (firstRunConfigurationActive
                 && firstRunConfigurationTargetGroupId
                 && !groups.some(group => group.id === firstRunConfigurationTargetGroupId)) return;
-            setActiveGroupDraftId(groups[0].id);
+            // Settings opens on the Department in use when it has no Teams, where the Team-required bubble points.
+            setActiveGroupDraftId((groups.find(group => group.id === activeGroupId && !groupHasScope(group)) || groups[0]).id);
         }
-    }, [showGroupManage, groupDraft, activeGroupDraftId, firstRunConfigurationActive, firstRunConfigurationTargetGroupId]);
+    }, [showGroupManage, groupDraft, activeGroupDraftId, activeGroupId, firstRunConfigurationActive, firstRunConfigurationTargetGroupId]);
 }
 
 // A promoted workspace answers epic search with configuration_required unless the request names its configuration.

@@ -1,6 +1,7 @@
 import * as React from 'react';
 
 import FirstRunGroupConfigurationGuide from './FirstRunGroupConfigurationGuide.jsx';
+import { groupHasScope } from './groupConfigUtils.js';
 import GroupBoardsTab from './GroupBoardsTab.jsx';
 import TeamGroupsSettings from './TeamGroupsSettings.jsx';
 import { TEAM_LABEL_ALIAS_LIMIT, normalizeTeamLabelAliases } from './groupConfigUtils.js';
@@ -304,6 +305,16 @@ export default function DepartmentsSettingsTab({
                 firstRunConfigurationActive,
             }}
         />
+        {!firstRunConfigurationActive && activeGroupDraft && !groupHasScope(activeGroupDraft) && (
+            <FirstRunGroupConfigurationGuide
+                step="teams"
+                teamRequired
+                entityNames={entityNames}
+                group={activeGroupDraft}
+                groups={groupDraft?.groups || []}
+                interactionReady={teamCatalogReady}
+            />
+        )}
         {firstRunConfigurationGuideVisible && (
             <FirstRunGroupConfigurationGuide
                 step={firstRunConfigurationSession.guideStep}

@@ -528,21 +528,18 @@ async function editEveryDepartmentFieldAndSave(page, calls, stateName) {
 
     const removeComponent = dialog.getByTitle('Remove Backend');
     const removeExclusion = dialog.getByTitle('Remove DEMO-99');
-    const removeTeam = dialog.locator('.selected-team-chip', { hasText: 'Platform Team' }).getByTitle('Remove team');
     await expect(removeComponent).toBeEnabled();
     await expect(removeExclusion).toBeEnabled();
-    await expect(removeTeam).toBeEnabled();
     await removeComponent.click();
     await removeExclusion.click();
-    await removeTeam.click();
-    await expect(dialog.locator('.team-selector .selected-team-chip')).toHaveCount(0);
+    await expect(dialog.locator('.team-selector .selected-team-chip')).toHaveCount(1);
     await expect(save).toBeEnabled();
 
     await save.click();
     await expect.poll(() => groupsPosts(calls).length).toBe(1);
     expect(groupsPosts(calls)[0].body.groups[0]).toEqual(expect.objectContaining({
         name: `Platform ${stateName}`,
-        teamIds: [],
+        teamIds: ['team-platform'],
         teamLabels: {},
         missingInfoComponents: ['Frontend'],
         excludedCapacityEpics: [],

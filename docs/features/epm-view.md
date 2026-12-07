@@ -2,6 +2,10 @@
 
 Use the header `ENG | EPM` switch to move between team delivery and project delivery.
 
+## Projects and Scenario surfaces
+
+The EPM view has two surfaces chosen by the **Projects | Scenario** switch in the header: Projects is the project board described below, Scenario is the [Scenario Planner](scenario-planner.md), which no longer exists as an ENG mode. The switch is the shared segmented control and sits right-aligned beside the Sprint, Group and Team controls; the header keeps its height and position when you change surface. On Scenario the Project picker, sub-goal controls, Sort, state tabs and collapse-all are hidden, EPM project and rollup reads are paused (not cleared), and Projects loads them again on return. Scenario is disabled, with the reason shown, until the workspace is configured, the Sprint catalog has validated, a non-completed Sprint is selected and the Department has Team ids. EPM visibility gates only reaching Scenario in the UI; a dirty Scenario draft is kept when EPM access is lost (see [Scenario Planner](scenario-planner.md#when-epm-access-is-lost)). The surface is not saved: a page load starts on Projects.
+
 The Jira rollup toggle uses the shared button overlay and blue ring. Collapse all
 and the settings gear use tinted circles; project, update and duplicate-issue links
 underline. Passive project status keeps its resting appearance. EPM project status reuses the ENG epic status pill; the project board header does not show the Jira label, and the duplicates callout shows it as Jira-key text. The project name, Home update text and owner avatar use the app font, like the rest of the dashboard.

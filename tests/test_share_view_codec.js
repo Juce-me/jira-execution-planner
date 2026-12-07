@@ -969,9 +969,9 @@ test('owner pins: the link modes are the app\'s derived ENG modes without Scenar
     const { deriveActiveEngMode } = await import('../frontend/src/eng/engModeState.js');
     const derived = new Set();
     for (let bits = 0; bits < 16; bits += 1) {
-        derived.add(deriveActiveEngMode({ showScenario: Boolean(bits & 1), showStats: Boolean(bits & 2), showPlanning: Boolean(bits & 4), showBoard: Boolean(bits & 8) }));
+        derived.add(deriveActiveEngMode({ showStats: Boolean(bits & 2), showPlanning: Boolean(bits & 4), showBoard: Boolean(bits & 8) }));
     }
-    assert.deepEqual([...derived].sort(), [...plain(defaults.SHARE_VIEW_MODES), 'scenario'].sort());
+    assert.deepEqual([...derived].sort(), [...plain(defaults.SHARE_VIEW_MODES)].sort());
     assert.equal(deriveActiveEngMode({}), defaults.SHARE_VIEW_DEFAULTS.mode);
 });
 

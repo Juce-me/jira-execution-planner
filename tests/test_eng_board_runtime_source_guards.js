@@ -48,7 +48,11 @@ test('Board story export comes from stories inside filtered Board epic groups', 
         dashboard.indexOf('const epmDependencyTasks'),
     );
     assert.match(selector, /if \(selectedView === 'epm'\) return epmJiraStoryKeys;/);
-    assert.match(selector, /if \(showScenario\) return scenarioJiraStoryKeys;/);
+    // Scenario export keys follow the EPM Scenario surface flag and win over the EPM branch.
+    assert.match(selector, /if \(scenarioSurfaceActive\) return scenarioJiraStoryKeys;/);
+    assert.doesNotMatch(selector, /scenarioActive\b/);
+    assert.ok(selector.indexOf('return scenarioJiraStoryKeys') < selector.indexOf('return epmJiraStoryKeys'), 'Scenario keys must be chosen before the EPM branch');
+    assert.doesNotMatch(selector, /if \(showScenario\) return scenarioJiraStoryKeys;/);
     assert.match(selector, /if \(showBoard\) return boardJiraStoryKeys;/);
     assert.match(selector, /return visibleTaskJiraStoryKeys;/);
 });

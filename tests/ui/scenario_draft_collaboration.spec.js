@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { captureDomParity } = require('./dom_parity_helpers');
 const esbuild = require('./fixture_bundles');
+const { epmScenarioConfig, routeEpmScenarioAccess } = require('./epm_scenario_entry');
 const fs = require('fs');
 const path = require('path');
 
@@ -189,6 +190,7 @@ async function installDashboard(page, options = {}) {
                 settingsAdminOnly: false,
                 userCanEditSettings: true,
                 userCanEditEpmConfig: true,
+                ...epmScenarioConfig,
                 environmentConfigExists: true,
                 projectsConfigured: true,
                 epm: { version: 2, labelPrefix: 'rnd_project_', scope: { rootGoalKey: '', subGoalKeys: [] }, projects: {} },
@@ -474,6 +476,7 @@ async function installDashboard(page, options = {}) {
         calls.unexpected.push(`${method} ${url.pathname}`);
         return json(route, { error: `Unexpected API request: ${method} ${url.pathname}` }, 500);
     });
+    await routeEpmScenarioAccess(page);
 
     return calls;
 }
@@ -483,12 +486,11 @@ async function openScenario(page) {
     await page.addInitScript((prefs) => {
         window.localStorage.setItem('jira_dashboard_ui_prefs_v1', JSON.stringify(prefs));
     }, {
-        selectedView: 'eng',
+        selectedView: 'epm',
         selectedSprint: selectedSprintId,
         sprintName: selectedSprintName,
         activeGroupId: 'grp-default',
         showPlanning: false,
-        showScenario: true,
     });
     await page.goto(appBaseUrl, { waitUntil: 'networkidle' });
     await page.getByRole('radio', { name: 'Scenario' }).click();
@@ -1190,11 +1192,11 @@ test('Task9 blurred Scenario keeps event cursor polling presence and drag lock r
     const calls=await installDashboard(page);await openScenario(page);await page.getByRole('button',{name:'Edit',exact:true}).click();
     const bar=page.locator('.scenario-bar.editable').first(),box=await bar.boundingBox();expect(box).toBeTruthy();
     await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await expect.poll(()=>calls.locks.filter(call=>call.body?.action==='acquire').length).toBe(1);
-    await lifecycle.returnAfter(13*60000);await expect(page.locator('[data-dashboard-freshness-status]')).toHaveText('Updates pending');
+    await lifecycle.returnAfter(13*60000);await expect(page.locator('[data-dashboard-freshness-status]')).toHaveCount(0);
     const before={events:calls.events.length,presence:calls.presence.length,locks:calls.locks.length,cursor:calls.events.at(-1)?.since};
     await lifecycle.setState('blurred');await page.clock.fastForward(26000);
     await expect.poll(()=>calls.events.length).toBeGreaterThan(before.events);await expect.poll(()=>calls.presence.length).toBeGreaterThan(before.presence);await expect.poll(()=>calls.locks.filter(call=>call.body?.action==='refresh').length).toBeGreaterThan(0);
-    expect(calls.events.slice(before.events).every(call=>call.since===before.cursor)).toBe(true);await expect(page.locator('[data-dashboard-freshness-status]')).toHaveText('Updates pending');
+    expect(calls.events.slice(before.events).every(call=>call.since===before.cursor)).toBe(true);await expect(page.locator('[data-dashboard-freshness-status]')).toHaveCount(0);
     await page.mouse.up();expect(calls.unexpected).toEqual([]);
     await testInfo.attach('task9-scenario-background-owners',{body:JSON.stringify({before,after:{events:calls.events.length,presence:calls.presence.length,locks:calls.locks.length},actions:calls.locks.map(call=>call.body?.action)},null,2),contentType:'application/json'});
 });

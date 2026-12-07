@@ -12,14 +12,13 @@ function task(key, fields = {}) {
 test('isStatusTransitionSurfaceEnabled is true only for ENG Catch Up, Planning and Board', async () => {
     const { isStatusTransitionSurfaceEnabled } = await loadUtils();
 
-    assert.equal(isStatusTransitionSurfaceEnabled({ selectedView: 'eng', showPlanning: false, showStats: false, showScenario: false }), true, 'Catch Up');
-    assert.equal(isStatusTransitionSurfaceEnabled({ selectedView: 'eng', showPlanning: true, showStats: false, showScenario: false }), true, 'Planning');
-    assert.equal(isStatusTransitionSurfaceEnabled({ selectedView: 'eng', showPlanning: false, showStats: false, showScenario: false, showBoard: true }), true, 'Board');
+    assert.equal(isStatusTransitionSurfaceEnabled({ selectedView: 'eng', showPlanning: false, showStats: false }), true, 'Catch Up');
+    assert.equal(isStatusTransitionSurfaceEnabled({ selectedView: 'eng', showPlanning: true, showStats: false }), true, 'Planning');
+    assert.equal(isStatusTransitionSurfaceEnabled({ selectedView: 'eng', showPlanning: false, showStats: false, showBoard: true }), true, 'Board');
 
-    assert.equal(isStatusTransitionSurfaceEnabled({ selectedView: 'epm', showPlanning: false, showStats: false, showScenario: false }), false, 'EPM');
-    assert.equal(isStatusTransitionSurfaceEnabled({ selectedView: 'eng', showPlanning: false, showStats: true, showScenario: false }), false, 'Stats');
-    assert.equal(isStatusTransitionSurfaceEnabled({ selectedView: 'eng', showPlanning: false, showStats: false, showScenario: true }), false, 'Scenario');
-    assert.equal(isStatusTransitionSurfaceEnabled({ selectedView: 'settings', showPlanning: false, showStats: false, showScenario: false }), false, 'Settings/unknown surface');
+    assert.equal(isStatusTransitionSurfaceEnabled({ selectedView: 'epm', showPlanning: false, showStats: false }), false, 'EPM');
+    assert.equal(isStatusTransitionSurfaceEnabled({ selectedView: 'eng', showPlanning: false, showStats: true }), false, 'Stats');
+    assert.equal(isStatusTransitionSurfaceEnabled({ selectedView: 'settings', showPlanning: false, showStats: false }), false, 'Settings/unknown surface');
     assert.equal(isStatusTransitionSurfaceEnabled({}), false, 'no surface info');
     assert.equal(isStatusTransitionSurfaceEnabled(), false, 'undefined input stays total');
 });

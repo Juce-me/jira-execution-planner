@@ -1,6 +1,6 @@
-export function getConfigSaveRefreshTarget({ selectedSprint, showScenario }) {
+export function getConfigSaveRefreshTarget({ selectedSprint, scenarioSurfaceActive }) {
     if (!selectedSprint) {
         return 'none';
     }
-    return showScenario ? 'scenario' : 'tasks';
+    return scenarioSurfaceActive ? 'scenario' : 'tasks';
 }

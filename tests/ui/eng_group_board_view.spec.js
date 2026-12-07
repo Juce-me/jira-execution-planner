@@ -863,7 +863,6 @@ for (const modeProfile of [
     { name: 'Planning', source: 'tasks' },
     { name: 'Board', source: 'tasks' },
     { name: 'Statistics', source: 'stats', initialPrefs: { statsView: 'projectTrack' } },
-    { name: 'Scenario', source: 'tasks' },
 ]) {
     test(`selector modes: ${modeProfile.name} supports pointer and keyboard Sprint selection`, async ({ page }) => {
         const requestLog = [];
@@ -931,12 +930,6 @@ for (const modeProfile of [
         await expect.poll(() => page.evaluate(() => JSON.parse(
             localStorage.getItem('jira_dashboard_ui_prefs_v1') || '{}'
         ).selectedSprint)).toBe(34626);
-        if (modeProfile.name === 'Scenario') {
-            expect(requestLog.filter(({ url, method }) => (
-                method !== 'GET' && new URL(url).pathname.startsWith('/api/scenario')
-            ))).toEqual([]);
-            await expect(page.getByRole('button', { name: 'Run Scenario', exact: true })).toBeVisible();
-        }
     });
 }
 
@@ -1057,14 +1050,12 @@ test('selector modes: closed and future Sprint choices preserve mode eligibility
     await trigger.click();
     await page.getByRole('option', { name: '2026Q2 Sprint 41', exact: true }).click();
     await expect(modes.getByRole('radio', { name: 'Planning', exact: true })).toBeDisabled();
-    await expect(modes.getByRole('radio', { name: 'Scenario', exact: true })).toBeDisabled();
     await expect(modes.getByRole('radio', { name: 'Statistics', exact: true })).toBeEnabled();
     await expect(modes.getByRole('radio', { name: 'Board', exact: true })).toBeEnabled();
 
     await trigger.click();
     await page.getByRole('option', { name: '2026Q3 Sprint 43', exact: true }).click();
     await expect(modes.getByRole('radio', { name: 'Planning', exact: true })).toBeEnabled();
-    await expect(modes.getByRole('radio', { name: 'Scenario', exact: true })).toBeEnabled();
     await settle(page);
     await modes.screenshot({ path: `${screenshotDir}/future-sprint-statistics-after.png` });
     const statistics = modes.getByRole('radio', { name: 'Statistics', exact: true });
@@ -1088,11 +1079,10 @@ const selectorModePrefs = (modeName) => ({
     showBoard: modeName === 'Board',
     showPlanning: modeName === 'Planning',
     showStats: modeName === 'Statistics',
-    showScenario: modeName === 'Scenario',
     ...(modeName === 'Statistics' ? { statsView: 'projectTrack' } : {}),
 });
 
-for (const modeName of ['Catch Up', 'Planning', 'Board', 'Statistics', 'Scenario']) {
+for (const modeName of ['Catch Up', 'Planning', 'Board', 'Statistics']) {
     for (const configProfile of [
         { name: 'is delayed', delayed: true },
         { name: 'reports unavailable capability', boardCapability: false },
@@ -1150,12 +1140,6 @@ for (const modeName of ['Catch Up', 'Planning', 'Board', 'Statistics', 'Scenario
 
                 const modes = page.getByRole('radiogroup', { name: 'ENG view mode' });
                 const activeMode = modes.getByRole('radio', { name: modeName, exact: true });
-                if (modeName === 'Scenario' && configProfile.configStatus) {
-                    // Without a config bootstrap the Scenario grant is unknown, so the locked default hides its entry.
-                    await expect(modes.getByRole('radio', { name: 'Catch Up', exact: true })).toHaveAttribute('aria-checked', 'true');
-                    await expect(activeMode).toHaveCount(0);
-                    return;
-                }
                 if (await activeMode.getAttribute('aria-checked') !== 'true') await activeMode.click();
                 await expect(activeMode).toHaveAttribute('aria-checked', 'true');
                 if (modeName === 'Statistics') {
@@ -1183,11 +1167,6 @@ for (const modeName of ['Catch Up', 'Planning', 'Board', 'Statistics', 'Scenario
                 }
                 if (modeName === 'Board' && configProfile.delayed) {
                     expect(requests.filter(path => path.startsWith('/api/eng/board?'))).toEqual([]);
-                }
-                if (modeName === 'Scenario') {
-                    expect(requestLog.filter(({ url, method }) => (
-                        method !== 'GET' && new URL(url).pathname.startsWith('/api/scenario')
-                    ))).toEqual([]);
                 }
             } finally {
                 releaseConfig?.();
@@ -3411,7 +3390,7 @@ for (const scopeProfile of [
     });
 }
 
-for (const siblingMode of ['Catch Up', 'Statistics', 'Scenario']) {
+for (const siblingMode of ['Catch Up', 'Statistics']) {
     test(`selector round trips: ordinary Board to ${siblingMode} to Board enters Component and restores its cached Sprint`, async ({ page }) => {
         const requests = [];
         const requestLog = [];
@@ -3440,15 +3419,10 @@ for (const siblingMode of ['Catch Up', 'Statistics', 'Scenario']) {
         expect(componentBoardRequests(requests).every(path => path.includes('scope=component'))).toBe(true);
         expect(componentBoardRequests(requests)).toHaveLength(1);
         expect(ordinaryLaneCount()).toBe(initialOrdinaryLaneCount);
-        if (siblingMode === 'Scenario') {
-            expect(requestLog.filter(({ url, method }) => (
-                method !== 'GET' && new URL(url).pathname.startsWith('/api/scenario')
-            ))).toEqual([]);
-        }
     });
 }
 
-for (const siblingMode of ['Catch Up', 'Planning', 'Statistics', 'Scenario']) {
+for (const siblingMode of ['Catch Up', 'Planning', 'Statistics']) {
     test(`selector round trips: strict Component to ${siblingMode} to Board re-enters Component and restores ordinary Sprint`, async ({ page }) => {
         const requests = [];
         const requestLog = [];
@@ -4597,12 +4571,69 @@ test('switching view modes never moves the centred container or the header contr
     await settled();
     const board = await frame();
 
-    for (const mode of ['Catch Up', 'Planning', 'Statistics', 'Scenario', 'Board']) {
+    for (const mode of ['Catch Up', 'Planning', 'Statistics', 'Board']) {
         await page.locator('.view-selector .eng-mode-control').getByRole('radio', { name: mode }).click();
         await settled();
         expect(await frame(), `${mode} keeps every header edge where Board has it`).toEqual(board);
     }
 });
+
+// T0 baseline of the ENG mode control before Scenario left it (origin/main bd98628b): five segments, 415.64px wide.
+const T0_ENG_SEGMENT_WIDTHS = { 'Catch Up': 81.36, Planning: 81.36, Board: 59.86, Statistics: 95.7 };
+const T0_ENG_SCENARIO_SEGMENT = 81.36;
+const ENG_SEGMENT_GAP = 2; // the control's inter-segment gap leaves with the segment
+const T0_ENG_MODE_CONTROL_WIDTH = 415.64;
+const T0_HEADER_HEIGHT = 111.02;
+// T0 ENG header boxes by viewport width: container left, title width, search left, ENG/EPM switch left.
+const T0_ENG_HEADER = {
+    1440: { containerLeft: 192.5, titleWidth: 475.02, searchLeft: 810.94, viewSwitchLeft: 703.52 },
+    1280: { containerLeft: 112.5, titleWidth: 475.02, searchLeft: 730.94, viewSwitchLeft: 623.52 },
+};
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+    test(`removing the Scenario segment narrows the ENG mode control by exactly that segment and its gap and moves no other header element at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+        await openBoard(page, { ...viewport, epmEnabled: true });
+        await page.locator('.view-selector .eng-mode-control').getByRole('radio', { name: 'Catch Up' }).click();
+        await page.evaluate(async () => {
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            await Promise.all(document.getAnimations({ subtree: true })
+                .filter(animation => animation.effect.getComputedTiming().iterations !== Infinity)
+                .map(animation => animation.finished.catch(() => undefined)));
+        });
+        await page.waitForTimeout(400);
+        const measured = await page.evaluate(() => {
+            const rect = element => { const box = element.getBoundingClientRect(); return { left: box.left, right: box.right, width: box.width, height: box.height }; };
+            const control = document.querySelector('.view-selector .eng-mode-control');
+            const segments = [...control.querySelectorAll('[role="radio"]')].map(node => ({ name: node.textContent.trim(), ...rect(node), clipped: node.scrollWidth > node.clientWidth + 1 }));
+            return {
+                segments, control: rect(control), filters: rect(document.querySelector('.view-filters')),
+                header: rect(document.querySelector('header')), below: rect(document.querySelector('.view-selector')),
+                container: rect(document.querySelector('.container')), title: rect(document.querySelector('.subtitle-main')),
+                search: rect(document.querySelector('.header-actions-row .control-search')), viewSwitch: rect(document.querySelector('.header-actions-row .view-mode-control')),
+                singleRow: new Set([...control.querySelectorAll('[role="radio"]')].map(node => Math.round(node.getBoundingClientRect().top))).size === 1,
+            };
+        });
+        expect(measured.segments.map(segment => segment.name), 'Scenario is no longer an ENG mode').toEqual(['Catch Up', 'Planning', 'Board', 'Statistics']);
+        expect(await page.locator('.view-selector .eng-mode-control').getByRole('radio', { name: 'Scenario' }).count()).toBe(0);
+        for (const segment of measured.segments) {
+            expect(segment.width, `${segment.name} keeps its own width`).toBeCloseTo(T0_ENG_SEGMENT_WIDTHS[segment.name], 1);
+            expect(segment.clipped, `${segment.name} is not clipped`).toBe(false);
+        }
+        // Deliberate change: the control is the old width minus the removed segment (intrinsic width, right-aligned in its row).
+        expect(measured.control.width, 'the ENG mode control narrowed by the Scenario segment').toBeCloseTo(T0_ENG_MODE_CONTROL_WIDTH - T0_ENG_SCENARIO_SEGMENT - ENG_SEGMENT_GAP, 1);
+        expect(measured.control.width).toBeLessThan(T0_ENG_MODE_CONTROL_WIDTH - 70);
+        expect(measured.control.height).toBeCloseTo(38, 0);
+        expect(measured.singleRow, 'one row of segments').toBe(true);
+        expect(measured.control.right, 'still right-aligned in its row').toBeCloseTo(measured.filters.right, 0);
+        expect(measured.header.height, 'the header did not change height').toBeCloseTo(T0_HEADER_HEIGHT, 1);
+        expect(measured.below.height).toBeCloseTo(61.64, 1);
+        const base = T0_ENG_HEADER[viewport.width];
+        expect(measured.container.left).toBeCloseTo(base.containerLeft, 1);
+        expect(measured.title.width).toBeCloseTo(base.titleWidth, 1);
+        expect(measured.search.left).toBeCloseTo(base.searchLeft, 1);
+        expect(measured.viewSwitch.left).toBeCloseTo(base.viewSwitchLeft, 1);
+    });
+}
 
 test('focusing the search field never moves the title block or the rows below the header', async ({ page }) => {
     await openBoard(page, { width: 1280, height: 900 });

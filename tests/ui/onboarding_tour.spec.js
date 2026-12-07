@@ -1621,7 +1621,7 @@ test('Catch Up highlights the whole fixed-height tool switch without navigating'
     await installProductionOnboardingFixture(page);
     await advanceProductionTourTo(page, 'Switch tools here');
     await expect(page.getByRole('heading', { name: 'Switch tools here' })).toBeVisible();
-    await expect(page.locator('.onboarding-tour-card')).toContainText('switch between Catch Up, Planning, Board, Statistics, and Scenario');
+    await expect(page.locator('.onboarding-tour-card')).toContainText('switch between Catch Up, Planning, Board, and Statistics');
 
     const control = page.locator('.segmented-control.eng-mode-control[data-onboarding-target="eng-mode-control"]');
     await expect(control).toBeVisible();

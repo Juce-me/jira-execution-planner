@@ -870,9 +870,9 @@ test.describe('pinned row layout', () => {
         expect(await measure()).toEqual(scrolled);
     });
 
-    test('pinHeight and --epic-sticky-top match the no-pin baseline in Board, Planning, Statistics and Scenario, in the leaving render', async ({ page }) => {
+    test('pinHeight and --epic-sticky-top match the no-pin baseline in Board, Planning and Statistics, in the leaving render', async ({ page }) => {
         const { state } = await openPinDashboard(page);
-        const modes = ['Board', 'Planning', 'Statistics', 'Scenario'];
+        const modes = ['Board', 'Planning', 'Statistics'];
         const epicTop = () => page.evaluate(() => {
             const style = getComputedStyle(document.querySelector('.container'));
             return [style.getPropertyValue('--epic-sticky-top').trim(), style.getPropertyValue('--scenario-sticky-top').trim()].join(' ');

@@ -617,6 +617,7 @@ The dashboard uses a few different cache layers to keep Jira traffic reasonable:
 
 ## 📚 Documentation & Postmortems
 
+- Optional agent orchestration: [Noodle setup and workflow](docs/noodle.md).
 - Keep `README.md`, `AGENTS.md`, and `docs/postmortem/README.md` aligned with structural or workflow changes.
 - Agent-created work artifacts live under `docs/agents/` and follow [docs/AGENTS.md](docs/AGENTS.md).
 - Postmortems live in `docs/postmortem/` and follow `MRTXXX-short-title.md` naming in creation order (oldest first).

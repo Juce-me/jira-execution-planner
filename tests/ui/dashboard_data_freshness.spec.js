@@ -62,16 +62,16 @@ async function evidence(testInfo, name, value) {
 }
 
 // Synthetic persisted event exercises the mounted restore path; it does not establish a real browser BFCache hit.
-for (const surface of ['Sprint Board', 'Teams Statistics', 'Scenario']) test(`simulated persisted pageshow restores ${surface} through exactly one silent scope read`, async ({ page }, testInfo) => {
+for (const surface of ['Sprint Board', 'Teams Statistics']) test(`simulated persisted pageshow restores ${surface} through exactly one silent scope read`, async ({ page }, testInfo) => {
     const resources = recordResources(page);
     let ctx;
     if (surface === 'Teams Statistics') ({ ctx } = await setupStatsFreshness(page, 'teams'));
     else {
         ({ ctx } = await setup(page));
-        await page.getByRole('radiogroup', { name: 'ENG view mode' }).getByRole('radio', { name: surface === 'Sprint Board' ? 'Board' : 'Scenario', exact: true }).click();
+        await page.getByRole('radiogroup', { name: 'ENG view mode' }).getByRole('radio', { name: 'Board', exact: true }).click();
     }
     const content = surface === 'Sprint Board' ? page.locator('.ecard[data-epic-key="EPIC-1"]')
-        : surface === 'Teams Statistics' ? page.locator('.stats-view.open') : page.getByRole('button', { name: 'Run Scenario', exact: true });
+        : page.locator('.stats-view.open');
     await expect(content).toBeVisible(); await settle(page);
     const identity = await content.elementHandle(), text = await content.innerText();
     const selection = () => page.evaluate(() => ({

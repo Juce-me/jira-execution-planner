@@ -767,7 +767,6 @@ export function loadUiPrefs() {
         const raw = window.localStorage.getItem(UI_PREFS_KEY);
         if (!raw) return null;
         const prefs = JSON.parse(raw);
-        if (prefs && typeof prefs === 'object') prefs.showScenario = false;
         return prefs;
     } catch (_error) {
         return null;

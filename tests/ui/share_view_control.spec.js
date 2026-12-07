@@ -622,7 +622,7 @@ test.describe('Share control: in the app', () => {
         }
     });
 
-    test('the control is hidden in EPM and in Scenario and returns in the ENG modes', async ({ page }) => {
+    test('the control is hidden in EPM Projects and EPM Scenario and returns in the ENG modes', async ({ page }) => {
         const ctx = await mockDashboard(page);
         // EPM navigation needs the private checkbox, verified Home scopes and an `available` access decision.
         ctx.respond('/api/config', ({ json }) => json({ jiraUrl: 'https://jira.example', capacityProject: '', authMode: 'atlassian_oauth', projectsConfigured: true, userCanEditSettings: true, environmentConfigExists: true, epmViewEnabled: true, epmHomeReadAvailable: true }));
@@ -632,16 +632,16 @@ test.describe('Share control: in the app', () => {
         await page.getByRole('radio', { name: 'EPM', exact: true }).click();
         await expect(page.getByRole('radio', { name: 'EPM', exact: true })).toBeChecked();
         await expect(shareButton(page)).toHaveCount(0);
-        await page.getByRole('radio', { name: 'ENG', exact: true }).click();
-        await expect(shareButton(page)).toHaveCount(1);
-        const modes = page.locator('.view-selector .eng-mode-control');
-        await modes.getByRole('radio', { name: 'Scenario' }).click();
-        await expect(modes.getByRole('radio', { name: 'Scenario' })).toBeChecked();
+        const surfaces = page.locator('.view-filters .eng-mode-control');
+        await surfaces.getByRole('radio', { name: 'Scenario' }).click();
+        await expect(surfaces.getByRole('radio', { name: 'Scenario' })).toBeChecked();
         await expect(shareButton(page)).toHaveCount(0);
         await page.evaluate(() => window.scrollTo(0, 700));
         await expect(shareButton(page)).toHaveCount(0);
         await page.evaluate(() => window.scrollTo(0, 0));
-        await modes.getByRole('radio', { name: 'Catch Up' }).click();
+        await page.getByRole('radio', { name: 'ENG', exact: true }).click();
+        await expect(shareButton(page)).toHaveCount(1);
+        await page.locator('.view-selector .eng-mode-control').getByRole('radio', { name: 'Catch Up' }).click();
         await expect(shareButton(page)).toHaveCount(1);
     });
 

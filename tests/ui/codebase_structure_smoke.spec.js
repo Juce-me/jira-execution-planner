@@ -1272,7 +1272,7 @@ async function installApiMocks(page, calls, options = {}) {
     };
 }
 
-test('ENG Catch Up, Planning, and Scenario render with scoped startup and sticky checks', async ({ page }) => {
+test('ENG Catch Up and Planning render with scoped startup and sticky checks', async ({ page }) => {
     const calls = [];
     const apiMocks = await installApiMocks(page, calls, {
         authMode: 'atlassian_oauth',
@@ -1396,13 +1396,6 @@ test('ENG Catch Up, Planning, and Scenario render with scoped startup and sticky
     await captureCapacitySmokeScreenshot(page, 'planning-capacity-conflict');
     await expectPlanningAboveTableHeader(page);
 
-    await stickyEngModes.getByRole('radio', { name: 'Scenario' }).click();
-    await expect(page.getByText('Scenario Planner')).toBeVisible();
-    await page.getByRole('button', { name: 'Run Scenario' }).click();
-    await expect(page.locator('.scenario-axis')).toBeVisible();
-    await expectJiraExportMenu(page);
-    await captureSmokeScreenshot(page, 'scenario');
-    await expectContainerSticky(page, '.scenario-axis', '.scenario-timeline');
     expect(apiMocks.unexpectedCalls).toEqual([]);
 });
 
@@ -1453,7 +1446,7 @@ async function readEngModeGeometry(page, selector) {
 
 async function expectEngModeControlSingleRow(page, selector) {
     const geometry = await readEngModeGeometry(page, selector);
-    expect(geometry.labels).toEqual(['Catch Up', 'Planning', 'Board', 'Statistics', 'Scenario']);
+    expect(geometry.labels).toEqual(['Catch Up', 'Planning', 'Board', 'Statistics']);
     expect(geometry.flexWrap, `${selector} must stay a single-row segmented control`).toBe('nowrap');
     expect(new Set(geometry.buttonTops).size, `${selector} buttons must stay on one row`).toBe(1);
     expect(geometry.clipped, `${selector} buttons must not clip their labels`).toEqual([]);
@@ -1466,7 +1459,7 @@ async function expectEngModeControlSingleRow(page, selector) {
     return geometry;
 }
 
-test('ENG Board is a fifth mode that replaces the Catch Up surface', async ({ page }) => {
+test('ENG Board is a mode of its own that replaces the Catch Up surface', async ({ page }) => {
     const calls = [];
     const apiMocks = await installApiMocks(page, calls, { analyticsContext: { enabled: false } });
     await page.setViewportSize({ width: 1280, height: 760 });
@@ -1606,7 +1599,7 @@ test('ENG prefs without showBoard land in Catch Up', async ({ page }) => {
     expect(apiMocks.unexpectedCalls).toEqual([]);
 });
 
-test('ENG Board stays available on a closed sprint that disables Planning and Scenario', async ({ page }) => {
+test('ENG Board stays available on a closed sprint that disables Planning', async ({ page }) => {
     const calls = [];
     const closedSprintId = 34627;
     const apiMocks = await installApiMocks(page, calls, {
@@ -1618,7 +1611,7 @@ test('ENG Board stays available on a closed sprint that disables Planning and Sc
     await page.goto(`${appBaseUrl}/`, { waitUntil: 'networkidle' });
     const mainModes = page.locator('.view-selector .eng-mode-control');
     await expect(mainModes.getByRole('radio', { name: 'Planning' })).toBeDisabled();
-    await expect(mainModes.getByRole('radio', { name: 'Scenario' })).toBeDisabled();
+    await expect(mainModes.getByRole('radio', { name: 'Scenario' })).toHaveCount(0);
     await expect(mainModes.getByRole('radio', { name: 'Board' })).toBeEnabled();
 
     await mainModes.getByRole('radio', { name: 'Board' }).click();
@@ -6301,17 +6294,17 @@ test('Statistics lazy Burndown mounts after data and scrolls to today', async ({
 });
 
 test('Statistics lazy sibling Scenario and Settings retain named and default exports', async ({ page }) => {
-    await installApiMocks(page, [], { useCommittedDist: true });
-    await seedStatsContractPrefs(page, { showStats: false });
+    await installApiMocks(page, [], { useCommittedDist: true, epmEnabled: true });
+    await seedStatsContractPrefs(page, { showStats: false, selectedView: 'epm' });
     const manifest = lazyManifest();
     const requested = [];
     page.on('request', request => { const pathname = new URL(request.url()).pathname; if (pathname.includes('/chunks/')) requested.push(pathname); });
     await page.goto(`${appBaseUrl}/`, { waitUntil: 'networkidle' });
     for (const view of Object.values(manifest.views)) expect(requested).not.toContain(`/frontend/dist/${view.path}`);
-    await page.locator('.view-selector .eng-mode-control').getByRole('radio', { name: 'Scenario', exact: true }).click();
+    await page.locator('.view-filters .eng-mode-control').getByRole('radio', { name: 'Scenario', exact: true }).click();
     await expect(page.locator('.scenario-title', { hasText: 'Scenario Planner' })).toBeVisible();
     expect(requested).toContain(`/frontend/dist/${manifest.views.scenario.path}`);
-    await page.getByRole('button', { name: 'Manage Departments', exact: true }).click();
+    await page.getByRole('button', { name: 'Open EPM settings', exact: true }).click();
     await expect(page.locator('.group-modal')).toBeVisible();
     expect(requested).toContain(`/frontend/dist/${manifest.views.settings.path}`);
     expect(requested).not.toContain(`/frontend/dist/${manifest.views.stats.path}`);

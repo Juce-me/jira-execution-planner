@@ -983,7 +983,7 @@ test('Subtask status change patches the expanded row without a follow-up fetch',
     expect(calls.filter(call => call.pathname === '/api/issues/subtasks')).toHaveLength(initialSubtaskRequests);
 });
 
-test('Statistics and Scenario ENG views render inert status pills (no triggers)', async ({ page }) => {
+test('Statistics ENG view renders inert status pills (no triggers)', async ({ page }) => {
     await setPrefs(page, catchUpPrefs());
     const { calls } = await installEngStatusFixture(page);
     await page.goto(appBaseUrl);
@@ -993,9 +993,6 @@ test('Statistics and Scenario ENG views render inert status pills (no triggers)'
 
     const modeControl = page.locator('.view-selector .eng-mode-control');
     await modeControl.getByRole('radio', { name: 'Statistics' }).click();
-    await expect(page.locator('[data-status-transition-trigger]')).toHaveCount(0);
-
-    await modeControl.getByRole('radio', { name: 'Scenario' }).click();
     await expect(page.locator('[data-status-transition-trigger]')).toHaveCount(0);
 
     expect(calls.filter(c => c.pathname.startsWith('/api/issues/transitions'))).toHaveLength(0);

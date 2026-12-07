@@ -329,9 +329,8 @@ class ScenarioDraftRouteTests(unittest.TestCase):
             db.commit()
         invalidate_auth_status_cache()
 
-        # The member is not an admin: unlock Scenario so the CSRF/auth path is what is exercised.
-        with self._env_patch(), patch.object(jira_server, 'JIRA_AUTH_MODE', 'atlassian_oauth'), \
-             patch.object(jira_server, 'scenario_planner_for_everyone', return_value=True):
+        # The user is a non-admin member; no access switch exists, so the CSRF/auth path is what is exercised.
+        with self._env_patch(), patch.object(jira_server, 'JIRA_AUTH_MODE', 'atlassian_oauth'):
             csrf_response = self.client.get('/api/auth/csrf', headers={'X-Requested-With': 'jira-execution-planner'})
             self.assertEqual(csrf_response.status_code, 200, csrf_response.get_data(as_text=True))
             response = self.client.post(
@@ -1008,7 +1007,6 @@ class ScenarioDraftRouteTests(unittest.TestCase):
 
     def test_draft_write_unmocked_auth_csrf_does_not_use_local_oauth_token_store(self):
         with self._env_patch(), patch.object(jira_server, 'JIRA_AUTH_MODE', 'atlassian_oauth'), \
-             patch.object(jira_server, 'scenario_planner_for_everyone', return_value=True), \
              patch.object(jira_server, 'oauth_session_data', side_effect=AssertionError('local token store read forbidden')):
             response = self.client.post(
                 '/api/scenario/drafts',

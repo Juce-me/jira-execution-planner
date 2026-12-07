@@ -193,7 +193,7 @@ export function buildOnboardingSteps(names = resolveEntityNames()) {
             group: CONTINUE_IN_JIRA,
             selectors: [target('eng-mode-control')],
             title: 'Switch tools here',
-            body: 'Use this control to switch between Catch Up, Planning, Board, Statistics, and Scenario.',
+            body: 'Use this control to switch between Catch Up, Planning, Board, and Statistics.',
         }),
         freezeStep({
             id: 'search',

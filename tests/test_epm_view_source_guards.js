@@ -555,6 +555,21 @@ test('EPM module homes own rollup fetch and rendering while staying isolated fro
     }
 });
 
+test('EpmView renders Scenario only as an injected slot and imports no Scenario symbol', () => {
+    const surfaceControlSource = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'src', 'epm', 'EpmSurfaceControl.jsx'), 'utf8');
+    const availabilitySource = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'src', 'epm', 'epmSurfaceAvailability.mjs'), 'utf8');
+    assert.ok(epmViewSource.includes('scenarioSlot = null'), 'Expected EpmView to take the Scenario element as a slot prop');
+    assert.ok(epmViewSource.includes('if (scenarioSlot) return scenarioSlot;'), 'Expected EpmView to render the slot instead of its loading, empty and rollup states');
+    for (const source of [epmViewSource, surfaceControlSource, availabilitySource]) {
+        assert.ok(!/from ['"][^'"]*scenario/i.test(source), 'EPM modules must not import Scenario modules');
+        assert.ok(!source.includes('ScenarioView'), 'EPM modules must not name the Scenario view');
+    }
+    assert.ok(surfaceControlSource.includes('className="eng-mode-control"'), 'Expected the EPM surface switch to reuse the eng-mode-control SegmentedControl class');
+    assert.ok(!surfaceControlSource.includes('data-onboarding-target'), 'The EPM surface switch must not carry the ENG mode onboarding target');
+    assert.ok(dashboardSource.includes('<EpmSurfaceControl activeSurface={epmSurface}'), 'Expected App() to render the EPM surface switch');
+    assert.ok(/scenarioSlot=\{scenarioSurfaceActive \? \(engWorkspaceConfigured \? \(/.test(dashboardSource), 'Expected the Scenario slot to mount only on the Scenario surface of a configured workspace');
+});
+
 test('ENG task fetching effects are unreachable in EPM view', () => {
     assert.ok(fs.existsSync(engSprintDataPath), 'Expected ENG sprint data hook');
     assert.ok(engSprintDataSource.includes('fetchEngTasks(backendUrl'), 'Expected ENG task request wrapper in useEngSprintData.js');
@@ -606,7 +621,7 @@ test('EPM project metadata fetch is scoped to the current lifecycle tab', () => 
         'Expected EPM projects wrapper to add tab query parameter when provided'
     );
     assert.ok(
-        epmViewDataSource.includes('fetchEpmProjects(backendUrl, { tab, subGoalKeys: runtimeEpmSubGoalKeys })'),
+        epmViewDataSource.includes('fetchEpmProjects(backendUrl, { tab, subGoalKeys: runtimeEpmSubGoalKeys, signal: readController.signal, suppressAbortResult: true })'),
         'Expected EPM hook project metadata fetches to pass the current EPM tab'
     );
     assert.ok(

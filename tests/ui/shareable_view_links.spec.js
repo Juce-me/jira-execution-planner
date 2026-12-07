@@ -303,7 +303,7 @@ test('a link for another Department and Sprint keeps its fields, Teams and filte
     expect(prefs).toMatchObject({
         activeGroupId: 'grp-b', selectedSprint: 42, sprintName: 'Sprint 42', searchQuery: 'story', selectedTeams: ['team-b1'],
         engStatusFilter: { only: ['In Progress', 'Blocked'] }, showProduct: true, showTech: false, engEpicSort: 'status',
-        showBlockedAlert: true, showMissingAlert: false, showPlanning: false, showStats: false, showScenario: false, showBoard: false,
+        showBlockedAlert: true, showMissingAlert: false, showPlanning: false, showStats: false, showBoard: false,
     });
     expect(taskCalls(calls).every(call => call.params.groupId === 'grp-b' && call.params.sprint === '42')).toBe(true);
     expect((await applyEvents(page))[0]).toMatchObject({ workflow_action: 'apply_link', result: 'success', source_surface: 'catch_up' });
@@ -449,7 +449,7 @@ test('a recipient whose saved view is EPM ends in the link ENG view (V15, RF2)',
     await page.waitForTimeout(1500);
     await expect(engMode(page, 'Catch Up')).toHaveAttribute('aria-checked', 'true');
     expect((await applyEvents(page))[0]).toMatchObject({ workflow_action: 'apply_link', result: 'success', source_surface: 'catch_up' });
-    expect(await readPrefs(page)).toMatchObject({ selectedView: 'eng', showScenario: false, showPlanning: false, showStats: false, showBoard: false, activeGroupId: 'grp-b' });
+    expect(await readPrefs(page)).toMatchObject({ selectedView: 'eng', showPlanning: false, showStats: false, showBoard: false, activeGroupId: 'grp-b' });
 });
 
 test('a recipient whose saved flags are Scenario ends in the link ENG view (RF2)', async ({ page }) => {
@@ -461,7 +461,7 @@ test('a recipient whose saved flags are Scenario ends in the link ENG view (RF2)
     await page.waitForTimeout(1500);
     await expect(engMode(page, 'Catch Up')).toHaveAttribute('aria-checked', 'true');
     expect((await applyEvents(page))[0]).toMatchObject({ workflow_action: 'apply_link', result: 'success', source_surface: 'catch_up' });
-    expect(await readPrefs(page)).toMatchObject({ selectedView: 'eng', showScenario: false, showPlanning: false, showStats: false, showBoard: false, activeGroupId: 'grp-b' });
+    expect(await readPrefs(page)).toMatchObject({ selectedView: 'eng', showPlanning: false, showStats: false, showBoard: false, activeGroupId: 'grp-b' });
 });
 
 test('a same-scope link skips the scope write but still applies its fields, Teams and facets with one load (RF3)', async ({ page }) => {
@@ -527,7 +527,7 @@ for (const [mode, query, radio, flags] of [
         await page.goto(`${appBaseUrl}/?v=1&${query}`, { waitUntil: 'domcontentloaded' });
         await expect.poll(() => applyEvents(page).then(events => events.length)).toBe(1);
         await expect(engMode(page, radio)).toHaveAttribute('aria-checked', 'true');
-        expect(await readPrefs(page)).toMatchObject({ showScenario: false, ...flags });
+        expect(await readPrefs(page)).toMatchObject({ ...flags });
         expect((await applyEvents(page))[0]).toMatchObject({ result: 'success', source_surface: mode.split(' ')[0] });
     });
 }

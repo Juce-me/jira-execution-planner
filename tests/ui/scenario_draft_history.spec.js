@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('node:crypto');
 const { captureDomParity } = require('./dom_parity_helpers');
+const { epmScenarioConfig, routeEpmScenarioAccess } = require('./epm_scenario_entry');
 
 const repoRoot = path.join(__dirname, '..', '..');
 const appBaseUrl = process.env.JEP_TEST_BASE_URL || 'http://127.0.0.1:5050';
@@ -324,7 +325,7 @@ function recoveryCapsule(overrides = {}) {
         principal: { workspaceId: 'workspace-test', viewConfigId: 'view-test' },
         outage: { id: 'outage-test' },
         view: {
-            selectedView: 'eng',
+            selectedView: 'epm',
             activeGroupId: 'grp-default',
             selectedSprint: String(selectedSprintId),
             engMode: 'scenario',
@@ -507,13 +508,14 @@ async function installDashboardFromSource(page, options = {}) {
                 settingsAdminOnly: false,
                 userCanEditSettings: true,
                 userCanEditEpmConfig: true,
+                ...epmScenarioConfig,
                 environmentConfigExists: true,
                 projectsConfigured: true,
-                epm: { version: 2, labelPrefix: 'rnd_project_', scope: { rootGoalKey: '', subGoalKeys: [] }, projects: {} },
+                epm: { version: 2, labelPrefix: 'rnd_project_', scope: { rootGoalKey: 'ROOT-100', subGoalKeys: ['CHILD-200'] }, projects: {} },
                 viewConfig: {
                     workspaceId: 'workspace-test',
                     viewConfigId,
-                    view: { epm: { version: 2, labelPrefix: 'rnd_project_', scope: { rootGoalKey: '', subGoalKeys: [] }, projects: {} } },
+                    view: { epm: { version: 2, labelPrefix: 'rnd_project_', scope: { rootGoalKey: 'ROOT-100', subGoalKeys: ['CHILD-200'] }, projects: {} } },
                 },
             });
         }
@@ -699,6 +701,7 @@ async function installDashboardFromSource(page, options = {}) {
             error: `Unexpected API request in scenario draft history test: ${method} ${url.pathname}`,
         }, 500);
     });
+    await routeEpmScenarioAccess(page, { unavailable: () => sprintsUnavailable });
 
     return {
         apiRequests,
@@ -715,17 +718,24 @@ async function installDashboardFromSource(page, options = {}) {
     };
 }
 
+// The outage is raised by the EPM view's own project read (Scenario reads do not report one): leave Scenario, then Refresh.
+async function triggerConnectionOutage(page) {
+    await page.getByRole('radio', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: 'Refresh EPM projects and issues from Jira' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Server is not responding' })).toBeVisible();
+    await page.getByRole('radio', { name: 'Scenario' }).click();
+}
+
 async function openScenarioWithDirtyDraft(page) {
     await page.setViewportSize({ width: 1280, height: 860 });
     await page.addInitScript((prefs) => {
         window.localStorage.setItem('jira_dashboard_ui_prefs_v1', JSON.stringify(prefs));
     }, {
-        selectedView: 'eng',
+        selectedView: 'epm',
         selectedSprint: selectedSprintId,
         sprintName: selectedSprintName,
         activeGroupId: 'grp-default',
         showPlanning: false,
-        showScenario: true,
     });
 
     await page.goto(appBaseUrl, { waitUntil: 'networkidle' });
@@ -750,12 +760,11 @@ async function openScenario(page, runtimeProbe) {
     await page.addInitScript((prefs) => {
         window.localStorage.setItem('jira_dashboard_ui_prefs_v1', JSON.stringify(prefs));
     }, {
-        selectedView: 'eng',
+        selectedView: 'epm',
         selectedSprint: selectedSprintId,
         sprintName: selectedSprintName,
         activeGroupId: 'grp-default',
         showPlanning: false,
-        showScenario: true,
     });
 
     await page.goto(runtimeProbe ? `${appBaseUrl}/?perf=1` : appBaseUrl, { waitUntil: 'networkidle' });
@@ -1033,7 +1042,7 @@ test('connection reload restores same-revision Scenario overrides with one fresh
     expect(fixture.scenarioPosts).toHaveLength(1);
 
     fixture.setSprintsUnavailable(true);
-    await page.getByRole('button', { name: 'Refresh tasks and sprints from Jira' }).click();
+    await triggerConnectionOutage(page);
     await expect(page.getByRole('alert').filter({ hasText: 'Server is not responding' })).toBeVisible();
     fixture.setSprintsUnavailable(false);
     await page.getByRole('button', { name: 'Retry connection' }).click();
@@ -1052,7 +1061,7 @@ test('connection reload restores changed-revision Scenario overrides into confli
     await openScenarioWithDirtyDraft(page);
     fixture.setRemoteConflictMetadata();
     fixture.setSprintsUnavailable(true);
-    await page.getByRole('button', { name: 'Refresh tasks and sprints from Jira' }).click();
+    await triggerConnectionOutage(page);
     await expect(page.getByRole('alert').filter({ hasText: 'Server is not responding' })).toBeVisible();
     fixture.setSprintsUnavailable(false);
     await page.getByRole('button', { name: 'Retry connection' }).click();
@@ -1078,7 +1087,7 @@ test('missing recovery scope retains the Scenario capsule until explicit discard
 
     await expect(page.getByText('Your unsaved Scenario changes are still available')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Recover', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Refresh tasks and sprints from Jira' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: /^(Refresh EPM projects and issues from Jira|Run the scenario from Jira)$/ })).toBeEnabled();
     await captureScenarioScreenshot(page, 'connection-recovery-blocked-scope');
     expect(fixture.scenarioPosts).toHaveLength(0);
     await expect.poll(() => page.evaluate(() => sessionStorage.getItem('jira_dashboard_connection_recovery_v1'))).not.toBeNull();
@@ -1106,8 +1115,8 @@ test('recovery storage failure blocks reload for dirty Scenario work even after 
         if (request.resourceType() === 'document') documentRequests += 1;
     });
     await openScenarioWithDirtyDraft(page);
-    await page.getByRole('radio', { name: 'Catch Up' }).click();
-    await expect(page.getByRole('radio', { name: 'Catch Up' })).toBeChecked();
+    await page.getByRole('radio', { name: 'Projects' }).click();
+    await expect(page.getByRole('radio', { name: 'Projects' })).toBeChecked();
     await page.evaluate(() => {
         const originalSetItem = Storage.prototype.setItem;
         Storage.prototype.setItem = function setItem(key, value) {
@@ -1116,7 +1125,7 @@ test('recovery storage failure blocks reload for dirty Scenario work even after 
         };
     });
     fixture.setSprintsUnavailable(true);
-    await page.getByRole('button', { name: 'Refresh tasks and sprints from Jira' }).click();
+    await triggerConnectionOutage(page);
     await expect(page.getByRole('alert').filter({ hasText: 'Server is not responding' })).toBeVisible();
     fixture.setSprintsUnavailable(false);
     const documentsBefore = documentRequests;
@@ -1157,7 +1166,7 @@ test('changed private view reloads only after explicit discard of dirty Scenario
     await openScenarioWithDirtyDraft(page);
 
     fixture.setSprintsUnavailable(true);
-    await page.getByRole('button', { name: 'Refresh tasks and sprints from Jira' }).click();
+    await triggerConnectionOutage(page);
     await expect(page.getByRole('alert').filter({ hasText: 'Server is not responding' })).toBeVisible();
     fixture.setSprintsUnavailable(false);
     fixture.setViewConfigId('view-other');
@@ -1355,7 +1364,7 @@ test('Scenario runtime-work baseline', async ({ page, browser }, testInfo) => {
     writeExclusive('summary.json', { sourceSha: runtimeBundle.metadata.sourceSha, samples, unexpectedApiRequests: probe.fixture.unexpectedApiRequests });
 });
 
-test('Task9 clean Scenario return reads only ENG scope and preserves timeline draft history and scroll', async ({ page }, testInfo) => {
+test('Task9 clean Scenario return reads no ENG scope and preserves timeline draft history and scroll', async ({ page }, testInfo) => {
     const { installLifecycleControl } = require('./eng_epic_refresh_fixture');
     const lifecycle = await installLifecycleControl(page), ctx = await installDashboardFromSource(page, { eventCursor: 7 }); await openScenario(page);
     await expect.poll(() => ctx.eventSinces.length, { timeout: 15000 }).toBeGreaterThan(0);
@@ -1370,14 +1379,14 @@ test('Task9 clean Scenario return reads only ENG scope and preserves timeline dr
     await expect.poll(() => ctx.eventSinces.at(-1), { timeout: 15000 }).toBe(7);
     const stateBefore = await readState(); expect(stateBefore.controls.length).toBeGreaterThan(0); expect(stateBefore.overrides).toBe(0);
     const since = ctx.apiRequests.length, computes=ctx.scenarioPosts.length, pollsBefore = ctx.eventSinces.length;
-    await lifecycle.returnAfter(13*60000);await expect(page.locator('[data-dashboard-freshness-status]')).toHaveText(/Checked .* ago; coverage unknown/);
+    await lifecycle.returnAfter(13*60000);await expect(page.locator('[data-dashboard-freshness-status]')).toHaveCount(0);
     await expect.poll(() => ctx.eventSinces.length, { timeout: 15000 }).toBeGreaterThan(pollsBefore);
     expect(ctx.eventSinces.slice(pollsBefore).every(value => value === 7)).toBe(true); expect(await readState()).toEqual(stateBefore);
     await page.waitForTimeout(200); const calls=ctx.apiRequests.slice(since);expect(calls.filter(call=>call.path==='/api/scenario')).toHaveLength(0);expect(ctx.scenarioPosts.length).toBe(computes);expect(ctx.draftPosts).toHaveLength(0);expect(ctx.rollbackPosts).toHaveLength(0);expect(ctx.versionRequests).toHaveLength(0);
-    expect(calls.filter(call=>call.path==='/api/tasks-with-team-name')).toHaveLength(2);
+    expect(calls.filter(call=>call.path==='/api/tasks-with-team-name')).toHaveLength(0);
     expect(await timeline.evaluate(node=>({top:node.scrollTop,left:node.scrollLeft,bars:[...node.querySelectorAll('.scenario-bar')].map(bar=>({text:bar.textContent,style:bar.getAttribute('style')}))}))).toEqual(before);
     await page.getByRole('button',{name:'History',exact:true}).click();expect(await page.getByRole('dialog',{name:'Scenario draft history'}).textContent()).toBe(beforeHistory);
-    await testInfo.attach('task9-scenario-scope-only',{body:JSON.stringify({scopeReads:2,computeDelta:ctx.scenarioPosts.length-computes,scroll:before},null,2),contentType:'application/json'});
+    await testInfo.attach('task9-scenario-scope-only',{body:JSON.stringify({scopeReads:0,computeDelta:ctx.scenarioPosts.length-computes,scroll:before},null,2),contentType:'application/json'});
     expect(ctx.unexpectedApiRequests).toEqual([]);
 });
 
@@ -1385,7 +1394,7 @@ test('Task9 dirty Scenario edit defers one return without discarding override or
     const { installLifecycleControl } = require('./eng_epic_refresh_fixture');
     const lifecycle = await installLifecycleControl(page), ctx = await installDashboardFromSource(page); await openScenarioWithDirtyDraft(page);
     const since=ctx.apiRequests.length, computes=ctx.scenarioPosts.length;await lifecycle.returnAfter(13*60000);
-    await expect(page.locator('[data-dashboard-freshness-status]')).toHaveText('Updates pending');
+    await expect(page.locator('[data-dashboard-freshness-status]')).toHaveCount(0);
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     await page.evaluate(()=>fetch('/api/scenario/drafts/barrier-sentinel/events?since=0')); // ordered barrier: any read the controller issued before settling reached the route first
     const afterBarrier=ctx.apiRequests.slice(since),barrierAt=afterBarrier.findIndex(call=>call.path==='/api/scenario/drafts/barrier-sentinel/events');expect(barrierAt).toBeGreaterThanOrEqual(0);

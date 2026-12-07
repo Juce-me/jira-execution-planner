@@ -490,7 +490,7 @@ test('useScenarioDerived and useScenarioLayout server render match every oracle 
                 searchQuery: inputs.searchQuery, normalizeEpicKey: inputs.normalizeEpicKey, excludedEpicSet: inputs.excludedEpicSet,
             });
             result = hookModule.exports.useScenarioLayout({
-                scenarioState, perfEnabled: inputs.perfEnabled, perfCountersRef, showScenario: true,
+                scenarioState, perfEnabled: inputs.perfEnabled, perfCountersRef, scenarioSurfaceActive: true,
                 normalizeEpicKey: inputs.normalizeEpicKey, isAllTeamsSelected: inputs.isAllTeamsSelected,
                 excludedEpicSet: inputs.excludedEpicSet,
                 ...Object.fromEntries(LAYOUT_DERIVED_INPUTS.map(name => [name, derived[name]])),

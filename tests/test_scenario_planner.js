@@ -110,7 +110,7 @@ test('planner hook preserves its exact flat interface and server-render defaults
             setConnectionRecoveryNotice: noop, setConnectionRecoveryStatus: noop,
             connectionRecoveryStagedRevision: 0, selectedSprint: '', availableSprints: [],
             sprintsLoading: false, groupsLoading: false, activeGroupId: '', jiraUrl: '',
-            showScenario: false, searchQuery: '', pendingShellAuthResumeRef: { current: null },
+            scenarioSurfaceActive: false, searchQuery: '', pendingShellAuthResumeRef: { current: null },
             selectedSprintInfo: null, trackScenarioAction: noop, visibleControlGroups: [],
             selectedSprintState: '', isCompletedSprintSelected: false,
             normalizeEpicKey: value => String(value || '').toUpperCase(),
@@ -192,7 +192,7 @@ test('draft hook preserves its exact flat interface, server-render defaults and 
             setConnectionRecoveryNotice: noop, setConnectionRecoveryStatus: noop,
             connectionRecoveryStagedRevision: 0, selectedSprint: '42', availableSprints: [],
             sprintsLoading: false, groupsLoading: false, activeGroupId: 'g1',
-            showScenario: false, pendingShellAuthResumeRef: { current: null },
+            scenarioSurfaceActive: false, pendingShellAuthResumeRef: { current: null },
             selectedSprintInfo: { name: 'Sprint 42' }, trackScenarioAction: noop, visibleControlGroups: [],
             selectedSprintState: '', isCompletedSprintSelected: false,
             registerSprintFetch: noop, cleanupSprintFetch: noop,
@@ -1040,7 +1040,7 @@ test('layout hook preserves its exact flat interface, perf and debug instrumenta
                 scenarioState, EMPTY_ARRAY, EMPTY_OBJECT, jiraUrl: '', searchQuery: '', normalizeEpicKey, excludedEpicSet: new Set(),
             });
             result = hookModule.exports.useScenarioLayout({
-                scenarioState, perfEnabled, perfCountersRef: layoutPerfCountersRef, showScenario: true, normalizeEpicKey,
+                scenarioState, perfEnabled, perfCountersRef: layoutPerfCountersRef, scenarioSurfaceActive: true, normalizeEpicKey,
                 isAllTeamsSelected: false, excludedEpicSet: new Set(),
                 ...Object.fromEntries(LAYOUT_DERIVED_INPUT_NAMES.map(name => [name, derived[name]])),
             });

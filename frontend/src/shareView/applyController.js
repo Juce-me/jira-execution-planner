@@ -109,7 +109,6 @@ function runStageB(o, state, scope) {
     const { apply, reported } = buildShareViewFieldPlan(state, scope, { ...resolverContext(o), boardScopeReady });
     o.setShowPlanning(scope.mode === 'planning');
     o.setShowStats(scope.mode === 'statistics');
-    o.setShowScenario(false);
     o.setShowBoard(scope.mode === 'board');
     if (has(apply, 'find')) { o.setSearchInput(apply.find); o.setSearchQuery(apply.find); }
     if (has(apply, 'lanes')) { o.setShowProduct(apply.lanes.product); o.setShowTech(apply.lanes.tech); }

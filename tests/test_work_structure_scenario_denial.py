@@ -264,21 +264,20 @@ class DraftRouteTests(ScenarioBase):
                 jira_cloud_id='cloud-two')
             session.add(other_workspace)
             session.flush()
-            # An admin elsewhere, so the Scenario lock does not mask the cross-workspace 404.
-            connection_id = self._connection(session, other_workspace, 'outsider', 'admin')
+            # A non-admin outsider: no access switch exists, so only the workspace boundary answers 404.
+            connection_id = self._connection(session, other_workspace, 'outsider', 'user')
             session.commit()
             return connection_id
 
-    def test_unlocked_non_editor_member_keeps_the_same_gate_and_stored_rights(self):
+    def test_non_editor_member_keeps_the_same_gate_and_stored_rights(self):
         draft_id = self.create_legacy_draft()
         member = self.member
-        with patch.object(jira_server, 'scenario_planner_for_everyone', return_value=True):
-            self.assertEqual(error_of(member.get('/api/scenario/drafts?scope_key=k1&quarter=2026q4')),
-                             (400, 'invalid_quarter'))
-            self.assertEqual(member.get('/api/scenario/drafts?scope_key=k1').status_code, 200)
-            denied = member.post('/api/scenario', json={'filters': {'sprint': '99'}}, headers=self.headers(member))
-            self.assertEqual(error_of(denied), DENIED)
-            self.assertEqual(member.get(f'/api/scenario/drafts/{draft_id}/versions/1').status_code, 200)
+        self.assertEqual(error_of(member.get('/api/scenario/drafts?scope_key=k1&quarter=2026q4')),
+                         (400, 'invalid_quarter'))
+        self.assertEqual(member.get('/api/scenario/drafts?scope_key=k1').status_code, 200)
+        denied = member.post('/api/scenario', json={'filters': {'sprint': '99'}}, headers=self.headers(member))
+        self.assertEqual(error_of(denied), DENIED)
+        self.assertEqual(member.get(f'/api/scenario/drafts/{draft_id}/versions/1').status_code, 200)
 
     def test_unauthenticated_requests_still_answer_401(self):
         anonymous = jira_server.app.test_client()

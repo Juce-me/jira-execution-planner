@@ -106,6 +106,7 @@ def _decoded_payload(raw_payload):
         raw = {}
     payload = deepcopy(raw) if isinstance(raw, dict) else {}
     payload.pop('epm', None)
+    payload.pop('scenarioPlanner', None)  # scenarioPlanner-legacy-key-allowed
     return payload
 
 

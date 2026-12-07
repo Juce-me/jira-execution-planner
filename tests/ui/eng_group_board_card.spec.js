@@ -1509,15 +1509,5 @@ test.describe('ENG hover affordances', () => {
         expect(clearEvidence.backgroundImage).toContain('radial-gradient');
         expect(contrast(clearEvidence.text,clearEvidence.fill)).toBeGreaterThanOrEqual(4.5);
         expect(clearEvidence.transform).toBe('none'); expect(clearEvidence.shadow).toBe('none');
-
-        await page.locator('.view-selector .eng-mode-control').getByRole('radio', { name: 'Scenario' }).click();
-        const inactiveToggle = page.locator('.scenario-toggle:not(.active)').first();
-        await expect(inactiveToggle).toBeVisible();
-        await inactiveToggle.hover(); await page.waitForTimeout(450);
-        const scenarioEvidence = await measure(inactiveToggle);
-        expect(scenarioEvidence.shadow).toContain('999px');
-        expect(scenarioEvidence.shadow).toContain('rgb(47, 128, 237)');
-        expect(contrast(scenarioEvidence.text, scenarioEvidence.fill)).toBeGreaterThanOrEqual(4.5);
-        expect(scenarioEvidence.transform).toBe('none');
     });
 });

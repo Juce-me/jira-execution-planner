@@ -126,9 +126,9 @@ const BUCKETS = new Set(['0', '1_5', '6_10', '11_25', '26_50', '51_100', 'over_1
 const PAGE_TITLES = new Map([
     ['dashboard', 'Jira Delivery Planner'],
     ['epm', 'EPM'],
+    ['epm/scenario', 'EPM / Scenario'],
     ['eng/catch_up', 'ENG / Catch Up'],
     ['eng/board', 'ENG / Board'],
-    ['eng/scenario', 'ENG / Scenario'],
     ['eng/planning/table', 'ENG / Planning / Table'],
     ['eng/statistics/teams', 'ENG / Statistics / Teams'],
     ['eng/statistics/priority', 'ENG / Statistics / Priority'],

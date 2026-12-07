@@ -24,7 +24,7 @@ let connectionUnavailable = Boolean(readConnectionRecoveryAttempt(getConnectionR
 function readSharedRefreshAt() {
     try {
         return Number(localStorage.getItem(AUTH_REFRESH_SHARED_STORAGE_KEY)) || 0;
-    } catch (error) {
+    } catch {
         return 0;
     }
 }
@@ -32,7 +32,7 @@ function readSharedRefreshAt() {
 function writeSharedRefreshAt(timestamp) {
     try {
         localStorage.setItem(AUTH_REFRESH_SHARED_STORAGE_KEY, String(timestamp));
-    } catch (error) {
+    } catch {
         // Ignore storage failures; per-tab throttling still applies.
     }
 }
@@ -40,7 +40,7 @@ function writeSharedRefreshAt(timestamp) {
 function clearSharedRefreshAt() {
     try {
         localStorage.removeItem(AUTH_REFRESH_SHARED_STORAGE_KEY);
-    } catch (error) {
+    } catch {
         // Ignore storage failures.
     }
 }

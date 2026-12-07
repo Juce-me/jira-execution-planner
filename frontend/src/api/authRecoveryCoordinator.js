@@ -16,7 +16,7 @@ export function captureAuthResumeBeforeNavigation() {
     try {
         for (const capture of resumeCaptures) if (capture() !== true) return false;
         return true;
-    } catch (error) { return false; }
+    } catch { return false; }
 }
 
 export function getAuthRecoveryStores(win = globalThis.window) {
@@ -24,13 +24,13 @@ export function getAuthRecoveryStores(win = globalThis.window) {
         const sharedStorage = win?.localStorage;
         const tabStorage = win?.sessionStorage;
         return sharedStorage && tabStorage ? { sharedStorage, tabStorage } : null;
-    } catch (error) {
+    } catch {
         return null;
     }
 }
 
 const parseRecord = raw => {
-    try { return JSON.parse(raw || 'null'); } catch (error) { return null; }
+    try { return JSON.parse(raw || 'null'); } catch { return null; }
 };
 
 const validNow = value => Number.isFinite(value) && value >= 0;
@@ -58,7 +58,7 @@ export function readLiveAuthRecoveryLease(sharedStorage, now = Date.now()) {
     if (!validNow(now)) return null;
     try {
         return readLiveAuthRecoveryLeaseStrict(sharedStorage, now);
-    } catch (error) {
+    } catch {
         return null;
     }
 }
@@ -91,7 +91,7 @@ const consumeAuthRecoverySuccessStrict = (sharedStorage, tabStorage, now, reques
 export function readPendingAuthRecoverySuccess(sharedStorage, tabStorage, { now = Date.now(), requestStartedAt } = {}) {
     if (!validNow(now)) return null;
     try { return pendingAuthRecoverySuccessStrict(sharedStorage, tabStorage, now, requestStartedAt); }
-    catch (error) { return null; }
+    catch { return null; }
 }
 
 const writeTabAttempt = (tabStorage, attemptId, startedAt) => {
@@ -136,8 +136,8 @@ export async function claimAuthRecovery(sharedStorage, tabStorage, {
                 return { role: 'leader', attemptId };
             },
         );
-    } catch (error) {
-        try { tabStorage.removeItem(AUTH_RECOVERY_TAB_ATTEMPT_KEY); } catch (storageError) { }
+    } catch {
+        try { tabStorage.removeItem(AUTH_RECOVERY_TAB_ATTEMPT_KEY); } catch { }
         return solo();
     }
 }
@@ -173,11 +173,11 @@ export async function completeAuthRecovery(sharedStorage, tabStorage, {
                 try {
                     tabStorage.setItem(AUTH_RECOVERY_CONSUMED_KEY, tabAttempt.attemptId);
                     tabStorage.removeItem(AUTH_RECOVERY_TAB_ATTEMPT_KEY);
-                } catch (error) { }
+                } catch { }
                 return success;
             },
         );
-    } catch (error) {
+    } catch {
         return null;
     }
 }
@@ -186,7 +186,7 @@ export function readAuthRecoverySuccess(sharedStorage, now = Date.now()) {
     if (!validNow(now)) return null;
     try {
         return readAuthRecoverySuccessStrict(sharedStorage, now);
-    } catch (error) {
+    } catch {
         return null;
     }
 }
@@ -203,7 +203,7 @@ export function consumeAuthRecoverySuccess(sharedStorage, tabStorage, {
             now,
             requestStartedAt,
         );
-    } catch (error) {
+    } catch {
         return null;
     }
 }

@@ -176,6 +176,7 @@ function EntryForm({ workConfig, entry, tab, BACKEND_URL, jiraProjects, loadingP
     const savedBoardId = entry.scope.boardId || inherited?.boardId || '';
     const boardNameOwner = entry.scope.boardId ? entry.id : inherited?.fromId;
     const savedBoardName = entry.scope.boardId ? search.boardName : (inherited ? workConfig.uiFor(inherited.fromId).search?.boardName : '');
+    const { setSearch: setWorkConfigSearch } = workConfig;
     React.useEffect(() => {
         if (tab !== 'source' || !savedBoardId || savedBoardName) return undefined;
         const controller = new AbortController();
@@ -183,11 +184,11 @@ function EntryForm({ workConfig, entry, tab, BACKEND_URL, jiraProjects, loadingP
             .then(response => (response.ok ? response.json() : null))
             .then(data => {
                 const match = (data?.boards || []).find(board => String(board.id) === String(savedBoardId));
-                if (match?.name && !controller.signal.aborted) workConfig.setSearch(boardNameOwner, 'boardName', match.name);
+                if (match?.name && !controller.signal.aborted) setWorkConfigSearch(boardNameOwner, 'boardName', match.name);
             })
             .catch(() => {});
         return () => controller.abort();
-    }, [BACKEND_URL, tab, boardNameOwner, savedBoardId, savedBoardName]);
+    }, [BACKEND_URL, tab, boardNameOwner, savedBoardId, savedBoardName, setWorkConfigSearch]);
     const selectedKeys = new Set(entry.scope.projects.map(project => project.key));
     const projectQuery = String(search.projectQuery || '').toLowerCase().trim();
     const projectPool = remote.projects.length ? remote.projects : jiraProjects;

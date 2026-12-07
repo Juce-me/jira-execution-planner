@@ -704,7 +704,7 @@ def _round_trip_groups_payload(board):
         'groups': [{
             'id': 'default',
             'name': 'Default',
-            'teamIds': [],
+            'teamIds': ['team-a'],
             'board': board,
         }],
         'defaultGroupId': 'default',

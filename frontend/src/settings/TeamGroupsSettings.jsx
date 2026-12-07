@@ -298,7 +298,7 @@ export default function TeamGroupsSettings(props) {
                                                                 disabled={groupVisibilitySaving || !hasGroupScope}
                                                             >{isDefault ? '♥' : '♡'}</button>
                                                             {!hasGroupScope ? (
-                                                                <span className="group-modal-meta">Add Teams, Components or Allocation values first</span>
+                                                                <span className="group-modal-meta">Add a Team first</span>
                                                             ) : groupVisibilitySaving ? (
                                                                 <span className="group-modal-meta">Saving your favorite…</span>
                                                             ) : null}

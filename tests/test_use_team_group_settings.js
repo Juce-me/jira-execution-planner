@@ -334,7 +334,11 @@ test('the selection effect keeps its body and dependency array', () => {
     assert.deepEqual(run({ groupDraft: null, activeGroupDraftId: 'missing' }).calls, []);
     assert.deepEqual(run({ activeGroupDraftId: 'missing', firstRunConfigurationActive: true, firstRunConfigurationTargetGroupId: 'new-draft' }).calls, [], 'a pending first-run target keeps the selection');
     assert.deepEqual(run({ activeGroupDraftId: 'missing', firstRunConfigurationActive: true, firstRunConfigurationTargetGroupId: 'g2' }).calls, ['g1']);
-    assert.deepEqual(run({}).deps, [true, DRAFT, 'g2', false, null]);
+    assert.deepEqual(run({}).deps, [true, DRAFT, 'g2', undefined, false, null]);
+    const withBlank = { ...DRAFT, groups: [...DRAFT.groups, { id: 'g3', name: 'Blank', teamIds: [] }] };
+    assert.deepEqual(run({ groupDraft: withBlank, activeGroupDraftId: 'missing', activeGroupId: 'g3' }).calls, ['g3'], 'Settings opens on the Department in use when it has no Team');
+    assert.deepEqual(run({ groupDraft: withBlank, activeGroupDraftId: 'missing', activeGroupId: 'g2' }).calls, ['g1'], 'a Department in use with Teams keeps the first-group default');
+    assert.deepEqual(run({ groupDraft: withBlank, activeGroupDraftId: 'missing', activeGroupId: 'other' }).calls, ['g1'], 'a Team-less Department that is not in use is not preselected');
 });
 
 test('the search and label effects layers keep their clamps, cleanups and dependency arrays', () => {

@@ -534,7 +534,7 @@
             "forwarded input epmRollupBoards"
           ],
           "inventory": {
-            "sourceDigest": "a621f1d6a567d0faa9023bd9cb9aa84cffe5a6c6729ac970df962234fc4deaf1",
+            "sourceDigest": "26db41542a74ff61a83eea5b78abee889644ac1781e19cdd0815d0b25ea038a5",
             "reviewed": true,
             "memberNames": [
               "InitiativeIcon",
@@ -1508,11 +1508,13 @@
           "inputNames": [],
           "returnNames": [],
           "propNames": [
+            "accessHold",
             "activeSurface",
             "onChange",
             "scenarioAvailability"
           ],
           "expandedInputNames": [
+            "accessHold",
             "activeSurface",
             "onChange",
             "scenarioAvailability",
@@ -1520,13 +1522,13 @@
             "scenarioAvailability.reason"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 5,
+          "expandedInputCount": 6,
           "returnCount": 0,
-          "propCount": 3,
+          "propCount": 4,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 5,
+          "expandedInputCeiling": 6,
           "returnCeiling": 0,
-          "propCeiling": 3,
+          "propCeiling": 4,
           "unresolved": [],
           "inventory": {
             "memberNames": [
@@ -1715,7 +1717,7 @@
             "forwarded input searchQuery"
           ],
           "inventory": {
-            "sourceDigest": "6dc041a799ae76d6d88866291893de8b27a38e7d522dc76ec265e733f94f1dcd",
+            "sourceDigest": "975a6727e26bae9d78ce5d4058020f896e397b2e1c592418094d40959e849e30",
             "reviewed": true,
             "memberNames": [
               "backendUrl",
@@ -1974,7 +1976,8 @@
             "normalizeEpicKey",
             "scenario",
             "scenarioState",
-            "selectedSprint"
+            "selectedSprint",
+            "workModel"
           ],
           "expandedInputNames": [
             "entityNames",
@@ -2078,19 +2081,25 @@
             "scenarioState.setScenarioLaneMode",
             "scenarioState.setScenarioShowConflictsOnly",
             "scenarioState.setScenarioSummaryHidden",
-            "selectedSprint"
+            "selectedSprint",
+            "workModel"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 102,
+          "expandedInputCount": 103,
           "returnCount": 0,
-          "propCount": 6,
+          "propCount": 7,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 102,
+          "expandedInputCeiling": 103,
           "returnCeiling": 0,
-          "propCeiling": 6,
+          "propCeiling": 7,
           "unresolved": [],
           "inventory": {
-            "rationale": "SC4 checkpoint (frozen from the current-base scratch dry run before R4a; reported to the operator with the R4a commit)."
+            "rationale": "SC4 checkpoint (frozen from the current-base scratch dry run before R4a; reported to the operator with the R4a commit). Reviewed for the new workModel prop: it is a plain work-model identifier forwarded unchanged to resolveEntityNames, which normalizes it; no member is read or called on it.",
+            "sourceDigest": "4597a5e556fbb470813d8bc4b8a5274783559a38e4d884917e9b5b4eff790be7",
+            "reviewed": true,
+            "memberNames": [
+              "workModel"
+            ]
           },
           "callers": [],
           "remainingAppReaders": [],
@@ -2352,7 +2361,8 @@
       "exports": [
         "SCENARIO_TEAMS_REQUIRED_MESSAGE",
         "reconcileScenarioTeamSelection",
-        "resolveScenarioTeamIds"
+        "resolveScenarioTeamIds",
+        "scenarioSelectedTeamKey"
       ],
       "lineCeiling": 20,
       "interfaces": []
@@ -2369,6 +2379,7 @@
         "SCENARIO_COLLAPSED_ROWS",
         "SCENARIO_TEAM_LEAD_ROWS",
         "applyIssueOverride",
+        "buildScenarioDraftScopeKey",
         "buildScenarioTooltipPayload",
         "computeDateSource",
         "createUndoStack",
@@ -2377,6 +2388,7 @@
         "normalizeScenarioSummary",
         "parseScenarioDate",
         "pxToDate",
+        "scenarioNoParentLane",
         "splitAtSprintBoundaries",
         "validateDependencies"
       ],
@@ -3972,7 +3984,8 @@
             "onRetry",
             "onReturn",
             "status",
-            "step"
+            "step",
+            "teamRequired"
           ],
           "expandedInputNames": [
             "busy",
@@ -3990,26 +4003,29 @@
             "onRetry",
             "onReturn",
             "status",
-            "step"
+            "step",
+            "teamRequired"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 16,
+          "expandedInputCount": 17,
           "returnCount": 0,
-          "propCount": 13,
+          "propCount": 14,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 16,
+          "expandedInputCeiling": 17,
           "returnCeiling": 0,
-          "propCeiling": 13,
+          "propCeiling": 14,
           "unresolved": [
             "forwarded input step",
             "forwarded input group",
             "forwarded input groups"
           ],
           "inventory": {
-            "sourceDigest": "9d92fbe6b10bb745a8a44576ec05bfb24ef99a750aeb85e7b92dd943cc53b0e2",
+            "sourceDigest": "27805e747214a1443ad6039cf4849594f1a42bcc14c14fb6ee0471c9c21df540",
             "reviewed": true,
             "memberNames": [
               "busy",
+              "entityNames",
+              "entityNames.parentPlural",
               "error",
               "group",
               "group.missingInfoComponents",
@@ -4022,7 +4038,8 @@
               "onRetry",
               "onReturn",
               "status",
-              "step"
+              "step",
+              "teamRequired"
             ],
             "rationale": "step is a guide-step enum. FirstRunGroupConfigurationGuide.jsx:canAdvanceFirstRunConfigurationGuide consumes group id/name/teamIds/missingInfoComponents and group-array id/name; data only. Added by the quarterly Project config change: workConfig/workConfigMode/workCatalogScope/catalogScope style inputs are closed read/forward values owned by the new editor hooks; no persistence or API call happens in this module. Re-reviewed 2026-11-10: Guide validation now admits a nonempty Department allocationTypes list alongside Teams; mapped rows are {value,type} data passed to the existing setup helper. Re-reviewed 2026-12-03 for the Department editor regroup: added the entityNames prop, a work entity name record read only for its parentPlural noun in the Components step copy; no other member changed."
           },
@@ -4030,7 +4047,13 @@
             {
               "path": "frontend/src/settings/DepartmentsSettingsTab.jsx",
               "symbol": "FirstRunGroupConfigurationGuide",
-              "line": 308,
+              "line": 309,
+              "phase": "render"
+            },
+            {
+              "path": "frontend/src/settings/DepartmentsSettingsTab.jsx",
+              "symbol": "FirstRunGroupConfigurationGuide",
+              "line": 319,
               "phase": "render"
             }
           ],
@@ -4095,7 +4118,7 @@
             "spread input groups"
           ],
           "inventory": {
-            "sourceDigest": "8fd161fdac3ecd4a1ac2b3436ea37a94e00f0a8b572d3d49d8ef820ae9b44d9c",
+            "sourceDigest": "88a16d12a6326a1d9b54864efdfb38bbdee1589c94f5b7a43f55174c3f72d053",
             "reviewed": true,
             "memberNames": [
               "error",
@@ -5161,6 +5184,7 @@
           "expandedInputNames": [
             "kind",
             "mapping",
+            "mapping.disabled",
             "mapping.emptyMessage",
             "mapping.helper",
             "mapping.key",
@@ -5169,6 +5193,7 @@
             "mapping.onSelect",
             "mapping.optional",
             "mapping.options",
+            "mapping.placeholder",
             "mapping.previewKey",
             "mapping.required",
             "mapping.selected",
@@ -5179,11 +5204,11 @@
             "showTechnicalFieldIds"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 18,
+          "expandedInputCount": 20,
           "returnCount": 0,
           "propCount": 5,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 18,
+          "expandedInputCeiling": 20,
           "returnCeiling": 0,
           "propCeiling": 5,
           "unresolved": [
@@ -5191,11 +5216,12 @@
             "bag mapping member alias hoverKey"
           ],
           "inventory": {
-            "sourceDigest": "274dc45e2b717de73e97f9ef6c4a70c90c40f760f600a85a3b74bd8270c8c06a",
+            "sourceDigest": "746e2b2a22aaeb37cec6c9db7c82797b58d62361355000c352c8859353364ecf",
             "reviewed": true,
             "memberNames": [
               "kind",
               "mapping",
+              "mapping.disabled",
               "mapping.emptyMessage",
               "mapping.helper",
               "mapping.key",
@@ -5204,6 +5230,7 @@
               "mapping.onSelect",
               "mapping.optional",
               "mapping.options",
+              "mapping.placeholder",
               "mapping.previewKey",
               "mapping.required",
               "mapping.selected",
@@ -5723,12 +5750,13 @@
             "bag teamSearchFeedback dynamic deep member"
           ],
           "inventory": {
-            "sourceDigest": "5e69d6d06a3ae4fcd3e59b2a13bf75ebf6c8190a628d28053e49006b77c4bcc4",
+            "sourceDigest": "e43aa490f8d19e729f20199a0e0602c67cf10f687e42e879168ea5fa33a61188",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
               "activeGroupDraft",
               "activeGroupDraft.adHocCapacityEpics",
+              "activeGroupDraft.allocationTypes",
               "activeGroupDraft.excludedCapacityEpics",
               "activeGroupDraft.id",
               "activeGroupDraft.missingInfoComponents",
@@ -5738,9 +5766,11 @@
               "activeTeamIndex",
               "activeTeamQuery",
               "activeTeamQuery.trim",
+              "activeTeamResultCount",
               "activeTeamResultsLimited",
               "activeTeamResultsLimited.length",
               "activeTeamResultsLimited.map",
+              "activeTeamResultsLimited.some",
               "activeTeamResultsLimited[].id",
               "activeTeamResultsLimited[].name",
               "adHocEpicChipLastRef",
@@ -5758,12 +5788,15 @@
               "availableTeams.filter",
               "availableTeams.find",
               "availableTeams.length",
+              "bundleLoading",
               "componentSearchIndex",
               "componentSearchLoading",
               "componentSearchOpen",
               "componentSearchQuery",
               "componentSearchQuery.trim",
               "duplicateGroupDraft",
+              "entityNames",
+              "entityNames.parentPlural",
               "excludedEpicChipLastRef",
               "excludedEpicSearchIndex",
               "excludedEpicSearchInputRef",
@@ -5809,6 +5842,7 @@
               "isGroupVisibleInControls",
               "loadingTeams",
               "personalGroupPreferencesEnabled",
+              "promoted",
               "removeGroupAdHocCapacityEpic",
               "removeGroupDraft",
               "removeGroupExcludedCapacityEpic",
@@ -5827,6 +5861,7 @@
               "setShowGroupListMobile",
               "showGroupImport",
               "showGroupListMobile",
+              "sprintGated",
               "teamCacheLabel",
               "teamCatalogCanRefresh",
               "teamCatalogReady",
@@ -6159,6 +6194,7 @@
         "buildGroupId",
         "buildGroupsConfigWithExcludedCapacityToggle",
         "buildTeamCatalogList",
+        "departmentsWithoutTeams",
         "epicMatchesTeamAliases",
         "flattenTeamLabelAliases",
         "formatGroupBoardSummary",
@@ -6174,7 +6210,7 @@
         "validateImportedTeamLabels",
         "validateTeamLabelAliases"
       ],
-      "lineCeiling": 390,
+      "lineCeiling": 440,
       "interfaces": []
     },
     {
@@ -6388,7 +6424,7 @@
             "forwarded input activeGroupId"
           ],
           "inventory": {
-            "sourceDigest": "18af59970a89b383e47fec341e5282d195fe85617167c2d29587cf08660cb320",
+            "sourceDigest": "2346553dcad9a54667586de94935dec310592ea6a60e9a2f4ebf02fb24efcf22",
             "reviewed": true,
             "memberNames": [
               "activeGroupId",
@@ -10695,6 +10731,7 @@
           "exportName": "useTeamGroupSelectionEffect",
           "inputNames": [
             "activeGroupDraftId",
+            "activeGroupId",
             "firstRunConfigurationActive",
             "firstRunConfigurationTargetGroupId",
             "groupDraft",
@@ -10705,6 +10742,7 @@
           "propNames": [],
           "expandedInputNames": [
             "activeGroupDraftId",
+            "activeGroupId",
             "firstRunConfigurationActive",
             "firstRunConfigurationTargetGroupId",
             "groupDraft",
@@ -10713,11 +10751,11 @@
             "showGroupManage"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 7,
+          "expandedInputCount": 8,
           "returnCount": 0,
           "propCount": 0,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 7,
+          "expandedInputCeiling": 8,
           "returnCeiling": 0,
           "propCeiling": 0,
           "unresolved": [],
@@ -10958,7 +10996,7 @@
             "forwarded input workModel"
           ],
           "inventory": {
-            "sourceDigest": "e0712ae7b60611e6ef0c0e742c629df330a2f886b74f54cd403684b98aac0329",
+            "sourceDigest": "37fc22672d79c5a1d27556e7aa1131dda520898d5fea07a1b1cc567d6db2d4b0",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
@@ -12424,7 +12462,7 @@
             "bag teamSearchFeedback dynamic deep member"
           ],
           "inventory": {
-            "sourceDigest": "38c4031f9f23c26422f205033c9509776a33a12d4365048ffcf568ddc4cd0224",
+            "sourceDigest": "a0073428445c6bea9ceb8ba1dfe2c819f728f11c5bd969eb70b2b556a550872b",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
@@ -12436,6 +12474,7 @@
               "activeGroupDraft.teamLabels",
               "activeTeamIndex",
               "activeTeamQuery",
+              "activeTeamResultCount",
               "activeTeamResultsLimited",
               "adHocEpicChipLastRef",
               "adHocEpicSearchIndex",
@@ -12451,6 +12490,7 @@
               "advanceFirstRunConfigurationGuide",
               "availableTeams",
               "backFirstRunConfigurationGuide",
+              "bundleLoading",
               "cancelFirstRunConfiguration",
               "closeTeamLabelSearch",
               "componentSearchIndex",
@@ -12458,6 +12498,7 @@
               "componentSearchOpen",
               "componentSearchQuery",
               "duplicateGroupDraft",
+              "entityNames",
               "epicsByStatus",
               "excludedEpicChipLastRef",
               "excludedEpicSearchIndex",
@@ -12515,6 +12556,7 @@
               "labelsTabEnabled",
               "loadingTeams",
               "personalGroupPreferencesEnabled",
+              "promoted",
               "removeGroupAdHocCapacityEpic",
               "removeGroupDraft",
               "removeGroupExcludedCapacityEpic",
@@ -12546,6 +12588,7 @@
               "setShowGroupListMobile",
               "showGroupImport",
               "showGroupListMobile",
+              "sprintGated",
               "teamCacheLabel",
               "teamCatalogCanRefresh",
               "teamCatalogReady",
@@ -12686,6 +12729,7 @@
             "groupDraftBaselineRef",
             "groupDraftBaselineRef.current",
             "groupPreferences",
+            "groupPreferences.onboardingRequired",
             "groupsConfig",
             "groupsConfig.groups",
             "groupsConfigConflict",
@@ -12726,11 +12770,11 @@
             "workspaceConfigConflict.currentRevision"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 68,
+          "expandedInputCount": 69,
           "returnCount": 10,
           "propCount": 0,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 68,
+          "expandedInputCeiling": 69,
           "returnCeiling": 10,
           "propCeiling": 0,
           "unresolved": [
@@ -12738,7 +12782,7 @@
             "spread input firstRunSetupChoice"
           ],
           "inventory": {
-            "sourceDigest": "2727f68d93d0e0287a500eb488add57ca496d48df9b77dc5076350ea3674abf9",
+            "sourceDigest": "899b2ae9505d7d082c9d8d847cce557bfa9e76b95ed74571ef10101a66a5abc2",
             "reviewed": true,
             "memberNames": [
               "activeGroupDraft",
@@ -12771,6 +12815,7 @@
               "groupDraftBaselineRef",
               "groupDraftBaselineRef.current",
               "groupPreferences",
+              "groupPreferences.onboardingRequired",
               "groupsConfig",
               "groupsConfig.groups",
               "groupsConfigConflict",
@@ -13640,7 +13685,7 @@
             "forwarded input workspaceConfigConflict"
           ],
           "inventory": {
-            "sourceDigest": "06422181856fec5832792b17b0ac2dd32faae959270f197f07e0583845a2153b",
+            "sourceDigest": "60628d59f2f45229f0988b904c51b852617369360aa2aaa09d7b6467dda10bd9",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
@@ -17897,7 +17942,7 @@
             "bag sprintTriggerRefs dynamic deep member"
           ],
           "inventory": {
-            "sourceDigest": "e054f03c57b20f6989a783c846a838d748a1e1b8453fb7b2258f8d09522078a3",
+            "sourceDigest": "7c0c6b66e45d6529b29ccbbab2522ef46f50821bb2181c97fc2e2ce77b52480e",
             "reviewed": true,
             "memberNames": [
               "activeControlSurface",
@@ -18006,7 +18051,7 @@
             "forwarded input showTeamDropdown"
           ],
           "inventory": {
-            "sourceDigest": "349c71e6f2fc0dc381f69a7b2bd9081c241ffb4e82362cdc7894a405ab582cda",
+            "sourceDigest": "3a4d9d9fdee216d9fc02afe0e4f08e99b2443d018fd0ac55459d13fad83e4dc0",
             "reviewed": true,
             "memberNames": [
               "activeControlSurface",
@@ -18704,16 +18749,18 @@
           ],
           "expandedInputNames": [
             "samples",
+            "samples.filter",
             "weekly",
             "weekly.mixedScopes",
+            "weekly.splits",
             "weekly.weeks"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 4,
+          "expandedInputCount": 6,
           "returnCount": 0,
           "propCount": 2,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 4,
+          "expandedInputCeiling": 6,
           "returnCeiling": 0,
           "propCeiling": 2,
           "unresolved": [],

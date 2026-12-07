@@ -119,17 +119,55 @@ class SharedGroupConfigServiceTests(unittest.TestCase):
         self.assertEqual(reloaded['version'], 2)
         self.assertEqual(saved['configRevision'], reloaded['configRevision'])
 
-    def test_allocation_only_department_can_be_selected_as_personal_favorite(self):
+    def test_department_without_teams_cannot_be_selected_as_personal_favorite(self):
         groups = self._db_groups()
         groups['groups'][-1]['allocationTypes'] = [{'value': 'Platform', 'type': 'tech'}]
-        saved = service.save_group_preferences(
-            self.context, {'visibleGroupIds': ['empty'], 'activeGroupId': 'empty'},
-            groups, database_url=self.database_url)
-        self.assertEqual(saved['activeGroupId'], 'empty')
-        self.assertFalse(saved['onboardingRequired'])
-        loaded = service.load_group_preferences(self.context, groups, database_url=self.database_url)
-        self.assertEqual(loaded['activeGroupId'], 'empty')
-        self.assertEqual(loaded['effectiveVisibleGroupIds'], ['empty'])
+        with self.assertRaises(service.InvalidGroupPreferences):
+            service.save_group_preferences(
+                self.context, {'visibleGroupIds': ['empty'], 'activeGroupId': 'empty'},
+                groups, database_url=self.database_url)
+
+    def _seed_legacy_empty(self):
+        legacy = self._groups()
+        legacy['groups'].append({'id': 'legacy-empty', 'name': 'Legacy Empty', 'teamIds': []})
+        loaded = service.load_shared_groups(
+            self.context, fallback_loader=lambda: {'teamGroups': legacy},
+            validate_groups_config_fn=validate_groups_config, database_url=self.database_url)
+        return loaded
+
+    def test_save_refuses_added_or_edited_department_without_teams(self):
+        loaded = self._seed_legacy_empty()
+        added = self._groups()
+        added['groups'].append({'id': 'new', 'name': 'New', 'teamIds': [],
+                                'missingInfoComponents': ['Backend']})
+        with self.assertRaises(service.InvalidSharedGroupConfig) as raised:
+            service.save_shared_groups(self.context, added, loaded['configRevision'],
+                                       validate_groups_config, database_url=self.database_url)
+        self.assertEqual(raised.exception.errors, ('Department "New" must include at least one Team.',))
+        emptied = self._groups()
+        emptied['groups'][1]['teamIds'] = []
+        with self.assertRaises(service.InvalidSharedGroupConfig):
+            service.save_shared_groups(self.context, emptied, loaded['configRevision'],
+                                       validate_groups_config, database_url=self.database_url)
+        edited = self._groups()
+        edited['groups'].append({'id': 'legacy-empty', 'name': 'Legacy Renamed', 'teamIds': []})
+        with self.assertRaises(service.InvalidSharedGroupConfig):
+            service.save_shared_groups(self.context, edited, loaded['configRevision'],
+                                       validate_groups_config, database_url=self.database_url)
+
+    def test_save_keeps_untouched_legacy_empty_department_and_reads_tolerate_it(self):
+        loaded = self._seed_legacy_empty()
+        self.assertIn('legacy-empty', [group['id'] for group in loaded['groups']])
+        payload = self._groups()
+        payload['groups'].append({'id': 'legacy-empty', 'name': 'Legacy Empty', 'teamIds': []})
+        payload['groups'][1]['teamIds'] = ['team-b']
+        saved = service.save_shared_groups(self.context, payload, loaded['configRevision'],
+                                           validate_groups_config, database_url=self.database_url)
+        self.assertEqual(saved['groups'][1]['teamIds'], ['team-b'])
+        reloaded = service.load_shared_groups(
+            self.context, fallback_loader=None, validate_groups_config_fn=validate_groups_config,
+            database_url=self.database_url)
+        self.assertEqual(reloaded['groups'][2]['teamIds'], [])
 
     def test_load_imports_legacy_json_once_for_workspace(self):
         legacy = {

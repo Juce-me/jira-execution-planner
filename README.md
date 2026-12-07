@@ -15,7 +15,7 @@ Simple local dashboard to display Jira sprint tasks sorted by priority with Pyth
 - ✅ **Per-Epic refresh** - Hover an Epic header in Catch Up or Planning to refresh just that Epic's Stories, header and alerts from Jira; changed cards glint and nothing else reloads
 - ✅ **Secure Credentials** - Local secrets stay outside git; DB/OAuth user tokens are encrypted in database storage
 - ✅ **Team-aware filtering** - Multi-team JQL plus UI dropdown to slice per team and see team name on each story
-- ✅ **Team groups** - Define workspace-shared department groups (1-12 teams), choose a shared default, and let each user choose which groups appear in dashboard controls
+- ✅ **Team groups** - Define workspace-shared department groups (1-12 teams; at least one Team is required), choose a shared default, and let each user choose which groups appear in dashboard controls
 - ✅ **Epic grouping** - Stories grouped under their epic with assignee and story-point totals
 - ✅ **Dependency focus** - Click Depends On/Dependents to highlight related tasks and show missing deps inline
 - ✅ **Planning rollups** - Selected story points summarized per team, project, and overall
@@ -217,7 +217,7 @@ On first launch (or when the workspace has no saved administrator configuration)
    - Select **Capacity Project**
    - Select **Capacity Field** (numeric team capacity field)
 5. **Department setup**
-   - Create at least one Department and choose which Teams it contains
+   - Create at least one Department and choose which Teams it contains; every Department needs at least one Team, and a save that adds or edits a Department without Teams is refused
 6. Click **Save** to persist the workspace configuration in the database.
 
 Runtime configuration and derived catalogs use workspace DB storage. Explicit developer JSON import/export remains available for controlled artifact workflows; existing JSON files are never an automatic runtime fallback or a serving profile.

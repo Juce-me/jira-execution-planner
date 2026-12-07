@@ -52,6 +52,28 @@ def find_comma_scalar_team_label_errors(payload, *, find_comma_scalar_team_label
     return errors
 
 
+def teamless_group_errors(normalized_groups, existing_groups):
+    """Write-strict Team rule: refuse an added or edited Department without Teams.
+
+    A stored legacy Department without Teams that this save leaves unchanged is
+    tolerated, so it never blocks a save of another Department.
+    """
+    existing_by_id = {
+        str(group.get('id') or '').strip(): group
+        for group in existing_groups or []
+        if isinstance(group, dict)
+    }
+    errors = []
+    for group in normalized_groups or []:
+        if group.get('teamIds'):
+            continue
+        stored = existing_by_id.get(group.get('id'))
+        if stored is not None and not stored.get('teamIds') and stored == group:
+            continue
+        errors.append(f'Department "{group.get("name")}" must include at least one Team.')
+    return errors
+
+
 def validate_groups_config(
     payload,
     *,

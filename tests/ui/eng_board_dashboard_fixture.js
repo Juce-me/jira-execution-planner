@@ -68,7 +68,7 @@ async function installEngBoardDashboardFixture(page, {
         if (url.pathname === '/api/version') return json({ enabled: false });
         if (url.pathname === '/api/groups-config') return json({
             version: 1, revision: 1, groups: [{
-                id: 'grp-default', name: 'Default', teamIds: [], teamLabels: {},
+                id: 'grp-default', name: 'Default', teamIds: ['team-a'], teamLabels: {},
                 missingInfoComponents: ['Platform'],
                 board: { columns: [
                     { id: 'todo', name: 'To do', colour: '#597ef7', star: true, min: null, max: null, statuses: ['To Do'] },

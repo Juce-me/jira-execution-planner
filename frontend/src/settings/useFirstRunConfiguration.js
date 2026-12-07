@@ -7,6 +7,7 @@ import {
     firstRunConfigurationSessionReducer,
 } from './FirstRunGroupConfigurationGuide.jsx';
 import { beginFirstRunGroupConfiguration, buildFirstRunGroupDraft } from './firstRunGroupConfiguration.js';
+import { groupHasScope } from './groupConfigUtils.js';
 import { buildSharedGroupsPayload } from './groupVisibilityUtils.js';
 
 export function useFirstRunConfigurationState() {
@@ -165,6 +166,17 @@ export function useFirstRunConfiguration({
         });
         openFirstRunConfigurationSettings();
     }, [captureFirstRunSettingsDrafts, firstRunSetupChoice, groupsConfig.groups, openFirstRunConfigurationSettings]);
+    // A Department in use without Teams is fixed in place: Settings opens on it, where the Team-required
+    // bubble points at its Teams picker. Once per Department and page load, so closing Settings stays possible.
+    const teamlessPromptedRef = useRef(new Set());
+    useEffect(() => {
+        const activeGroup = (groupsConfig?.groups || []).find(group => group.id === activeGroupId);
+        if (!activeGroup || groupHasScope(activeGroup) || teamlessPromptedRef.current.has(activeGroup.id)) return;
+        if (showGroupManage || firstRunConfigurationActive || firstRunSetupChoice
+            || groupPreferences?.onboardingRequired !== false) return;
+        teamlessPromptedRef.current.add(activeGroup.id);
+        openFirstRunConfigurationSettings();
+    }, [activeGroupId, groupsConfig, showGroupManage, firstRunConfigurationActive, firstRunSetupChoice, groupPreferences?.onboardingRequired, openFirstRunConfigurationSettings]);
     useEffect(() => {
         if (!showGroupManage && firstRunConfigurationActive) {
             pendingFirstRunGroupPreferencesRef.current = null;

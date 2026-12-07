@@ -150,7 +150,7 @@ export function useGroupVisibilityPreferences({
         if (!favoriteGroupDraftId || !visibleGroupDraftIds.includes(favoriteGroupDraftId)) {
             return 'Choose one visible Department as your favorite.';
         }
-        return hasGroupScope(favorite) ? '' : 'Configure Teams, Components or Allocation before setting this Department as your favorite.';
+        return hasGroupScope(favorite) ? '' : 'Add a Team before setting this Department as your favorite.';
     }, [favoriteGroupDraftId, groupDraft?.groups, useBackendPreferences, visibleGroupDraftIds]);
 
     const selectFirstRunFavoriteGroup = React.useCallback((groupId) => {

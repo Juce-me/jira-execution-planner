@@ -156,6 +156,11 @@ export const searchEpics = (backendUrl, { query, signal, configurationId = '', c
     });
 };
 
+export const fetchCapacityIssues = (backendUrl, keys, signal) => {
+    const params = new URLSearchParams({ keys: keys.join(',') });
+    return getJson(`${backendUrl}/api/settings/capacity-issues?${params}`, 'Capacity issue lookup', { signal });
+};
+
 export const fetchFields = (backendUrl, { projectKey } = {}) => {
     const params = projectKey ? `?project=${encodeURIComponent(projectKey)}` : '';
     return apiFetch(`${backendUrl}/api/fields${params}`, {

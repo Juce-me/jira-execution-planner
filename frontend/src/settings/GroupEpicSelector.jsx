@@ -1,4 +1,6 @@
 import * as React from 'react';
+import EpicHeaderValueReadout from '../eng/EpicHeaderValueReadout.jsx';
+import WorkTypeGlyph from '../issues/WorkTypeGlyph.jsx';
 
 export default function GroupEpicSelector({
     label,
@@ -6,6 +8,7 @@ export default function GroupEpicSelector({
     placeholder = 'Search by key or summary...',
     noResultsText = 'No results found',
     selectedEpics = [],
+    issueDetails,
     searchQuery = '',
     onSearchChange,
     onSearchFocus,
@@ -27,18 +30,41 @@ export default function GroupEpicSelector({
             {helper ? <div className="group-field-helper">{helper}</div> : null}
             {selected.length > 0 ? (
                 <div className="selected-teams-list">
-                    {selected.map((epicKey, index) => (
-                        <div key={epicKey} className="selected-team-chip is-wrapping">
-                            <span className="team-name">{epicKey}</span>
-                            <button
-                                className="remove-btn"
-                                onClick={() => onRemoveEpic(epicKey)}
-                                title={`Remove ${epicKey}`}
-                                type="button"
-                                ref={index === selected.length - 1 ? chipLastRef : null}
-                            >×</button>
-                        </div>
-                    ))}
+                    {selected.map((epicKey, index) => {
+                        const issue = issueDetails?.get(epicKey);
+                        const summary = issue?.summary?.trim();
+                        const type = issue?.issueType;
+                        const readout = [summary, type?.name, epicKey].filter(Boolean).join(' · ');
+                        const hasDetails = Boolean(summary || type?.name);
+                        return (
+                            <EpicHeaderValueReadout key={epicKey} value={readout} alwaysOn suppressed={!hasDetails}>
+                                {({ triggerRef, pointerProps, focusProps }) => (
+                                    <div
+                                        className="selected-team-chip is-wrapping"
+                                        data-capacity-issue={hasDetails ? '' : undefined}
+                                        ref={triggerRef}
+                                        {...pointerProps}
+                                        {...focusProps}
+                                    >
+                                        {type?.name && (
+                                            <span aria-hidden="true">
+                                                <WorkTypeGlyph typeId={type.id} level={type.hierarchyLevel ?? 1} size={14} />
+                                            </span>
+                                        )}
+                                        <span className="team-name">{summary || epicKey}</span>
+                                        <button
+                                            className="remove-btn"
+                                            onClick={() => onRemoveEpic(epicKey)}
+                                            aria-label={`Remove ${readout}`}
+                                            title={hasDetails ? undefined : `Remove ${epicKey}`}
+                                            type="button"
+                                            ref={index === selected.length - 1 ? chipLastRef : null}
+                                        >×</button>
+                                    </div>
+                                )}
+                            </EpicHeaderValueReadout>
+                        );
+                    })}
                 </div>
             ) : null}
             <div className="team-search-wrapper">

@@ -17,11 +17,13 @@ from backend.config.db_repository import ViewConfigNotFound
 from backend.config.repository import ConfigStorageError, config_storage_db_enabled, db_repository
 from backend.config.shared_config import normalize_shared_admin_section
 from backend.db.engine import DatabaseConfigurationError
+from backend.jira_client import KEY_BATCH_SIZE
 from backend.services import eng_board, shared_group_config
 from backend.services import work_structure as work_structure_service
 from backend.services import shared_capacity_config
 from backend.services.capacity import CapacityUpstreamUnauthorized
 from backend.services.group_config import teamless_group_errors
+from backend.services.jira_batches import JiraBatchIncomplete
 from backend.services.user_view_config import UserViewConfigStorageError
 from backend.services.workspace_dashboard_config import (
     TeamCatalogConflict,
@@ -46,6 +48,7 @@ from . import work_structure_routes as work_routes
 
 bp = Blueprint("settings_routes", __name__)
 _CONFIGURATION_ID_PATTERN = _re.compile(r'[A-Za-z0-9_-]{1,64}')
+_CAPACITY_ISSUE_KEY_PATTERN = _re.compile(r'[A-Z][A-Z0-9_]{0,60}-[0-9]+')
 
 
 @bp.before_request
@@ -1764,6 +1767,43 @@ def get_jira_components():
         return jsonify(payload), status
     except Exception as e:
         return jsonify({'error': 'Failed to fetch components', 'details': str(e)}), 500
+
+
+@bp.route('/api/settings/capacity-issues', methods=['GET'])
+def get_capacity_issues():
+    """Resolve selected capacity keys through Jira, including keys from another work configuration."""
+    keys = normalize_epic_keys(request.args.get('keys', '').split(','))
+    if len(keys) > KEY_BATCH_SIZE or any(
+        len(key) > 64 or not _CAPACITY_ISSUE_KEY_PATTERN.fullmatch(key) for key in keys
+    ):
+        return jsonify({'error': 'invalid_capacity_issue_keys'}), 400
+    if not keys:
+        return jsonify({'issues': []})
+
+    try:
+        records = fetch_issues_by_keys(keys, ['summary', 'issuetype'], strict=True)
+    except AuthError:
+        payload, status = oauth_auth_required_payload()
+        return jsonify(payload), status
+    except JiraBatchIncomplete as error:
+        return work_routes.upstream_error_response(429 if error.rate_limited else 502)
+    except Exception:
+        return _scoped_jira_failure()
+
+    requested = set(keys)
+    issues = []
+    for record in records:
+        key = record.get('key')
+        if key not in requested:
+            continue
+        fields = record.get('fields') or {}
+        issue_type = fields.get('issuetype') or {}
+        issues.append({
+            'key': key,
+            'summary': fields.get('summary'),
+            'issueType': {name: issue_type.get(name) for name in ('id', 'name', 'hierarchyLevel')},
+        })
+    return jsonify({'issues': issues})
 
 
 @bp.route('/api/epics/search', methods=['GET'])

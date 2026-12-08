@@ -221,6 +221,24 @@
             overflow-wrap: anywhere;
         }
 
+        .selected-team-chip[data-capacity-issue] {
+            max-inline-size: min(100%, 12rem);
+        }
+
+        .selected-team-chip[data-capacity-issue] .team-name {
+            min-inline-size: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .selected-team-chip[data-capacity-issue] > [aria-hidden="true"] {
+            display: inline-flex;
+            align-items: center;
+            flex: 0 0 14px;
+            inline-size: 14px;
+        }
+
         .selected-team-chip .remove-btn {
             background: none;
             border: none;

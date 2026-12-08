@@ -114,6 +114,7 @@ ENDPOINT_POLICIES = (
     EndpointPolicy("settings-catalog-write", "/api/team-catalog", frozenset({"POST"}), "user_write"),
     EndpointPolicy("jira-catalogs", "/api/projects", PUBLIC_METHODS, "authenticated_read"),
     EndpointPolicy("jira-components", "/api/components", PUBLIC_METHODS, "authenticated_read"),
+    EndpointPolicy("settings-capacity-issues", "/api/settings/capacity-issues", PUBLIC_METHODS, "authenticated_read"),
     EndpointPolicy("jira-epics-search", "/api/epics/search", PUBLIC_METHODS, "authenticated_read"),
     EndpointPolicy("jira-labels", "/api/jira/labels", PUBLIC_METHODS, "authenticated_read"),
     EndpointPolicy("jira-fields", "/api/fields", PUBLIC_METHODS, "authenticated_read"),

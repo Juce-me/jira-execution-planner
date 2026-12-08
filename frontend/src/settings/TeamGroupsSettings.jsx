@@ -2,6 +2,7 @@ import * as React from 'react';
 import AllocationTypeSelector from './AllocationTypeSelector.jsx';
 import GroupEpicSelector from './GroupEpicSelector.jsx';
 import { groupHasScope } from './groupConfigUtils.js';
+import { useCapacityIssueDetails } from './useCapacityIssueDetails.js';
 
 const MAX_GROUP_TEAMS = 12;
 
@@ -147,6 +148,7 @@ export default function TeamGroupsSettings(props) {
     } = props;
     // The configured parent type name: the new model's Components, Excluded and Ad Hoc lists speak of Initiatives, Legacy of Epics.
     const parentPlural = entityNames.parentPlural;
+    const capacityIssueDetails = useCapacityIssueDetails(BACKEND_URL, groupManageTab === 'teams' ? activeGroupDraft : null);
 
     const hasDuplicableGroup = (groupDraft?.groups || []).some(group => String(group?.id || '').trim());
     const nameFocusValueRef = React.useRef(new Map());
@@ -600,6 +602,7 @@ export default function TeamGroupsSettings(props) {
                                                     placeholder={`Search ${parentPlural} by key or summary...`}
                                                     noResultsText={`No ${parentPlural} found`}
                                                     selectedEpics={activeGroupDraft?.adHocCapacityEpics || []}
+                                                    issueDetails={capacityIssueDetails}
                                                     searchQuery={adHocEpicSearchQuery}
                                                     onSearchChange={handleAdHocEpicSearchChange}
                                                     onSearchFocus={handleAdHocEpicSearchFocus}
@@ -620,6 +623,7 @@ export default function TeamGroupsSettings(props) {
                                                     placeholder={`Search ${parentPlural} by key or summary...`}
                                                     noResultsText={`No ${parentPlural} found`}
                                                     selectedEpics={activeGroupDraft?.excludedCapacityEpics || []}
+                                                    issueDetails={capacityIssueDetails}
                                                     searchQuery={excludedEpicSearchQuery}
                                                     onSearchChange={handleExcludedEpicSearchChange}
                                                     onSearchFocus={handleExcludedEpicSearchFocus}

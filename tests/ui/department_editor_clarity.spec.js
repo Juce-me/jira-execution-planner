@@ -59,8 +59,9 @@ async function blockFonts(page) {
 }
 
 // `overrides` is JSON (the page cannot receive functions): any reference prop that is plain data.
-async function openHarness(page, viewport, overrides = {}) {
+async function openHarness(page, viewport, overrides = {}, capacityIssues = []) {
     await blockFonts(page);
+    await page.route('**/api/settings/capacity-issues?*', (route) => route.fulfill({ json: { issues: capacityIssues } }));
     await page.route(harnessUrl, (route) => route.fulfill({
         status: 200,
         contentType: 'text/html',
@@ -600,6 +601,75 @@ async function chipGeometry(section) {
 }
 
 test.describe('Department editor Components, Ad Hoc and Excluded sections', () => {
+    test('capacity issues pack single-line summaries with Jira type icons and reveal full text', async ({ context }) => {
+        const adHoc = ['Review urgent customer requests across product teams', 'Partner intake', 'Support handover',
+            'Triage new requests', 'Client follow-up', 'Customer escalation review', 'Incident coordination'];
+        const excluded = ['Coordinate delivery planning and quarterly operational commitments', 'Performance reviews',
+            'Development lead duties', 'Plan team offsites'];
+        const initiative = { id: '101', name: 'Initiative', hierarchyLevel: 2 };
+        const epic = { id: '102', name: 'Epic', hierarchyLevel: 1 };
+        const issues = [
+            ...adHoc.map((summary, index) => ({ key: fixture.REFERENCE_AD_HOC_KEYS[index], summary, issueType: initiative })),
+            ...excluded.map((summary, index) => ({ key: fixture.REFERENCE_EXCLUDED_KEYS[index], summary, issueType: epic })),
+        ];
+        for (const viewport of [...VIEWPORTS, { width: 390, height: 844 }]) {
+            const page = await context.newPage();
+            const lookups = [];
+            page.on('request', request => {
+                const url = new URL(request.url());
+                if (url.pathname === '/api/settings/capacity-issues') lookups.push(url.searchParams.get('keys').split(','));
+            });
+            await page.route('**/api/issue-type-icon/*', route => route.fulfill({
+                contentType: 'image/svg+xml',
+                body: route.request().url().endsWith('/101')
+                    ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="#18745a" d="M2 3 8 1l6 2v5c0 3-3 5.5-6 7-3-1.5-6-4-6-7z"/></svg>'
+                    : '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="#8a46bd" d="M9 0 2 9h5l-1 7 8-10H9z"/></svg>',
+            }));
+            await openHarness(page, viewport, { entityNames: { parent: 'Initiative', parentPlural: 'Initiatives' } }, issues);
+            for (const [heading, example] of [['Ad Hoc capacity', issues[0]], ['Excluded capacity', issues[adHoc.length]]]) {
+                const section = capacitySection(page, heading);
+                const chip = section.locator('.selected-team-chip').first();
+                const name = chip.locator('.team-name');
+                await expect(name).toHaveText(example.summary);
+                await expect(chip.locator('svg image')).toHaveAttribute('href', `/api/issue-type-icon/${example.issueType.id}`);
+                const geometry = await chipGeometry(section);
+                expect(geometry[0]).toMatchObject({ inside: true, clipped: true });
+                expect(geometry.every(item => item.inside && item.nameHeight === geometry[0].nameHeight)).toBe(true);
+                await expect(name).toHaveCSS('text-overflow', 'ellipsis');
+                await expect(name).toHaveCSS('white-space', 'nowrap');
+                const [first, second] = await section.locator('.selected-team-chip').evaluateAll(chips => (
+                    chips.slice(0, 2).map(item => item.getBoundingClientRect().top)
+                ));
+                if (viewport.width > 390) expect(first).toBe(second);
+
+                const readout = `${example.summary} · ${example.issueType.name} · ${example.key}`;
+                const tooltip = page.getByRole('tooltip').filter({ hasText: readout });
+                if (viewport.width > 390) {
+                    await name.hover();
+                    await expect(tooltip).toBeVisible();
+                    const box = await tooltip.boundingBox();
+                    expect(box.x).toBeGreaterThanOrEqual(0);
+                    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+                    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+                    await page.mouse.move(0, 0);
+                    await expect(tooltip).toBeHidden();
+                    await section.getByRole('button').nth(1).focus();
+                    await page.keyboard.press('Shift+Tab');
+                    await expect(chip.getByRole('button', { name: `Remove ${readout}` })).toBeFocused();
+                    await expect(tooltip).toBeVisible();
+                    await page.keyboard.press('Escape');
+                    await expect(tooltip).toBeHidden();
+                }
+                await expect(section.locator('input.team-search-input')).toBeVisible();
+            }
+            const fallbackKey = fixture.REFERENCE_EXCLUDED_KEYS.at(-1);
+            await expect(capacitySection(page, 'Excluded capacity').getByRole('button', { name: `Remove ${fallbackKey}` })).toBeVisible();
+            expect(lookups).toEqual([[...fixture.REFERENCE_AD_HOC_KEYS, ...fixture.REFERENCE_EXCLUDED_KEYS].sort()]);
+            if (viewport.width === 1440) await captureFullPane(page, 'capacity-after.png');
+            await page.close();
+        }
+    });
+
     for (const parentPlural of ['Epics', 'Initiatives']) {
         test(`each section shows its heading, purpose sentence, every chip and one search inside the editor (${parentPlural})`, async ({ context }) => {
             for (const viewport of VIEWPORTS) {

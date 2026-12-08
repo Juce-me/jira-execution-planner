@@ -134,6 +134,45 @@ class TestEpicSearchEndpoint(unittest.TestCase):
         app.testing = True
         self.client = app.test_client()
 
+    @patch.object(jira_server, 'jira_search_request')
+    def test_capacity_issue_lookup_resolves_exact_keys_across_eras(self, mock_search):
+        mock_search.side_effect = [
+            DummyResponse({'isLast': False, 'nextPageToken': 'next', 'issues': [{
+                'key': 'LEGACY-1', 'fields': {
+                    'summary': 'Support intake', 'issuetype': {'id': '101', 'name': 'Epic', 'hierarchyLevel': 1},
+                },
+            }]}),
+            DummyResponse({'isLast': True, 'issues': [{
+                'key': 'DELIVERY-2', 'fields': {
+                    'summary': 'Release readiness', 'assignee': {'displayName': 'Sample user'},
+                    'issuetype': {'id': '102', 'name': 'Initiative', 'hierarchyLevel': 2, 'iconUrl': '/unused'},
+                },
+            }, {'key': 'OTHER-9', 'fields': {'summary': 'Unrequested'}}]}),
+        ]
+        response = self.client.get('/api/settings/capacity-issues', query_string={
+            'keys': 'legacy-1,LEGACY-1,DELIVERY-2,HIDDEN-3',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()['issues'], [
+            {'key': 'LEGACY-1', 'summary': 'Support intake',
+             'issueType': {'id': '101', 'name': 'Epic', 'hierarchyLevel': 1}},
+            {'key': 'DELIVERY-2', 'summary': 'Release readiness',
+             'issueType': {'id': '102', 'name': 'Initiative', 'hierarchyLevel': 2}},
+        ])
+        first, second = [call.args[0] for call in mock_search.call_args_list]
+        self.assertEqual(first['jql'], 'key in ("LEGACY-1","DELIVERY-2","HIDDEN-3")')
+        self.assertEqual(first['fields'], ['summary', 'issuetype'])
+        self.assertEqual(second, {**first, 'nextPageToken': 'next'})
+
+    @patch.object(jira_server, 'jira_search_request')
+    def test_capacity_issue_lookup_validates_and_bounds_batch(self, mock_search):
+        for keys in ('invalid key', ','.join(f'DEMO-{number}' for number in range(101))):
+            with self.subTest(keys=keys):
+                response = self.client.get('/api/settings/capacity-issues', query_string={'keys': keys})
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.get_json()['error'], 'invalid_capacity_issue_keys')
+        mock_search.assert_not_called()
+
     @patch.object(jira_server, 'get_selected_projects', return_value=['PRODUCT', 'TECH'])
     @patch.object(jira_server, 'jira_search_request')
     def test_epics_search_returns_key_and_summary(self, mock_search, _mock_projects):

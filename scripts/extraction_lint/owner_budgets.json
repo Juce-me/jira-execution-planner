@@ -4396,7 +4396,7 @@
       "exports": [
         "default"
       ],
-      "lineCeiling": 90,
+      "lineCeiling": 120,
       "interfaces": [
         {
           "exportName": "default",
@@ -4405,6 +4405,7 @@
           "propNames": [
             "chipLastRef",
             "helper",
+            "issueDetails",
             "label",
             "noResultsText",
             "onAddEpic",
@@ -4425,6 +4426,8 @@
           "expandedInputNames": [
             "chipLastRef",
             "helper",
+            "issueDetails",
+            "issueDetails.get",
             "label",
             "noResultsText",
             "onAddEpic",
@@ -4446,21 +4449,23 @@
             "selectedEpics"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 21,
+          "expandedInputCount": 23,
           "returnCount": 0,
-          "propCount": 18,
+          "propCount": 19,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 21,
+          "expandedInputCeiling": 23,
           "returnCeiling": 0,
-          "propCeiling": 18,
+          "propCeiling": 19,
           "unresolved": [
             "forwarded input selectedEpics"
           ],
           "inventory": {
-            "sourceDigest": "4a5330da605614290ae8f38c808a4088db92eace4ad5831094aba6181816236f",
+            "sourceDigest": "f506da5928a4e6c046015ff846cef5c2046932f3f5c97ea048de2856d4442c80",
             "reviewed": true,
             "memberNames": [
               "chipLastRef",
+              "issueDetails",
+              "issueDetails.get",
               "label",
               "onAddEpic",
               "onRemoveEpic",
@@ -4479,19 +4484,19 @@
               "searchResults.map",
               "selectedEpics"
             ],
-            "rationale": "selectedEpics is an Array.isArray-guarded array of issue-key strings consumed by mapping; no object dependency bag. Re-reviewed 2026-12-03 for the Department editor regroup: added the helper, placeholder and noResultsText string props; selectedEpics is unchanged."
+            "rationale": "selectedEpics is an Array.isArray-guarded array of issue-key strings consumed by mapping; no object dependency bag. Re-reviewed 2026-12-03 for the Department editor regroup: added the helper, placeholder and noResultsText string props; selectedEpics is unchanged. Re-reviewed 2026-12-08. The issueDetails Map is produced by useCapacityIssueDetails and looked up by the selected key. Values contain only Jira summary and type metadata."
           },
           "callers": [
             {
               "path": "frontend/src/settings/TeamGroupsSettings.jsx",
               "symbol": "GroupEpicSelector",
-              "line": 591,
+              "line": 599,
               "phase": "render"
             },
             {
               "path": "frontend/src/settings/TeamGroupsSettings.jsx",
               "symbol": "GroupEpicSelector",
-              "line": 611,
+              "line": 620,
               "phase": "render"
             }
           ],
@@ -5499,7 +5504,7 @@
       "exports": [
         "default"
       ],
-      "lineCeiling": 694,
+      "lineCeiling": 770,
       "interfaces": [
         {
           "exportName": "default",
@@ -5740,6 +5745,7 @@
           "returnCeiling": 0,
           "propCeiling": 95,
           "unresolved": [
+            "forwarded input BACKEND_URL",
             "bag entityNames member alias parentPlural",
             "bag teamChipLastRef dynamic deep member",
             "forwarded input activeTeamResultsLimited",
@@ -5750,7 +5756,7 @@
             "bag teamSearchFeedback dynamic deep member"
           ],
           "inventory": {
-            "sourceDigest": "e43aa490f8d19e729f20199a0e0602c67cf10f687e42e879168ea5fa33a61188",
+            "sourceDigest": "dcdb1dd8d5b5e4ee929dbfb62058aec7eabfe1eeb6f0ea57c0c8f4f4e8794ef7",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
@@ -5881,13 +5887,13 @@
               "updateGroupDraftName",
               "visibleGroupDraftIds"
             ],
-            "rationale": "Ref maps hold DOM nodes indexed by groupId; open map values are booleans, feedback records contain tone/message. activeTeamResultsLimited is Team record data with id/name; arbitrary group IDs do not multiply dependency count. Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext data read by the same consumers. Re-reviewed 2026-11-10: BACKEND_URL, savedWorkConfigurations and setGroupDraft are forwarded to AllocationTypeSelector. Existing Team result/ref aliases are unchanged. Both Legacy Components and DELIVERY Allocation editors remain available. Re-reviewed 2026-12-03 for the Department editor regroup: removed the Advanced disclosure props, the Board summary read (activeGroupDraft.board), selectDepartmentSettingsTab and workModel; added promoted and bundleLoading (booleans, the former deciding Allocation section visibility at the render site), entityNames (the work entity name record; only its parentPlural noun is read, a string), activeTeamResultCount (a number) and sprintGated (a boolean). The Team result and ref maps are unchanged."
+            "rationale": "Ref maps hold DOM nodes indexed by groupId; open map values are booleans, feedback records contain tone/message. activeTeamResultsLimited is Team record data with id/name; arbitrary group IDs do not multiply dependency count. Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext data read by the same consumers. Re-reviewed 2026-11-10: BACKEND_URL, savedWorkConfigurations and setGroupDraft are forwarded to AllocationTypeSelector. Existing Team result/ref aliases are unchanged. Both Legacy Components and DELIVERY Allocation editors remain available. Re-reviewed 2026-12-03 for the Department editor regroup: removed the Advanced disclosure props, the Board summary read (activeGroupDraft.board), selectDepartmentSettingsTab and workModel; added promoted and bundleLoading (booleans, the former deciding Allocation section visibility at the render site), entityNames (the work entity name record; only its parentPlural noun is read, a string), activeTeamResultCount (a number) and sprintGated (a boolean). The Team result and ref maps are unchanged. Re-reviewed 2026-12-08. The capacity issue lookup consumes the existing backend URL and active Department draft during the setup tab. Its read-only Map is shared by the two capacity pickers."
           },
           "callers": [
             {
               "path": "frontend/src/settings/DepartmentsSettingsTab.jsx",
               "symbol": "TeamGroupsSettings",
-              "line": 208,
+              "line": 209,
               "phase": "render"
             }
           ],
@@ -5950,6 +5956,63 @@
               "symbol": "UnconfiguredWorkspaceNotice",
               "line": 931,
               "phase": "render"
+            }
+          ],
+          "remainingAppReaders": [],
+          "getters": []
+        }
+      ]
+    },
+    {
+      "id": "settings.useCapacityIssueDetails",
+      "path": "frontend/src/settings/useCapacityIssueDetails.js",
+      "features": [
+        "settings"
+      ],
+      "exports": [
+        "useCapacityIssueDetails"
+      ],
+      "lineCeiling": 50,
+      "interfaces": [
+        {
+          "exportName": "useCapacityIssueDetails",
+          "inputNames": [],
+          "returnNames": [],
+          "propNames": [],
+          "expandedInputNames": [
+            "backendUrl",
+            "department.adHocCapacityEpics",
+            "department.excludedCapacityEpics"
+          ],
+          "outerParameterCount": 2,
+          "expandedInputCount": 3,
+          "returnCount": 0,
+          "propCount": 0,
+          "outerParameterCeiling": 2,
+          "expandedInputCeiling": 3,
+          "returnCeiling": 0,
+          "propCeiling": 0,
+          "unresolved": [
+            "parameter backendUrl",
+            "parameter department",
+            "return spread/dynamic"
+          ],
+          "inventory": {
+            "sourceDigest": "45658b36704488795598fce2c651abbfc3dee9fb4d555027920a731387eea018",
+            "reviewed": true,
+            "memberNames": [
+              "backendUrl",
+              "department.adHocCapacityEpics",
+              "department.excludedCapacityEpics"
+            ],
+            "rationale": "The input is the backend URL and the active Department draft. It reads only the two arrays of configured issue keys and returns a read-only display Map keyed by issue key."
+          },
+          "callers": [
+            {
+              "path": "frontend/src/settings/TeamGroupsSettings.jsx",
+              "symbol": "useCapacityIssueDetails",
+              "line": 151,
+              "phase": "hook execution"
             }
           ],
           "remainingAppReaders": [],

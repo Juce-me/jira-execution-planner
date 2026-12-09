@@ -20,7 +20,7 @@ from urllib.parse import urlencode
 from backend.epm.scope import normalize_epm_sprint_field
 from backend.services import allocation_classification
 from backend.services.group_board import normalize_group_board
-from backend.services.jira_batches import run_batches
+from backend.services.jira_batches import JiraBatchIncomplete, run_batches
 
 
 PAGE_SIZE = 100
@@ -681,6 +681,12 @@ def iter_allocation_cohort_batches(search, *, projects, planning_type_ids, compo
             search, jql, leaf_fields, counters=counters, cancel_check=cancel_check,
             max_unique_keys=MAX_CHILDREN, key_budget=leaf_budget)
 
+    def check_deadline():
+        # Worker admission and Jira calls honour the deadline; the owner-side merge and
+        # freshness checks make no Jira call, so prove the budget is still open here.
+        if deadline is not None and _monotonic() >= deadline:
+            raise JiraBatchIncomplete('deadline')
+
     child_batches = split_epic_batches(sorted(admitted), children_jql, leaf_fields)
     concurrent_leaves = leaf_batch_concurrency > 1 and bool(child_batches)
     if concurrent_leaves:
@@ -696,9 +702,11 @@ def iter_allocation_cohort_batches(search, *, projects, planning_type_ids, compo
         # A scope or auth rotation outranks any recorded failure and any complete result.
         cancel_check()
         outcome.raise_if_failed()
+        check_deadline()
         for batch_pairs in outcome.results:
             for leaf_key, parent_key in batch_pairs:
                 cohort.add_leaf(leaf_key, parent_key)
+        charge('leaves_ms')
     else:
         for batch in child_batches:
             for page_rows, _is_last in leaf_pages(children_jql(batch)):
@@ -749,6 +757,7 @@ def iter_allocation_cohort_batches(search, *, projects, planning_type_ids, compo
     final = {**admitted, **cohort.orphans}
     if concurrent_leaves:
         cancel_check()  # a fallback stage may have yielded; prove freshness before the authoritative frame
+        check_deadline()
     yield [final[key] for key in sorted(final)], True
 
 

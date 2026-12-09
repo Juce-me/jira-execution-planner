@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from backend.services import eng_board, jira_batches
 from backend.services.jira_batches import JiraBatchIncomplete
-from tests.test_eng_board_service import issue
+from tests.test_eng_board_service import FakeClock, issue
 
 REQUEST_SECONDS = 0.050
 REPETITIONS = 5
@@ -74,6 +74,8 @@ class FakeAllocationJira:
                     return {'issues': rows, 'isLast': False, 'nextPageToken': 'more'}
                 return {'issues': rows, 'isLast': True}
             if 'key in' in jql:  # fallback lookups for a non-admitted parent: nothing readable
+                if self.hook is not None:
+                    self.hook('fallback', ())
                 return {'issues': [], 'isLast': True}
             raise AssertionError(f'unexpected query: {jql}')
         finally:
@@ -132,6 +134,49 @@ class AllocationIndexLatencyBenchmark(unittest.TestCase):
         with patch.object(jira_batches, '_ADMISSION', jira_batches._ProcessAdmission()):
             peaks = dict(self.measure('concurrent4', leaf_batch_concurrency=4))
         self.assertTrue(all(peak <= 4 for peak in peaks.values()), peaks)
+
+
+class PagerTracker:
+    """Counts strict pagers still running, so a test can wait until every worker has really exited."""
+
+    def __init__(self):
+        self.active = 0
+        self.idle = threading.Condition()
+        self.original = eng_board.iter_strict_search_pages
+
+    def __enter__(self):
+        self.patcher = patch.object(eng_board, 'iter_strict_search_pages', self.tracked)
+        self.patcher.start()
+        return self
+
+    def __exit__(self, *_exc):
+        self.patcher.stop()
+
+    def tracked(self, *args, **kwargs):
+        with self.idle:
+            self.active += 1
+        try:
+            yield from self.original(*args, **kwargs)
+        finally:
+            with self.idle:
+                self.active -= 1
+                self.idle.notify_all()
+
+    def wait_idle(self, timeout=5):
+        with self.idle:
+            return self.idle.wait_for(lambda: self.active == 0, timeout)
+
+
+class MergeClockCohort(eng_board.LeafCohort):
+    """A cohort whose merge costs one fake millisecond per leaf, to attribute the owner-side merge."""
+
+    def __init__(self, clock):
+        super().__init__()
+        self.clock = clock
+
+    def add_leaf(self, leaf_key, parent_key):
+        self.clock.advance(0.001)
+        return super().add_leaf(leaf_key, parent_key)
 
 
 class Failure(Exception):
@@ -334,19 +379,76 @@ class AllocationLeafConcurrencyTests(unittest.TestCase):
         self.assertEqual(('board_scope_too_large', 'pages'), (raised.exception.code, raised.exception.limit))
 
     def test_deadline_stops_admission_and_a_late_worker_never_mutates_the_cohort(self):
-        release = threading.Event()
-        jira = FakeAllocationJira(120, delay=0, hook=lambda kind, keys: release.wait(5) if kind == 'leaves' else None)
+        release, late, arrived = threading.Event(), [], []
+
+        def hook(kind, keys):
+            if kind != 'leaves':
+                return
+            if release.is_set():
+                late.append(keys[0])  # a batch claimed after the deadline released the workers
+                return
+            arrived.append(keys[0])
+            release.wait(5)
+        jira = FakeAllocationJira(200, delay=0, hook=hook)  # five batches, four workers
         cohort = eng_board.LeafCohort()
-        try:
-            with self.assertRaises(JiraBatchIncomplete) as raised:
-                run_index(120, jira=jira, cohort=cohort, leaf_batch_concurrency=4,
-                          deadline=time.monotonic() + 0.2)
-        finally:
-            release.set()
+        with PagerTracker() as tracker:
+            try:
+                with self.assertRaises(JiraBatchIncomplete) as raised:
+                    run_index(200, jira=jira, cohort=cohort, leaf_batch_concurrency=4,
+                              deadline=time.monotonic() + 1.0)
+            finally:
+                release.set()
+            self.assertTrue(tracker.wait_idle(), 'an index worker outlived the released deadline')
         self.assertEqual('deadline', raised.exception.reason)
-        time.sleep(0.2)  # let the released workers finish their own calls
+        self.assertTrue(arrived, 'the deadline expired before any index worker started')
+        self.assertEqual([], late, 'a leaf batch was claimed after the deadline')
         self.assertEqual({}, cohort.leaf_parent)
-        self.assertLessEqual(jira.leaf_calls, 3)
+
+    def expiring_run(self, *, after, stray=False):
+        """Run with a budget that the owner's own freshness check overruns once `after(jira)` holds."""
+        offset, main = [0.0], threading.get_ident()
+        extras = (lambda _keys: [issue('PLAN-STRAY', project_key='PLAN', parent='PLAN-I999', issue_type='Epic')]
+                  ) if stray else None
+        jira = FakeAllocationJira(41, delay=0, extras=extras, hook=lambda kind, keys: None)
+
+        def cancel_check():
+            if threading.get_ident() == main and after(jira):
+                offset[0] = 1000.0  # the budget expires during this check; it makes no Jira call
+        clock = lambda: time.monotonic() + offset[0]
+        cohort = eng_board.LeafCohort()
+        with patch.object(eng_board, '_monotonic', clock):
+            try:
+                run_index(41, jira=jira, cohort=cohort, leaf_batch_concurrency=4,
+                          deadline=time.monotonic() + 60, cancel_check=cancel_check)
+            except JiraBatchIncomplete as error:
+                return error, cohort
+        self.fail('the run published an authoritative index after its budget expired')
+
+    def test_budget_expiring_during_the_post_join_check_publishes_nothing(self):
+        error, cohort = self.expiring_run(after=lambda jira: jira.leaf_calls == 2)
+        self.assertEqual('deadline', error.reason)
+        self.assertEqual({}, cohort.leaf_parent)
+
+    def test_budget_expiring_during_the_final_check_publishes_no_authoritative_frame(self):
+        error, _cohort = self.expiring_run(after=lambda jira: jira.calls >= 4, stray=True)
+        self.assertEqual('deadline', error.reason)
+
+    def test_concurrent_leaf_stage_time_includes_the_owner_side_merge(self):
+        for concurrency in (1, 4):
+            with self.subTest(concurrency=concurrency):
+                clock = FakeClock()
+                jira, cohort, steps = FakeAllocationJira(41, delay=0), MergeClockCohort(clock), {}
+                with patch.object(eng_board, '_monotonic', clock):
+                    list(eng_board.iter_allocation_cohort_batches(
+                        jira, projects=(('PLAN', 'other'),), planning_type_ids=('10002',),
+                        components=('Platform',), allocation_field_id='customfield_40001',
+                        parent_clause='issuetype = 10001',
+                        parent_fields=eng_board.EPIC_FIELDS + ('customfield_40001',), terminal_statuses=(),
+                        cohort=cohort, counters=eng_board.PagerCounters(), step_ms=steps,
+                        leaf_batch_concurrency=concurrency))
+                self.assertEqual(82, len(cohort.leaf_parent))
+                self.assertEqual(82.0, round(steps['leaves_ms'], 3))
+                self.assertEqual(0.0, steps['parents_ms'])
 
     def test_closing_the_generator_after_the_first_candidate_issues_no_leaf_search(self):
         jira = FakeAllocationJira(41, delay=0)

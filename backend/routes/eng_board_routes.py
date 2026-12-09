@@ -732,6 +732,10 @@ def _frame_stream(server, snapshot, transport, *, generation_id=None,
         return line
 
     def emit_terminal(code, *, diagnostics=None):
+        if isinstance(stale_error, BoardScopeChanged):
+            code = 'scope_changed'
+        elif isinstance(stale_error, AuthError):
+            code = 'auth_required'
         payload = {'code': code}
         if diagnostics is not None:
             payload['diagnostics'] = diagnostics
@@ -746,8 +750,18 @@ def _frame_stream(server, snapshot, transport, *, generation_id=None,
                 } else 'board_data_invalid'),
             )
 
+    stale_error = None
+
     def offer_retained_candidate():
+        nonlocal stale_error
         if candidate_policy is None or discovery_complete:
+            return None
+        try:
+            # A failed request skips the pager's post-response check: never publish held data
+            # for a scope or auth partition that rotated meanwhile.
+            assert_current()
+        except (BoardScopeChanged, AuthError) as error:
+            stale_error = error
             return None
         return candidate_policy.offer(
             candidate_policy.latest_epics, phase='failure', retain=True,

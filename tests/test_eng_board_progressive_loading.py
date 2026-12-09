@@ -1095,23 +1095,36 @@ from backend.db import engine as db_engine, models  # noqa: E402
 from backend.services import jira_batches  # noqa: E402
 from tests.oauth_test_helpers import FULL_OAUTH_SCOPE  # noqa: E402
 from tests.postgres_test_db import fresh_database_url  # noqa: E402
+from tests.test_eng_board_index_latency import PagerTracker  # noqa: E402
 
 
-def initiative_world(count, *, team_leaf=False):
-    """`count` Platform Initiatives with one Epic leaf each (plus one Team-only leaf under a stray parent)."""
+def initiative_world(count, *, team_leaf=False, strays=0):
+    """`count` Platform Initiatives with one Epic leaf each.
+
+    `team_leaf` adds a Team-only leaf under an Initiative outside the Platform Allocation, so only the
+    Team scan can find it; `strays` adds that many such non-admitted Initiatives, resolved by key.
+    """
     initiatives, leaves = {}, {}
     for number in range(count):
         key = f'PLAN-I{number}'
         initiatives[key] = parent_shell(key)
         initiatives[key]['fields']['customfield_40001'] = {'value': 'Platform'}
         leaves[f'PLAN-E{number}'] = leaf(f'PLAN-E{number}', key, 1, ())
+    for number in range(strays + (1 if team_leaf else 0)):
+        key = f'PLAN-S{number}'
+        initiatives[key] = parent_shell(key)
+        initiatives[key]['fields']['customfield_40001'] = {'value': 'Other'}
     if team_leaf:
-        leaves['PLAN-ET'] = leaf('PLAN-ET', 'PLAN-I0', 1, (), team='team-a')
+        leaves['PLAN-ET'] = leaf('PLAN-ET', 'PLAN-S0', 1, (), team='team-a')
     return initiatives, leaves
 
 
 def batch_of(jql):
     return tuple(re.findall(r'"(PLAN-I\d+)"', jql))
+
+
+def batch_of_keys(jql, letter):
+    return tuple(re.findall(rf'"(PLAN-{letter}\d+)"', jql))
 
 
 class AllocationLeafStreamTests(unittest.TestCase):
@@ -1130,9 +1143,9 @@ class AllocationLeafStreamTests(unittest.TestCase):
             return [json.loads(line) for line in eng_board_routes._frame_stream(
                 SimpleNamespace(current_jira_search=search), snapshot, transport or EngBoardRequestTransport())]
 
-    def routed(self, count, *, on_leaves=None, team_leaf=False, calls=None):
+    def routed(self, count, *, on_leaves=None, team_leaf=False, strays=0, calls=None):
         """JQL-routed fake that also reports the thread and in-flight leaf searches to `on_leaves`."""
-        initiatives, leaves = initiative_world(count, team_leaf=team_leaf)
+        initiatives, leaves = initiative_world(count, team_leaf=team_leaf, strays=strays)
         lock, state = threading.Lock(), {'leaf_active': 0, 'peak': 0}
         base = delivery_search(initiatives, leaves)
 
@@ -1198,13 +1211,51 @@ class AllocationLeafStreamTests(unittest.TestCase):
                          (concurrent[-1]['epicCount'], concurrent[-1]['childCount']))
 
     def test_all_work_keeps_serial_leaf_discovery_and_the_team_union(self):
-        search = self.routed(41, team_leaf=True)
+        def children(frames):
+            return {child['key'] for frame in frames if frame['type'] == 'column' for child in frame['children']}
+        # Held 100 ms, two leaf batches would overlap if All work took the concurrent path.
+        search = self.routed(41, team_leaf=True, on_leaves=lambda _batch: time.sleep(0.1))
         frames = self.stream(delivery_snapshot(teams=('team-a',), scope='all_work'), search)
         self.assertEqual('success', frames[-1].get('outcome'), frames[-1])
         self.assertEqual(1, search.state['peak'])
-        children = {child['key'] for frame in frames if frame['type'] == 'column' for child in frame['children']}
-        self.assertIn('PLAN-ET', children)
-        self.assertEqual(41 + 1, len(children))
+        self.assertIn('PLAN-ET', children(frames))
+        self.assertEqual(41 + 1, len(children(frames)))
+        # Control: PLAN-ET sits under a non-admitted Initiative, so without the Team scan it is absent.
+        without = self.stream(delivery_snapshot(teams=(), scope='all_work'), self.routed(41, team_leaf=True))
+        self.assertNotIn('PLAN-ET', children(without))
+
+    def test_rotation_during_a_failed_fallback_lookup_publishes_no_held_candidate(self):
+        def run(rotate):
+            rotated = threading.Event()
+            base = self.routed(41, strays=41)
+            leaves_extra = [leaf(f'PLAN-X{n}', f'PLAN-S{n}', 1, ()) for n in range(41)]
+            main = threading.get_ident()
+
+            def search(payload, **kwargs):
+                jql = payload['jql']
+                response = base(payload, **kwargs)
+                if 'parent in' in jql and 'PLAN-I0"' in jql:
+                    return FakeResponse({'issues': response.json()['issues'] + leaves_extra, 'isLast': True})
+                if 'issuetype = 10001' in jql and 'key in' in jql and len(batch_of_keys(jql, 'S')) == 1:
+                    rotated.set()
+                    return FakeResponse({}, 503)  # the last fallback batch fails after the scope rotated
+                return response
+
+            def assert_current(*_args):
+                if rotate and rotated.is_set() and threading.get_ident() == main:
+                    raise eng_board_routes.BoardScopeChanged('scope_changed')
+                return db_context()
+            return self.stream(delivery_snapshot(), search, assert_current=assert_current)
+
+        def candidates(frames):
+            return [len(frame['epics']) for frame in frames
+                    if frame['type'] == 'index' and frame.get('membership') == 'candidate']
+        retained = run(False)
+        self.assertEqual('jira_unavailable', self.terminal(retained))
+        self.assertEqual([41, 81], candidates(retained))  # control: the held 81 are offered when still current
+        stale = run(True)
+        self.assertEqual('scope_changed', self.terminal(stale))
+        self.assertEqual([41], candidates(stale))
 
     def mixed_failure_world(self, *, high_status, low_status, rotate=False):
         """Batches 0-3 admitted; 3 fails at once, 1 after 3 is recorded, 0 and 2 wait for both."""
@@ -1280,18 +1331,15 @@ class AllocationLeafStreamTests(unittest.TestCase):
             arrived.set()
             release.wait(5)
         search = self.routed(120, on_leaves=on_leaves, calls=calls)
-        # Keep the freshness patch alive until the released workers have drained, so no worker
-        # touches the database after the test's own scope ends.
-        with patch.object(eng_board_routes, '_assert_current', return_value=db_context()):
+        # Keep the freshness patch alive until every released worker has left its pager (including the
+        # post-response freshness check), so no worker touches the database after the test's scope ends.
+        with patch.object(eng_board_routes, '_assert_current', return_value=db_context()), PagerTracker() as tracker:
             try:
                 frames = self.stream(delivery_snapshot(), search, transport=transport)
             finally:
                 release.set()
-                drained = time.monotonic() + 5
-                while search.state['leaf_active'] and time.monotonic() < drained:
-                    time.sleep(0.01)
+            self.assertTrue(tracker.wait_idle(), 'an index worker outlived the released deadline')
         self.assertTrue(arrived.is_set(), 'the request expired before an index worker started')
-        self.assertEqual(0, search.state['leaf_active'])
         self.assertEqual('deadline_exceeded', self.terminal(frames))
         self.assertFalse(any(frame['type'] == 'column' for frame in frames))
         self.assertFalse(any('issuetype in ("10002")' in call['jql'] and 'key in' in call['jql'] for call in calls))

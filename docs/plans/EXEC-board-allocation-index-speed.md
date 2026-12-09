@@ -123,6 +123,20 @@ Verification for a follow-up belongs in `tests/test_eng_board_routes.py` and `te
 
 Record G0 sample counts and medians, G1 and G2 fixture results, the post-deploy comparison when available, Task 2's terminal policy, Tasks 3 and 4 dispositions, focused and publication checks, and implementation revisions. Record synthetic or aggregate data only.
 
+- **Execution branch (divergence):** the plan was cherry-picked (`a7c185dc`, `d26b33f1`) onto `improvement/allocation-index-concurrent-leaves` in a second worktree, fresh from `origin/main` at `0eed790b`, because the original worktree is bound to another session. Content and base are unchanged; only the branch name differs from the header.
+- **Task 0:** `.venv` on Python 3.12 (OpenSSL 3.5), `npm ci` and Node 20 in this worktree; no G0 numbers supplied (pending).
+- **G1 (Task 1, serial baseline, synthetic fixture, 50 ms per fake request, five repetitions, medians; observed peak 1 everywhere):**
+
+  | Admitted Initiatives | Calls = claimed pages | Stage-2 batches | Total ms | `leaves_ms` |
+  |---|---|---|---|---|
+  | 11 | 2 | 1 | 110.6 | 55.4 |
+  | 33 | 2 | 1 | 110.7 | 58.3 |
+  | 47 | 3 | 2 | 168.1 | 112.3 |
+  | 120 | 5 | 3 | 287.0 | 174.4 |
+
+  Counts match the expected 2, 2, 3, 5 and 1, 1, 2, 3.
+- **Task 1 verification:** `tests.test_eng_board_service tests.test_eng_board_progressive_loading` 98 tests OK after the new timing and log cases failed first (`TypeError` on `step_ms`, missing `index_steps` in the log). The omitted-argument characterization case uses the new keyword on its comparison side, so it cannot pass on the baseline; the logged-field and default paths are covered by the log cases.
+
 ## Review record
 
 - 2026-12-09, reviewed against `a7c185dc`. Corrected stage eligibility, the distinction between request and page counts, and the scope and limits of the Allocation-only fan-out.

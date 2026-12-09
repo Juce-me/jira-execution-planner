@@ -692,6 +692,7 @@ def _frame_stream(server, snapshot, transport, *, generation_id=None,
     counters = eng_board.PagerCounters()
     scheduler = None
     index_ms = 0.0
+    index_steps = {}
     focused_ms = None
     peak = 0
     candidate_policy = None
@@ -807,7 +808,7 @@ def _frame_stream(server, snapshot, transport, *, generation_id=None,
                     team_field_id=snapshot.team_field_id, parent_clause=snapshot.parent_clause,
                     parent_fields=epic_fields, terminal_statuses=terminal_statuses,
                     retention_days=snapshot.board['doneEpicRetentionDays'] or 28, cohort=leaf_cohort,
-                    counters=counters, cancel_check=assert_current)
+                    counters=counters, cancel_check=assert_current, step_ms=index_steps)
             else:
                 component_batches = eng_board.iter_component_epic_batches(
                     search_page, projects=snapshot.projects, components=snapshot.components,
@@ -1011,9 +1012,10 @@ def _frame_stream(server, snapshot, transport, *, generation_id=None,
         assert_current()
         LOGGER.info(
             'ENG Board stream timings outcome=%s index_ms=%s focused_ms=%s duration_ms=%.1f child_searches=%s '
-            'peak_child_searches=%s freshness_checks=%s freshness_ms=%.1f',
+            'peak_child_searches=%s freshness_checks=%s freshness_ms=%.1f index_steps=%s',
             'partial_error' if failed else 'success', index_ms, focused_ms,
             (time.monotonic() - started) * 1000, len(searches), peak, freshness['checks'], freshness['ms'],
+            {name: round(value, 1) for name, value in index_steps.items()},
         )
         if failed:
             yield emit(

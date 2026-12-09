@@ -14,6 +14,7 @@ import json
 import math
 import re
 import threading
+import time
 from urllib.parse import urlencode
 
 from backend.epm.scope import normalize_epm_sprint_field
@@ -48,6 +49,11 @@ CHILD_BASE_FIELDS = (
 def strict_adapter_available(auth_mode, *, database_backed=False):
     """Return the release-gated capability for the current deployment profile."""
     return auth_mode == 'atlassian_oauth' and database_backed is True
+
+
+def _monotonic():
+    """Clock seam for the stage timings, so unit tests can advance it deterministically."""
+    return time.monotonic()
 
 
 class EngBoardError(ValueError):
@@ -602,13 +608,27 @@ def orphan_parent_row(parent_key):
 def iter_allocation_cohort_batches(search, *, projects, planning_type_ids, components,
                                    allocation_field_id, team_ids=(), team_field_id=None,
                                    parent_clause, parent_fields, terminal_statuses,
-                                   retention_days=28, cohort, counters=None, cancel_check=lambda: None):
+                                   retention_days=28, cohort, counters=None, cancel_check=lambda: None,
+                                   step_ms=None):
     """Admit retained Initiatives by exact Allocation, plus Team leaves for All work.
 
     Values come from the captured Department Allocation map. Every query uses the existing
-    continuation-aware byte, page, issue and cancellation limits.
+    continuation-aware byte, page, issue and cancellation limits. ``step_ms`` (operational
+    logging only) receives the active milliseconds of each stage: ``allocation_ms``,
+    ``leaves_ms``, ``parents_ms`` and ``lookup_ms``; time suspended at a yield is not counted
+    and a stage that issues no request stays 0.0.
     """
     counters = counters or PagerCounters()
+    if step_ms is not None:
+        step_ms.update(allocation_ms=0.0, leaves_ms=0.0, parents_ms=0.0, lookup_ms=0.0)
+    lap = _monotonic()
+
+    def charge(stage):
+        nonlocal lap
+        now = _monotonic()
+        if step_ms is not None:
+            step_ms[stage] += (now - lap) * 1000
+        lap = now
     allocation_number = _field_number(allocation_field_id) if components else None
     base_jql = build_epic_index_jql(projects, (), terminal_statuses, retention_days, parent_clause)
     parent_budget = UnionKeyBudget(MAX_EPICS)
@@ -626,7 +646,9 @@ def iter_allocation_cohort_batches(search, *, projects, planning_type_ids, compo
                 # Jira option matching can be case-insensitive; Department scope is exact.
                 if allocation_classification.allocation_value(row['fields'].get(allocation_field_id)) in batch:
                     admitted[key] = row
+            charge('allocation_ms')
             yield [admitted[key] for key in sorted(admitted)], False
+            lap = _monotonic()
 
     leaf_budget = UnionKeyBudget(MAX_CHILDREN)
     leaf_fields = ('parent',)
@@ -654,6 +676,7 @@ def iter_allocation_cohort_batches(search, *, projects, planning_type_ids, compo
                 cohort.add_leaf(
                     _strict_normalized_key(row.get('key'), phase='shape', reason='leaf.key'),
                     _normalized_key((parent or {}).get('key')))
+            charge('leaves_ms')
 
     parent_keys = [key for key in cohort.parent_keys() if key not in admitted]
 
@@ -668,7 +691,9 @@ def iter_allocation_cohort_batches(search, *, projects, planning_type_ids, compo
             if key not in batch:
                 raise EngBoardError('board_projection_invalid', phase='page')
             admitted[key] = row
+        charge('parents_ms')
         yield [admitted[key] for key in sorted(admitted)], False
+        lap = _monotonic()
 
     missing = [key for key in parent_keys if key not in admitted]
 
@@ -682,6 +707,7 @@ def iter_allocation_cohort_batches(search, *, projects, planning_type_ids, compo
         if not keys.issubset(batch):
             raise EngBoardError('board_projection_invalid', phase='page')
         cohort.excluded_parents.update(keys)
+        charge('lookup_ms')
     for key in missing:
         if key not in cohort.excluded_parents:
             parent_budget.accept([key], complete=True)

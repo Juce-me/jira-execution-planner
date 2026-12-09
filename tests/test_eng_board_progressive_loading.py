@@ -993,3 +993,82 @@ class EngBoardProgressiveLoadingTests(unittest.TestCase):
         loaded = [frame['loadedChildren'] for frame in frames
                   if frame['type'] == 'progress' and frame['columnId'] == 'todo']
         self.assertEqual(sorted(loaded), loaded, 'an older progress snapshot overwrote a newer one')
+
+
+from backend.services import planning_work  # noqa: E402
+from tests.test_planning_work_profiles import bundle as profile_bundle, context as profile_context  # noqa: E402
+from tests.test_work_reader_routes import leaf, parent_shell  # noqa: E402
+
+
+def delivery_snapshot(components=('Platform',), teams=(), scope='allocation'):
+    """A DELIVERY Board snapshot for synthetic Allocation Initiatives (as ComponentBoardStreamTests builds it)."""
+    roles = planning_work.WorkRoles(profile_context('2027Q1', profile_bundle(None)))
+    return board_snapshot(
+        query=eng_board_routes.BoardQuery('department-a', scope, None, 'todo', False),
+        components=components, teams=teams, projects=(('PLAN', 'other'),),
+        group={'id': 'department-a', 'allocationTypes': []},
+        issue_type_ids=('10002',), epic_link_field_id=None,
+        work_request=SimpleNamespace(roles=roles, context=roles.context),
+        parent_clause=roles.parent_clause())
+
+
+def delivery_search(initiatives, leaves, calls=None, lock=None):
+    """JQL-routed fake Jira: Allocation query, `parent in` leaves, `key in` leaf rows."""
+    def search(payload, **kwargs):
+        jql = payload['jql']
+        if calls is not None:
+            calls.append(payload)
+        keys = re.findall(r'"(PLAN-[A-Z0-9]+)"', jql)
+        if 'issuetype = 10001' in jql and 'cf[40001]' in jql:
+            rows = list(initiatives.values())
+        elif 'issuetype = 10001' in jql:
+            rows = [initiatives[key] for key in keys if key in initiatives]
+        elif 'parent in' in jql:
+            rows = [row for row in leaves.values() if row['fields']['parent']['key'] in keys]
+        elif 'issuetype in ("10002")' in jql and 'key in' in jql:
+            rows = [leaves[key] for key in keys if key in leaves]
+        else:
+            rows = []
+        return FakeResponse({'issues': rows, 'isLast': True})
+    return search
+
+
+class AllocationIndexStepLogTests(unittest.TestCase):
+    def setUp(self):
+        set_up_db_oauth(self)
+
+    def stream(self, snapshot, search):
+        with patch.object(eng_board_routes, '_assert_current', return_value=db_context()):
+            return [json.loads(line) for line in eng_board_routes._frame_stream(
+                SimpleNamespace(current_jira_search=search), snapshot, EngBoardRequestTransport())]
+
+    @staticmethod
+    def initiatives(count):
+        rows = {}
+        for number in range(count):
+            key = f'PLAN-I{number}'
+            rows[key] = parent_shell(key)
+            rows[key]['fields']['customfield_40001'] = {'value': 'Platform'}
+        return rows
+
+    def test_stream_log_carries_the_four_index_step_timings(self):
+        initiatives = self.initiatives(1)
+        leaves = {'PLAN-E1': leaf('PLAN-E1', 'PLAN-I0', 3, ())}
+        with self.assertLogs(eng_board_routes.LOGGER, level='INFO') as logs:
+            frames = self.stream(delivery_snapshot(), delivery_search(initiatives, leaves))
+        self.assertEqual('success', frames[-1].get('outcome'), frames[-1])
+        line = next(message for message in logs.output if 'ENG Board stream timings' in message)
+        steps = eval(re.search(r'index_steps=(\{[^}]*\})', line).group(1), {})  # noqa: S307 - own log line
+        self.assertEqual({'allocation_ms', 'leaves_ms', 'parents_ms', 'lookup_ms'}, set(steps))
+        self.assertTrue(all(isinstance(value, float) and value >= 0 for value in steps.values()), steps)
+        self.assertNotIn('index_steps', json.dumps(frames))
+
+    def test_stream_log_has_empty_index_steps_outside_the_delivery_cohort_path(self):
+        with self.assertLogs(eng_board_routes.LOGGER, level='INFO') as logs, patch.object(
+                eng_board_routes, '_assert_current', return_value=db_context()):
+            frames = [json.loads(line) for line in eng_board_routes._frame_stream(
+                SimpleNamespace(current_jira_search=lambda payload, **kwargs: FakeResponse(
+                    {'issues': [], 'isLast': True})), board_snapshot(), EngBoardRequestTransport())]
+        self.assertEqual('success', frames[-1].get('outcome'), frames[-1])
+        line = next(message for message in logs.output if 'ENG Board stream timings' in message)
+        self.assertIn('index_steps={}', line)

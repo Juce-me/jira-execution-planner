@@ -1046,5 +1046,86 @@ class EngBoardProjectionTests(unittest.TestCase):
         self.assertEqual('epic.status', raised.exception.reason)
 
 
+class FakeClock:
+    """Deterministic stand-in for the service's monotonic clock seam."""
+
+    def __init__(self):
+        self.now = 100.0
+
+    def advance(self, seconds):
+        self.now += seconds
+
+    def __call__(self):
+        return self.now
+
+
+class AllocationIndexStepTimingTests(unittest.TestCase):
+    """Operational per-stage timings of the DELIVERY Allocation index (synthetic data only)."""
+
+    def index(self, search, **extra):
+        return eng_board.iter_allocation_cohort_batches(
+            search, projects=(('PLAN', 'other'),), planning_type_ids=('10002',), components=('Platform',),
+            allocation_field_id='customfield_40001', parent_clause='issuetype = 10001',
+            parent_fields=eng_board.EPIC_FIELDS + ('customfield_40001',), terminal_statuses=(),
+            cohort=eng_board.LeafCohort(), **extra)
+
+    @staticmethod
+    def initiative(key='PLAN-I1'):
+        row = issue(key, project_key='PLAN', issue_type='Initiative')
+        row['fields']['customfield_40001'] = {'value': 'Platform'}
+        return row
+
+    def routed_search(self, clock, leaf_parent):
+        initiative = self.initiative()
+        leaf = issue('PLAN-E1', project_key='PLAN', parent=leaf_parent, issue_type='Epic')
+
+        def search(payload):
+            jql = payload['jql']
+            if 'cf[40001]' in jql:
+                clock.advance(0.010)
+                return {'issues': [initiative], 'isLast': True}
+            if 'parent in' in jql:
+                clock.advance(0.020)
+                return {'issues': [leaf], 'isLast': True}
+            if jql.startswith('key in'):
+                clock.advance(0.040)
+                return {'issues': [], 'isLast': True}
+            clock.advance(0.030)
+            return {'issues': [], 'isLast': True}
+        return search
+
+    def assert_steps(self, expected, steps):
+        self.assertEqual(set(expected), set(steps))
+        for key, value in expected.items():
+            self.assertAlmostEqual(value, steps[key], places=6, msg=key)
+
+    def test_steps_time_each_stage_and_skipped_stages_stay_zero(self):
+        clock, steps = FakeClock(), {}
+        with patch.object(eng_board, '_monotonic', clock, create=True):
+            list(self.index(self.routed_search(clock, 'PLAN-I1'), step_ms=steps))
+        self.assert_steps({'allocation_ms': 10.0, 'leaves_ms': 20.0, 'parents_ms': 0.0, 'lookup_ms': 0.0}, steps)
+
+    def test_steps_time_both_fallback_lookups_for_a_non_admitted_parent(self):
+        clock, steps = FakeClock(), {}
+        with patch.object(eng_board, '_monotonic', clock, create=True):
+            list(self.index(self.routed_search(clock, 'PLAN-I9'), step_ms=steps))
+        self.assert_steps({'allocation_ms': 10.0, 'leaves_ms': 20.0, 'parents_ms': 30.0, 'lookup_ms': 40.0}, steps)
+
+    def test_time_suspended_at_an_intermediate_yield_is_not_counted(self):
+        clock, steps = FakeClock(), {}
+        with patch.object(eng_board, '_monotonic', clock, create=True):
+            for _epics, _complete in self.index(self.routed_search(clock, 'PLAN-I9'), step_ms=steps):
+                clock.advance(5.0)  # the consumer is slow between frames
+        self.assert_steps({'allocation_ms': 10.0, 'leaves_ms': 20.0, 'parents_ms': 30.0, 'lookup_ms': 40.0}, steps)
+
+    def test_yields_are_unchanged_when_the_timing_dict_is_omitted(self):
+        """Characterization: the optional argument never changes what is yielded."""
+        clock = FakeClock()
+        with patch.object(eng_board, '_monotonic', clock, create=True):
+            without = list(self.index(self.routed_search(clock, 'PLAN-I9')))
+            with_steps = list(self.index(self.routed_search(clock, 'PLAN-I9'), step_ms={}))
+        self.assertEqual(without, with_steps)
+
+
 if __name__ == '__main__':
     unittest.main()

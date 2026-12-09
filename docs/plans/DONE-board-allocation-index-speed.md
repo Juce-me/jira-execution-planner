@@ -1,6 +1,6 @@
 # ENG Board Allocation Index Speed Implementation Plan
 
-> **Status:** Proposed. First plan commit `a7c185dc` on `improvement/board-allocation-index-speed` from `origin/main` at `0eed790b`; reviewed 2026-12-09 and revised in the commit that follows it. The requester approved Task 2's concurrent-failure policy on 2026-12-09 (recorded in Task 2). Tasks 3 and 4 are investigation gates. Implementation has not started.
+> **Status:** Done. Tasks 1, 2 and 5 executed in `improvement/allocation-index-concurrent-leaves` (head commit recorded in the Execution Record; the plan commits `a7c185dc` and `d26b33f1` were cherry-picked from `improvement/board-allocation-index-speed`, base `origin/main` at `0eed790b`). Tasks 3 and 4 are investigations that remain pending G0 production numbers and were not started; the post-deploy G2 live check is pending. See `docs/TODO.md`. Kept for audit context only.
 
 **Goal:** Reduce the cost of the DELIVERY Allocation index when Initiative children require multiple Jira batches. Measure whether Board freshness checks or pre-stream Jira catalogs merit separate changes.
 
@@ -136,6 +136,14 @@ Record G0 sample counts and medians, G1 and G2 fixture results, the post-deploy 
 
   Counts match the expected 2, 2, 3, 5 and 1, 1, 2, 3.
 - **Task 1 verification:** `tests.test_eng_board_service tests.test_eng_board_progressive_loading` 98 tests OK after the new timing and log cases failed first (`TypeError` on `step_ms`, missing `index_steps` in the log). The omitted-argument characterization case uses the new keyword on its comparison side, so it cannot pass on the baseline; the logged-field and default paths are covered by the log cases.
+
+## Outcome
+
+Implemented with changes. Tasks 1, 2 and 5 are implemented and verified; the implementation is now the source of truth. The DELIVERY Allocation index reads its admitted-Initiative leaf batches concurrently at the Board's four-search limit (scope `allocation` only), applies them in batch order after a fresh authority check, and logs `index_steps` timings. Differences from the plan are the rulings recorded in the Execution Record (unconditional post-join freshness check, concurrent-only final check, deadline handled in the existing route clause, service-level concurrency tests in the latency module). Tasks 3 and 4 were not started: gate G0 numbers were not supplied, so no freshness or catalog change is authorized. The post-deploy G2 comparison is pending.
+
+## Current Accuracy
+
+Partially accurate: the goal, gates, contract and verification still describe the shipped behavior. The execution branch name differs from the header written at planning time, Tasks 3 and 4 and the post-deploy G2 check remain open (`docs/TODO.md`), and Execution Record rulings override the corresponding plan wording.
 
 ## Review record
 

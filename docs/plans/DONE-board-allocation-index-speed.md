@@ -143,6 +143,7 @@ Record G0 sample counts and medians, G1 and G2 fixture results, the post-deploy 
   4. *The All work test did not need the Team scan.* The fixture's Team-only leaf now sits under an Initiative outside the Allocation, with a control run that omits Teams and a held-request check that two batches would overlap if All work took the concurrent path.
   5. *Deadline tests did not prove worker exit.* They wait on a pager tracker (`PagerTracker`) and assert no batch is claimed after the deadline with five batches and four workers.
   Minor items 1 and 2 of the validation (broad `JiraBatchIncomplete` catch, thread-hidden assertions) stay as recorded minors: the current strict GET chain only produces the `deadline` reason, and the overlap tests use bounded barriers.
+- **Full delivery verification:** `make verify` passed at head `dc492616` (base `origin/main` `0eed790b`), 2136.963 s in total: build 1.2 s, backend 881.5 s, frontend-unit 16.2 s, Chromium 1237.9 s, nothing skipped by the runner. Earlier runs at `f7d90f8c`, `ede1dc6e` and `0ee61ce3` each failed one stage (a backend test race and a cold-cache install race, both fixed or unrelated; then two different load-sensitive Chromium cases that pass alone). The commit that records this line changes documentation only.
 
 ## Outcome
 

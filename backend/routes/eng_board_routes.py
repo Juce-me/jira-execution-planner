@@ -21,8 +21,9 @@ from backend.auth.jira_auth import AuthError
 from backend.config.repository import ConfigStorageError
 from backend.db.engine import DatabaseConfigurationError, database_storage_enabled
 from backend.services import allocation_classification, eng_board, shared_group_config, workspace_dashboard_config
+from backend.services.jira_batches import JiraBatchIncomplete
 from backend.services.eng_board_stream import (
-    ENG_BOARD_PROTOCOL_VERSION, EngBoardChildScheduler, EngBoardRequestDeadline,
+    ENG_BOARD_MAX_CHILD_SEARCHES, ENG_BOARD_PROTOCOL_VERSION, EngBoardChildScheduler, EngBoardRequestDeadline,
     EngBoardFrameError, EngBoardRequestTransport, EngBoardStreamWriter,
 )
 
@@ -692,6 +693,7 @@ def _frame_stream(server, snapshot, transport, *, generation_id=None,
     counters = eng_board.PagerCounters()
     scheduler = None
     index_ms = 0.0
+    index_steps = {}
     focused_ms = None
     peak = 0
     candidate_policy = None
@@ -730,6 +732,10 @@ def _frame_stream(server, snapshot, transport, *, generation_id=None,
         return line
 
     def emit_terminal(code, *, diagnostics=None):
+        if isinstance(stale_error, BoardScopeChanged):
+            code = 'scope_changed'
+        elif isinstance(stale_error, AuthError):
+            code = 'auth_required'
         payload = {'code': code}
         if diagnostics is not None:
             payload['diagnostics'] = diagnostics
@@ -744,8 +750,18 @@ def _frame_stream(server, snapshot, transport, *, generation_id=None,
                 } else 'board_data_invalid'),
             )
 
+    stale_error = None
+
     def offer_retained_candidate():
+        nonlocal stale_error
         if candidate_policy is None or discovery_complete:
+            return None
+        try:
+            # A failed request skips the pager's post-response check: never publish held data
+            # for a scope or auth partition that rotated meanwhile.
+            assert_current()
+        except (BoardScopeChanged, AuthError) as error:
+            stale_error = error
             return None
         return candidate_policy.offer(
             candidate_policy.latest_epics, phase='failure', retain=True,
@@ -807,7 +823,10 @@ def _frame_stream(server, snapshot, transport, *, generation_id=None,
                     team_field_id=snapshot.team_field_id, parent_clause=snapshot.parent_clause,
                     parent_fields=epic_fields, terminal_statuses=terminal_statuses,
                     retention_days=snapshot.board['doneEpicRetentionDays'] or 28, cohort=leaf_cohort,
-                    counters=counters, cancel_check=assert_current)
+                    counters=counters, cancel_check=assert_current, step_ms=index_steps,
+                    leaf_batch_concurrency=(ENG_BOARD_MAX_CHILD_SEARCHES
+                                            if snapshot.query.scope == 'allocation' else 1),
+                    deadline=transport.budget.expires_at)
             else:
                 component_batches = eng_board.iter_component_epic_batches(
                     search_page, projects=snapshot.projects, components=snapshot.components,
@@ -1011,9 +1030,10 @@ def _frame_stream(server, snapshot, transport, *, generation_id=None,
         assert_current()
         LOGGER.info(
             'ENG Board stream timings outcome=%s index_ms=%s focused_ms=%s duration_ms=%.1f child_searches=%s '
-            'peak_child_searches=%s freshness_checks=%s freshness_ms=%.1f',
+            'peak_child_searches=%s freshness_checks=%s freshness_ms=%.1f index_steps=%s',
             'partial_error' if failed else 'success', index_ms, focused_ms,
             (time.monotonic() - started) * 1000, len(searches), peak, freshness['checks'], freshness['ms'],
+            {name: round(value, 1) for name, value in index_steps.items()},
         )
         if failed:
             yield emit(
@@ -1035,7 +1055,7 @@ def _frame_stream(server, snapshot, transport, *, generation_id=None,
         if not writer.complete:
             yield emit_terminal('scope_changed', diagnostics=_diagnostics(
                 transport, counters, started, index_ms, focused_ms, peak, 'partial'))
-    except EngBoardRequestDeadline:
+    except (EngBoardRequestDeadline, JiraBatchIncomplete):
         if not writer.complete:
             retained = offer_retained_candidate()
             if retained is not None:

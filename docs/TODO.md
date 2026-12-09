@@ -33,6 +33,9 @@ RICE = (Reach x Impact x Confidence) / Effort
 
 ## Deferred
 
+- Board Allocation index speed follow-ups (2026-12-09, [plan](plans/DONE-board-allocation-index-speed.md)):
+  - Tasks 3 (per-page freshness check) and 4 (uncached pre-stream catalog reads) are investigations gated on G0 production numbers that were not supplied: request sample counts and medians for `index_ms`, `focused_ms`, `duration_ms`, `child_searches`, `peak_child_searches`, `freshness_checks`, `freshness_ms` and the `Server-Timing` stages, from matched Allocation and Component loads. A median `freshness_ms` of at least 150 ms warrants investigation only; no code change is authorized by the plan until a separate proposal is approved.
+  - Post-deploy G2 live check pending: compare aggregate `index_ms` medians for matched Allocation loads around 47 projected Initiative cards (similar leaf volume and retries; record sample size and revision per group); a drop under 0.4 s reopens the plan's Decision 1 alternative (eliminating the index leaf scan).
 - Department editor follow-ups (2026-12-03, [plan](plans/DONE-department-editor-layout-copy-clarity.md)):
   - The Import JSON text area in the Data row cannot be dismissed once opened (only closing Settings resets `showGroupImport`); it needs a Cancel or a toggle now that the removed Advanced disclosure no longer resets it.
   - The DELIVERY Allocation section shows `Ask an administrator to save the DELIVERY Allocation field...` also when the saved bundle failed to load (inherited quirk); Retry lives in Project config.

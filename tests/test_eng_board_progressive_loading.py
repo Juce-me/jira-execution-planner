@@ -1339,7 +1339,8 @@ class AllocationLeafRealAuthTests(unittest.TestCase):
             initiatives, leaves = initiative_world(41)
             world = delivery_search(initiatives, leaves)
             lock, seen = threading.Lock(), {'threads': set(), 'flask': [], 'auth': set(), 'urls': set(),
-                                            'active': 0, 'first_column_active': None}
+                                            'active': 0, 'first_column_active': None, 'broken': []}
+            both_leaf_batches = threading.Barrier(2, timeout=5)  # forces the two index workers to overlap
 
             def upstream(url, **kwargs):
                 params = kwargs['params']
@@ -1356,7 +1357,10 @@ class AllocationLeafRealAuthTests(unittest.TestCase):
                             seen['first_column_active'] = seen['active']
                 try:
                     if is_leaf:
-                        time.sleep(0.05)
+                        try:
+                            both_leaf_batches.wait()
+                        except threading.BrokenBarrierError:
+                            seen['broken'].append(True)
                     return world({'jql': params['jql']})
                 finally:
                     if is_leaf:
@@ -1379,6 +1383,7 @@ class AllocationLeafRealAuthTests(unittest.TestCase):
                 jira_server, snapshot, EngBoardRequestTransport())]
 
         self.assertEqual('success', frames[-1].get('outcome'), frames[-1])
+        self.assertEqual([], seen['broken'], 'the second leaf batch waited for the first')
         self.assertEqual(2, len(seen['threads']))
         self.assertFalse(any(seen['flask']))
         self.assertEqual({'Bearer synthetic-access'}, seen['auth'])

@@ -1273,18 +1273,26 @@ class AllocationLeafStreamTests(unittest.TestCase):
         self.assertEqual('scope_too_large', self.terminal(frames))
 
     def test_request_expiry_ends_deadline_exceeded_and_a_late_worker_publishes_nothing(self):
-        release, calls = threading.Event(), []
-        transport = EngBoardRequestTransport(budget=EngBoardRequestBudget.start(0.4))
+        release, arrived, calls = threading.Event(), threading.Event(), []
+        transport = EngBoardRequestTransport(budget=EngBoardRequestBudget.start(1.0))
 
         def on_leaves(_batch):
+            arrived.set()
             release.wait(5)
-        try:
-            frames = self.stream(delivery_snapshot(), self.routed(120, on_leaves=on_leaves, calls=calls),
-                                 transport=transport)
-        finally:
-            release.set()
+        search = self.routed(120, on_leaves=on_leaves, calls=calls)
+        # Keep the freshness patch alive until the released workers have drained, so no worker
+        # touches the database after the test's own scope ends.
+        with patch.object(eng_board_routes, '_assert_current', return_value=db_context()):
+            try:
+                frames = self.stream(delivery_snapshot(), search, transport=transport)
+            finally:
+                release.set()
+                drained = time.monotonic() + 5
+                while search.state['leaf_active'] and time.monotonic() < drained:
+                    time.sleep(0.01)
+        self.assertTrue(arrived.is_set(), 'the request expired before an index worker started')
+        self.assertEqual(0, search.state['leaf_active'])
         self.assertEqual('deadline_exceeded', self.terminal(frames))
-        time.sleep(0.2)
         self.assertFalse(any(frame['type'] == 'column' for frame in frames))
         self.assertFalse(any('issuetype in ("10002")' in call['jql'] and 'key in' in call['jql'] for call in calls))
 

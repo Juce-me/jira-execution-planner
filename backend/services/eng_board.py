@@ -20,6 +20,7 @@ from urllib.parse import urlencode
 from backend.epm.scope import normalize_epm_sprint_field
 from backend.services import allocation_classification
 from backend.services.group_board import normalize_group_board
+from backend.services.jira_batches import run_batches
 
 
 PAGE_SIZE = 100
@@ -609,7 +610,7 @@ def iter_allocation_cohort_batches(search, *, projects, planning_type_ids, compo
                                    allocation_field_id, team_ids=(), team_field_id=None,
                                    parent_clause, parent_fields, terminal_statuses,
                                    retention_days=28, cohort, counters=None, cancel_check=lambda: None,
-                                   step_ms=None):
+                                   step_ms=None, leaf_batch_concurrency=1, deadline=None):
     """Admit retained Initiatives by exact Allocation, plus Team leaves for All work.
 
     Values come from the captured Department Allocation map. Every query uses the existing
@@ -617,6 +618,12 @@ def iter_allocation_cohort_batches(search, *, projects, planning_type_ids, compo
     logging only) receives the active milliseconds of each stage: ``allocation_ms``,
     ``leaves_ms``, ``parents_ms`` and ``lookup_ms``; time suspended at a yield is not counted
     and a stage that issues no request stays 0.0.
+
+    ``leaf_batch_concurrency`` above 1 reads the admitted-Initiative leaf batches side by side
+    through ``run_batches`` (``deadline`` is its monotonic admission cutoff). Workers only return
+    validated ``(leaf, parent)`` pairs; the generator thread joins them, proves freshness with
+    ``cancel_check`` and applies them in batch and page order, so no worker mutates the cohort.
+    The Team scan, the parent lookups and the default (1) stay serial.
     """
     counters = counters or PagerCounters()
     if step_ms is not None:
@@ -653,29 +660,56 @@ def iter_allocation_cohort_batches(search, *, projects, planning_type_ids, compo
     leaf_budget = UnionKeyBudget(MAX_CHILDREN)
     leaf_fields = ('parent',)
 
-    def leaf_queries():
-        def children_jql(keys):
-            return build_child_jql(projects, planning_type_ids, keys)
-        for batch in split_epic_batches(sorted(admitted), children_jql, leaf_fields):
-            yield children_jql(batch)
-        if team_ids:
-            yield build_team_discovery_jql(projects, planning_type_ids, team_ids=team_ids,
-                                           team_field_id=team_field_id)
+    def children_jql(keys):
+        return build_child_jql(projects, planning_type_ids, keys)
 
-    for jql in leaf_queries():
-        for page_rows, _is_last in iter_strict_search_pages(
-                search, jql, leaf_fields, counters=counters, cancel_check=cancel_check,
-                max_unique_keys=MAX_CHILDREN, key_budget=leaf_budget):
-            for row in page_rows:
-                fields = row.get('fields')
-                if not isinstance(fields, dict):
-                    raise EngBoardError('board_projection_invalid', phase='shape', reason='leaf.fields')
-                parent = fields.get('parent')
-                if parent is not None and not isinstance(parent, dict):
-                    raise EngBoardError('board_projection_invalid', phase='shape', reason='leaf.parent')
-                cohort.add_leaf(
-                    _strict_normalized_key(row.get('key'), phase='shape', reason='leaf.key'),
-                    _normalized_key((parent or {}).get('key')))
+    def leaf_pairs(page_rows):
+        pairs = []
+        for row in page_rows:
+            fields = row.get('fields')
+            if not isinstance(fields, dict):
+                raise EngBoardError('board_projection_invalid', phase='shape', reason='leaf.fields')
+            parent = fields.get('parent')
+            if parent is not None and not isinstance(parent, dict):
+                raise EngBoardError('board_projection_invalid', phase='shape', reason='leaf.parent')
+            pairs.append((_strict_normalized_key(row.get('key'), phase='shape', reason='leaf.key'),
+                          _normalized_key((parent or {}).get('key'))))
+        return pairs
+
+    def leaf_pages(jql):
+        return iter_strict_search_pages(
+            search, jql, leaf_fields, counters=counters, cancel_check=cancel_check,
+            max_unique_keys=MAX_CHILDREN, key_budget=leaf_budget)
+
+    child_batches = split_epic_batches(sorted(admitted), children_jql, leaf_fields)
+    concurrent_leaves = leaf_batch_concurrency > 1 and bool(child_batches)
+    if concurrent_leaves:
+        def fetch_leaf_batch(batch):
+            return [pair for page_rows, _is_last in leaf_pages(children_jql(batch))
+                    for pair in leaf_pairs(page_rows)]
+
+        outcome = run_batches(
+            child_batches, fetch_leaf_batch,
+            max_concurrency=min(int(leaf_batch_concurrency), len(child_batches)),
+            deadline=deadline, cancel_check=cancel_check)
+        charge('leaves_ms')
+        # A scope or auth rotation outranks any recorded failure and any complete result.
+        cancel_check()
+        outcome.raise_if_failed()
+        for batch_pairs in outcome.results:
+            for leaf_key, parent_key in batch_pairs:
+                cohort.add_leaf(leaf_key, parent_key)
+    else:
+        for batch in child_batches:
+            for page_rows, _is_last in leaf_pages(children_jql(batch)):
+                for leaf_key, parent_key in leaf_pairs(page_rows):
+                    cohort.add_leaf(leaf_key, parent_key)
+                charge('leaves_ms')
+    if team_ids:
+        for page_rows, _is_last in leaf_pages(build_team_discovery_jql(
+                projects, planning_type_ids, team_ids=team_ids, team_field_id=team_field_id)):
+            for leaf_key, parent_key in leaf_pairs(page_rows):
+                cohort.add_leaf(leaf_key, parent_key)
             charge('leaves_ms')
 
     parent_keys = [key for key in cohort.parent_keys() if key not in admitted]
@@ -713,6 +747,8 @@ def iter_allocation_cohort_batches(search, *, projects, planning_type_ids, compo
             parent_budget.accept([key], complete=True)
             cohort.orphans[key] = orphan_parent_row(key)
     final = {**admitted, **cohort.orphans}
+    if concurrent_leaves:
+        cancel_check()  # a fallback stage may have yielded; prove freshness before the authoritative frame
     yield [final[key] for key in sorted(final)], True
 
 

@@ -21,8 +21,9 @@ from backend.auth.jira_auth import AuthError
 from backend.config.repository import ConfigStorageError
 from backend.db.engine import DatabaseConfigurationError, database_storage_enabled
 from backend.services import allocation_classification, eng_board, shared_group_config, workspace_dashboard_config
+from backend.services.jira_batches import JiraBatchIncomplete
 from backend.services.eng_board_stream import (
-    ENG_BOARD_PROTOCOL_VERSION, EngBoardChildScheduler, EngBoardRequestDeadline,
+    ENG_BOARD_MAX_CHILD_SEARCHES, ENG_BOARD_PROTOCOL_VERSION, EngBoardChildScheduler, EngBoardRequestDeadline,
     EngBoardFrameError, EngBoardRequestTransport, EngBoardStreamWriter,
 )
 
@@ -808,7 +809,10 @@ def _frame_stream(server, snapshot, transport, *, generation_id=None,
                     team_field_id=snapshot.team_field_id, parent_clause=snapshot.parent_clause,
                     parent_fields=epic_fields, terminal_statuses=terminal_statuses,
                     retention_days=snapshot.board['doneEpicRetentionDays'] or 28, cohort=leaf_cohort,
-                    counters=counters, cancel_check=assert_current, step_ms=index_steps)
+                    counters=counters, cancel_check=assert_current, step_ms=index_steps,
+                    leaf_batch_concurrency=(ENG_BOARD_MAX_CHILD_SEARCHES
+                                            if snapshot.query.scope == 'allocation' else 1),
+                    deadline=transport.budget.expires_at)
             else:
                 component_batches = eng_board.iter_component_epic_batches(
                     search_page, projects=snapshot.projects, components=snapshot.components,
@@ -1037,7 +1041,7 @@ def _frame_stream(server, snapshot, transport, *, generation_id=None,
         if not writer.complete:
             yield emit_terminal('scope_changed', diagnostics=_diagnostics(
                 transport, counters, started, index_ms, focused_ms, peak, 'partial'))
-    except EngBoardRequestDeadline:
+    except (EngBoardRequestDeadline, JiraBatchIncomplete):
         if not writer.complete:
             retained = offer_retained_candidate()
             if retained is not None:

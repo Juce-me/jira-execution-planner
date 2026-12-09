@@ -156,3 +156,21 @@ Changes made, each checked against current source:
 - Task 5: named the exact ontology entry, features paragraph and analytics allowlist row.
 
 Open questions for the requester (not edited): the mixed-worker terminal policy (Task 2 entry condition; recommendation: keep the runner's lowest-index ranking and rely on the generator-thread freshness proof above); whether the other admitted workers should stop paging after a sibling failure (today they finish their current batch, bounded by the budget).
+- **G2 (Task 2, same fixture with `leaf_batch_concurrency=4` under an isolated `_ProcessAdmission`, five repetitions, medians; calls and claimed pages identical to G1; `peak` is the observed maximum in-flight requests):**
+
+  | Admitted Initiatives | Calls = pages | Peak | Total ms (G1 → G2) | `leaves_ms` (G1 → G2) |
+  |---|---|---|---|---|
+  | 11 | 2 | 1 | 110.6 → 108.3 | 55.4 → 52.6 |
+  | 33 | 2 | 1 | 110.7 → 109.8 | 58.3 → 55.3 |
+  | 47 | 3 | 2 | 168.1 → 113.4 | 112.3 → 58.7 |
+  | 120 | 5 | 3 | 287.0 → 178.2 | 174.4 → 66.6 |
+
+  The 70 ms `leaves_ms` target at 47 and 120 Initiatives is met (58.7 and 66.6 ms on an idle runner). A repeat run while the machine was busy gave 64.8 and 68.5 ms (totals 117.5 and 190.7 ms) with the same counts. Peaks stay at 2 and 3 because the fixture has two and three leaf batches; the held-batch test proves a peak of four with five batches. Gains appear only from 41 Initiatives, as the plan predicted. The post-deploy comparison of aggregate `index_ms` around 47 projected Initiative cards (a drop under 0.4 s reopens Decision 1's alternative) is **pending**; no production numbers exist yet.
+- **Task 2 verification:** the isolated runner over `tests.test_eng_board_service tests.test_eng_board_index_latency tests.test_eng_board_progressive_loading tests.test_eng_board_routes tests.test_work_reader_routes tests.test_load_performance tests.test_jira_batches`: 277 tests OK (after the concurrency cases failed first with `TypeError` on `leaf_batch_concurrency`, and the route cases failed on the serial baseline). The index and progressive modules passed four more times in a row. `npm run build` then `npm run test:frontend:ui -- eng_board_progressive_loading.spec.js`: 9 passed in desktop Chromium (the printed "startup failed" line belongs to the passing malformed-startup case).
+- **Task 2 rulings and divergences:**
+  - *Post-join freshness check is unconditional.* The contract says to call `cancel_check()` after the join when the failure is not an `AuthError` or `BoardScopeChanged`. The service cannot import the route's `BoardScopeChanged`, so it calls `cancel_check()` once after every join (before applying results or re-raising). If the recorded failure was itself an auth or scope error the check re-raises an equivalent rotation or passes and the recorded error surfaces, so the approved outcomes are unchanged. Cost if wrong: one extra authority check per concurrent index.
+  - *Final pre-yield check only on the concurrent path.* The second `cancel_check()` before the authoritative yield runs only when leaf batches ran concurrently, so default and All work callers keep their exact freshness-check counts.
+  - *Deadline translation in the route.* `iter_allocation_cohort_batches` re-raises `JiraBatchIncomplete('deadline')` from the join; `_frame_stream` handles it in the existing `EngBoardRequestDeadline` clause rather than adding a second translation layer.
+  - *Test placement.* The service-level concurrency cases live in `tests/test_eng_board_index_latency.py`, which owns the shared fake Jira, because importing that fake from `tests/test_eng_board_service.py` would be circular (the fake uses that module's `issue` helper). The route-level cases are in `tests/test_eng_board_progressive_loading.py`, and the real-auth case builds its snapshot from the same helpers as the existing Allocation stream tests.
+  - *Characterization cases.* Serial-versus-concurrent equivalence cases necessarily pass the new keyword, so they cannot pass on the baseline; the default-concurrency case omits it and passes on the baseline.
+- **Tasks 3 and 4:** pending G0 (no production numbers supplied); no code, no investigation started. Tracked in `docs/TODO.md`.

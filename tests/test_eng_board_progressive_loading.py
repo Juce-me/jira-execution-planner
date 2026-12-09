@@ -1000,7 +1000,7 @@ from tests.test_planning_work_profiles import bundle as profile_bundle, context 
 from tests.test_work_reader_routes import leaf, parent_shell  # noqa: E402
 
 
-def delivery_snapshot(components=('Platform',), teams=(), scope='allocation'):
+def delivery_snapshot(components=('Platform',), teams=(), scope='allocation', **overrides):
     """A DELIVERY Board snapshot for synthetic Allocation Initiatives (as ComponentBoardStreamTests builds it)."""
     roles = planning_work.WorkRoles(profile_context('2027Q1', profile_bundle(None)))
     return board_snapshot(
@@ -1009,7 +1009,7 @@ def delivery_snapshot(components=('Platform',), teams=(), scope='allocation'):
         group={'id': 'department-a', 'allocationTypes': []},
         issue_type_ids=('10002',), epic_link_field_id=None,
         work_request=SimpleNamespace(roles=roles, context=roles.context),
-        parent_clause=roles.parent_clause())
+        parent_clause=roles.parent_clause(), **overrides)
 
 
 def delivery_search(initiatives, leaves, calls=None, lock=None):
@@ -1020,7 +1020,11 @@ def delivery_search(initiatives, leaves, calls=None, lock=None):
             calls.append(payload)
         keys = re.findall(r'"(PLAN-[A-Z0-9]+)"', jql)
         if 'issuetype = 10001' in jql and 'cf[40001]' in jql:
-            rows = list(initiatives.values())
+            start = int(payload.get('nextPageToken') or 0)
+            rows = list(initiatives.values())[start:start + eng_board.PAGE_SIZE]
+            last = start + eng_board.PAGE_SIZE >= len(initiatives)
+            return FakeResponse({'issues': rows, 'isLast': last,
+                                 **({} if last else {'nextPageToken': str(start + eng_board.PAGE_SIZE)})})
         elif 'issuetype = 10001' in jql:
             rows = [initiatives[key] for key in keys if key in initiatives]
         elif 'parent in' in jql:
@@ -1072,3 +1076,311 @@ class AllocationIndexStepLogTests(unittest.TestCase):
         self.assertEqual('success', frames[-1].get('outcome'), frames[-1])
         line = next(message for message in logs.output if 'ENG Board stream timings' in message)
         self.assertIn('index_steps={}', line)
+
+
+# --- concurrent Allocation leaf batches: route-level contract ------------------------------------
+
+import base64  # noqa: E402
+import os  # noqa: E402
+import time  # noqa: E402
+from contextlib import ExitStack  # noqa: E402
+from flask import has_request_context  # noqa: E402
+
+import jira_server  # noqa: E402
+from backend.auth.db_browser_sessions import create_browser_session  # noqa: E402
+from backend.auth.db_context import resolve_db_request_auth_context  # noqa: E402
+from backend.auth.db_tokens import store_oauth_callback_tokens  # noqa: E402
+from backend.auth.key_provider import key_provider_from_env  # noqa: E402
+from backend.db import engine as db_engine, models  # noqa: E402
+from backend.services import jira_batches  # noqa: E402
+from tests.oauth_test_helpers import FULL_OAUTH_SCOPE  # noqa: E402
+from tests.postgres_test_db import fresh_database_url  # noqa: E402
+
+
+def initiative_world(count, *, team_leaf=False):
+    """`count` Platform Initiatives with one Epic leaf each (plus one Team-only leaf under a stray parent)."""
+    initiatives, leaves = {}, {}
+    for number in range(count):
+        key = f'PLAN-I{number}'
+        initiatives[key] = parent_shell(key)
+        initiatives[key]['fields']['customfield_40001'] = {'value': 'Platform'}
+        leaves[f'PLAN-E{number}'] = leaf(f'PLAN-E{number}', key, 1, ())
+    if team_leaf:
+        leaves['PLAN-ET'] = leaf('PLAN-ET', 'PLAN-I0', 1, (), team='team-a')
+    return initiatives, leaves
+
+
+def batch_of(jql):
+    return tuple(re.findall(r'"(PLAN-I\d+)"', jql))
+
+
+class AllocationLeafStreamTests(unittest.TestCase):
+    """The DELIVERY Allocation index reads leaf batches side by side; terminals stay deterministic."""
+
+    def setUp(self):
+        set_up_db_oauth(self)
+        patcher = patch.object(jira_batches, '_ADMISSION', jira_batches._ProcessAdmission())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def stream(self, snapshot, search, *, transport=None, assert_current=None):
+        patched = patch.object(eng_board_routes, '_assert_current',
+                               **({'side_effect': assert_current} if assert_current else {'return_value': db_context()}))
+        with patched:
+            return [json.loads(line) for line in eng_board_routes._frame_stream(
+                SimpleNamespace(current_jira_search=search), snapshot, transport or EngBoardRequestTransport())]
+
+    def routed(self, count, *, on_leaves=None, team_leaf=False, calls=None):
+        """JQL-routed fake that also reports the thread and in-flight leaf searches to `on_leaves`."""
+        initiatives, leaves = initiative_world(count, team_leaf=team_leaf)
+        lock, state = threading.Lock(), {'leaf_active': 0, 'peak': 0}
+        base = delivery_search(initiatives, leaves)
+
+        def search(payload, **kwargs):
+            jql = payload['jql']
+            if calls is not None:
+                calls.append(payload)
+            if 'parent in' in jql:
+                with lock:
+                    state['leaf_active'] += 1
+                    state['peak'] = max(state['peak'], state['leaf_active'])
+                try:
+                    if on_leaves is not None:
+                        status = on_leaves(batch_of(jql))
+                        if status is not None:
+                            return FakeResponse({}, status)
+                    return base(payload, **kwargs)
+                finally:
+                    with lock:
+                        state['leaf_active'] -= 1
+            if 'cf[30101]' in jql and 'issuetype in ("10002")' in jql:
+                return FakeResponse({'issues': [row for row in leaves.values()
+                                                if row['fields']['customfield_30101']], 'isLast': True})
+            if 'issuetype in ("10002")' in jql and 'key in' in jql:
+                state.setdefault('first_column_search_leaf_active', state['leaf_active'])
+            return base(payload, **kwargs)
+        search.state = state
+        return search
+
+    @staticmethod
+    def shape(frames):
+        return [(frame['type'], frame.get('columnId'), tuple(epic['key'] for epic in frame.get('epics', ())),
+                 tuple(sorted(child['key'] for child in frame.get('children', ()))))
+                for frame in frames if frame['type'] in {'index', 'column'}]
+
+    def test_leaf_batches_overlap_on_worker_threads_before_any_column_search(self):
+        threads, both = set(), threading.Barrier(2, timeout=3)
+        broken = []
+
+        def on_leaves(_batch):
+            threads.add(threading.get_ident())
+            try:
+                both.wait()
+            except threading.BrokenBarrierError:
+                broken.append(True)
+        search = self.routed(41, on_leaves=on_leaves)
+        frames = self.stream(delivery_snapshot(), search)
+        self.assertEqual('success', frames[-1].get('outcome'), frames[-1])
+        self.assertEqual([], broken, 'the second leaf batch waited for the first')
+        self.assertEqual(2, len(threads))
+        self.assertEqual((41, 41), (frames[-1]['epicCount'], frames[-1]['childCount']))
+        self.assertEqual(0, search.state['first_column_search_leaf_active'])
+
+    def test_successful_concurrent_output_equals_the_serial_path(self):
+        concurrent = self.stream(delivery_snapshot(), self.routed(81))
+        with patch.object(eng_board_routes, 'ENG_BOARD_MAX_CHILD_SEARCHES', 1):
+            serial_search = self.routed(81)
+            serial = self.stream(delivery_snapshot(), serial_search)
+        self.assertEqual(1, serial_search.state['peak'])
+        self.assertEqual('success', concurrent[-1].get('outcome'))
+        self.assertEqual(self.shape(serial), self.shape(concurrent))
+        self.assertEqual((serial[-1]['epicCount'], serial[-1]['childCount']),
+                         (concurrent[-1]['epicCount'], concurrent[-1]['childCount']))
+
+    def test_all_work_keeps_serial_leaf_discovery_and_the_team_union(self):
+        search = self.routed(41, team_leaf=True)
+        frames = self.stream(delivery_snapshot(teams=('team-a',), scope='all_work'), search)
+        self.assertEqual('success', frames[-1].get('outcome'), frames[-1])
+        self.assertEqual(1, search.state['peak'])
+        children = {child['key'] for frame in frames if frame['type'] == 'column' for child in frame['children']}
+        self.assertIn('PLAN-ET', children)
+        self.assertEqual(41 + 1, len(children))
+
+    def mixed_failure_world(self, *, high_status, low_status, rotate=False):
+        """Batches 0-3 admitted; 3 fails at once, 1 after 3 is recorded, 0 and 2 wait for both."""
+        batches = [batch_of(','.join(f'"{key}"' for key in batch))
+                   for batch in (sorted(f'PLAN-I{n}' for n in range(200))[start:start + 40]
+                                 for start in range(0, 200, 40))]
+        first = {batch[0]: number for number, batch in enumerate(batches)}
+        high_recorded, low_recorded, rotation = threading.Event(), threading.Event(), threading.Event()
+        original = jira_batches._Run._fail
+
+        def recording(run, index, error):
+            original(run, index, error)
+            {3: high_recorded, 1: low_recorded}.get(index, threading.Event()).set()
+
+        def on_leaves(batch):
+            if rotate:
+                rotation.set()
+            number = first[batch[0]]
+            if number == 3:
+                return high_status
+            if number == 1:
+                high_recorded.wait(5)
+                return low_status
+            low_recorded.wait(5)
+            return None
+        main = threading.get_ident()
+
+        def assert_current(*_args):
+            if rotation.is_set() and threading.get_ident() == main:
+                raise eng_board_routes.BoardScopeChanged('scope_changed')
+            return db_context()
+        return on_leaves, assert_current, patch.object(jira_batches._Run, '_fail', recording)
+
+    def terminal(self, frames):
+        self.assertEqual('error', frames[-1]['type'], frames[-1])
+        return frames[-1]['code']
+
+    def test_mixed_failures_keep_the_lowest_batch_and_never_claim_the_next_batch(self):
+        calls = []
+        on_leaves, assert_current, recording = self.mixed_failure_world(high_status=401, low_status=500)
+        with recording:
+            frames = self.stream(delivery_snapshot(), self.routed(200, on_leaves=on_leaves, calls=calls),
+                                 assert_current=assert_current)
+        self.assertEqual('jira_unavailable', self.terminal(frames))
+        self.assertEqual(4, len([call for call in calls if 'parent in' in call['jql']]))
+        self.assertFalse(any(frame['type'] == 'column' for frame in frames))
+
+    def test_rotation_after_the_join_outranks_the_recorded_failure(self):
+        on_leaves, assert_current, recording = self.mixed_failure_world(
+            high_status=401, low_status=500, rotate=True)
+        with recording:
+            frames = self.stream(delivery_snapshot(), self.routed(200, on_leaves=on_leaves),
+                                 assert_current=assert_current)
+        self.assertEqual('scope_changed', self.terminal(frames))
+        self.assertFalse(any(frame['type'] == 'index' and frame.get('membership') == 'authoritative'
+                             for frame in frames))
+
+    def test_auth_failure_alone_ends_auth_required_and_scope_overflow_ends_scope_too_large(self):
+        calls = []
+        frames = self.stream(delivery_snapshot(), self.routed(
+            200, on_leaves=lambda batch: 401 if batch[0] == sorted(f'PLAN-I{n}' for n in range(200))[80] else None,
+            calls=calls))
+        self.assertEqual('auth_required', self.terminal(frames))
+        with patch.object(eng_board, 'MAX_CHILDREN', 5):
+            frames = self.stream(delivery_snapshot(), self.routed(41))
+        self.assertEqual('scope_too_large', self.terminal(frames))
+
+    def test_request_expiry_ends_deadline_exceeded_and_a_late_worker_publishes_nothing(self):
+        release, calls = threading.Event(), []
+        transport = EngBoardRequestTransport(budget=EngBoardRequestBudget.start(0.4))
+
+        def on_leaves(_batch):
+            release.wait(5)
+        try:
+            frames = self.stream(delivery_snapshot(), self.routed(120, on_leaves=on_leaves, calls=calls),
+                                 transport=transport)
+        finally:
+            release.set()
+        self.assertEqual('deadline_exceeded', self.terminal(frames))
+        time.sleep(0.2)
+        self.assertFalse(any(frame['type'] == 'column' for frame in frames))
+        self.assertFalse(any('issuetype in ("10002")' in call['jql'] and 'key in' in call['jql'] for call in calls))
+
+    def test_closing_the_stream_after_the_first_candidate_issues_no_leaf_search(self):
+        calls = []
+        with patch.object(eng_board_routes, '_assert_current', return_value=db_context()):
+            stream = eng_board_routes._frame_stream(
+                SimpleNamespace(current_jira_search=self.routed(41, calls=calls)),
+                delivery_snapshot(), EngBoardRequestTransport())
+            for line in stream:
+                frame = json.loads(line)
+                if frame['type'] == 'index' and frame.get('membership') == 'candidate':
+                    break
+            stream.close()
+        self.assertFalse(any('parent in' in call['jql'] for call in calls))
+
+
+class AllocationLeafRealAuthTests(unittest.TestCase):
+    """Index workers reach Jira through the real auth wrapper with the captured context and no Flask request."""
+
+    def test_workers_use_the_captured_oauth_context_and_their_own_db_sessions(self):
+        database_url = fresh_database_url(self.addCleanup)
+        env = {
+            'CONFIG_STORAGE_BACKEND': 'database', 'DATABASE_URL': database_url,
+            'TEST_DATABASE_URL': '', 'APP_ENVIRONMENT_KEY': 'local',
+            'TOKEN_ENCRYPTION_MASTER_KEY_B64': base64.b64encode(bytes([17]) * 32).decode('ascii'),
+            'TOKEN_ENCRYPTION_KEY_ID': 'local-key',
+        }
+        with ExitStack() as stack:
+            stack.enter_context(patch.dict(os.environ, env, clear=False))
+            stack.callback(db_engine.dispose_engines)
+            models.Base.metadata.create_all(db_engine.get_engine(database_url))
+            with db_engine.session_scope(database_url) as session:
+                stored = store_oauth_callback_tokens(
+                    session,
+                    token_data={'access_token': 'synthetic-access', 'refresh_token': 'synthetic-refresh',
+                                'expires_in': 3600, 'scope': FULL_OAUTH_SCOPE},
+                    resource={'id': 'cloud-1', 'url': 'https://example.atlassian.net', 'name': 'Example'},
+                    user_profile={'account_id': 'account-1', 'account_status': 'active'},
+                    environment_key='local', configured_jira_url='https://example.atlassian.net',
+                    key_provider=key_provider_from_env())
+                browser = create_browser_session(
+                    session, user_id=stored.user_id, workspace_id=stored.workspace_id,
+                    auth_connection_id=stored.connection_id)
+            context = resolve_db_request_auth_context(
+                {'db_browser_session_id': browser.id}, database_url=database_url, required_scopes='read:jira-work')
+            authority = {'revision': 1}
+            snapshot = delivery_snapshot(
+                context=context, authority_payload=authority,
+                scope_version=eng_board.build_scope_version(b'test-secret', authority,
+                                                            token_version=context.token_version))
+            initiatives, leaves = initiative_world(41)
+            world = delivery_search(initiatives, leaves)
+            lock, seen = threading.Lock(), {'threads': set(), 'flask': [], 'auth': set(), 'urls': set(),
+                                            'active': 0, 'first_column_active': None}
+
+            def upstream(url, **kwargs):
+                params = kwargs['params']
+                with lock:
+                    seen['auth'].add(kwargs['headers']['Authorization'])
+                    seen['urls'].add(url)
+                    seen['flask'].append(has_request_context())
+                    is_leaf = 'parent in' in params['jql']
+                    if is_leaf:
+                        seen['threads'].add(threading.get_ident())
+                        seen['active'] += 1
+                    elif 'key in' in params['jql'] and 'issuetype in ("10002")' in params['jql']:
+                        if seen['first_column_active'] is None:
+                            seen['first_column_active'] = seen['active']
+                try:
+                    if is_leaf:
+                        time.sleep(0.05)
+                    return world({'jql': params['jql']})
+                finally:
+                    if is_leaf:
+                        with lock:
+                            seen['active'] -= 1
+
+            forbidden = AssertionError('forbidden credential path')
+            stack.enter_context(patch.object(jira_server, 'JIRA_AUTH_MODE', 'atlassian_oauth'))
+            stack.enter_context(patch.object(jira_server, 'JIRA_URL', 'https://example.atlassian.net'))
+            stack.enter_context(patch.object(jira_server, 'ATLASSIAN_CLIENT_ID', 'client-id'))
+            stack.enter_context(patch.object(jira_server, 'ATLASSIAN_CLIENT_SECRET', 'client-secret'))
+            stack.enter_context(patch.object(eng_board_routes, '_load_authority', return_value=(
+                authority, {}, {'id': 'department-a'}, {'id': 'department-a'}, 1, 1)))
+            stack.enter_context(patch.object(jira_server._jira_client, 'resilient_jira_get', side_effect=upstream))
+            stack.enter_context(patch.object(jira_server, 'current_request_auth_context', side_effect=forbidden))
+            stack.enter_context(patch.object(jira_server.HTTP_SESSION, 'post', side_effect=forbidden))
+            stack.enter_context(patch.object(jira_server, 'current_jira_request', side_effect=forbidden))
+            stack.enter_context(patch.object(jira_batches, '_ADMISSION', jira_batches._ProcessAdmission()))
+            frames = [json.loads(line) for line in eng_board_routes._frame_stream(
+                jira_server, snapshot, EngBoardRequestTransport())]
+
+        self.assertEqual('success', frames[-1].get('outcome'), frames[-1])
+        self.assertEqual(2, len(seen['threads']))
+        self.assertFalse(any(seen['flask']))
+        self.assertEqual({'Bearer synthetic-access'}, seen['auth'])
+        self.assertEqual({'https://api.atlassian.com/ex/jira/cloud-1/rest/api/3/search/jql'}, seen['urls'])
+        self.assertEqual(0, seen['first_column_active'])

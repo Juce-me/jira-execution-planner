@@ -136,6 +136,13 @@ Record G0 sample counts and medians, G1 and G2 fixture results, the post-deploy 
 
   Counts match the expected 2, 2, 3, 5 and 1, 1, 2, 3.
 - **Task 1 verification:** `tests.test_eng_board_service tests.test_eng_board_progressive_loading` 98 tests OK after the new timing and log cases failed first (`TypeError` on `step_ms`, missing `index_steps` in the log). The omitted-argument characterization case uses the new keyword on its comparison side, so it cannot pass on the baseline; the logged-field and default paths are covered by the log cases.
+- **Independent validation round (2026-12-09, head `0ee61ce3`):** five Important findings, all fixed in the commit after `0ee61ce3` with tests that failed first:
+  1. *Expiry after the join could still end in success.* Ruling: the concurrent path calls `check_deadline()` (raises `JiraBatchIncomplete('deadline')`, mapped by the existing route clause) after the post-join freshness check and before the authoritative frame, because the owner-side steps make no Jira call. Cost if wrong: a load that expires in those microseconds ends `deadline_exceeded` instead of publishing.
+  2. *A failed fallback lookup could publish a held candidate after a rotation (present at the base).* Ruling: `offer_retained_candidate` proves freshness first; on a rotation it publishes nothing and the terminal becomes `scope_changed` (or `auth_required`), so rotation outranks the retryable terminals everywhere. Cost if wrong: one extra freshness check per failure terminal.
+  3. *`leaves_ms` stopped at the join.* The merge is now charged to the leaf stage in the concurrent path, as in the serial path.
+  4. *The All work test did not need the Team scan.* The fixture's Team-only leaf now sits under an Initiative outside the Allocation, with a control run that omits Teams and a held-request check that two batches would overlap if All work took the concurrent path.
+  5. *Deadline tests did not prove worker exit.* They wait on a pager tracker (`PagerTracker`) and assert no batch is claimed after the deadline with five batches and four workers.
+  Minor items 1 and 2 of the validation (broad `JiraBatchIncomplete` catch, thread-hidden assertions) stay as recorded minors: the current strict GET chain only produces the `deadline` reason, and the overlap tests use bounded barriers.
 
 ## Outcome
 

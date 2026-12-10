@@ -532,6 +532,40 @@ for (const [mode, query, radio, flags] of [
     });
 }
 
+// The My Team `team` key belongs to My Team links only: on the four other modes the pair changes nothing and scopes no request.
+const SCOPE_PREF_KEYS = ['activeGroupId', 'selectedSprint', 'showPlanning', 'showBoard', 'showStats', 'statsView', 'selectedTeams'];
+for (const [mode, query] of [
+    ['catch-up', 'mode=catch-up&group=grp-b&sprint=42'],
+    ['planning', 'mode=planning&group=grp-b&sprint=42'],
+    ['board', 'mode=board&group=grp-b&sprint=42'],
+    ['statistics', 'mode=statistics&group=grp-b&sprint=42&stats=teams'],
+]) {
+    test(`a ${mode} link with a team pair opens the same scope as without it and sends no team-scoped request`, async ({ browser }) => {
+        const open = async (entry) => {
+            const page = await browser.newPage();
+            const calls = await installLinkFixture(page, { analytics: ANALYTICS_ENABLED });
+            await page.goto(`${appBaseUrl}/?v=1&${entry}`, { waitUntil: 'domcontentloaded' });
+            await expect.poll(() => applyEvents(page).then(events => events.length)).toBe(1);
+            await page.waitForLoadState('networkidle');
+            const prefs = await readPrefs(page);
+            const scope = Object.fromEntries(SCOPE_PREF_KEYS.map(key => [key, prefs[key] ?? null]));
+            const event = (await applyEvents(page))[0];
+            await page.close();
+            return { calls, scope, event };
+        };
+        const withTeam = await open(`${query}&team=team-b1`);
+        const without = await open(query);
+        expect(withTeam.event).toMatchObject({ workflow_action: 'apply_link', result: 'success' });
+        expect(withTeam.event.result).toBe(without.event.result);
+        expect(withTeam.scope).toEqual(without.scope);
+        expect(withTeam.scope).toMatchObject({ activeGroupId: 'grp-b', selectedSprint: 42 });
+        // Existing ENG reads send their own `team=all`; the link's Team id must reach no request, and no My Team route is read.
+        expect(withTeam.calls.filter(call => call.params.team === 'team-b1' || call.pathname.startsWith('/api/my-team'))).toEqual([]);
+        const teamParams = calls => calls.filter(call => Object.hasOwn(call.params, 'team')).map(call => `${call.pathname} team=${call.params.team}`).sort();
+        expect(teamParams(withTeam.calls)).toEqual(teamParams(without.calls));
+    });
+}
+
 test('a deliberate interaction while the scope loads cancels the link and keeps what was applied (V16)', async ({ page }) => {
     const taskGate = deferred();
     const calls = await installLinkFixture(page, { analytics: ANALYTICS_ENABLED, taskGate, prefs: { engStatusFilter: { only: ['To Do'] } } });

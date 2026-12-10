@@ -37,22 +37,36 @@ export function visibleSiblingStates(observations, catalogs) {
     return merged;
 }
 
-// Quarter -> Sprint state of the configurations other than the viewed one, so the dropdown marks every Sprint alike.
+// A sibling's own catalog rows as My Team resolves a Sprint value against them (#311): `{id, name, state, configurationId}` only.
+export function siblingRowsFromBody(body, configurationId) {
+    if (!Array.isArray(body?.sprints)) return null;
+    return body.sprints.filter(row => row?.configurationId === configurationId)
+        .map(({ id, name, state }) => ({ id, name, state, configurationId }));
+}
+
+// Quarter -> Sprint state of the configurations other than the viewed one, so the dropdown marks every Sprint alike, plus
+// the current siblings' own rows and whether every sibling has answered or failed (My Team resolves a Sprint value with them).
 // Each answer replaces that catalog identity's observation; a failed read removes it, leaving that sibling unmarked.
 export function useSiblingQuarterStates({ summaries, currentContext, read }) {
     const [observations, setObservations] = useState({});
+    const [rowObservations, setRowObservations] = useState({});
     const catalogs = siblingCatalogs(summaries, currentContext);
     const key = catalogs.map(catalog => catalog.key).join('|');
     useEffect(() => {
         let cancelled = false;
         const keep = new Set(catalogs.map(catalog => catalog.key));
-        setObservations(previous => Object.fromEntries(Object.entries(previous).filter(([catalogKey]) => keep.has(catalogKey))));
+        const prune = previous => Object.fromEntries(Object.entries(previous).filter(([catalogKey]) => keep.has(catalogKey)));
+        setObservations(prune);
+        setRowObservations(prune);
         catalogs.forEach(async ({ key: catalogKey, id, context }) => {
             let states = null;
+            let rows = null;
             try {
                 const response = await read(context);
-                states = response?.ok === false ? null : siblingStatesFromBody(await response.json(), id);
-            } catch (error) { states = null; }
+                const body = response?.ok === false ? null : await response.json();
+                states = body === null ? null : siblingStatesFromBody(body, id);
+                rows = body === null ? null : siblingRowsFromBody(body, id);
+            } catch (error) { states = null; rows = null; }
             if (cancelled) return;
             setObservations((previous) => {
                 const next = { ...previous };
@@ -60,8 +74,12 @@ export function useSiblingQuarterStates({ summaries, currentContext, read }) {
                 else delete next[catalogKey];
                 return next;
             });
+            setRowObservations(previous => ({ ...previous, [catalogKey]: rows || [] }));
         });
         return () => { cancelled = true; };
     }, [key]);
-    return useMemo(() => visibleSiblingStates(observations, catalogs), [observations, key]);
+    const states = useMemo(() => visibleSiblingStates(observations, catalogs), [observations, key]);
+    const rows = useMemo(() => catalogs.flatMap(({ key: catalogKey }) => rowObservations[catalogKey] || []), [rowObservations, key]);
+    const settled = catalogs.every(({ key: catalogKey }) => Object.hasOwn(rowObservations, catalogKey));
+    return { states, rows, settled };
 }

@@ -22,6 +22,7 @@ const DEFAULT_CONTEXT_REFRESH_INTERVAL_MS = 60000;
 
 const API_SURFACES = new Set([
     'config_bootstrap',
+    'my_team',
     'auth_status',
     'eng_tasks',
     'epic_refresh',

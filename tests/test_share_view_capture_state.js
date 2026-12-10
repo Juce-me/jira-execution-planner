@@ -183,3 +183,40 @@ test('a DELIVERY capture writes alloc and never lanes; Legacy keeps lanes and ne
     assert.deepEqual(board.state.bprojects, []);
     assert.equal(Object.hasOwn(received({ mode: 'board', snapshot: { ...input().snapshot, engBoardFilterSelection: { projects: [] } } }).state, 'bprojects'), false);
 });
+
+// ---- My Team (#311) -------------------------------------------------------------------------
+
+function loadMyTeamCapture() {
+    const source = esbuild.buildSync({
+        stdin: {
+            contents: "export * from './captureState.js'; export { encodeShareView } from './codec.js'; export { openMyTeamEntryForTests } from '../myTeam/myTeamEntry.js';",
+            resolveDir: SHARE_VIEW, sourcefile: 'capture-state-my-team-entry.js',
+        },
+        bundle: true, write: false, format: 'cjs', platform: 'browser',
+    }).outputFiles[0].text;
+    const loaded = { exports: {} };
+    new Function('module', 'exports', source)(loaded, loaded.exports);
+    loaded.exports.openMyTeamEntryForTests();
+    return loaded.exports;
+}
+
+test('My Team: capture works without a numeric Sprint id and reads the single My Team Team', () => {
+    const mt = loadMyTeamCapture();
+    const state = mt.buildMyTeamShareViewState({ groupId: 'grp-a', sprintValue: '2026Q4', teamId: 't-1' });
+    assert.deepEqual(JSON.parse(JSON.stringify(state)), { version: 1, mode: 'my-team', group: 'grp-a', sprint: '2026Q4', team: 't-1' });
+    assert.equal(mt.encodeShareView(state).query, 'v=1&mode=my-team&group=grp-a&sprint=2026Q4&team=t-1');
+    assert.equal(Object.hasOwn(mt.buildMyTeamShareViewState({ groupId: 'grp-a', sprintValue: '2026Q4', teamId: null }), 'team'), false);
+});
+
+test('My Team: the four hand-offs follow each destination\'s rules and none is offered for a value-only Sprint', () => {
+    const mt = loadMyTeamCapture();
+    const scope = { groupId: 'grp-a', sprintId: 4182, teamId: 't-1' };
+    const plain = value => JSON.parse(JSON.stringify(value));
+    assert.deepEqual(plain(mt.buildMyTeamHandoffState({ ...scope, destination: 'catch-up' })), { version: 1, mode: 'catch-up', group: 'grp-a', sprint: '4182', teams: ['t-1'] });
+    assert.deepEqual(plain(mt.buildMyTeamHandoffState({ ...scope, destination: 'planning' })), { version: 1, mode: 'planning', group: 'grp-a', sprint: '4182', teams: ['t-1'] });
+    assert.deepEqual(plain(mt.buildMyTeamHandoffState({ ...scope, destination: 'board' })), { version: 1, mode: 'board', group: 'grp-a', sprint: '4182' }, 'the Board loses the Team');
+    assert.deepEqual(plain(mt.buildMyTeamHandoffState({ ...scope, destination: 'statistics' })), { version: 1, mode: 'statistics', group: 'grp-a', sprint: '4182', stats: 'teams', teams: ['t-1'] });
+    for (const destination of ['catch-up', 'planning', 'board', 'statistics']) {
+        assert.equal(mt.buildMyTeamHandoffState({ ...scope, sprintId: null, destination }), null, `${destination}: value-only`);
+    }
+});

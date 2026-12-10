@@ -18,7 +18,7 @@ const SHARE_VIEW_RESULTS = new Map([
     ['copy_link', new Set(['success', 'failure'])],
     ['apply_link', new Set(['success', 'partial', 'rejected'])],
 ]);
-const SHARE_VIEW_SURFACES = new Set(['catch_up', 'planning', 'board', 'statistics']);
+const SHARE_VIEW_SURFACES = new Set(['catch_up', 'planning', 'board', 'statistics', 'my_team']);
 const STATS_PAGE_SUBVIEWS = new Map([
     ['teams', 'teams'],
     ['priority', 'priority'],
@@ -164,6 +164,7 @@ export function useDashboardAnalytics(React, {
     showStats,
     scenarioSurfaceActive,
     showBoard,
+    showMyTeam,
     statsView,
     serverConnectionError,
 }) {
@@ -186,7 +187,7 @@ export function useDashboardAnalytics(React, {
 
     useEffect(() => {
         if (!analyticsReady || !authMode) return;
-        const engMode = showStats ? 'statistics' : showPlanning ? 'planning' : showBoard ? 'board' : 'catch_up';
+        const engMode = showStats ? 'statistics' : showPlanning ? 'planning' : showBoard ? 'board' : showMyTeam ? 'my_team' : 'catch_up';
         const subview = engMode === 'statistics' ? STATS_PAGE_SUBVIEWS.get(statsView) || 'teams'
             : engMode === 'planning' ? 'table' : '';
         const pageName = scenarioSurfaceActive ? 'epm/scenario' : selectedView === 'eng' ? `eng/${engMode}${subview ? `/${subview}` : ''}` : 'epm';
@@ -201,7 +202,7 @@ export function useDashboardAnalytics(React, {
         if (analyticsPageviewRef.current === signature) return;
         analyticsPageviewRef.current = signature;
         JepAnalytics.trackPageview(pageName, pageParams);
-    }, [analyticsReady, authMode, selectedView, showPlanning, showStats, scenarioSurfaceActive, showBoard, statsView, currentDashboardView]);
+    }, [analyticsReady, authMode, selectedView, showPlanning, showStats, scenarioSurfaceActive, showBoard, showMyTeam, statsView, currentDashboardView]);
 
     const trackProductEvent = useCallback(safeTrackEvent, []);
     const trackApiResult = useCallback(safeTrackApiResult, []);

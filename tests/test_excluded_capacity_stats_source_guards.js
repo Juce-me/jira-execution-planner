@@ -528,7 +528,7 @@ test('excluded-capacity stats source loads progressively and source-only tabs sk
     );
     assert.ok(
         dashboardSource.includes("const recoveringPlan = Boolean(pendingPlanningAuthResumeRef.current);")
-            && dashboardSource.includes("if (!recoveringPlan && (selectedView !== 'eng' || isStatsSourceOnlyStatsView || boardScopeRequested)) return;"),
+            && dashboardSource.includes("if (!recoveringPlan && (selectedView !== 'eng' || isStatsSourceOnlyStatsView || boardScopeRequested || showMyTeam)) return;"),
         'Expected ENG task fetch effect to skip source-only stats tabs unless a pending Planning recovery needs its source'
     );
     assert.ok(

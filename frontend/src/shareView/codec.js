@@ -19,7 +19,8 @@ import {
     SHARE_VIEW_LEAD_TIMES_STATUS_DEFAULTS,
     SHARE_VIEW_LEAD_TIMES_STATUS_KEYS,
     SHARE_VIEW_LEAD_TIMES_STATUSES,
-    SHARE_VIEW_MODES,
+    SHARE_VIEW_MAX_TEAM_ID,
+    SHARE_VIEW_MY_TEAM_MODE,
     SHARE_VIEW_PLANNING_KEYS_BY_LAYOUT,
     SHARE_VIEW_PLANNING_LAYOUTS,
     SHARE_VIEW_PLANNING_ROWS,
@@ -29,13 +30,14 @@ import {
     SHARE_VIEW_STATS_VIEWS,
     SHARE_VIEW_TRACK_IDS,
     SHARE_VIEW_VERSION,
+    isShareViewMode,
 } from './viewDefaults.js';
 
 export const SHARE_VIEW_MAX_QUERY = 1536;
 
 // Every key a link can carry, in the order the encoder writes them.
 export const SHARE_VIEW_QUERY_KEYS = Object.freeze([
-    'v', 'mode', 'group', 'sprint', 'scope', 'layout', 'rows', 'stats', 'from', 'to', 'lead', 'n', 'lproject', 'lexclude', 'lstatus', 'lgroupby', 'teams', 'find',
+    'v', 'mode', 'group', 'sprint', 'team', 'scope', 'layout', 'rows', 'stats', 'from', 'to', 'lead', 'n', 'lproject', 'lexclude', 'lstatus', 'lgroupby', 'teams', 'find',
     'status', 'priority', 'track', 'lanes', 'alloc', 'initiatives', 'sort', 'bpriority', 'bprojects', 'bassignee', 'btrack', 'bcolumn',
     'alerts', 'alertTeam', 'epic', 'story',
 ]);
@@ -193,7 +195,7 @@ const parseIssueKey = (kind) => (raw) => (ISSUE_KEY.test(raw) ? { kind, key: raw
 
 // Query key -> ShareViewState key and parser. `epic` and `story` share the one `focus` slot.
 const SPEC = Object.freeze({
-    mode: { key: 'mode', parse: parseToken(SHARE_VIEW_MODES) },
+    mode: { key: 'mode', parse: (raw) => (isShareViewMode(raw) ? raw : INVALID) },
     group: { key: 'group', parse: parseAtom(MAX_ID) },
     sprint: { key: 'sprint', parse: (raw) => (SPRINT_ID.test(raw) ? raw : INVALID) },
     scope: { key: 'scope', parse: parseToken(SHARE_VIEW_BOARD_SCOPES) },
@@ -228,6 +230,12 @@ const SPEC = Object.freeze({
     story: { key: 'focus', parse: parseIssueKey('story') },
 });
 
+// A My Team link (#311) reads `sprint` as the Sprint value and accepts one `team`; every other mode ignores `team`.
+const MY_TEAM_SPEC = Object.freeze({
+    sprint: { key: 'sprint', parse: (raw) => (QUARTER.test(raw) ? raw : INVALID) },
+    team: { key: 'team', parse: parseAtom(SHARE_VIEW_MAX_TEAM_ID) },
+});
+
 const invalidLink = (reason) => ({ kind: 'invalid', reason });
 
 // search = location.search (a leading `?` is optional). Returns one of
@@ -253,13 +261,16 @@ export function decodeShareView(search) {
     const reported = [];
     const report = (category) => { if (!reported.includes(category)) reported.push(category); };
     const seen = new Set();
+    // The first `mode` pair decides how `sprint` and `team` read, wherever it sits in the query.
+    const modePair = pairs.find((pair) => pair.startsWith('mode='));
+    const spec = modePair === `mode=${SHARE_VIEW_MY_TEAM_MODE}` && isShareViewMode(SHARE_VIEW_MY_TEAM_MODE) ? (({ teams, ...rest }) => ({ ...rest, ...MY_TEAM_SPEC }))(SPEC) : SPEC;
     for (const pair of pairs) {
         const equals = pair.indexOf('=');
         const name = equals < 0 ? '' : pair.slice(0, equals);
-        if (!Object.hasOwn(SPEC, name) || seen.has(name)) continue;
+        if (!Object.hasOwn(spec, name) || seen.has(name)) continue;
         seen.add(name);
         const raw = pair.slice(equals + 1);
-        const { key, parse } = SPEC[name];
+        const { key, parse } = spec[name];
         const value = raw.includes('=') ? INVALID : parse(raw);
         if (value === OMIT) continue;
         if (value === INVALID || (key === 'focus' && state.focus !== undefined)) {
@@ -425,6 +436,7 @@ const one = (name, text) => (text === undefined || text === null ? text : [[name
 // ShareViewState key -> its pairs: undefined (absent or equal to the default), null (cannot be
 // represented) or a list of [query key, value] pairs. Listed in the order they are written.
 const ENCODERS = Object.freeze({
+    team: (state) => one('team', encodeAtom(state.team, SHARE_VIEW_MAX_TEAM_ID)),
     scope: (state) => one('scope', encodeScope(state.scope)),
     layout: (state) => one('layout', encodeLayout(state.layout)),
     rows: (state) => one('rows', encodeRows(state.rows)),
@@ -481,11 +493,12 @@ const DROP_ORDER = Object.freeze([['find'], ['focus', 'alertTeam'], ['alerts'], 
 // query has no leading `?` and starts with `v=1`; `dropped` names the optional state keys left out
 // because they could not be written or because the link was over the cap. Nothing is truncated.
 export function encodeShareView(state) {
-    if (!isRecord(state) || state.version !== SHARE_VIEW_VERSION || !SHARE_VIEW_MODES.includes(state.mode)) {
+    if (!isRecord(state) || state.version !== SHARE_VIEW_VERSION || !isShareViewMode(state.mode)) {
         return { ok: false, reason: 'invalid_state' };
     }
     const group = encodeAtom(state.group, MAX_ID);
-    if (group === null || typeof state.sprint !== 'string' || !SPRINT_ID.test(state.sprint)) {
+    const sprintShape = state.mode === SHARE_VIEW_MY_TEAM_MODE ? QUARTER : SPRINT_ID;
+    if (group === null || typeof state.sprint !== 'string' || !sprintShape.test(state.sprint)) {
         return { ok: false, reason: 'invalid_state' };
     }
 

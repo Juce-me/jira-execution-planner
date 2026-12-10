@@ -1,5 +1,5 @@
 import { LEAD_TIMES_DEFAULT_STATUS_TOGGLES, LEAD_TIMES_STATUS_KEYS, resolveLeadTimesLastN, resolveLeadTimesMode } from '../cohort/cohortUtils.js';
-import { SHARE_VIEW_ALERT_KEYS, SHARE_VIEW_VERSION } from './viewDefaults.js';
+import { SHARE_VIEW_ALERT_KEYS, SHARE_VIEW_MY_TEAM_MODE, SHARE_VIEW_VERSION } from './viewDefaults.js';
 
 // The Statistics views that carry a range: a quarter pair (Lead Times) or a Sprint pair (the three source-only views).
 export const STATS_RANGE_KIND = Object.freeze({ cohort: 'quarter', excludedCapacity: 'sprint', monoCrossShare: 'sprint', projectTrack: 'sprint' });
@@ -76,4 +76,21 @@ export function buildShareViewState({ mode, groupId, sprintId, snapshot, searchQ
         focus: focus && focus.kind !== 'alertTeam' ? { kind: focus.kind, key: focus.key } : undefined,
     };
     return Object.fromEntries(Object.entries(candidate).filter(([, value]) => value !== undefined));
+}
+
+// My Team (#311): the Department, the Sprint value (no numeric id needed) and the single My Team Team.
+export function buildMyTeamShareViewState({ groupId, sprintValue, teamId }) {
+    const state = { version: SHARE_VIEW_VERSION, mode: SHARE_VIEW_MY_TEAM_MODE, group: String(groupId), sprint: String(sprintValue) };
+    return teamId ? { ...state, team: String(teamId) } : state;
+}
+
+// The four My Team hand-offs (spec section 4): Catch Up and Planning take the Team as `teams`, the Board ignores Team scope, and
+// Statistics opens the Team-honouring Teams view. Each needs an admitted Sprint id, so a value-only Sprint offers none (null).
+export function buildMyTeamHandoffState({ destination, groupId, sprintId, teamId }) {
+    if (sprintId === null || sprintId === undefined || sprintId === '') return null;
+    const state = { version: SHARE_VIEW_VERSION, mode: destination, group: String(groupId), sprint: String(sprintId) };
+    const teams = teamId ? [String(teamId)] : undefined;
+    if (destination === 'board') return state;
+    if (destination === 'statistics') return teams ? { ...state, stats: 'teams', teams } : { ...state, stats: 'teams' };
+    return teams ? { ...state, teams } : state;
 }

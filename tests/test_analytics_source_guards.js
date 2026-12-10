@@ -690,7 +690,7 @@ test('share view analytics stays typed, private, documented and mapped through t
     for (const token of [
         "['copy_link', new Set(['success', 'failure'])]",
         "['apply_link', new Set(['success', 'partial', 'rejected'])]",
-        "new Set(['catch_up', 'planning', 'board', 'statistics'])",
+        "new Set(['catch_up', 'planning', 'board', 'statistics', 'my_team'])",
     ]) assert.ok(dashboardAnalytics.includes(token), `Expected fixed Share enum ${token}`);
     const start = dashboardAnalytics.indexOf('export function buildShareViewActionParams');
     const end = dashboardAnalytics.indexOf('\n}', start) + 2;
@@ -824,4 +824,13 @@ test('assignee capacity modules import no analytics emitter; the API module repo
     assert.equal((api.match(/featureName: 'planning_review'/g) || []).length, 2);
     assert.doesNotMatch(api, /featureName: '(?!planning_review')/);
     for (const relativePath of modules.slice(0, -1)) assert.doesNotMatch(read(relativePath), /trackedFetch|api\/http\.js/, relativePath);
+});
+
+test('My Team (#311) API analytics use the my_team surface with the two pinned feature names at their own call sites', () => {
+    assert.ok(jsSetValues(read('frontend/src/analytics/analytics.js'), 'API_SURFACES').has('my_team'));
+    const source = read('frontend/src/api/myTeamApi.js');
+    const calls = [...source.matchAll(/trackedFetch\(([^,]+),[\s\S]*?\}, (\{[^}]*\})\);/g)].map(([, surface, analytics]) => [surface.trim(), analytics]);
+    assert.deepEqual(calls, [["'my_team'", "{ featureName: 'my_team_teams' }"], ["'my_team'", "{ featureName: 'my_team_roster' }"]]);
+    assert.doesNotMatch(source, /trackedFetch\('api'|featureName: 'my_team'[^_]/, 'never the default api surface or an aggregate name');
+    assert.equal((source.match(/trackedFetch\(/g) || []).length, 2);
 });

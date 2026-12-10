@@ -703,3 +703,25 @@ test('EPM Scenario adapter has no sources, no ENG refresh, no anchor and no foll
     assert.equal(typeof (await import('../frontend/src/dashboardFreshnessAdapters.js')).createScenarioFreshnessAdapter, 'undefined');
     assert.notEqual(owners.readAdapter('epm_scenario'), owners.readAdapter('epm'));
 });
+
+test('My Team: the context key carries the Sprint value and the Team id, so a refresh for Team A is not adopted after Team B is picked', async () => {
+    const { readFreshnessEnvironment, readFreshnessScopeGuards } = await import('../frontend/src/dashboardFreshnessAdapters.js');
+    const input = { selectedView: 'eng', showMyTeam: true, activeGroupId: 'synthetic-group', selectedSprint: null, activeGroupTeamIds: ['team-a', 'team-b'],
+        myTeamSprintValue: '2026Q4', myTeamTeamId: 'team-a', loadEpochRef: { current: 1 }, groupLoadVersionRef: { current: 1 },
+        authResumePrincipalRef: { current: 'synthetic-principal' }, connectionRecoveryPrincipalRef: { current: 'synthetic-site' },
+        acceptedBoardConfigRef: { current: true }, connectionUnavailableRef: { current: false }, alertCohortRef: { current: null } };
+    const teamA = readFreshnessEnvironment(input);
+    assert.equal(teamA.surface, 'my_team');
+    const scopeA = readFreshnessScopeGuards(input).scopeKey;
+    input.myTeamTeamId = 'team-b';
+    assert.notEqual(readFreshnessEnvironment(input).contextKey, teamA.contextKey, 'Team A to B retires the job');
+    assert.notEqual(readFreshnessScopeGuards(input).scopeKey, scopeA, 'and the scope guard rejects a late Team A result');
+    const teamB = readFreshnessEnvironment(input).contextKey;
+    input.myTeamSprintValue = '2027Q1';
+    assert.notEqual(readFreshnessEnvironment(input).contextKey, teamB, 'two value-only Sprints (selectedSprint null for both) differ');
+    input.showMyTeam = false;
+    input.myTeamTeamId = 'team-a';
+    const catchUp = readFreshnessEnvironment(input).contextKey;
+    input.myTeamTeamId = 'team-b';
+    assert.equal(readFreshnessEnvironment(input).contextKey, catchUp, 'outside My Team the single Team never moves the Catch Up context');
+});

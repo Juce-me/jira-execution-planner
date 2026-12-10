@@ -5,12 +5,15 @@
 import { LEAD_TIMES_LAST_N_OPTIONS, LEAD_TIMES_STATUS_KEYS, buildQuarterOptions, compareQuarterLabels, getCurrentQuarterLabel } from '../cohort/cohortUtils.js';
 import { buildDefaultExcludedCapacityRange, compareSprintsChronologically } from '../stats/excludedCapacityStats.js';
 import { PRIORITY_AXIS } from '../stats/statsConstants.js';
+import { quarterFromSprintName } from '../workStructure/configurationContext.js';
 import {
     SHARE_VIEW_ALERT_ANCHORS,
     SHARE_VIEW_ALERT_KEYS,
     SHARE_VIEW_DEFAULTS,
     SHARE_VIEW_LEAD_TIMES_STATUS_DEFAULTS,
     SHARE_VIEW_MODES,
+    SHARE_VIEW_MY_TEAM_MODE,
+    isShareViewMode,
 } from './viewDefaults.js';
 
 const MODES = new Set(SHARE_VIEW_MODES);
@@ -20,6 +23,7 @@ const BOARD_SCOPES = new Set(['component', 'allocation', 'all_work']);
 const TEAM_STATS_VIEWS = new Set(['teams', 'priority', 'burnout', 'cohort']);
 const SPRINT_RANGE_STATS_VIEWS = new Set(['excludedCapacity', 'monoCrossShare', 'projectTrack']);
 const FOCUS_KINDS = new Set(['epic', 'story']);
+const SPRINT_STATE_RANK = { active: 0, closed: 1, future: 2 };
 // useStatsData.js builds cohortQuarterOptions as buildQuarterOptions(currentQuarter, 16).
 const QUARTER_WINDOW = 16;
 
@@ -30,9 +34,40 @@ const normalizeId = (value) => String(value ?? '').trim().toLowerCase();
 // Same cleaning as activeGroupTeamIds in dashboard.jsx: trimmed, de-duplicated, non-empty.
 const normalizeTeamIds = (ids) => unique((ids || []).map((id) => String(id || '').trim()).filter(Boolean));
 
+// My Team (#311): the Sprint value's best catalog row (active, then closed, then future), searched in the viewed catalog, then in
+// the sibling configurations' rows. No hit while a sibling is unanswered is `pending`; a settled miss, or a failed viewed catalog
+// (`byValue`), is value-only: the link applies by value with no Sprint id.
+function resolveMyTeamSprint(value, ctx) {
+    const best = rows => rows.filter(row => quarterFromSprintName(row?.name) === value)
+        .sort((a, b) => (SPRINT_STATE_RANK[String(a.state || '').toLowerCase()] ?? 3) - (SPRINT_STATE_RANK[String(b.state || '').toLowerCase()] ?? 3))[0];
+    const valueOnly = { id: null, name: value, state: null, value };
+    if (ctx.byValue) return valueOnly;
+    const row = best(ctx.sprints || []) || best(ctx.siblingSprints || []);
+    if (row) return { id: row.id, name: row.name, state: row.state, value };
+    return ctx.siblingsSettled ? valueOnly : null;
+}
+
+function resolveMyTeamScope(state, ctx, group) {
+    const sprint = state.sprint === undefined ? undefined : resolveMyTeamSprint(state.sprint, ctx);
+    const reported = [...(group ? [] : ['group']), ...(sprint === undefined ? ['sprint'] : [])];
+    if (reported.length) return { ok: false, reason: group ? 'sprint_unresolved' : 'group_unresolved', reported };
+    if (sprint === null) return { ok: false, pending: true, reason: 'sprint_pending', reported: [] };
+    return { ok: true, group: { id: group.id, teamIds: normalizeTeamIds(group.teamIds) }, sprint, mode: SHARE_VIEW_MY_TEAM_MODE, reported };
+}
+
+// The link's one Team, when it is a Team of the group; a foreign or unknown Team is reported and never requested.
+export function resolveShareViewMyTeam(state, group) {
+    if (state.team === undefined) return { team: null, reported: [] };
+    return normalizeTeamIds(group.teamIds).includes(state.team) ? { team: state.team, reported: [] } : { team: null, reported: ['teams'] };
+}
+
 // ctx = { visibleGroups: [{ id, teamIds }], sprints: [{ id, name, state, ... }],
-//         boardScopeReady?: (groupId, scope) => boolean, currentQuarter?: 'YYYYQn' }
+//         boardScopeReady?: (groupId, scope) => boolean, currentQuarter?: 'YYYYQn',
+//         siblingSprints?, siblingsSettled?, byValue? (My Team only) }
 export function resolveShareViewScope(state, ctx) {
+    if (state.mode === SHARE_VIEW_MY_TEAM_MODE && isShareViewMode(state.mode)) {
+        return resolveMyTeamScope(state, ctx, (ctx.visibleGroups || []).find((entry) => String(entry.id) === state.group));
+    }
     const group = (ctx.visibleGroups || []).find((entry) => String(entry.id) === state.group);
     const sprint = (ctx.sprints || []).find((entry) => String(entry.id) === state.sprint);
     const reported = [];
@@ -242,6 +277,8 @@ export function buildShareViewFieldPlan(state, scope, ctx = {}) {
         apply.boardColumn = state.bcolumn ?? null;
         const boardScope = resolveBoardScope(state, scope, ctx, reported);
         if (boardScope !== undefined) apply.scope = boardScope;
+    } else if (scope.mode === SHARE_VIEW_MY_TEAM_MODE) {
+        // My Team carries only its scope and Team, both applied in Stage A.
     } else if (scope.mode === 'statistics') {
         take('stats');
         apply.range = resolveStatsRange(state, apply.stats, scope, ctx, reported);

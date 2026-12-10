@@ -98,13 +98,16 @@ export function stepApplyMachine(previous, input) {
     // Stage A: scope. Nothing else is meaningful until the link's own group and Sprint are in place.
     if (!state.ran.A) {
         const { gate } = input;
-        if (gate.groupsFailed || gate.adminGate === 'missing' || gate.catalog === 'failed') return drop();
+        // My Team (#311) reads by Sprint value: a validated catalog passes with or without Sprints, and a failed one applies by value.
+        const catalogOpen = input.myTeam ? gate.catalogAttempt === 'validated' || gate.catalogAttempt === 'failed' : gate.catalog === 'validated';
+        if (gate.groupsFailed || gate.adminGate === 'missing' || (!input.myTeam && gate.catalog === 'failed')) return drop();
         const open = !gate.groupsLoading && !gate.onboardingRequired && gate.adminGate === 'clear'
-            && gate.catalog === 'validated' && !gate.capsulesPending && gate.epmHomeReadReady;
+            && catalogOpen && !gate.capsulesPending && gate.epmHomeReadReady;
         if (open && state.armedActive === null) state.armedActive = state.active;
         if (state.armedActive !== null && state.active - state.armedActive >= APPLY_STAGE_BUDGET_MS.A) return drop();
         if (!open) return wait();
-        if (!input.resolution) return wait();
+        // A Sprint value a sibling configuration may still hold waits inside the Stage A budget.
+        if (!input.resolution || input.resolution.pending) return wait();
         if (!input.resolution.ok) return drop(input.resolution.categories);
         state.plan = input.resolution.plan;
         state.owed = owedSteps(state.plan);
@@ -125,7 +128,8 @@ export function stepApplyMachine(previous, input) {
 
     if (state.stage === 'B') {
         const { b } = input;
-        const settled = input.scope.equal && b.groupApplied && b.planningHydrated && !b.restoring
+        // My Team never hydrates Planning; it settles on the admitted link Team or the completed default-Team rule.
+        const settled = input.scope.equal && b.groupApplied && (input.myTeam ? b.myTeamSettled : b.planningHydrated) && !b.restoring
             && (!state.scopeChange || input.commit > state.aCommit) && !b.scopePending;
         if (state.active - state.armedActive >= APPLY_STAGE_BUDGET_MS.B) {
             moveTo('C', ['B']);

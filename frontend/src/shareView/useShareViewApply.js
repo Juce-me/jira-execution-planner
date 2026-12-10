@@ -2,7 +2,7 @@ import * as React from 'react';
 import { SHARE_VIEW_PHASES, dismissShareViewNotice, getShareViewSnapshot, subscribeShareView } from './store.js';
 import { createApplyController } from './applyController.js';
 import { armInteractionGuard } from './interactionGuard.js';
-import { buildShareViewState } from './captureState.js';
+import { buildMyTeamShareViewState, buildShareViewState } from './captureState.js';
 import { encodeShareView } from './codec.js';
 import { readPlanningRowsMode } from './focusCapture.js';
 import { readPendingAuthenticationRequired } from '../api/authRequired.js';
@@ -34,11 +34,15 @@ export function useShareViewPlanningTableKey() {
 
 // Sharing needs a settled scope: a Sprint, loaded Departments, a validated catalog and no pending apply, and, where a task list loads, a
 // hydrated Team selection. A source-only Statistics view and a strict Board scope load no tasks, so no Team hydrate ever runs there.
-const isShareDisabled = (o, applyTerminal) => !applyTerminal
+// My Team (#311) shares by Sprint value: it needs the value, not an admitted id, a validated catalog or a Team hydrate.
+const isShareDisabled = (o, applyTerminal) => (o.activeEngMode === 'my-team'
+    ? !applyTerminal || !o.myTeamSprintValue || o.groupsLoading || o.onboardingRequired || o.adminSettingsGate.status === 'missing'
+        || o.selectedView !== 'eng' || Boolean(readPendingAuthenticationRequired())
+    : !applyTerminal
     || o.selectedSprint === null || o.groupsLoading || o.onboardingRequired || o.adminSettingsGate.status === 'missing'
     || !o.teamSelectionScopeKey || (o.engLoadsTasks && o.teamSelectionHydratedScopeRef.current !== o.teamSelectionScopeKey)
     || o.sprintCatalogState.authority !== 'validated' || o.selectedView !== 'eng'
-    || Boolean(readPendingAuthenticationRequired());
+    || Boolean(readPendingAuthenticationRequired()));
 
 // One transient copy owner per mounted dashboard, shared by every header/Epic control.
 export function createShareViewCopyOwner() {
@@ -86,6 +90,11 @@ export function useShareViewApply(options) {
     const captureShareUrl = React.useCallback((focus = null) => {
         const o = optionsRef.current;
         if (isShareDisabled(o, selectApplyTerminal())) return { ok: false, reason: 'disabled' };
+        if (o.activeEngMode === 'my-team') {
+            if (focus) return { ok: false, reason: 'invalid_state' };
+            const encodedMyTeam = encodeShareView(buildMyTeamShareViewState({ groupId: o.activeGroupId, sprintValue: o.myTeamSprintValue, teamId: o.myTeamTeamId }));
+            return encodedMyTeam.ok ? { ok: true, url: `${window.location.origin}/?${encodedMyTeam.query}`, dropped: encodedMyTeam.dropped } : { ok: false, reason: encodedMyTeam.reason };
+        }
         // A quarter without an admitted physical Sprint has no Sprint-backed payload; the v1 format never carries a placeholder.
         if (o.selectedSprint === null || o.selectedSprint === undefined) return { ok: false, reason: 'invalid_state' };
         if (focus && (!['epic', 'story', 'alertTeam'].includes(focus.kind) || !['catch-up', 'planning', 'board'].includes(o.activeEngMode) || (focus.kind === 'alertTeam' && o.activeEngMode !== 'catch-up') || (focus.kind === 'story' && o.activeEngMode !== 'planning'))) return { ok: false, reason: 'invalid_state' };

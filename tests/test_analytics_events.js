@@ -1988,3 +1988,43 @@ test('virtual page metadata strips real URL context and rejects unapproved value
         assert.equal(next[key], undefined, `${key} must clear the previous pageview DLV`);
     }
 });
+
+test('My Team (#311): an api_result for each My Team read is pushed with its feature_name and the standard reliability params only', async () => {
+    const { initAnalytics, trackApiResult } = await loadAnalytics();
+    resetDom();
+    const pushed = [];
+    global.window.dataLayer = capturingDataLayer(pushed);
+    await initAnalytics({ fetchContext: async () => ({ enabled: true, gtmContainerId: 'GTM-NZJW2CFN' }) });
+    for (const featureName of ['my_team_teams', 'my_team_roster']) {
+        trackApiResult('my_team', { featureName, method: 'GET', status: 200, durationMs: 400 });
+    }
+    assert.deepEqual(pushed, ['my_team_teams', 'my_team_roster'].map(featureName => ({
+        event: 'userevent', trigger: 'userevent', event_type: 'event', event_name: 'api_result',
+        feature_name: featureName, api_surface: 'my_team', method: 'GET', status_bucket: '2xx', result: 'success',
+        duration_bucket: 'under_1s', duration_ms: 400, cache_state: 'unknown',
+    })), 'no Team, group, Sprint or ticket value travels');
+});
+
+test('My Team (#311): the eng/my_team pageview is named for a My Team view', async () => {
+    const { createRuntime } = require('./react_hook_harness');
+    const { useDashboardAnalytics } = await loadDashboardAnalytics();
+    resetDom();
+    const pushed = [];
+    global.window.dataLayer = capturingDataLayer(pushed);
+    global.fetch = async () => ({ ok: true, json: async () => ({ enabled: true }) });
+    const runtime = createRuntime();
+    let props = { authMode: 'basic', selectedView: 'eng', showPlanning: false, showStats: false, showBoard: false, showMyTeam: true, statsView: 'teams', serverConnectionError: '' };
+    const render = (changes = {}) => { props = { ...props, ...changes }; runtime.begin(); useDashboardAnalytics(runtime.react, props); runtime.commit(); };
+    try {
+        render();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        render();
+        render({ showMyTeam: false });
+        const views = pushed.filter(entry => entry.event === 'pageview');
+        assert.deepEqual(views.map(entry => [entry.page_name, entry.eng_mode, entry.page_title]),
+            [['eng/my_team', 'my_team', 'ENG / My Team'], ['eng/catch_up', 'catch_up', 'ENG / Catch Up']]);
+    } finally {
+        runtime.unmount();
+        delete global.fetch;
+    }
+});

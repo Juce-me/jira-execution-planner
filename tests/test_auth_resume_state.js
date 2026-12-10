@@ -494,3 +494,45 @@ test('v2 rejects invalid group identities and retains exact scope binding', () =
         assert.equal(api.writeAuthResumeState(createStorage(), value, 1000), false);
     }
 });
+
+// Task 2a (#311): the capsule's engMode accepts `my-team` only once the My Team entry is open (Task 2b); while it is closed the
+// whole capsule is discarded, as for any unknown mode. One bundle holds the module and the test opener, so both share the predicate.
+function loadModuleWithMyTeamEntry() {
+    const source = esbuild.buildSync({
+        stdin: { contents: "export * from './api/authResumeState.js'; export { openMyTeamEntryForTests } from './myTeam/myTeamEntry.js';", resolveDir: path.join(__dirname, '..', 'frontend', 'src') },
+        bundle: true, write: false, format: 'cjs', platform: 'browser',
+    }).outputFiles[0].text;
+    const sandbox = { module: { exports: {} }, exports: {}, TextEncoder, console };
+    vm.runInContext(source, vm.createContext(sandbox));
+    return sandbox.module.exports;
+}
+
+function myTeamShellSnapshot(version) {
+    const snapshot = version === 2 ? sharedPlanningSnapshot() : planningSnapshot();
+    return { ...snapshot, view: { ...snapshot.view, engMode: 'my-team', selectedSprint: '' }, planning: version === 2 ? null : { ...snapshot.planning, selectedTaskKeys: [] } };
+}
+
+test('a My Team capsule is discarded while the entry is closed, in both capsule versions', () => {
+    const api = loadModuleWithMyTeamEntry();
+    for (const version of [1, 2]) {
+        const storage = createStorage();
+        assert.equal(api.writeAuthResumeState(storage, myTeamShellSnapshot(version), 1000), false, `v${version} write`);
+    }
+});
+
+test('a My Team capsule round-trips with no Team or Sprint value once the entry is open (the default-rule Team reopens)', () => {
+    const api = loadModuleWithMyTeamEntry();
+    const close = api.openMyTeamEntryForTests();
+    try {
+        const snapshot = myTeamShellSnapshot(2);
+        const storage = createStorage();
+        assert.equal(api.writeAuthResumeState(storage, snapshot, 1000), true);
+        const restored = JSON.parse(JSON.stringify(api.readAuthResumeState(storage, snapshot.principal, 2000)));
+        assert.equal(restored.view.engMode, 'my-team');
+        assert.deepEqual(Object.keys(restored.view).sort(), ['activeGroupId', 'engMode', 'selectedSprint', 'selectedView', 'settingsOpen', 'settingsTab'], 'no Team or Sprint value is carried');
+        const legacy = createStorage();
+        assert.equal(api.writeAuthResumeState(legacy, myTeamShellSnapshot(1), 1000), true, 'the v1 validator accepts it too');
+    } finally {
+        close();
+    }
+});

@@ -129,6 +129,7 @@ const PAGE_TITLES = new Map([
     ['epm/scenario', 'EPM / Scenario'],
     ['eng/catch_up', 'ENG / Catch Up'],
     ['eng/board', 'ENG / Board'],
+    ['eng/my_team', 'ENG / My Team'],
     ['eng/planning/table', 'ENG / Planning / Table'],
     ['eng/statistics/teams', 'ENG / Statistics / Teams'],
     ['eng/statistics/priority', 'ENG / Statistics / Priority'],

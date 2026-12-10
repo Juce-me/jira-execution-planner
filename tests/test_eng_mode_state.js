@@ -119,7 +119,7 @@ test('applyEngMode reports board as the from_mode of the next switch', async () 
     ]);
 });
 
-test('EngModeControl offers Board third, between Planning and Statistics, never disabled', () => {
+test('EngModeControl offers My Team first and Board between Planning and Statistics, never disabled', () => {
     const EngModeControl = loadEngModeControl();
     const renderControl = (props) => renderToStaticMarkup(React.createElement(EngModeControl, {
         activeMode: 'board',
@@ -133,7 +133,7 @@ test('EngModeControl offers Board third, between Planning and Statistics, never 
     const markup = renderControl();
     assert.deepEqual(
         Array.from(markup.matchAll(/>([^<>]+)<\/button>/g), ([, label]) => label),
-        ['Catch Up', 'Planning', 'Board', 'Statistics']
+        ['My Team', 'Catch Up', 'Planning', 'Board', 'Statistics']
     );
     assert.match(markup, /aria-checked="true"[^>]*>Board</, 'Board renders as the checked radio for activeMode="board"');
 

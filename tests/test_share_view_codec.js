@@ -1375,12 +1375,11 @@ test('Legacy links keep lanes', () => {
 
 // ---- My Team (#311): `mode=my-team` carries a Sprint value and one Team id ------------------
 
-// The entry is closed until the visible shell (2b); these tests open it through the test-only opener, in the same bundle as the codec.
-const openCodec = () => bundle({ stdin: { contents: "export * from './shareView/codec.js'; export { openMyTeamEntryForTests } from './myTeam/myTeamEntry.js';", resolveDir: SRC, loader: 'js' } });
+// The entry is open since Task 2b; each test still reads a fresh codec bundle beside the shared one.
+const openCodec = () => bundle({ stdin: { contents: "export * from './shareView/codec.js';", resolveDir: SRC, loader: 'js' } });
 
 test('My Team: an open entry decodes the Sprint value and one Team id, and encodes them back after the Sprint', () => {
     const open = openCodec();
-    open.openMyTeamEntryForTests();
     assert.deepEqual(plain(open.decodeShareView('?v=1&mode=my-team&group=dept%2Fa&sprint=2026Q4&team=t-1')),
         { kind: 'ok', state: { version: 1, mode: 'my-team', group: 'dept/a', sprint: '2026Q4', team: 't-1' }, reported: [] });
     const encoded = plain(open.encodeShareView({ version: 1, mode: 'my-team', group: 'dept/a', sprint: '2026Q4', team: 't-1' }));
@@ -1393,7 +1392,6 @@ test('My Team: an open entry decodes the Sprint value and one Team id, and encod
 
 test('My Team: a `teams` pair on a My Team link is ignored on decode, while the four other modes still decode it', () => {
     const open = openCodec();
-    open.openMyTeamEntryForTests();
     assert.deepEqual(plain(open.decodeShareView('?v=1&mode=my-team&group=g&sprint=2026Q4&team=t-1&teams=t-2')),
         plain(open.decodeShareView('?v=1&mode=my-team&group=g&sprint=2026Q4&team=t-1')), 'teams adds nothing and reports nothing');
     for (const mode of ['catch-up', 'planning', 'board', 'statistics']) {
@@ -1404,7 +1402,6 @@ test('My Team: a `teams` pair on a My Team link is ignored on decode, while the 
 
 test('My Team: a numeric Sprint id or a Team over 80 characters is invalid on a My Team link', () => {
     const open = openCodec();
-    open.openMyTeamEntryForTests();
     assert.deepEqual(plain(open.decodeShareView('?v=1&mode=my-team&group=g&sprint=4182&team=t-1')),
         { kind: 'ok', state: { version: 1, mode: 'my-team', group: 'g', team: 't-1' }, reported: ['sprint'] });
     assert.deepEqual(plain(open.decodeShareView(`?v=1&mode=my-team&group=g&sprint=2026Q4&team=${'t'.repeat(81)}`)),
@@ -1416,7 +1413,6 @@ test('My Team: a numeric Sprint id or a Team over 80 characters is invalid on a 
 
 test('test_team_key_stays_rejected_on_catch_up_planning_board_and_statistics_links', () => {
     const open = openCodec();
-    open.openMyTeamEntryForTests();
     for (const mode of ['catch-up', 'planning', 'board', 'statistics']) {
         for (const decodeLink of [decodeShareView, open.decodeShareView]) {
             const withTeam = plain(decodeLink(`?${head(mode)}&team=t-1`));

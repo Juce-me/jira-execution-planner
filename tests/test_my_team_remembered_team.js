@@ -96,7 +96,7 @@ test('the App preference effect region of dashboard.jsx never names the My Team 
     const region = dashboard.slice(start, end);
     assert.doesNotMatch(region, /jira_dashboard_my_team_v1|rememberedTeam|rememberExplicitTeamPick/);
     assert.doesNotMatch(dashboard, /jira_dashboard_my_team_v1/);
-    // 2a: no picker exists yet, so nothing calls the writer (2b wires it to the explicit picker change only).
+    // 2b: the only caller is the explicit picker change (`onPick` in the shell controller), never an arrival or a default.
     const sources = [];
     const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).forEach((entry) => {
         const full = path.join(dir, entry.name);
@@ -105,5 +105,9 @@ test('the App preference effect region of dashboard.jsx never names the My Team 
     });
     walk(path.join(root, 'frontend/src'));
     const writers = sources.filter((file) => fs.readFileSync(file, 'utf8').includes('rememberExplicitTeamPick')).map((file) => path.relative(root, file));
-    assert.deepEqual(writers, ['frontend/src/myTeam/rememberedTeam.js']);
+    assert.deepEqual(writers, ['frontend/src/myTeam/rememberedTeam.js', 'frontend/src/myTeam/useMyTeamShell.js']);
+    const shell = read('frontend/src/myTeam/useMyTeamShell.js');
+    assert.equal(shell.match(/rememberExplicitTeamPick\(/g).length, 1, 'one call site');
+    const onPick = shell.slice(shell.indexOf('const onPick = React.useCallback('), shell.indexOf('}, [', shell.indexOf('const onPick = React.useCallback(')));
+    assert.match(onPick, /selectTeam\(id, 'pick'\);\n\s+rememberExplicitTeamPick\(\{ workspaceId, groupId, teamId: id \}\);/, 'written only by the explicit pick');
 });

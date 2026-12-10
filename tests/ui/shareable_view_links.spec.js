@@ -566,6 +566,26 @@ for (const [mode, query] of [
     });
 }
 
+// #311: a My Team link applies its mode, Department, Sprint and Team whatever the recipient's saved mode, reads only `teams`
+// among the My Team routes, and Share is enabled once it settles (Share covers My Team, docs/features/shareable-view-links.md).
+test('a my-team link applies its mode and Team whatever the saved mode, and Share is enabled once it settles', async ({ page }) => {
+    const calls = await installLinkFixture(page, { analytics: ANALYTICS_ENABLED, prefs: { showPlanning: true } });
+    await page.route('**/api/my-team/teams**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+        status: 'ok', enabled: true, capacityProjectVisible: true, sprintState: 'current', sprintStateReason: null, capacityState: 'ok', rolesComplete: true, rolesReason: null,
+        teams: ['team-b1', 'team-b2'].map(id => ({ catalogTeamId: id, teamName: TEAM_NAMES[id], nameResolved: true, role: null, state: 'ok', joinEligible: false, joinRefusal: null })),
+    }) }));
+    await page.goto(`${appBaseUrl}/?v=1&mode=my-team&group=grp-b&sprint=2026Q4&team=team-b2`, { waitUntil: 'domcontentloaded' });
+    await expect.poll(() => applyEvents(page).then(events => events.length)).toBe(1);
+    await expect(engMode(page, 'My Team')).toHaveAttribute('aria-checked', 'true');
+    await expect(teamLabel(page)).toHaveText('Beta Two');
+    // This fixture's Sprints have no quarter names, so the value opens My Team by value (no Sprint id).
+    expect(await readPrefs(page)).toMatchObject({ activeGroupId: 'grp-b', showMyTeam: true, showPlanning: false });
+    expect((await applyEvents(page))[0]).toMatchObject({ result: 'success' });
+    await expect.poll(() => shareState(page)).toEqual({ disabled: false, terminal: true });
+    const myTeamReads = calls.filter(call => call.pathname.startsWith('/api/my-team/'));
+    expect(myTeamReads.map(call => [call.pathname, call.params.group, call.params.sprint])).toEqual([['/api/my-team/teams', 'grp-b', '2026Q4']]);
+});
+
 test('a deliberate interaction while the scope loads cancels the link and keeps what was applied (V16)', async ({ page }) => {
     const taskGate = deferred();
     const calls = await installLinkFixture(page, { analytics: ANALYTICS_ENABLED, taskGate, prefs: { engStatusFilter: { only: ['To Do'] } } });

@@ -1,0 +1,146 @@
+// Shared #311 My Team browser fixture: the built-from-source dashboard bundle against a stubbed API (synthetic data only).
+// Every /api request is recorded with its query so specs can count My Team, task, readiness and planned-number reads.
+const fs = require('node:fs');
+const path = require('node:path');
+const esbuild = require('./fixture_bundles');
+const { installDashboardShell } = require('./epm_view_fixture');
+
+const repoRoot = path.join(__dirname, '..', '..');
+const appBaseUrl = process.env.JEP_TEST_BASE_URL || 'http://127.0.0.1:5050';
+const dashboardHtml = fs.readFileSync(path.join(repoRoot, 'jira-dashboard.html'), 'utf8');
+const PREFS_KEY = 'jira_dashboard_ui_prefs_v1';
+const AUTH_RESUME_KEY = 'jira_dashboard_auth_resume_v1';
+const REMEMBERED_KEY = 'jira_dashboard_my_team_v1';
+let dashboardJs = null;
+
+async function buildDashboardBundle() {
+    if (dashboardJs) return dashboardJs;
+    dashboardJs = (await esbuild.build({
+        entryPoints: [path.join(repoRoot, 'frontend', 'src', 'dashboard.jsx')],
+        bundle: true, write: false, format: 'iife', loader: { '.css': 'empty' },
+        define: { 'process.env.NODE_ENV': '"test"' },
+    })).outputFiles[0].text;
+    return dashboardJs;
+}
+
+const SPRINTS = [
+    { id: 41, name: '2026Q4', state: 'active', startDate: '2026-10-01' },
+    { id: 40, name: '2026Q3', state: 'closed', startDate: '2026-07-01' },
+];
+const GROUPS = [
+    { id: 'grp-a', name: 'Department One', teamIds: ['team-a1', 'team-a2', 'team-a3'] },
+    { id: 'grp-b', name: 'Department Two', teamIds: ['team-b1'] },
+];
+const CATALOG = { 'team-a1': { id: 'team-a1', name: 'Team Beta' }, 'team-a2': { id: 'team-a2', name: 'Team Alpha' }, 'team-b1': { id: 'team-b1', name: 'Team Gamma' } };
+
+// A complete `teams` body for a group: every Team resolved by name except the ids in `unresolved`.
+function teamsBody({ teamIds, names = {}, roles = {}, unresolved = [], ...over }) {
+    return {
+        status: 'ok', enabled: true, capacityProjectVisible: true, sprintState: 'current', sprintStateReason: null, capacityState: 'ok',
+        capacityConfigReason: null, activeSprint: '2026Q4', rolesComplete: true, rolesReason: null, ticketsComplete: true, truncated: false,
+        teams: teamIds.map((id) => ({
+            catalogTeamId: id, teamName: unresolved.includes(id) ? null : (names[id] || CATALOG[id]?.name || 'Team Omega'),
+            nameResolved: !unresolved.includes(id), role: roles[id] || null, state: 'ok', joinEligible: false, joinRefusal: null,
+            scenarioSizeCounted: true, candidates: [],
+        })),
+        ...over,
+    };
+}
+
+const json = (route, body, status = 200, headers = {}) => route.fulfill({ status, contentType: 'application/json', headers, body: JSON.stringify(body) });
+
+// `teams(url, call)` answers /api/my-team/teams: an object `{ status, body, headers }` or a Promise of one (to hold a reply).
+async function installMyTeamFixture(page, {
+    prefs = {}, capsule = null, remembered = null, groups = GROUPS, sprints = SPRINTS, sprintsStatus = 200, catalog = CATALOG,
+    teams = (url) => ({ status: 200, body: teamsBody({ teamIds: (groups.find((group) => group.id === url.searchParams.get('group'))?.teamIds) || [] }) }),
+    epmEnabled = false, viewport = { width: 1280, height: 900 }, userCanEditSettings = true,
+} = {}) {
+    await buildDashboardBundle();
+    await page.setViewportSize(viewport);
+    const calls = [];
+    page.on('request', (request) => {
+        const url = new URL(request.url());
+        if (url.pathname.startsWith('/api/')) calls.push({ path: url.pathname, search: url.search, params: Object.fromEntries(url.searchParams), at: Date.now() });
+    });
+    await installDashboardShell(page);
+    await page.route(/https?:\/\/[^/]+\/\?v=[^#]*$/, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: dashboardHtml }));
+    await page.addInitScript(({ prefsKey, savedPrefs, resumeKey, savedCapsule, rememberedKey, savedRemembered }) => {
+        if (window.sessionStorage.getItem('my_team_fixture_seeded')) return;
+        window.sessionStorage.setItem('my_team_fixture_seeded', 'true');
+        window.localStorage.setItem(prefsKey, JSON.stringify(savedPrefs));
+        if (savedRemembered) window.localStorage.setItem(rememberedKey, JSON.stringify(savedRemembered));
+        if (savedCapsule) window.sessionStorage.setItem(resumeKey, JSON.stringify({ ...savedCapsule, capturedAt: Date.now() }));
+    }, {
+        prefsKey: PREFS_KEY, resumeKey: AUTH_RESUME_KEY, savedCapsule: capsule, rememberedKey: REMEMBERED_KEY, savedRemembered: remembered,
+        savedPrefs: { selectedView: 'eng', selectedSprint: 41, sprintName: '2026Q4', activeGroupId: 'grp-a', selectedTeams: ['all'], ...prefs },
+    });
+    await page.route('**/frontend/dist/dashboard.js', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: dashboardJs }));
+    await page.route('**/api/**', async (route) => {
+        const url = new URL(route.request().url());
+        if (url.pathname === '/api/my-team/teams') {
+            const answer = await teams(url, calls);
+            return json(route, answer.body, answer.status, answer.headers || {});
+        }
+        if (url.pathname.startsWith('/api/my-team/')) return json(route, { error: 'not_stubbed' }, 500);
+        if (url.pathname === '/api/auth/refresh') return route.fulfill({ status: 204, body: '' });
+        if (url.pathname === '/api/auth/csrf') return json(route, { csrfToken: 'csrf-token' });
+        if (url.pathname === '/api/auth/status') return json(route, { authMode: 'atlassian_oauth', authenticated: true, email: 'profile@example.com' });
+        if (url.pathname === '/api/epm/access') return json(route, epmEnabled ? { state: 'available', epmHomeReadAvailable: true } : { state: 'disabled', epmHomeReadAvailable: false });
+        if (url.pathname === '/api/analytics/context') return json(route, { enabled: false });
+        if (url.pathname === '/api/config') {
+            return json(route, {
+                jiraUrl: 'https://jira.example', capacityProject: '', authMode: 'atlassian_oauth', groupQueryTemplateEnabled: false,
+                settingsAdminOnly: !userCanEditSettings, userCanEditSettings, projectsConfigured: true, environmentConfigExists: true,
+                epmViewEnabled: epmEnabled, epmHomeReadAvailable: epmEnabled, epm: { version: 2, labelPrefix: '', scope: {}, projects: {} },
+                viewConfig: { workspaceId: 'workspace-test', viewConfigId: 'view-test', view: { epm: { version: 2, labelPrefix: '', scope: {}, projects: {}, ...(epmEnabled ? { enabled: true } : {}) } } },
+            });
+        }
+        if (url.pathname === '/api/version') return json(route, { enabled: false });
+        if (url.pathname === '/api/groups-config') {
+            return json(route, { version: 1, configRevision: 1, source: 'workspace_db', defaultGroupId: 'grp-a', groups,
+                preferences: { onboardingRequired: false, onboardingDone: true, completedOnboardingModules: ['catch-up', 'configuration', 'planning', 'board', 'statistics'],
+                    customized: false, visibleGroupIds: [], effectiveVisibleGroupIds: groups.map((group) => group.id), activeGroupId: 'grp-a' } });
+        }
+        if (url.pathname === '/api/team-catalog') return json(route, { catalog, meta: { updatedAt: '2026-10-02T09:00:00Z', source: 'sprint' } });
+        if (url.pathname === '/api/projects/selected') return json(route, { selected: [] });
+        if (url.pathname === '/api/sprints') return sprintsStatus === 200 ? json(route, { sprints }) : json(route, { error: 'sprint_catalog_failed' }, sprintsStatus);
+        if (url.pathname === '/api/stats/priority-weights-config') return json(route, { weights: [], source: 'test' });
+        if (url.pathname === '/api/eng/story-readiness') return json(route, { schemaVersion: 1, complete: true, scope: {}, epics: [] });
+        if (url.pathname === '/api/tasks-with-team-name') return json(route, { issues: [], epics: {}, epicsInScope: [], names: {} });
+        if (url.pathname === '/api/missing-info') return json(route, { issues: [], epics: [], count: 0, epicCount: 0 });
+        if (url.pathname === '/api/backlog-epics') return json(route, { epics: [] });
+        if (url.pathname === '/api/capacity') return json(route, { enabled: false, capacity: [], teams: [], totalCapacity: 0 });
+        if (url.pathname === '/api/dependencies') return json(route, { dependencies: {} });
+        return json(route, {});
+    });
+    return calls;
+}
+
+const engMode = (page, name, surface = '.view-selector') => page.locator(`${surface} .eng-mode-control`).getByRole('radio', { name });
+const myTeamCalls = (calls, read = '') => calls.filter((call) => call.path.startsWith(`/api/my-team/${read}`));
+const settle = (page) => page.evaluate(async () => {
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await Promise.all(document.getAnimations({ subtree: true })
+        .filter((animation) => animation.effect.getComputedTiming().iterations !== Infinity)
+        .map((animation) => animation.finished.catch(() => undefined)));
+});
+
+// Element-level geometry of an ENG header's text-bearing controls (spec section 4 header stability matrix): the mode segments
+// (box, clipped label, one row, hit target at the My Team centre), the Sprint and Teams triggers, and the search field.
+const modeHeaderFrame = (page, surface = '.view-selector') => page.evaluate((root) => {
+    const scope = document.querySelector(root);
+    const tenth = (value) => Math.round(value * 10) / 10;
+    const box = (node) => { if (!node) return null; const { left, right, top, bottom, height, width } = node.getBoundingClientRect(); return { left: tenth(left), right: tenth(right), top: tenth(top), bottom: tenth(bottom), height: tenth(height), width: tenth(width) }; };
+    const segments = [...scope.querySelectorAll('.eng-mode-control [role="radio"]')].map((node) => ({ name: node.textContent.trim(), ...box(node), clipped: node.scrollWidth > node.clientWidth + 1 }));
+    const myTeam = scope.querySelector('.eng-mode-control [role="radio"]');
+    const centre = myTeam ? myTeam.getBoundingClientRect() : null;
+    const sprintLabel = scope.querySelector('.sprint-dropdown-toggle > span');
+    return {
+        segments, control: box(scope.querySelector('.eng-mode-control')), oneRow: new Set(segments.map((segment) => segment.top)).size === 1,
+        myTeamHit: Boolean(centre && myTeam.contains(document.elementFromPoint(centre.left + centre.width / 2, centre.top + centre.height / 2))),
+        sprint: box(scope.querySelector('.sprint-dropdown-toggle')), sprintClipped: Boolean(sprintLabel && sprintLabel.scrollWidth > sprintLabel.clientWidth + 1),
+        teams: box(scope.querySelector('.team-dropdown-toggle')),
+    };
+}, surface);
+
+module.exports = { appBaseUrl, AUTH_RESUME_KEY, REMEMBERED_KEY, GROUPS, SPRINTS, CATALOG, teamsBody, installMyTeamFixture, engMode, myTeamCalls, settle, modeHeaderFrame };

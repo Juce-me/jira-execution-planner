@@ -639,6 +639,27 @@
             white-space: nowrap;
         }
 
+        /* Neutralize the global button surface: an alert action on a native button (My Team Retry, #311) reads as the link. */
+        button.alert-action {
+            appearance: none;
+            margin: 0;
+            border: 0;
+            border-radius: 0;
+            padding: 0;
+            background: transparent;
+            font-family: inherit;
+            line-height: inherit;
+            letter-spacing: normal;
+            text-transform: none;
+            box-shadow: none;
+            cursor: pointer;
+        }
+
+        button.alert-action:focus-visible {
+            outline: 2px solid var(--focus-ring-color, #2563eb);
+            outline-offset: 3px;
+        }
+
         .alert-celebration {
             position: fixed;
             inset: 0;
@@ -763,5 +784,9 @@
         @media (hover: hover) {
             .alert-action:hover:where(:not(:disabled)):where(:not([aria-disabled="true"])) {
                 text-decoration: underline;
+            }
+
+            button.alert-action:hover:where(:not(:disabled)):where(:not([aria-disabled="true"])) {
+                box-shadow: none;
             }
         }

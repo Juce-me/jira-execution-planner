@@ -667,14 +667,13 @@ test('Lead Times filters are written for the Lead Times view only', () => {
 function loadMyTeamResolver() {
     const code = esbuild.buildSync({
         stdin: {
-            contents: "export * from './shareView/resolver.js'; export { openMyTeamEntryForTests } from './myTeam/myTeamEntry.js';",
+            contents: "export * from './shareView/resolver.js';",
             resolveDir: SRC,
         },
         bundle: true, write: false, format: 'cjs', platform: 'node',
     }).outputFiles[0].text;
     const loaded = { exports: {} };
     new Function('module', 'exports', 'require', code)(loaded, loaded.exports, require);
-    loaded.exports.openMyTeamEntryForTests();
     return loaded.exports;
 }
 

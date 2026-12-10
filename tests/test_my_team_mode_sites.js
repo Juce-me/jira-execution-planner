@@ -80,37 +80,41 @@ test('useEngModeState: entering My Team clears the other three flags, and each o
     assert.deepEqual(calls.find(([name]) => name === 'myTeam'), ['myTeam', false]);
 });
 
-test('test_entry_stays_closed_until_2b: no link, capsule or restored preference can open My Team', async () => {
-    const { isMyTeamEntryOpen } = await import('../frontend/src/myTeam/myTeamEntry.js');
+// Task 2b (#311) opened the entry: the 2a closure predicate and its test opener are gone, so a link, a capsule and a restored
+// preference each reach My Team through the same mode flag as the segment.
+test('test_entry_is_open_in_2b: a link, a capsule and a restored preference can open My Team', async () => {
     const { SHARE_VIEW_MODES, isShareViewMode } = await import('../frontend/src/shareView/viewDefaults.js');
     const { decodeShareView } = await import('../frontend/src/shareView/codec.js');
-    assert.equal(isMyTeamEntryOpen(), false);
-    assert.equal(SHARE_VIEW_MODES.includes('my-team'), false);
-    assert.equal(isShareViewMode('my-team'), false);
+    assert.equal(fs.existsSync(path.join(SRC, 'myTeam', 'myTeamEntry.js')), false, 'the 2a entry module is deleted');
+    assert.equal(SHARE_VIEW_MODES.includes('my-team'), false, 'SHARE_VIEW_MODES stays the four task modes');
+    assert.equal(isShareViewMode('my-team'), true);
     const decoded = decodeShareView('?v=1&mode=my-team&group=g-1&sprint=2026Q4&team=t-1');
-    assert.equal(decoded.state.mode, 'catch-up', 'an unknown mode while closed');
-    assert.equal(Object.hasOwn(decoded.state, 'team'), false);
-    assert.ok(decoded.reported.includes('mode'));
+    assert.equal(decoded.state.mode, 'my-team');
+    assert.equal(decoded.state.team, 't-1');
     const authResume = read('frontend/src/api/authResumeState.js');
-    assert.match(authResume, /const ENG_MODES = new Set\(\['catch-up', 'planning', 'statistics', 'scenario', 'board'\]\);/);
-    assert.equal((authResume.match(/!isEngMode\(/g) || []).length, 2, 'both validators consult the closed-entry predicate');
-    assert.match(authResume, /const isEngMode = mode => ENG_MODES\.has\(mode\) \|\| \(mode === 'my-team' && isMyTeamEntryOpen\(\)\);/);
+    assert.match(authResume, /const ENG_MODES = new Set\(\['catch-up', 'planning', 'statistics', 'scenario', 'board', 'my-team'\]\);/);
     const source = dashboard();
-    assert.match(source, /const \[showMyTeam, setShowMyTeam\] = useState\(savedPrefsRef\.current\.showMyTeam === true && isMyTeamEntryOpen\(\)\);/);
-    assert.match(source, /\(resume\.engMode === 'my-team' && !isMyTeamEntryOpen\(\)\)/);
+    assert.match(source, /const \[showMyTeam, setShowMyTeam\] = useState\(savedPrefsRef\.current\.showMyTeam === true\);/);
+    assert.match(source, /const nextMode = unavailableMode \? 'catch-up' : resume\.engMode;/);
 });
 
-test('openMyTeamEntryForTests is confined to tests/: no production module references it', () => {
+test('no production or test module names the retired entry predicate or its test opener', () => {
     const offenders = [];
     const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).forEach((entry) => {
         const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) walk(full);
-        else if (/\.(js|jsx|mjs)$/.test(entry.name) && fs.readFileSync(full, 'utf8').includes('openMyTeamEntryForTests')) offenders.push(path.relative(ROOT, full));
+        if (entry.isDirectory()) { if (entry.name !== 'node_modules') walk(full); }
+        else if (/\.(js|jsx|mjs)$/.test(entry.name) && /isMyTeamEntryOpen|openMyTeamEntryForTests|myTeamEntry\.js/.test(fs.readFileSync(full, 'utf8'))) offenders.push(path.relative(ROOT, full));
     });
     walk(SRC);
-    assert.deepEqual(offenders, ['frontend/src/myTeam/myTeamEntry.js'], 'only the defining module names it');
-    const entry = read('frontend/src/myTeam/myTeamEntry.js');
-    assert.equal((entry.match(/openMyTeamEntryForTests/g) || []).length, 1, 'defined once, never called in production');
+    walk(path.join(ROOT, 'tests'));
+    assert.deepEqual(offenders.filter((file) => file !== 'tests/test_my_team_mode_sites.js'), []);
+});
+
+test('the My Team segment is the first ENG mode option and is always offered', () => {
+    const control = read('frontend/src/eng/EngModeControl.jsx');
+    const values = [...control.matchAll(/value: '([a-z-]+)'/g)].map((match) => match[1]);
+    assert.deepEqual(values, ['my-team', 'catch-up', 'planning', 'board', 'statistics']);
+    assert.match(control, /\{ value: 'my-team', label: 'My Team', title: '[^']+' \}/, 'never disabled: My Team works for closed and value-only Sprints');
 });
 
 test('every dashboard.jsx line naming showBoard either names My Team or is a Board-only site', () => {
@@ -221,12 +225,57 @@ test('mode sites: the freshness surface resolver gives My Team its own surface a
     assert.equal(resolveFreshnessSurface({ selectedView: 'epm', showMyTeam: true }), 'epm');
     const requests = [];
     const freshness = { automaticRefreshRef: {}, ownersRef: { current: null }, acceptChecks: () => {} };
-    freshness.ownersRef.current = createDashboardFreshnessOwners(freshness, { requestMyTeamRead: (options) => requests.push(options) });
+    freshness.ownersRef.current = createDashboardFreshnessOwners(freshness, {});
     const adapter = freshness.ownersRef.current.readAdapter('my_team');
     assert.deepEqual(adapter.sources(), ['my_team']);
     assert.deepEqual(await adapter.refreshScope({ shouldApply: () => false }), []);
     assert.deepEqual(requests, [], 'a superseded job requests nothing');
-    // 2a only requests the read (no reader is mounted while the entry is closed), so the check is resumable, never a settled success.
+    // No mounted reader (My Team not shown yet): the check stays resumable, never a settled success.
     assert.deepEqual(await adapter.refreshScope({ shouldApply: () => true }), [{ source: 'my_team', status: 'ignored' }]);
-    assert.deepEqual(requests, [{ bypass: false }], 'an automatic refresh re-runs the My Team reads without cache bypass');
+    // The mounted `teams` reader settles the check with its own outcome and never bypasses the cache.
+    const reader = { interaction: false, read: async (options) => { requests.push(options); return { status: 'ok' }; } };
+    freshness.ownersRef.current = createDashboardFreshnessOwners(freshness, { myTeamFreshnessRef: { current: reader } });
+    const checks = await freshness.ownersRef.current.readAdapter('my_team').refreshScope({ shouldApply: () => true, signal: null });
+    assert.deepEqual(requests, [{ bypass: false, signal: null }], 'an automatic refresh re-runs the My Team reads without cache bypass');
+    assert.equal(checks.length, 1);
+    assert.equal(checks[0].source, 'my_team');
+    assert.equal(checks[0].status, 'ok');
+    reader.read = async () => ({ status: 'denied' });
+    assert.equal((await freshness.ownersRef.current.readAdapter('my_team').refreshScope({ shouldApply: () => true }))[0].status, 'denied', 'a held context_unsupported state settles without a retry loop');
+    // A 429 arms the controller's one retry from Retry-After.
+    reader.read = async () => ({ status: 'rate_limited', retryAfter: '8' });
+    const [limited] = await freshness.ownersRef.current.readAdapter('my_team').refreshScope({ shouldApply: () => true });
+    assert.equal(limited.status, 'rate_limited');
+    assert.ok(Number.isFinite(limited.retryAtMs) && limited.retryAtMs - limited.requestStartedAtMs >= 7000, 'retryAtMs comes from Retry-After');
+});
+
+test('mode sites: the 2a fixes stay pinned (quarter-mode-only link intent, no stale closed-entry comment)', () => {
+    const dashboard = read('frontend/src/dashboard.jsx');
+    const start = dashboard.indexOf('const commitMyTeamScope = (');
+    const body = dashboard.slice(start, dashboard.indexOf('const shareViewOptions', start));
+    assert.match(body, /if \(quarterMode\) \{ quarterIntentRef\.current = \{ quarter: sprintValue, explicit: true \}/, 'the link intent is set only in quarter mode');
+    assert.match(body, /myTeamScope\.selectTeam\(teamId, 'link'\)/);
+    assert.doesNotMatch(dashboard, /while the My Team entry is closed/, 'the 2a closed-entry comment describes removed behaviour');
+});
+
+test('the My Team adapter joins the refreshDueSprintCatalog follow-up and its interaction ref blocks automatic refresh', async () => {
+    const { createDashboardFreshnessOwners, readFreshnessScopeGuards } = await import('../frontend/src/dashboardFreshnessAdapters.js');
+    const due = [];
+    const freshness = { automaticRefreshRef: {}, ownersRef: { current: null }, acceptChecks: () => {} };
+    freshness.ownersRef.current = createDashboardFreshnessOwners(freshness, { refreshDueSprintCatalog: (job) => due.push(job) });
+    const job = { shouldApply: () => true };
+    await freshness.ownersRef.current.readAdapter('my_team').followUp(job);
+    assert.deepEqual(due, [job], 'a My Team check also refreshes a due Sprint catalog');
+    const guards = (interaction) => readFreshnessScopeGuards({ loadEpochRef: { current: 0 }, groupLoadVersionRef: { current: 0 }, myTeamFreshnessRef: { current: { interaction } } });
+    assert.equal(guards(false).blocked, false);
+    assert.equal(guards(true).blocked, true, 'an open or dirty My Team draft defers the automatic refresh');
+});
+
+test('the My Team picker change emits one filter_changed event with fixed My Team params and no Team value', () => {
+    const shell = read('frontend/src/myTeam/useMyTeamShell.js');
+    const start = shell.indexOf('const onPick = React.useCallback(');
+    const onPick = shell.slice(start, shell.indexOf('}, [', start));
+    assert.match(onPick, /trackFilterChanged\?\.\('team', \{ feature_name: 'my_team', source_surface: 'my_team', selection_count_bucket: '1' \}\);/);
+    assert.equal((shell.match(/trackFilterChanged\?\.\(/g) || []).length, 1, 'only the explicit pick tracks; arrival and default rule do not');
+    assert.doesNotMatch(onPick, /trackFilterChanged\?\.\([^)]*\bid\b/, 'no Team id in the event');
 });

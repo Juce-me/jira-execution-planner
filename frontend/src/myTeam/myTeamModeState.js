@@ -11,7 +11,7 @@ const nameOf = (names, id) => {
 };
 
 // Resolved names first by (casefolded name, id), unresolved Teams last by id.
-function orderTeams(teamIds, names) {
+export function orderTeams(teamIds, names) {
     return [...teamIds].sort((a, b) => {
         const nameA = nameOf(names, a);
         const nameB = nameOf(names, b);
@@ -79,8 +79,11 @@ export function useMyTeamScopeState() {
     const [selection, setSelection] = React.useState({ teamId: null, source: null, settled: false });
     const [read, setRead] = React.useState({ nonce: 0, bypass: false });
     const selectTeam = React.useCallback((teamId, source) => {
-        setSelection(teamId ? { teamId: String(teamId), source, settled: true } : { teamId: null, source: null, settled: source === 'default' });
+        // A link with no admitted Team keeps `source: 'link'` until the default rule settles it, so the shell runs during the apply.
+        setSelection(teamId ? { teamId: String(teamId), source, settled: true } : { teamId: null, source: source === 'link' ? 'link' : null, settled: source === 'default' });
     }, []);
     const requestRead = React.useCallback(({ bypass = false } = {}) => setRead((previous) => ({ nonce: previous.nonce + 1, bypass })), []);
-    return { ...selection, selectTeam, read, requestRead };
+    // The freshness owner reads through `read` (set by useMyTeamTeams) and pauses while `interaction` is true (picker open).
+    const freshnessRef = React.useRef({ interaction: false, read: null });
+    return { ...selection, selectTeam, read, requestRead, freshnessRef };
 }

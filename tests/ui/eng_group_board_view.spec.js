@@ -4523,14 +4523,14 @@ test('switching view modes never moves the centred container or the header contr
     await settled();
     const board = await frame();
 
-    for (const mode of ['Catch Up', 'Planning', 'Statistics', 'Board']) {
+    for (const mode of ['My Team', 'Catch Up', 'Planning', 'Statistics', 'Board']) {
         await page.locator('.view-selector .eng-mode-control').getByRole('radio', { name: mode }).click();
         await settled();
         expect(await frame(), `${mode} keeps every header edge where Board has it`).toEqual(board);
     }
 });
 
-// T0 baseline of the ENG mode control before Scenario left it (origin/main bd98628b): five segments, 415.64px wide.
+// T0 baseline of the ENG mode control before Scenario left it (origin/main bd98628b): five segments, 415.64px wide. My Team (#311) is added on top.
 const T0_ENG_SEGMENT_WIDTHS = { 'Catch Up': 81.36, Planning: 81.36, Board: 59.86, Statistics: 95.7 };
 const T0_ENG_SCENARIO_SEGMENT = 81.36;
 const ENG_SEGMENT_GAP = 2; // the control's inter-segment gap leaves with the segment
@@ -4565,15 +4565,17 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
                 singleRow: new Set([...control.querySelectorAll('[role="radio"]')].map(node => Math.round(node.getBoundingClientRect().top))).size === 1,
             };
         });
-        expect(measured.segments.map(segment => segment.name), 'Scenario is no longer an ENG mode').toEqual(['Catch Up', 'Planning', 'Board', 'Statistics']);
+        // #311 Task 2b adds My Team as the first segment; Scenario stays gone.
+        expect(measured.segments.map(segment => segment.name), 'Scenario is no longer an ENG mode').toEqual(['My Team', 'Catch Up', 'Planning', 'Board', 'Statistics']);
         expect(await page.locator('.view-selector .eng-mode-control').getByRole('radio', { name: 'Scenario' }).count()).toBe(0);
         for (const segment of measured.segments) {
-            expect(segment.width, `${segment.name} keeps its own width`).toBeCloseTo(T0_ENG_SEGMENT_WIDTHS[segment.name], 1);
+            if (segment.name !== 'My Team') expect(segment.width, `${segment.name} keeps its own width`).toBeCloseTo(T0_ENG_SEGMENT_WIDTHS[segment.name], 1);
             expect(segment.clipped, `${segment.name} is not clipped`).toBe(false);
         }
-        // Deliberate change: the control is the old width minus the removed segment (intrinsic width, right-aligned in its row).
-        expect(measured.control.width, 'the ENG mode control narrowed by the Scenario segment').toBeCloseTo(T0_ENG_MODE_CONTROL_WIDTH - T0_ENG_SCENARIO_SEGMENT - ENG_SEGMENT_GAP, 1);
-        expect(measured.control.width).toBeLessThan(T0_ENG_MODE_CONTROL_WIDTH - 70);
+        // Deliberate changes: the control is the old width minus the removed Scenario segment plus the added My Team segment
+        // (each with its gap; intrinsic width, right-aligned in its row).
+        const myTeamWidth = measured.segments[0].width;
+        expect(measured.control.width, 'the ENG mode control lost the Scenario segment and gained My Team').toBeCloseTo(T0_ENG_MODE_CONTROL_WIDTH - T0_ENG_SCENARIO_SEGMENT - ENG_SEGMENT_GAP + myTeamWidth + ENG_SEGMENT_GAP, 1);
         expect(measured.control.height).toBeCloseTo(38, 0);
         expect(measured.singleRow, 'one row of segments').toBe(true);
         expect(measured.control.right, 'still right-aligned in its row').toBeCloseTo(measured.filters.right, 0);
@@ -4631,6 +4633,55 @@ test('focusing the search field never moves the title block or the rows below th
         expect(focused.header, `${width}px: the header keeps its box`).toEqual(idle.header);
     }
 });
+
+// #311 Task 2b: My Team is the first, widest-reaching segment; focusing search in My Team moves no header element, with and without
+// the ENG/EPM switch.
+for (const epmEnabled of [false, true]) {
+    test(`My Team: focusing the search field moves no header element ${epmEnabled ? 'with' : 'without'} the ENG/EPM switch`, async ({ page }) => {
+        await openBoard(page, { width: 1280, height: 900, epmEnabled });
+        await page.locator('.view-selector .eng-mode-control').getByRole('radio', { name: 'My Team' }).click();
+        await expect(page.locator('.view-selector .eng-mode-control').getByRole('radio', { name: 'My Team' })).toHaveAttribute('aria-checked', 'true');
+        const frame = () => page.evaluate(() => {
+            const box = (element) => { const { left, right, top, bottom, width, height } = element.getBoundingClientRect(); return { left, right, top, bottom, width, height }; };
+            const viewSwitch = document.querySelector('.header-actions-row .view-mode-control');
+            return {
+                header: box(document.querySelector('header')), title: box(document.querySelector('.subtitle-main')), below: box(document.querySelector('.view-selector')),
+                control: box(document.querySelector('.view-selector .eng-mode-control')), teams: box(document.querySelector('.view-selector .team-dropdown-toggle')),
+                sprint: box(document.querySelector('.view-selector .sprint-dropdown-toggle')), search: box(document.querySelector('.header-actions-row .control-search')),
+                viewSwitch: viewSwitch ? box(viewSwitch) : null,
+                segmentsClipped: [...document.querySelectorAll('.view-selector .eng-mode-control [role="radio"]')].some(node => node.scrollWidth > node.clientWidth + 1),
+            };
+        });
+        const settled = async () => {
+            await page.evaluate(async () => {
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                await Promise.all(document.getAnimations({ subtree: true })
+                    .filter(animation => animation.effect.getComputedTiming().iterations !== Infinity)
+                    .map(animation => animation.finished.catch(() => undefined)));
+            });
+            await page.waitForTimeout(400);
+        };
+        for (const width of [1280, 1060]) {
+            await page.setViewportSize({ width, height: 900 });
+            await page.evaluate(() => document.activeElement?.blur()); // the 2b shell is short: no body point at y=400
+            await settled();
+            const idle = await frame();
+            expect(idle.segmentsClipped, `${width}px: no mode segment is clipped`).toBe(false);
+            expect(idle.control.height).toBeCloseTo(38, 0);
+            expect(Math.abs(idle.teams.bottom - idle.sprint.bottom), `${width}px: Teams and Sprint share a baseline`).toBeLessThan(1.5);
+            await page.getByRole('textbox', { name: 'Find in view' }).first().focus();
+            await settled();
+            const focused = await frame();
+            expect(focused.search.right, `${width}px: the focused field keeps its right edge`).toBe(idle.search.right);
+            expect(focused.title, `${width}px: the title block stays put`).toEqual(idle.title);
+            expect(focused.below, `${width}px: the controls row stays put`).toEqual(idle.below);
+            expect(focused.header, `${width}px: the header keeps its box`).toEqual(idle.header);
+            expect(focused.control, `${width}px: the mode control stays put`).toEqual(idle.control);
+            expect(focused.teams, `${width}px: the Teams control stays put`).toEqual(idle.teams);
+            if (epmEnabled) expect(focused.search.left, `${width}px: the focused field stays clear of the view switch`).toBeGreaterThanOrEqual(focused.viewSwitch.right - 0.1);
+        }
+    });
+}
 
 test('focusing the search field never covers the ENG/EPM view switch or the title text', async ({ page }) => {
     await openBoard(page, { width: 1280, height: 900, epmEnabled: true });

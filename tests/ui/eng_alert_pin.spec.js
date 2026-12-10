@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
+const { modeHeaderFrame } = require('./my_team_fixture');
 const {
     CATEGORIES, addReadyEpic, apiIdle, deferred, longSummary, openPinDashboard, otherSprint, settle,
 } = require('./eng_alert_pin_fixture');
@@ -227,6 +228,26 @@ test('a second click replaces the pin and exactly one pinned row ever exists', a
     await clickPrimary(page, 'eng-alert-needs-stories', 'PIN-R2');
     await expectPinned(page, { key: 'PIN-R2', note: 'Stories required' });
     expect(await page.evaluate(() => window.__maxPins)).toBe(1);
+});
+
+// #311 header stability matrix: pinning an alert under the compact header leaves the five ENG mode segments where they were.
+test('alert pinning keeps the compact ENG mode segments in place, unclipped and hittable', async ({ page }) => {
+    await openPinDashboard(page);
+    await page.evaluate(() => window.scrollTo(0, 900));
+    await expect(page.locator('.compact-sticky-header.is-visible')).toBeVisible();
+    await settle(page);
+    const before = await modeHeaderFrame(page, '.compact-sticky-header');
+    await clickPrimary(page, 'eng-alert-blocked', 'PIN-3');
+    await expectPinned(page, { key: 'PIN-3', note: 'Blocked' });
+    await settle(page);
+    await expect(page.locator('.compact-sticky-header.is-visible')).toBeVisible();
+    const pinned = await modeHeaderFrame(page, '.compact-sticky-header');
+    expect(pinned.segments.map(segment => segment.name)).toEqual(['My Team', 'Catch Up', 'Planning', 'Board', 'Statistics']);
+    expect(pinned.segments.filter(segment => segment.clipped)).toEqual([]);
+    expect(pinned.oneRow).toBe(true);
+    expect(pinned.myTeamHit).toBe(true);
+    expect(pinned.control, 'pinning moves no mode segment').toEqual(before.control);
+    expect(pinned.sprint, 'pinning moves no Sprint trigger').toEqual(before.sprint);
 });
 
 test.describe('Back to alerts', () => {

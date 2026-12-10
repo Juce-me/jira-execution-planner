@@ -20,7 +20,7 @@ export function readFreshnessScopeGuards(input) {
     return { blocked: Boolean(scenario || settings || input.statusTransitionActiveKey || input.priorityTransitionActiveKey || input.projectTrackTransitionActiveKey
         || input.issueFieldEdits?.activeEditor || pending.some(keys => keys?.size) || input.issueEditState?.planningEntries().length
         || review?.dirty || review?.saving || review?.conflict || review?.unconfirmed || review?.pendingScopeChange
-        || (input.showPlanning && (input.planningInteractionRef?.current || input.capacityInteractionRef?.current)) || input.isHeld?.() || input.boardFreshnessRef?.current.interaction),
+        || (input.showPlanning && (input.planningInteractionRef?.current || input.capacityInteractionRef?.current)) || input.isHeld?.() || input.boardFreshnessRef?.current.interaction || input.myTeamFreshnessRef?.current.interaction),
     // My Team (#311) keys on the Sprint value and Team id, so a late Team A result is never adopted after Team B is picked.
     epoch: input.loadEpochRef.current, version: input.groupLoadVersionRef.current, scopeKey: `${input.activeGroupId}|${input.selectedSprint}${input.showMyTeam ? `|${input.myTeamSprintValue}|${input.myTeamTeamId}` : ''}` };
 }
@@ -284,15 +284,21 @@ export function createDashboardFreshnessOwners(freshness, inputs) {
             return [{ source: 'eng_board', status: outcome === 'success' ? 'ok' : outcome === 'ignored' ? 'ignored' : outcome === 'denied' ? 'denied' : 'failed',
                 checkKind: 'forced', coverage: outcome === 'success' ? 'complete' : 'unknown', requestStartedAtMs: started }];
         } };
-    // My Team (#311): an automatic refresh re-runs the My Team reads without cache bypass. While the entry is closed no reader is
-    // mounted, so the check stays resumable (`ignored`), never a settled success.
+    // My Team (#311): an automatic refresh re-runs the mounted `teams` reader without cache bypass and settles with its outcome
+    // ('denied' while context_unsupported is held; a 429 arms the one retry from Retry-After). With no mounted reader the check
+    // stays resumable (`ignored`).
     const myTeam = { sources: () => ['my_team'], captureAnchor: () => null, refreshAnchor: async () => [], followUp: async () => [],
         async refreshScope(job) {
             if (!job.shouldApply()) return [];
-            readCurrent().requestMyTeamRead?.({ bypass: false });
-            return [{ source: 'my_team', status: 'ignored' }];
+            const read = readCurrent().myTeamFreshnessRef?.current.read;
+            if (!read) return [{ source: 'my_team', status: 'ignored' }];
+            const started = Date.now();
+            const { status, retryAfter } = await read({ bypass: false, signal: job.signal });
+            if (!job.shouldApply()) return [];
+            return [{ source: 'my_team', status, checkKind: 'unknown', coverage: 'unknown', requestStartedAtMs: started,
+                ...(status === 'rate_limited' ? { retryAtMs: parseFreshnessRetryAt(String(retryAfter ?? ''), started) } : {}) }];
         } };
-    for (const owner of [adapter, planning, board, strict, stats, epm]) {
+    for (const owner of [adapter, planning, board, strict, stats, epm, myTeam]) {
         const followUp = owner.followUp;
         owner.followUp = async job => {
             const result = await followUp(job);

@@ -178,10 +178,12 @@ const expectedProps = {
     "TeamControl": [
         "activeControlSurface",
         "applyExclusiveDropdownState",
+        "departmentName",
         "filteredTeamOptions",
         "isAllTeamsSelected",
         "loading",
         "longestTeamOptionLabel",
+        "myTeam",
         "selectedTeamSet",
         "selectedTeamsLabel",
         "setShowTeamDropdown",

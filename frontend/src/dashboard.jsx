@@ -88,8 +88,9 @@ import { createAlertPanelProps, createAlertPinActions, useAlertPinState } from '
 import { useEngAlerts } from './eng/useEngAlerts.js';
 import { isStatusTransitionSurfaceEnabled, resolveSubtaskParentStoryKeys } from './eng/engStatusTransitionUtils.js';
 import { deriveActiveEngMode, useEngModeState } from './eng/engModeState.js';
-import { isMyTeamEntryOpen } from './myTeam/myTeamEntry.js';
 import { useMyTeamScopeState } from './myTeam/myTeamModeState.js';
+import { useMyTeamShell } from './myTeam/useMyTeamShell.js';
+import MyTeamMode from './myTeam/MyTeamMode.jsx';
 import StatusTransitionMenu from './issues/StatusTransitionMenu.jsx';
 import { StatusColourProvider } from './issues/StatusColourContext.jsx';
 import PriorityTransitionMenu from './issues/PriorityTransitionMenu.jsx';
@@ -588,6 +589,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             const defaultQuarterRef = useRef(quarterFromSprintName(savedPrefsRef.current.sprintName) || calendarQuarter());
             const selectedQuarter = quarterIntent.quarter;
             const activeQuarter = quarterMode ? (selectedQuarter || defaultQuarterRef.current) : null;
+            const myTeamSprintValue = activeQuarter ?? quarterFromSprintName(sprintName); // My Team (#311): null for a legacy name
             const activeConfiguration = quarterMode ? configurationForQuarter(workBootstrap.summaries, activeQuarter) : null;
             const workContextCandidate = quarterMode ? buildConfigurationContext(activeConfiguration, activeQuarter) : null;
             const workContextKey = contextKey(workContextCandidate);
@@ -897,7 +899,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             const [epmSurface, setEpmSurface] = useState('projects');
             const scenarioSurfaceActive = selectedView === 'epm' && epmSurface === 'scenario';
             const [showBoard, setShowBoard] = useState(savedPrefsRef.current.showBoard ?? false);
-            const [showMyTeam, setShowMyTeam] = useState(savedPrefsRef.current.showMyTeam === true && isMyTeamEntryOpen());
+            const [showMyTeam, setShowMyTeam] = useState(savedPrefsRef.current.showMyTeam === true);
             const myTeamScope = useMyTeamScopeState();
             const [boardAllWorkAvailable, setBoardAllWorkAvailable] = useState(null);
             const [boardBootstrapStatus, setBoardBootstrapStatus] = useState('loading');
@@ -3042,8 +3044,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     || (resume.engMode === 'scenario' && isCompletedSprintSelected)
                     // An EPM Scenario capsule never becomes ENG Scenario when EPM navigation is unavailable.
                     || (resume.engMode === 'scenario' && nextView !== 'epm');
-                // A My Team capsule opens Catch Up while the My Team entry is closed (#311 Task 2a).
-                const nextMode = unavailableMode || (resume.engMode === 'my-team' && !isMyTeamEntryOpen()) ? 'catch-up' : resume.engMode;
+                const nextMode = unavailableMode ? 'catch-up' : resume.engMode;
                 setSelectedView(nextView);
                 setShowPlanning(nextMode === 'planning');
                 setShowStats(nextMode === 'statistics');
@@ -5686,8 +5687,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             });
             // My Team (#311): the link's Sprint value, admitted id (or null) and Team; the apply already asked the Planning guard.
             const commitMyTeamScope = ({ sprintValue, sprintId, sprintName: name, teamId }) => {
-                quarterIntentRef.current = { quarter: sprintValue, explicit: true };
-                setQuarterIntentState(quarterIntentRef.current);
+                // Outside quarter mode the intent is unused, and flipping `explicit` there resets a null-context catalog that nothing re-reads.
+                if (quarterMode) { quarterIntentRef.current = { quarter: sprintValue, explicit: true }; setQuarterIntentState(quarterIntentRef.current); }
                 setSelectedSprint(sprintId);
                 setSprintName(name);
                 myTeamScope.selectTeam(teamId, 'link');
@@ -5704,7 +5705,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 catchUpAlertLoadRef, catchUpAlertScopeKey, alertCohortRef, engSprintSelectorState, engCatchUpFacetModel,
                 restoredInitialEpmViewRef, setSelectedView, setActiveGroupId, commitSprintSelection, persistTeamSelection,
                 setShowPlanning, setShowStats, setShowBoard, setShowMyTeam, commitMyTeamScope, siblingSprints, siblingsSettled,
-                myTeamSprintValue: selectedQuarter, myTeamTeamId: myTeamScope.teamId, myTeamSettled: myTeamScope.settled, setSearchInput, setSearchQuery, setShowProduct, setShowTech,
+                myTeamSprintValue, myTeamTeamId: myTeamScope.teamId, myTeamSettled: myTeamScope.settled, setSearchInput, setSearchQuery, setShowProduct, setShowTech,
                 setGroupByInitiativeChoice, setEngEpicSort, setStatsView, setCohortStartQuarter, setCohortEndQuarter,
                 setCohortMode, setCohortClosedStartQuarter, setCohortClosedEndQuarter, setCohortLastN, setCohortProjectFilter, setCohortExcludeAdHoc, setCohortExcludeCapacity, setCohortGroupBy, setCohortStatusToggles, setExcludedCapacityStartSprintId, setExcludedCapacityEndSprintId, setShowAlertsPanel, setBoardStrictScope, setSelectedTeams,
                 setEngStatusFilter, setEngPriorityFilter, setEngProjectTrackFilter, setEngAllocationFilter, setEngBoardFilterSelection, setBoardView, combinedWorkModel,
@@ -5717,6 +5718,10 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 excludedCapacityStartSprintId, excludedCapacityEndSprintId, alertCounts, trackShareViewAction, analyticsReady,
             };
             const shareView = useShareViewApply(shareViewOptions);
+            const myTeamShell = useMyTeamShell({ active: selectedView === 'eng' && showMyTeam, linkApplying: !shareView.applyTerminal, backendUrl: BACKEND_URL, scope: myTeamScope, groupId: activeGroup?.id || null, teamIds: activeGroupTeamIds, catalogNames: teamNameLookup, configSettled: sharedConfigReady,
+                sprintValue: myTeamSprintValue, sprintLabel: sprintName, sprintCatalogState, sprintCatalogReady, selectedSprint, workspaceId: authResumePrincipalRef.current?.workspaceId || '', sessionKey: `${authResumePrincipalRef.current?.workspaceId || ''}|${authResumePrincipalRef.current?.viewConfigId || ''}`,
+                pickerOpen: showTeamDropdown, openPicker: () => applyExclusiveDropdownState('team', false), closePicker: () => setShowTeamDropdown(false), trackFilterChanged,
+                onRefresh: () => refreshActiveViewFromJira({ operator: true }), openSettings: canEditSharedConfiguration ? () => openGroupManage('project') : null });
             const renderEngModeControl = () => (
                 <EngModeControl
                     activeMode={activeEngMode}
@@ -5880,6 +5885,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     filteredTeamOptions={filteredTeamOptions}
                     selectedTeamSet={selectedTeamSet}
                     toggleTeamSelection={toggleTeamSelection}
+                    myTeam={selectedView === 'eng' && showMyTeam ? myTeamShell.picker : null}
+                    departmentName={selectedView === 'eng' && showMyTeam && surface === 'compact' ? activeGroup?.name : null}
                 />
             );
 
@@ -6126,7 +6133,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
 
             boardFreshnessRef.current.getViewport = epicRefresh.getViewport;
             boardFreshnessRef.current.pendingKeys = () => new Set([...statusTransitions.pendingIssueKeys, ...priorityTransitions.pendingIssueKeys, ...projectTrackTransitions.pendingProjectTrackIssueKeys, ...issueFieldEdits.pendingIssueKeys]);
-            freshness.ownersRef.current = createDashboardFreshnessOwners(freshness, { selectedView, showPlanning, showStats, scenarioSurfaceActive, showBoard, showMyTeam, myTeamSprintValue: selectedQuarter, myTeamTeamId: myTeamScope.teamId, requestMyTeamRead: myTeamScope.requestRead, strictBoardActive: strictBoardOwnerActive, strictBoard, boardFreshnessRef, planningReview, planningInteractionRef, capacityInteractionRef, capacityScopeHoldRef, planningAutomaticReadRef, refreshCapacity, capacityLoading, sourceScope: boardStrictScope, surfaceBusy: strictBoardData.status === 'loading' || (selectedView === 'eng' && !sprintCatalogReady),
+            freshness.ownersRef.current = createDashboardFreshnessOwners(freshness, { selectedView, showPlanning, showStats, scenarioSurfaceActive, showBoard, showMyTeam, myTeamSprintValue, myTeamTeamId: myTeamScope.teamId, myTeamFreshnessRef: myTeamScope.freshnessRef, strictBoardActive: strictBoardOwnerActive, strictBoard, boardFreshnessRef, planningReview, planningInteractionRef, capacityInteractionRef, capacityScopeHoldRef, planningAutomaticReadRef, refreshCapacity, capacityLoading, sourceScope: boardStrictScope, surfaceBusy: strictBoardData.status === 'loading' || (selectedView === 'eng' && !sprintCatalogReady),
                 scenarioHasUnsavedChanges, scenarioEditMode, scenarioDraftMeta, scenarioDragState: scenarioState.scenarioDragState, scenarioDragStateRef: scenarioState.scenarioDragStateRef, scenarioLoading: scenarioState.scenarioLoading,
                 showGroupManage, isGroupDraftDirty, groupSaving, epmConfigSaving, groupVisibilitySaving, workspaceConfigConflict, groupsConfigConflict, onboardingActive: onboarding.run || onboarding.pending,
                 sharedConfigReady, acceptedBoardConfigRef, engWorkspaceConfigured, connectionRecoveryBlocksRefresh, connectionUnavailableRef, terminalAuth: readPendingAuthenticationRequired(),
@@ -6978,6 +6985,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     </LazyViewBoundary>
                     )}
 
+                    {selectedView === 'eng' && showMyTeam && engWorkspaceConfigured && <MyTeamMode shell={myTeamShell} />}
                     {selectedView === 'eng' && showBoard && engWorkspaceConfigured && (
                         boardScopeRequested && !strictBoardActive && !((readPendingAuthenticationRequired() || sprintCatalogState.selectionPreserved) && strictBoardOwnerActive) ? renderBlockedBoardScope() : (
                             <EngBoardView

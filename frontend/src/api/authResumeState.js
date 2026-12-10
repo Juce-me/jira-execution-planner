@@ -1,4 +1,3 @@
-import { isMyTeamEntryOpen } from '../myTeam/myTeamEntry.js';
 
 export const AUTH_RESUME_STORAGE_KEY = 'jira_dashboard_auth_resume_v1';
 export const AUTH_RESUME_VERSION = 2;
@@ -12,9 +11,9 @@ export function getAuthResumeStorage(win = globalThis.window) {
 }
 
 const VIEW_IDS = new Set(['eng', 'epm']);
-const ENG_MODES = new Set(['catch-up', 'planning', 'statistics', 'scenario', 'board']);
-// My Team (#311) is a valid capsule mode once its entry opens; the capsule carries no Team or Sprint value.
-const isEngMode = mode => ENG_MODES.has(mode) || (mode === 'my-team' && isMyTeamEntryOpen());
+const ENG_MODES = new Set(['catch-up', 'planning', 'statistics', 'scenario', 'board', 'my-team']);
+// My Team (#311) is a capsule mode; the capsule carries no Team or Sprint value.
+const isEngMode = mode => ENG_MODES.has(mode);
 const SETTINGS_TABS = new Set([
     'scope', 'source', 'mapping', 'capacity', 'priorityWeights', 'access',
     'teams', 'labels', 'boards', 'epm', 'connections',

@@ -328,3 +328,42 @@ test('Department Teams stay one list: a DELIVERY quarter never greys out Teams i
     await expect(result).toBeEnabled();
     await expect(result).not.toHaveAttribute('title', /.+/);
 });
+
+// #311 Task 2b (spec section 4 value-only apply, mounted): a My Team link whose Sprint value only a sibling configuration
+// holds. The resolver waits for the sibling catalog, maps the value to that sibling's id, and a failed sibling read counts as
+// not holding it (value-only). Every value is synthetic.
+async function myTeamSiblingRun(page, { delivery }) {
+    const state = await mockApp(page, { deliverySprints: [{ id: 90, name: '2027Q1', state: 'future' }] });
+    Object.assign(state, delivery);
+    const teams = [];
+    const html = fs.readFileSync(path.join(__dirname, '..', '..', 'jira-dashboard.html'), 'utf8');
+    await page.route(/https?:\/\/[^/]+\/\?v=[^#]*$/, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: html }));
+    await page.route('**/api/my-team/teams**', (route) => {
+        teams.push(Object.fromEntries(new URL(route.request().url()).searchParams));
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+            status: 'ok', enabled: true, capacityProjectVisible: true, sprintState: 'future', sprintStateReason: null, capacityState: 'ok', rolesComplete: true, rolesReason: null,
+            teams: [{ catalogTeamId: 'team-platform', teamName: 'Platform Team', nameResolved: true, role: null, state: 'ok', joinEligible: false, joinRefusal: null }],
+        }) });
+    });
+    await page.goto(`${baseUrl}/?v=1&mode=my-team&group=platform&sprint=2027Q1`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('.view-selector .eng-mode-control').getByRole('radio', { name: 'My Team' })).toHaveAttribute('aria-checked', 'true', { timeout: 15000 });
+    await expect(page.locator('.view-selector .team-dropdown-selection-label')).toHaveText('Platform Team', { timeout: 15000 });
+    await quiesce(page, state);
+    return { state, teams, view: page.getByRole('region', { name: 'My Team' }) };
+}
+
+for (const [title, delivery] of [['answers at once', {}], ['is still pending, then answers', { sprintDelay: { delivery: 1500 } }]]) {
+    test(`My Team link: a Sprint value held only by a sibling configuration that ${title} maps to that sibling's id`, async ({ page }) => {
+        const { state, teams, view } = await myTeamSiblingRun(page, { delivery });
+        expect(teams.map(({ group, sprint }) => ({ group, sprint })), 'one teams read, keyed by the value').toEqual([{ group: 'platform', sprint: '2027Q1' }]);
+        await expect(view.getByRole('link', { name: 'Open in Planning' })).toHaveAttribute('href', /sprint=90(&|$)/);
+        expect(work(state).filter(call => call.params.sprint), 'no Sprint-bound ENG work read for My Team').toEqual([]);
+    });
+}
+
+test('My Team link: a sibling catalog read that failed counts as not holding the value, so the link applies by value', async ({ page }) => {
+    const { state, teams, view } = await myTeamSiblingRun(page, { delivery: { catalogFail: { delivery: true } } });
+    expect(teams.map(({ group, sprint }) => ({ group, sprint }))).toEqual([{ group: 'platform', sprint: '2027Q1' }]);
+    await expect(view.getByRole('link', { name: 'Open in Planning' })).toHaveCount(0);
+    expect(work(state).filter(call => call.params.sprint)).toEqual([]);
+});

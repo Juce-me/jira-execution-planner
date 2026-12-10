@@ -189,14 +189,13 @@ test('a DELIVERY capture writes alloc and never lanes; Legacy keeps lanes and ne
 function loadMyTeamCapture() {
     const source = esbuild.buildSync({
         stdin: {
-            contents: "export * from './captureState.js'; export { encodeShareView } from './codec.js'; export { openMyTeamEntryForTests } from '../myTeam/myTeamEntry.js';",
+            contents: "export * from './captureState.js'; export { encodeShareView } from './codec.js';",
             resolveDir: SHARE_VIEW, sourcefile: 'capture-state-my-team-entry.js',
         },
         bundle: true, write: false, format: 'cjs', platform: 'browser',
     }).outputFiles[0].text;
     const loaded = { exports: {} };
     new Function('module', 'exports', source)(loaded, loaded.exports);
-    loaded.exports.openMyTeamEntryForTests();
     return loaded.exports;
 }
 

@@ -11,18 +11,16 @@ import {
     LEAD_TIMES_DEFAULT_STATUS_TOGGLES, LEAD_TIMES_LAST_N_OPTIONS, LEAD_TIMES_MODES, LEAD_TIMES_STATUS_KEYS, getCurrentQuarterLabel,
 } from '../cohort/cohortUtils.js';
 import { buildDefaultExcludedCapacityRange } from '../stats/excludedCapacityStats.js';
-import { isMyTeamEntryOpen } from '../myTeam/myTeamEntry.js';
 
 export const SHARE_VIEW_VERSION = 1;
 
 // ENG modes a link can carry. Scenario and EPM are out of v1 (design: Non-goals).
 export const SHARE_VIEW_MODES = Object.freeze(['catch-up', 'planning', 'board', 'statistics']);
 
-// My Team (#311) carries the Sprint value (`YYYYQn`) in `sprint` and one catalog Team id in `team`. While its entry is closed
-// (frontend/src/myTeam/myTeamEntry.js) a `mode=my-team` link is an unknown mode and opens Catch Up.
+// My Team (#311) carries the Sprint value (`YYYYQn`) in `sprint` and one catalog Team id in `team`.
 export const SHARE_VIEW_MY_TEAM_MODE = 'my-team';
 export const SHARE_VIEW_MAX_TEAM_ID = 80;
-export const isShareViewMode = (mode) => SHARE_VIEW_MODES.includes(mode) || (mode === SHARE_VIEW_MY_TEAM_MODE && isMyTeamEntryOpen());
+export const isShareViewMode = (mode) => SHARE_VIEW_MODES.includes(mode) || mode === SHARE_VIEW_MY_TEAM_MODE;
 
 // Board scope tokens; the empty string is the ordinary sprint scope (dashboard.jsx boardStrictScope).
 export const SHARE_VIEW_BOARD_SCOPES = Object.freeze(['component', 'allocation', 'all_work']);

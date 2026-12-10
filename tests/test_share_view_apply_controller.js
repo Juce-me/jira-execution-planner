@@ -12,7 +12,7 @@ const THIS_QUARTER = `${NOW.getFullYear()}Q${Math.floor(NOW.getMonth() / 3) + 1}
 // DOM reveal is a double. One bundle serves every rig; each rig evaluates it afresh, so each rig owns its store.
 const BUNDLE = esbuild.buildSync({
     stdin: {
-        contents: "export * from './applyController.js'; export * as store from './store.js'; export { encodeShareView } from './codec.js'; export { resolveEngSprintSelectorState } from '../eng/engSprintSelectorState.js'; export { openMyTeamEntryForTests } from '../myTeam/myTeamEntry.js'; export { shareViewNoticeMessage } from './noticeCopy.js';",
+        contents: "export * from './applyController.js'; export * as store from './store.js'; export { encodeShareView } from './codec.js'; export { resolveEngSprintSelectorState } from '../eng/engSprintSelectorState.js'; export { shareViewNoticeMessage } from './noticeCopy.js';",
         resolveDir: SHARE_VIEW, sourcefile: 'apply-controller-test-entry.js',
     },
     bundle: true, write: false, format: 'cjs', platform: 'browser', external: ['./focusReveal.js'],
@@ -31,7 +31,7 @@ const DEFAULT_LEAD_FILTER_WRITES = [
     ['setCohortStatusToggles', { done: true, open: true, killed: false, incomplete: false, postponed: false }],
 ];
 
-function createRig({ link, search, options = {}, myTeamEntryOpen = false } = {}) {
+function createRig({ link, search, options = {} } = {}) {
     const revealLog = [];
     const reveal = {
         revealShareViewFocus: (target, revealOptions) => {
@@ -46,7 +46,6 @@ function createRig({ link, search, options = {}, myTeamEntryOpen = false } = {})
     const loaded = { exports: {} };
     new Function('module', 'exports', 'require', BUNDLE)(loaded, loaded.exports, () => reveal);
     const { createApplyController, readFacetOptionIds, store, encodeShareView } = loaded.exports;
-    if (myTeamEntryOpen) loaded.exports.openMyTeamEntryForTests();
     const query = search ?? (link ? `?${encodeShareView(link).query}` : '');
     store.initShareViewFromLocation({ location: { search: query, pathname: '/', hash: '' }, history: { state: null, replaceState() {} } });
     // What the store went through, in the shapes the assertions read: stage starts, the hold release and the end.
@@ -888,7 +887,7 @@ function commitMyTeam(rig, { group = 'grp-b', sprint = 51, value = '2026Q4', tea
 }
 
 test('My Team: an admitted Sprint value commits group, value, id and Team in one callback, then sets the mode without Planning hydration', () => {
-    const rig = createRig({ link: MY_TEAM_LINK, myTeamEntryOpen: true, options: { sprintCatalogState: { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: VALUE_SPRINTS } } });
+    const rig = createRig({ link: MY_TEAM_LINK, options: { sprintCatalogState: { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: VALUE_SPRINTS } } });
     rig.tick();
     assert.deepEqual(rig.take(), [
         ['setSelectedView', 'eng'], ['setActiveGroupId', 'grp-b'],
@@ -906,7 +905,7 @@ test('My Team: an admitted Sprint value commits group, value, id and Team in one
 });
 
 test('My Team: a validated empty catalog and a settled sibling miss apply by value with no Sprint id', () => {
-    const rig = createRig({ link: MY_TEAM_LINK, myTeamEntryOpen: true, options: { sprintCatalogState: { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: [] } } });
+    const rig = createRig({ link: MY_TEAM_LINK, options: { sprintCatalogState: { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: [] } } });
     rig.tick();
     assert.deepEqual(rig.take().at(-1), ['commitMyTeamScope', { sprintValue: '2026Q4', sprintId: null, sprintName: '2026Q4', teamId: 't3' }]);
     commitMyTeam(rig, { sprint: null });
@@ -917,7 +916,7 @@ test('My Team: a validated empty catalog and a settled sibling miss apply by val
 });
 
 test('My Team: a value held only by a sibling waits for the sibling, then maps to its id', () => {
-    const rig = createRig({ link: MY_TEAM_LINK, myTeamEntryOpen: true, options: { sprintCatalogState: { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: [] }, siblingsSettled: false } });
+    const rig = createRig({ link: MY_TEAM_LINK, options: { sprintCatalogState: { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: [] }, siblingsSettled: false } });
     rig.tick();
     assert.deepEqual(rig.take(), [], 'a sibling is still unanswered');
     rig.o.siblingSprints = [{ id: 77, name: '2026Q4', state: 'active', configurationId: 'legacy' }];
@@ -927,7 +926,7 @@ test('My Team: a value held only by a sibling waits for the sibling, then maps t
 });
 
 test('My Team: a failed catalog applies by value with the Sprint value notice', () => {
-    const rig = createRig({ link: MY_TEAM_LINK, myTeamEntryOpen: true, options: { sprintCatalogState: { authority: 'unknown', status: 'error', validatedSnapshot: null, availableSprints: VALUE_SPRINTS } } });
+    const rig = createRig({ link: MY_TEAM_LINK, options: { sprintCatalogState: { authority: 'unknown', status: 'error', validatedSnapshot: null, availableSprints: VALUE_SPRINTS } } });
     rig.tick();
     assert.deepEqual(rig.take().at(-1), ['commitMyTeamScope', { sprintValue: '2026Q4', sprintId: null, sprintName: '2026Q4', teamId: 't3' }]);
     commitMyTeam(rig, { sprint: null });
@@ -942,7 +941,7 @@ test('My Team: a failed catalog applies by value with the Sprint value notice', 
 });
 
 test('My Team: a rejected link Team is never requested; Stage B settles on the default-rule Team and the apply terminates', () => {
-    const rig = createRig({ link: { ...MY_TEAM_LINK, team: 'foreign' }, myTeamEntryOpen: true, options: { sprintCatalogState: { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: VALUE_SPRINTS } } });
+    const rig = createRig({ link: { ...MY_TEAM_LINK, team: 'foreign' }, options: { sprintCatalogState: { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: VALUE_SPRINTS } } });
     rig.tick();
     assert.deepEqual(rig.take().at(-1), ['commitMyTeamScope', { sprintValue: '2026Q4', sprintId: 51, sprintName: '2026Q4', teamId: null }]);
     commitMyTeam(rig, { team: null, settled: false });
@@ -956,12 +955,44 @@ test('My Team: a rejected link Team is never requested; Stage B settles on the d
     assert.deepEqual(rig.store.log.at(-1), ['finish', 'partial', ['teams']]);
 });
 
-test('My Team: while the entry is closed a my-team link is an unknown mode: no My Team scope is committed and the mode is never set', () => {
-    const rig = createRig({ search: '?v=1&mode=my-team&group=grp-b&sprint=2026Q4&team=t3' });
-    for (let index = 0; index < 4; index += 1) rig.tick(100);
-    const names = rig.log.map(([name]) => name);
-    assert.equal(names.includes('commitMyTeamScope'), false);
-    assert.equal(rig.log.some(([name, value]) => name === 'setShowMyTeam' && value === true), false);
-    assert.equal(rig.store.snapshot().terminal, true);
-    assert.equal(rig.store.snapshot().phase, 'dropped');
+// ---- My Team (#311) Task 2b carry-overs: signed-out return, dirty Planning guard, explicit link Team over a late default ----
+
+test('My Team: a signed-out return holds the link until the auth capsule is consumed, then resumes the same apply', () => {
+    const rig = createRig({ link: MY_TEAM_LINK, options: { sprintCatalogState: { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: VALUE_SPRINTS }, pendingShellAuthResumeRef: { current: { scopeKey: 'x' } } } });
+    rig.tick();
+    rig.tick(2000);
+    assert.deepEqual(rig.take(), [], 'nothing applies while the capsule is pending');
+    rig.o.pendingShellAuthResumeRef.current = null;
+    rig.tick();
+    assert.deepEqual(rig.take().at(-1), ['commitMyTeamScope', { sprintValue: '2026Q4', sprintId: 51, sprintName: '2026Q4', teamId: 't3' }]);
+    commitMyTeam(rig);
+    rig.tick(); rig.tick(); rig.tick();
+    assert.deepEqual(rig.store.log.at(-1), ['finish', 'done', []]);
+});
+
+test('My Team: a dirty Planning review cancels the link and a refused Planning guard commits no My Team scope', async () => {
+    const busy = createRig({ link: MY_TEAM_LINK, options: { planningReviewBusy: true } });
+    busy.tick();
+    assert.deepEqual(busy.store.log, [['finish', 'cancelled', []]]);
+    assert.equal(busy.log.some(([name]) => name === 'commitMyTeamScope'), false);
+    const guard = deferredPlanningGuard();
+    const refused = createRig({ link: MY_TEAM_LINK, options: { guardPlanningScopeChange: guard.guard, sprintCatalogState: { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: VALUE_SPRINTS } } });
+    refused.tick();
+    guard.requests[0].respond(false);
+    await settlePlanningGuard();
+    refused.tick();
+    assert.equal(refused.log.some(([name]) => name === 'commitMyTeamScope' || name === 'setShowMyTeam'), false);
+    assert.equal(refused.store.snapshot().phase, 'cancelled');
+});
+
+test('My Team: an explicit link Team wins over a late default; Stage B never settles on the default Team', () => {
+    const rig = createRig({ link: MY_TEAM_LINK, options: { sprintCatalogState: { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: VALUE_SPRINTS } } });
+    rig.tick();
+    rig.take();
+    commitMyTeam(rig, { team: 't4', settled: true });
+    rig.tick(100);
+    assert.deepEqual(rig.take(), [], 'a late default Team t4 does not settle the link Team t3');
+    commitMyTeam(rig, { team: 't3', settled: true });
+    rig.tick(100);
+    assert.deepEqual(rig.take().at(-1), ['setShowMyTeam', true]);
 });

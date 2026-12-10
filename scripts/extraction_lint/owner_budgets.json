@@ -19,7 +19,7 @@
   },
   "dashboard": {
     "path": "frontend/src/dashboard.jsx",
-    "lineCeiling": 7614,
+    "lineCeiling": 7622,
     "hookCeilings": {
       "useState": 117,
       "useEffect": 76,
@@ -18061,10 +18061,12 @@
           "propNames": [
             "activeControlSurface",
             "applyExclusiveDropdownState",
+            "departmentName",
             "filteredTeamOptions",
             "isAllTeamsSelected",
             "loading",
             "longestTeamOptionLabel",
+            "myTeam",
             "selectedTeamSet",
             "selectedTeamsLabel",
             "setShowTeamDropdown",
@@ -18079,12 +18081,22 @@
           "expandedInputNames": [
             "activeControlSurface",
             "applyExclusiveDropdownState",
+            "departmentName",
             "filteredTeamOptions",
             "filteredTeamOptions.length",
             "filteredTeamOptions.map",
             "isAllTeamsSelected",
             "loading",
             "longestTeamOptionLabel",
+            "myTeam",
+            "myTeam.autoFocus",
+            "myTeam.disabled",
+            "myTeam.onPick",
+            "myTeam.options",
+            "myTeam.options.filter",
+            "myTeam.selectedId",
+            "myTeam.selectionLabel",
+            "myTeam.widthLabel",
             "selectedTeamSet",
             "selectedTeamSet.has",
             "selectedTeamsLabel",
@@ -18102,29 +18114,39 @@
             "toggleTeamSelection"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 23,
+          "expandedInputCount": 33,
           "returnCount": 0,
-          "propCount": 16,
+          "propCount": 18,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 23,
+          "expandedInputCeiling": 33,
           "returnCeiling": 0,
-          "propCeiling": 16,
+          "propCeiling": 18,
           "unresolved": [
             "bag teamDropdownRefs dynamic deep member",
             "forwarded input showTeamDropdown"
           ],
           "inventory": {
-            "sourceDigest": "3a4d9d9fdee216d9fc02afe0e4f08e99b2443d018fd0ac55459d13fad83e4dc0",
+            "sourceDigest": "565a7f5f2fb6a7e0c985abf318551e534c1fa80a35ac860587aaf58874e25508",
             "reviewed": true,
             "memberNames": [
               "activeControlSurface",
               "applyExclusiveDropdownState",
+              "departmentName",
               "filteredTeamOptions",
               "filteredTeamOptions.length",
               "filteredTeamOptions.map",
               "isAllTeamsSelected",
               "loading",
               "longestTeamOptionLabel",
+              "myTeam",
+              "myTeam.autoFocus",
+              "myTeam.disabled",
+              "myTeam.onPick",
+              "myTeam.options",
+              "myTeam.options.filter",
+              "myTeam.selectedId",
+              "myTeam.selectionLabel",
+              "myTeam.widthLabel",
               "selectedTeamSet",
               "selectedTeamSet.has",
               "selectedTeamsLabel",
@@ -18141,13 +18163,13 @@
               "teamDropdownRefs.current[surface]",
               "toggleTeamSelection"
             ],
-            "rationale": "showTeamDropdown is the unchanged boolean argument to applyExclusiveDropdownState. teamDropdownRefs.current[surface] stores the mounted main/compact DOM node. Existing set membership, checkbox selection and hidden width-label fields retain their old contracts; no new reads or callback timing."
+            "rationale": "showTeamDropdown is the unchanged boolean argument to applyExclusiveDropdownState. teamDropdownRefs.current[surface] stores the mounted main/compact DOM node. Existing set membership, checkbox selection and hidden width-label fields retain their old contracts; no new reads or callback timing. #311 Task 2b adds two optional props: myTeam (the My Team single-Team picker model: options, selectedId, selectionLabel, widthLabel, disabled, onPick, read only in render and the radio change handler) and departmentName (passive compact-header text); without them the multi-Team control is unchanged. Fix round 1 adds myTeam.autoFocus, read once in render: false only for the picker that opens by itself for \"Choose a Team\", so it does not take the focus; the filter matches Team names only."
           },
           "callers": [
             {
               "path": "frontend/src/dashboard.jsx",
               "symbol": "TeamControl",
-              "line": 5777,
+              "line": 5871,
               "phase": "render"
             }
           ],

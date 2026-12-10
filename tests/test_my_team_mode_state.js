@@ -109,3 +109,18 @@ test('myTeamCatalogAttempt: validated with or without Sprints, failed or exhaust
     assert.equal(myTeamCatalogAttempt({ authority: 'auth_locked' }), 'auth_locked');
     assert.equal(myTeamCatalogAttempt({ authority: 'cached', status: 'loading' }), 'pending');
 });
+
+test('useMyTeamScopeState: a link with no admitted Team keeps source link unsettled; the default rule settles it', () => {
+    const path = require('node:path');
+    const { mountBundledHook } = require('./react_hook_harness');
+    const hook = mountBundledHook({ entry: path.join(__dirname, '..', 'frontend', 'src', 'myTeam', 'myTeamModeState.js'), exportName: 'useMyTeamScopeState', makeProps: () => ({}) });
+    hook.render().selectTeam(null, 'link');
+    let scope = hook.render();
+    assert.deepEqual({ teamId: scope.teamId, source: scope.source, settled: scope.settled }, { teamId: null, source: 'link', settled: false });
+    scope.selectTeam(null, 'default');
+    scope = hook.render();
+    assert.deepEqual({ teamId: scope.teamId, source: scope.source, settled: scope.settled }, { teamId: null, source: null, settled: true });
+    scope.selectTeam('t-1', 'pick');
+    scope = hook.render();
+    assert.deepEqual({ teamId: scope.teamId, source: scope.source, settled: scope.settled }, { teamId: 't-1', source: 'pick', settled: true });
+});

@@ -57,7 +57,7 @@ Successes worth repeating are recorded as `PSxxx-short-title.md` (what it was be
 
 | ID | Title | Created | Status | Summary |
 |---|-------|---------|--------|---------|
-| [PS001](./PS001-catch-up-lane-and-board-load-speed.md) | Catch Up Lane, Board Load and Planning Edit Speed | 2026-12-04 | Reviewed | Overlapped bounded Jira reads, cached Epic Link id, duplicate Board request removed, Planning edits shown before Jira answers; lane medians 31-51% lower (local and production, small samples) |
+| [PS001](./PS001-catch-up-lane-and-board-load-speed.md) | Catch Up Lane, Board Load and Planning Edit Speed | 2026-12-04 | Reviewed | Overlapped bounded Jira reads, cached Epic Link id, duplicate Board request removed, Planning edits shown before Jira answers; lane medians 31-46% lower (local and production, small samples); Board not faster in production (Component same work, no gain) |
 
 ## Postmortem Template
 

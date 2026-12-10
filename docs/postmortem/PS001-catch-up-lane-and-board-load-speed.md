@@ -8,7 +8,7 @@ Scope: [PR #363](https://github.com/Juce-me/jira-execution-planner/pull/363) (me
 
 ## Outcome
 
-The operator reported the result as fast. The local app's own load-performance table (`load_performance`, one developer, local checkout, 2026-11-28 to 2026-12-04) agrees, with the limits listed under Measured. #308 is the earlier measured reference: first lane rendered 3.02 s to 1.59 s, total 11.03 s to 3.80 s, cold entry transfer 1,479,935 B to 415,583 B (numbers from its PR body, Performance panel and synthetic browser harness).
+The operator reported the result as fast. For the Catch Up lanes the measurements agree, locally and in production (product lane about 36% lower, tech lane about 31-46% lower). For the Board they do not: the local database showed about 17% lower, and production shows no gain for the same-size Component load and a rise for Allocation that follows its data growth (see Measured). The limits are listed under Measured. #308 is the earlier measured reference: first lane rendered 3.02 s to 1.59 s, total 11.03 s to 3.80 s, cold entry transfer 1,479,935 B to 415,583 B (numbers from its PR body, Performance panel and synthetic browser harness).
 
 ## Measured (local database, numbers only)
 
@@ -23,18 +23,32 @@ Read-only aggregates from the local app's `load_performance` rows. "Before" is e
 
 That is about 31% (product lane), 35% (tech lane) and 17% (Board total) lower medians. Not measured here: the alerts and ready-to-close lanes (no stage rows in the table), the quick DELIVERY `all` lane (n=3 cache-miss loads at 75 issues, median 866 ms, no "before" because those samples were rejected until `45f6f265`), and the Planning edit change (it removes a wait; it records no load sample).
 
-### Production readings (operator-run query, numbers only, recorded 2026-12-04)
+### Production readings (operator-run query, numbers only, second read 2026-12-10)
 
-Cache-miss loads matched by issue-count band, cells with fewer than five loads hidden; the cutover and window used in the query were set by the operator and are not recorded here.
+Cache-miss loads matched by issue-count band, cells with fewer than five loads hidden; the cutover and window used in the query were set by the operator and are not recorded here. The "before" cells are identical to the first read (2026-12-04), which is how this paste was identified as the same production query.
 
 | Reading | Before: n, p50 / p90 | After: n, p50 / p90 | p50 change |
 |---|---|---|---|
-| Catch Up product lane, 51-100 issues | 19, 3,266 / 4,151 ms | 7, 2,077 / 2,133 ms | about 36% lower |
-| Catch Up tech lane, 101-200 issues | 19, 5,100 / 5,453 ms | 6, 2,490 / 2,992 ms | about 51% lower |
-| Board Allocation, 1-100 issues | 25, 3,290 / 3,678 ms (first content p50 3,232 ms) | no cell with five loads | not yet comparable |
-| Board Component, 251-400 issues | 10, 5,650 / 6,513 ms (first content p50 5,409 ms) | no cell with five loads | not yet comparable |
+| Catch Up product lane, 51-100 issues | 19, 3,266 / 4,151 ms | 13, 2,078 / 2,357 ms | about 36% lower |
+| Catch Up tech lane, 101-200 issues | 19, 5,100 / 5,453 ms | 12, 2,758 / 3,825 ms | about 46% lower |
+| DELIVERY `all` lane, 51-100 issues | none (samples were rejected before `45f6f265`) | 8, 1,904 / 1,961 ms | no baseline |
+| Board Allocation, 1-100 issues, total | 25, 3,290 / 3,678 ms | 7, 4,058 / 4,364 ms | about 23% higher |
+| Board Allocation, first content | 3,232 ms | 4,014 ms | about 24% higher |
+| Board Component, 251-400 issues, total | 10, 5,650 / 6,513 ms | 5, 5,981 / 6,035 ms | about 6% higher |
+| Board Component, first content | 5,409 ms | 5,468 ms | about 1% higher |
 
-Production lane gains are larger than the local ones, as expected where the serial Jira round trips cost more. The after cells hold only six and seven loads, so re-read them on 2026-12-11. The Board has no after cell yet; its production comparison waits for more loads.
+The first read (2026-12-04) had six and seven after loads and showed product 2,077 ms and tech 2,490 ms. With about twice the loads the product lane holds (2,078 ms) and the tech lane gain shrinks from about 51% to about 46%, with its p90 rising from 2,992 ms to 3,825 ms. Treat the lane gain as real and the tech figure as still settling.
+
+**Board drill-down (production, 2026-12-10, cache-miss loads, 2026-11-24 onward):**
+
+| Scope | Work per load | Before: p50 range per day-cell | After: p50 range per day-cell |
+|---|---|---|---|
+| Component | 377-385 issues, 14 requests, 11 pages, peak 4 child searches (identical before and after) | 5,460-6,545 ms (12 loads) | 5,950-5,981 ms (5 loads) |
+| Allocation | grew from 23-35 issues (6-7 requests, 3-4 pages) to 41-78 issues (7-10 requests, 4-7 pages) | 2,493-3,609 ms (23 loads) | 3,395-4,365 ms (7 loads) |
+
+- **Component: no gain, same work.** The load is the same size before and after, so this is a like-for-like comparison, and the after medians (about 5,950 ms) sit inside the before range, near its upper half. The Board column batch overlap did not make the large Component load faster. The scheduler's peak was already 4 child searches before the change, the four-search ceiling, so overlapping batches inside a column had no unused search capacity to use. That is an inference from the peak counter, not a measurement of where the time goes.
+- **Allocation: not a regression, not a gain.** The after loads do more work: issues rose from 35 to 61-78 and requests from 7 to 9-10, so the 23% higher median follows the data growth. The one load at 41 issues (3,395 ms) is no slower than the 33-35 issue loads before (about 3,100-3,600 ms). Per-issue speed cannot be judged from these cells.
+- **Deploy boundary confirmed from the bundle fingerprint.** Production rows carry no Git revision (every one starts with `unknown-u`, because `git describe` has no repository there), but the 12-character served-bundle fingerprint at the end of the revision string changes per build. The first new fingerprint after the #363 merge was first seen at 2026-12-04 08:56 UTC. Rerunning the query with that derived cutover (2026-12-10) returned exactly the same cells and medians as the earlier run with a hand-set cutover of 2026-12-04 00:00 UTC, so the "after" cells hold no pre-deploy loads and the readings above stand. The query now derives its own cutover.
 
 Limits: one machine, one user and one Jira site; small samples; the before window spans other revisions (Statistics lineage, sticky filters) that do not touch these lanes but are not isolated; cache-hit loads and different sprints are excluded, not matched; production load and the Postgres pool under lane concurrency are unmeasured.
 
@@ -74,7 +88,7 @@ Limits: one machine, one user and one Jira site; small samples; the before windo
 
 ## What did not go well or is unproven
 
-- No before/after numbers were captured with the PR; they were reconstructed afterwards from the local database, on small samples (see Measured). Production lane numbers are in Measured; the production Board comparison is still missing.
+- No before/after numbers were captured with the PR; they were reconstructed afterwards from the local database, on small samples (see Measured). Production lane numbers are in Measured; the production Component Board shows no gain and Allocation is not comparable.
 - The database pool (5 connections) is smaller than the lane's helper concurrency plus the request thread, so parallel workers may open fresh Postgres connections. Unmeasured in production.
 - Lane step 3 (render before enrichment finishes) needs a contract decision and was left out.
 - The bundle departed from one-issue-per-branch (one PR, one `make verify`) because each full run takes 40-60 minutes and the shared slot serializes runs; this was an operator decision for that PR only.
@@ -94,7 +108,9 @@ Limits: one machine, one user and one Jira site; small samples; the before windo
 
 ## Action items
 
-- [ ] Re-run the production query on 2026-12-11 for larger after cells and the Board comparison; add alerts and ready-to-close once they have stage timers. Owner: operator; numbers only, no screenshots.
+- [ ] Record the deployed build in production load rows: `_bundle_revision` ([`performance_routes.py`](../../backend/routes/performance_routes.py)) depends on Git metadata that production does not have. The bundle fingerprint is enough to split before and after (see Measured), but only for frontend changes; a backend-only deploy leaves it unchanged. Decide whether to pass a build id into the image. Owner: operator decision; agent can draft.
+- [ ] Decide whether the Board overlap (`ba509620`) is worth keeping: with the fingerprint-derived cutover the Component load shows no gain at a saturated peak of 4 child searches. Look at where a Component load spends its time (`Server-Timing`, freshness checks) before changing it.
+- [ ] Re-run the production lane query on 2026-12-11 for larger after cells; add alerts and ready-to-close once they have stage timers.
 - [ ] Add stage timers to alerts and ready-to-close samples so their gain can be measured, not inferred.
 - [ ] Measure Postgres connection use under the lane's helper concurrency against the pool size of 5 (open follow-up of #363).
 - [ ] Decide the contract for lane step 3 (render before enrichment) before planning it.

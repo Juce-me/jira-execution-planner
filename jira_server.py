@@ -139,6 +139,7 @@ from backend.services import shared_group_config as _shared_group_config_service
 from backend.services import group_board as _group_board_service
 from backend.services import shared_capacity_config as _shared_capacity_config_service
 from backend.services.eng_subtasks import build_embedded_subtask_summary
+from backend.services.my_team_transport import my_team_transport
 from backend.services.epic_refresh import EPIC_ALERTS_PURPOSE, EPIC_REFRESH_PURPOSE, apply_epic_enrichment, fetch_epic_alert_bundle, epic_refresh_call, epic_refresh_transport, evict_scope_entries, response_meta as epic_refresh_meta
 from backend.epm import projects as epm_projects
 from backend.security.policy import (
@@ -493,7 +494,7 @@ def oauth_session_data_for_auth_context(context):
     return current_jira_session_data(context)
 
 
-def db_oauth_session_data_for_auth_context(context, *, diagnostic_transport=None):
+def db_oauth_session_data_for_auth_context(context, *, diagnostic_transport=None, http_post=None):
     require_db_oauth_profile()
     if not is_db_auth_context(context):
         raise AuthError('auth_required', 'Atlassian authentication is required.')
@@ -512,7 +513,7 @@ def db_oauth_session_data_for_auth_context(context, *, diagnostic_transport=None
                 context,
                 config=current_auth_config(),
                 key_provider=key_provider_from_env(),
-                http_post=HTTP_SESSION.post, cooperative_budget=diagnostic_transport.budget if diagnostic_transport else None,
+                http_post=http_post or HTTP_SESSION.post, cooperative_budget=diagnostic_transport.budget if diagnostic_transport else None,
                 diagnostic_observer=diagnostic_transport.observer if diagnostic_transport else None,
             )
         except AuthError as error:
@@ -521,12 +522,12 @@ def db_oauth_session_data_for_auth_context(context, *, diagnostic_transport=None
             raise
 
 
-def current_jira_session_data(context=None, *, diagnostic_transport=None):
+def current_jira_session_data(context=None, *, diagnostic_transport=None, http_post=None):
     require_db_oauth_profile()
     context = context or current_jira_auth_context()
     if not is_db_auth_context(context):
         raise AuthError('auth_required', 'Atlassian authentication is required.')
-    return db_oauth_session_data_for_auth_context(context, diagnostic_transport=diagnostic_transport)
+    return db_oauth_session_data_for_auth_context(context, diagnostic_transport=diagnostic_transport, http_post=http_post)
 
 
 def current_request_auth_context():
@@ -596,31 +597,34 @@ def current_jira_auth_context(context=None):
     return current_request_auth_context()
 
 
-def current_oauth_session_callbacks(context=None, *, diagnostic_transport=None):
+def current_oauth_session_callbacks(context=None, *, diagnostic_transport=None, http_post=None):
     require_db_oauth_profile()
     context = context or current_jira_auth_context()
     if not is_db_auth_context(context):
         raise AuthError('auth_required', 'Atlassian authentication is required.')
     return {
         'save_session': lambda data: None,
-        'reload_session': lambda: current_jira_session_data(context, diagnostic_transport=diagnostic_transport),
+        'reload_session': lambda: current_jira_session_data(context, diagnostic_transport=diagnostic_transport, http_post=http_post),
         'refresh_lock': nullcontext(),
     }
 
 
 def current_jira_get(path, *, params=None, timeout=30, context=None, diagnostic_transport=None, accept=None):
-    if diagnostic_transport is None: diagnostic_transport = __import__('backend.services.eng_board_measurement_runtime', fromlist=['current_diagnostic_transport']).current_diagnostic_transport()
+    my_team = my_team_transport()  # the My Team binding owns its session, refresh POST and retry policy
+    if diagnostic_transport is None and not my_team: diagnostic_transport = __import__('backend.services.eng_board_measurement_runtime', fromlist=['current_diagnostic_transport']).current_diagnostic_transport()
+    refresh_post = my_team.get('refresh_http_post')
     explicit_context = context is not None
     auth_context = current_jira_auth_context(context)
     session_context = auth_context if explicit_context or is_db_auth_context(auth_context) else None
-    session_data = current_jira_session_data(session_context, diagnostic_transport=diagnostic_transport)
-    session_callbacks = current_oauth_session_callbacks(session_context, diagnostic_transport=diagnostic_transport)
+    session_data = current_jira_session_data(session_context, diagnostic_transport=diagnostic_transport, http_post=refresh_post)
+    session_callbacks = current_oauth_session_callbacks(session_context, diagnostic_transport=diagnostic_transport, http_post=refresh_post)
 
     def request_get(url, **kwargs):
         if diagnostic_transport is not None:
             kind = 'search' if str(path).endswith('/search/jql') else 'catalog'
             return _jira_client.resilient_jira_get(url, session=HTTP_SESSION, diagnostic_kind=kind, **diagnostic_transport.resilient_kwargs(), **kwargs)
-        return resilient_jira_get(url, session=HTTP_SESSION, **{'breaker': JIRA_SEARCH_CIRCUIT_BREAKER, **epic_refresh_transport()}, **kwargs)
+        binding = {key: value for key, value in my_team.items() if key != 'refresh_http_post'}
+        return resilient_jira_get(url, **{'session': HTTP_SESSION, 'breaker': JIRA_SEARCH_CIRCUIT_BREAKER, **epic_refresh_transport(), **binding}, **kwargs)
 
     return jira_get(
         current_auth_config(),
@@ -629,7 +633,7 @@ def current_jira_get(path, *, params=None, timeout=30, context=None, diagnostic_
         path,
         http_get=request_get,
         params=params,
-        timeout=timeout, accept=accept,
+        timeout=timeout, accept=accept, **({'refresh_http_post': refresh_post} if refresh_post else {}),
         cooperative_budget=diagnostic_transport.budget if diagnostic_transport else None, diagnostic_observer=diagnostic_transport.observer if diagnostic_transport else None,
         **session_callbacks,
     )
@@ -878,7 +882,7 @@ def resilient_jira_get(url, *, params=None, headers=None, timeout=30, connect_ti
                        session=None, breaker=None,
                        now_fn=None, sleep_fn=None, rand_fn=None,
                        max_attempts=None, max_elapsed_seconds=None,
-                       base_delay_seconds=None, max_delay_seconds=None):
+                       base_delay_seconds=None, max_delay_seconds=None, retryable_status_codes=None):
     """GET with bounded retries + circuit breaker for Jira upstream calls."""
     return _jira_client.resilient_jira_get(
         url,
@@ -900,7 +904,7 @@ def resilient_jira_get(url, *, params=None, headers=None, timeout=30, connect_ti
         log_warning_fn=log_warning,
         log_error_fn=log_error,
         unavailable_response_fn=_build_jira_unavailable_response,
-        retryable_status_codes=RETRYABLE_JIRA_STATUS_CODES
+        retryable_status_codes=RETRYABLE_JIRA_STATUS_CODES if retryable_status_codes is None else retryable_status_codes
     )
 
 def parse_args(argv=None):

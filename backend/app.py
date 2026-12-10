@@ -46,6 +46,7 @@ def register_blueprints(flask_app):
     from backend.routes.diagnostic_routes import bp as diagnostic_bp
     from backend.routes.eng_routes import bp as eng_bp
     from backend.routes.eng_board_routes import bp as eng_board_bp
+    from backend.routes.my_team_routes import bp as my_team_bp
     from backend.routes.sprint_review_routes import bp as sprint_review_bp
     from backend.routes.epm_routes import bp as epm_bp
     from backend.routes.export_routes import bp as export_bp
@@ -66,6 +67,7 @@ def register_blueprints(flask_app):
     flask_app.register_blueprint(epm_bp)
     flask_app.register_blueprint(eng_bp)
     flask_app.register_blueprint(eng_board_bp)
+    flask_app.register_blueprint(my_team_bp)
     flask_app.register_blueprint(sprint_review_bp)
     flask_app.register_blueprint(settings_bp)
     flask_app.register_blueprint(work_structure_bp)

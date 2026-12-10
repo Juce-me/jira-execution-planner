@@ -1,0 +1,181 @@
+        /* My Team (#311 Task 3): the Team strip, in the approved mock's composition (tmp/my-team-mock 02-team-strip).
+           Declared new kinds registered in docs/design-system.md ("My Team Team strip"). Every size, radius and font family
+           is an existing baselined value. Passive: no hover rule here; the ticket link keeps the alert-action hover and the
+           duplicate selector keeps the sprint-dropdown hover. */
+        .my-team-strip {
+            display: flex;
+            flex-direction: column;
+            gap: 0.7rem;
+        }
+
+        .my-team-strip-head {
+            display: flex;
+            align-items: center;
+            gap: 0.9rem;
+            min-height: 2rem;
+        }
+
+        .my-team-strip-period,
+        .my-team-strip-note {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+        }
+
+        .my-team-strip-note {
+            margin-left: auto;
+            font-size: 0.75rem;
+        }
+
+        .my-team-strip-people {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 1.3rem;
+            min-width: 0;
+        }
+
+        .my-team-person {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.55rem;
+            min-width: 0;
+        }
+
+        .my-team-strip-others {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.55rem;
+            min-width: 0;
+        }
+
+        .my-team-person-text {
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+            line-height: 1.2;
+        }
+
+        .my-team-person-name {
+            max-width: 16rem;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .my-team-person-name.is-unset {
+            color: var(--muted);
+        }
+
+        .my-team-role-label {
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+            white-space: nowrap;
+        }
+
+        .my-team-avatar {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            box-sizing: border-box;
+            width: 34px;
+            height: 34px;
+            overflow: hidden;
+            border: 2px solid var(--bg-secondary);
+            border-radius: 50%;
+            background: #d9e6f7;
+            color: #1a1a1a;
+            font-family: 'IBM Plex Mono', monospace;
+            font-size: 0.7rem;
+        }
+
+        .my-team-avatar img {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .my-team-avatar[data-tint="1"] { background: #f3ddd2; }
+        .my-team-avatar[data-tint="2"] { background: #dcecd6; }
+        .my-team-avatar[data-tint="3"] { background: #ece0f3; }
+        .my-team-avatar[data-tint="4"] { background: #f1ecd2; }
+
+        .my-team-person--lead > .my-team-avatar {
+            width: 48px;
+            height: 48px;
+            font-size: 0.85rem;
+        }
+
+        .my-team-avatar.is-unset {
+            border: 1px dashed var(--muted);
+            background: var(--bg-secondary);
+            color: var(--text-secondary);
+        }
+
+        .my-team-strip-separator {
+            width: 1px;
+            height: 28px;
+            background: var(--border);
+        }
+
+        .my-team-avatar-stack {
+            display: inline-flex;
+        }
+
+        .my-team-avatar-stack > .my-team-avatar {
+            width: 30px;
+            height: 30px;
+            margin-left: -9px;
+            font-size: 0.62rem;
+        }
+
+        .my-team-avatar-stack > .my-team-avatar:first-child {
+            margin-left: 0;
+        }
+
+        .my-team-avatar.my-team-more-chip {
+            border: 1px solid var(--border);
+            background: var(--bg-secondary);
+            color: var(--text-secondary);
+        }
+
+        .my-team-strip-members {
+            font-weight: 600;
+            color: var(--text-primary);
+            white-space: nowrap;
+        }
+
+        .my-team-strip-members.is-unset {
+            color: var(--muted);
+        }
+
+        .my-team-duplicate-select {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.8rem;
+            font-size: 0.9rem;
+        }
+
+        .my-team-strip-loading > div {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .my-team-strip-loading span {
+            display: block;
+            width: 9rem;
+            height: 0.7rem;
+            border-radius: 999px;
+            background: var(--border);
+        }
+
+        .my-team-strip-loading span:first-child {
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+        }

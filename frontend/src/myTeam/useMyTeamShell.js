@@ -2,6 +2,7 @@ import * as React from 'react';
 import { chooseDefaultMyTeam, myTeamCatalogAttempt, myTeamReadGates, orderTeams } from './myTeamModeState.js';
 import { readRememberedTeam, rememberExplicitTeamPick } from './rememberedTeam.js';
 import { useMyTeamTeams } from './useMyTeamTeams.js';
+import { useMyTeamRoster } from './useMyTeamRoster.js';
 import { readPendingAuthenticationRequired } from '../api/authRequired.js';
 import { buildMyTeamHandoffState } from '../shareView/captureState.js';
 import { encodeShareView } from '../shareView/codec.js';
@@ -15,7 +16,7 @@ const VALUE_ONLY_NOTE = 'Open in Catch Up, Planning, Board and Statistics need a
 
 export function useMyTeamShell({
     active, linkApplying, backendUrl, scope, groupId, teamIds, catalogNames, configSettled, sprintValue, sprintLabel, sprintCatalogState,
-    sprintCatalogReady, selectedSprint, workspaceId, sessionKey, pickerOpen, openPicker, closePicker, trackFilterChanged, onRefresh, openSettings,
+    sprintCatalogReady, selectedSprint, workspaceId, sessionKey, pickerOpen, openPicker, closePicker, trackFilterChanged, onRefresh, openSettings, jiraUrl,
 }) {
     // A My Team link with no admitted Team settles on the default rule before its Stage B shows the mode, so the shell also
     // reads while that apply runs (latched until the mode shows or the apply ends, so the hand-over sends no second read).
@@ -107,6 +108,10 @@ export function useMyTeamShell({
         return label.length > longest.length ? label : longest;
     }, selectionLabel);
 
+    // Task 3: the selected Team's roster under the name-keyed gate (`roster` also needs the Team), after the `teams` read.
+    const rosterGate = myTeamReadGates({ configSettled, authLocked: Boolean(readPendingAuthenticationRequired()), groupId, sprintValue, catalogAttempt, teamId }, 'roster').nameKeyed;
+    const roster = useMyTeamRoster({ backendUrl, enabled: reading && !guard && rosterGate, groupId, sprintValue, teamId, teams });
+
     const idBound = myTeamReadGates({ configSettled, authLocked: false, groupId, sprintValue, catalogAttempt, sprintCatalogReady }).idBound;
     const links = idBound && teamId ? HANDOFFS.map(([destination, label, disclosure]) => {
         const encoded = encodeShareView(buildMyTeamHandoffState({ destination, groupId, sprintId: selectedSprint, teamId }));
@@ -115,6 +120,7 @@ export function useMyTeamShell({
 
     return {
         teams, teamId, settled, guard, readBlocked, onRefresh, openSettings,
+        strip: { roster, jiraUrl, sprintValue, teamName: teamId ? names[teamId] || null : null },
         // The value-only note blames the Sprint only when the Sprint has no admitted id (not when no Team is chosen yet).
         handoff: { links, note: !idBound && !readBlocked && gates.nameKeyed ? VALUE_ONLY_NOTE : '' },
         // The picker that opens by itself for "Choose a Team" keeps the focus where the user has it.

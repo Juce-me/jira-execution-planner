@@ -1,8 +1,9 @@
 import * as React from 'react';
 import LoadingState from '../ui/LoadingState.jsx';
 import { publishAuthenticationRequired } from '../api/authRequired.js';
+import MyTeamStrip from './MyTeamStrip.jsx';
 
-// The My Team shell (#311 Task 2b, spec section 12): page states only. Team content arrives in later tasks. Every state uses
+// The My Team shell (#311 Task 2b, spec section 12): page states, then the Team strip (Task 3), then the hand-off row. Every state uses
 // one state-line composition from the approved mock (`my-team-message`); its actions are the mock's `alert-action` text
 // actions on native buttons. Loading reuses LoadingState.
 // Sprint-state recovery per reason (spec section 12 Recovery actions): a pending catalog retries through the header Refresh,
@@ -88,15 +89,17 @@ export default function MyTeamMode({ shell }) {
             : <StateLine title="My Team could not be loaded" text="The Department Teams could not be read." action={retry} />;
     } else {
         let retryShown = false;
+        const lines = pageStates(shell).map((state) => {
+            // Only the first state that re-reads `teams` shows Retry; a state's own action always shows.
+            const showRetry = state.action === 'retry' && !retryShown;
+            retryShown = retryShown || showRetry;
+            const action = state.action === 'retry' ? (showRetry ? retry : null) : state.action;
+            return <StateLine key={state.key} title={state.title} text={state.text} action={action} />;
+        });
         content = (
             <>
-                {pageStates(shell).map((state) => {
-                    // Only the first state that re-reads `teams` shows Retry; a state's own action always shows.
-                    const showRetry = state.action === 'retry' && !retryShown;
-                    retryShown = retryShown || showRetry;
-                    const action = state.action === 'retry' ? (showRetry ? retry : null) : state.action;
-                    return <StateLine key={state.key} title={state.title} text={state.text} action={action} />;
-                })}
+                {lines}
+                {shell.teamId && <MyTeamStrip {...shell.strip} teamsRetry={retryShown ? null : teams.retry} />}
                 {(handoff.links.length > 0 || handoff.note) && (
                     <div className="my-team-handoff">
                         {handoff.links.length > 0 && <span>Open in</span>}

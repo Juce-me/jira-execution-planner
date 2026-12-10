@@ -10,6 +10,8 @@ import { isAuthenticationRequiredError } from '../api/authRequired.js';
 // entry reads once, and a Refresh asked while the gate was closed reads when it reopens. The freshness reader returns `{status, retryAfter?}` and passes the job's `signal`.
 const CONTEXT_UNSUPPORTED = 'my_team_context_unsupported';
 const IDLE = { scopeKey: '', status: 'idle', payload: null, error: null };
+// Each settled read gets a new sequence number (`settledAt`), so the roster (Task 3) can tell a settled re-read with a held payload.
+let settleSequence = 0;
 
 async function readBody(response) {
     try { return await response.json(); } catch { return null; }
@@ -38,8 +40,10 @@ export function useMyTeamTeams({ backendUrl, enabled, groupId, sprintValue, sess
             const response = await fetchMyTeamTeams(scope.backendUrl, { groupId: scope.groupId, sprintValue: scope.sprintValue, refresh: bypass, signal });
             const body = await readBody(response);
             if (!current()) return { status: 'ignored' };
+            settleSequence += 1;
+            const settledAt = settleSequence;
             if (response.ok && body && Array.isArray(body.teams)) {
-                setState({ scopeKey: scope.scopeKey, status: 'ready', payload: body, error: null });
+                setState({ scopeKey: scope.scopeKey, status: 'ready', payload: body, error: null, forced: bypass, settledAt });
                 return { status: 'ok' };
             }
             if (response.status === 503 && body?.error === CONTEXT_UNSUPPORTED) {
@@ -50,12 +54,14 @@ export function useMyTeamTeams({ backendUrl, enabled, groupId, sprintValue, sess
             const retryAfter = response.status === 429 ? response.headers?.get?.('Retry-After') ?? null : null;
             const error = { code: body?.error || `http_${response.status}`, status: response.status, retryAfterSeconds: /^\d+$/.test(String(retryAfter ?? '')) ? Number(retryAfter) : null };
             // A failed refresh keeps the held payload (spec: background refreshes never drop loaded content).
-            setState((previous) => (previous.scopeKey === scope.scopeKey && previous.payload ? previous : { scopeKey: scope.scopeKey, status: 'error', payload: null, error }));
+            setState((previous) => (previous.scopeKey === scope.scopeKey && previous.payload ? { ...previous, settledAt } : { scopeKey: scope.scopeKey, status: 'error', payload: null, error }));
             return response.status === 429 ? { status: 'rate_limited', retryAfter } : { status: 'failed' };
         } catch (error) {
             if (isAuthenticationRequiredError(error)) throw error;
             if (!current()) return { status: 'ignored' };
-            setState((previous) => (previous.scopeKey === scope.scopeKey && previous.payload ? previous : { scopeKey: scope.scopeKey, status: 'error', payload: null, error: { code: 'network', status: 0 } }));
+            settleSequence += 1;
+            const settledAt = settleSequence;
+            setState((previous) => (previous.scopeKey === scope.scopeKey && previous.payload ? { ...previous, settledAt } : { scopeKey: scope.scopeKey, status: 'error', payload: null, error: { code: 'network', status: 0 } }));
             return { status: 'failed' };
         }
     }, []);
@@ -77,6 +83,15 @@ export function useMyTeamTeams({ backendUrl, enabled, groupId, sprintValue, sess
     }, [freshnessRef, run]);
 
     const retry = React.useCallback(() => { run({ bypass: false }).catch(() => {}); }, [run]);
+    // Task 3: a `roster` 503 `my_team_context_unsupported` holds the same page state as a `teams` one (spec section 12): no
+    // further My Team read for this Department, Sprint value and session; an in-flight `teams` reply is discarded.
+    const hold = React.useCallback(() => {
+        const scope = scopeRef.current;
+        if (!scope.scopeKey) return;
+        requestRef.current += 1;
+        heldRef.current = `${scope.scopeKey}|${scope.sessionKey}`;
+        setState({ scopeKey: scope.scopeKey, status: 'context_unsupported', payload: null, error: null });
+    }, []);
 
     const view = state.scopeKey === scopeKey ? state : null;
     const status = !scopeKey ? 'idle' : (view ? view.status : 'loading');
@@ -96,6 +111,9 @@ export function useMyTeamTeams({ backendUrl, enabled, groupId, sprintValue, sess
             status,
             settled: status === 'ready' || status === 'error' || status === 'context_unsupported',
             payload,
+            // Task 3: whether the held payload came from a forced (`refresh=true`) read, and the settle sequence of the last read.
+            payloadForced: Boolean(view?.forced),
+            settledAt: view?.settledAt || 0,
             names,
             roleTeamIds,
             rolesComplete: Boolean(payload?.rolesComplete),
@@ -107,6 +125,7 @@ export function useMyTeamTeams({ backendUrl, enabled, groupId, sprintValue, sess
             joinVerdicts,
             error: status === 'error' ? (view?.error || null) : null,
             retry,
+            hold,
         };
-    }, [status, payload, view, retry]);
+    }, [status, payload, view, retry, hold]);
 }

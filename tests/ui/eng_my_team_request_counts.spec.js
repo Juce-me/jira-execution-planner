@@ -28,8 +28,9 @@ test('a restored My Team preference reads teams once after scope settles and sen
     await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
     await expect(selectionLabel(page)).toHaveText('Team Alpha');
     await page.waitForTimeout(400);
-    expect(myTeamCalls(calls)).toHaveLength(1);
+    expect(myTeamCalls(calls).map((call) => call.path), 'teams, then the selected Team\'s roster (Task 3)').toEqual(['/api/my-team/teams', '/api/my-team/roster']);
     expect(myTeamCalls(calls, 'teams')[0].params).toEqual({ group: 'grp-a', sprint: '2026Q4' });
+    expect(myTeamCalls(calls, 'roster')[0].params, 'roster under the name-keyed gate with the selected Team').toEqual({ group: 'grp-a', sprint: '2026Q4', team: 'team-a2' });
     expect(idBoundCalls(calls)).toEqual([]);
 });
 
@@ -55,7 +56,8 @@ test('a share link applies the linked Team before role defaults and reads teams 
     await expect(engMode(page, 'My Team')).toHaveAttribute('aria-checked', 'true');
     await expect(selectionLabel(page)).toHaveText('Team Beta', { timeout: 10000 });
     await page.waitForTimeout(400);
-    expect(myTeamCalls(calls)).toHaveLength(1);
+    expect(myTeamCalls(calls).map((call) => call.path)).toEqual(['/api/my-team/teams', '/api/my-team/roster']);
+    expect(myTeamCalls(calls, 'roster')[0].params.team, 'the linked Team').toBe('team-a1');
     expect(idBoundCalls(calls)).toEqual([]);
     expect(page.url()).toBe(`${appBaseUrl}/`);
 });
@@ -98,10 +100,11 @@ test('a link arriving after a failed catalog applies by value, loads teams and s
     expect(idBoundCalls(calls)).toEqual([]);
 });
 
-test('the manual Refresh sends teams with refresh=true once, after the Sprint catalog refresh', async ({ page }) => {
+test('the manual Refresh sends teams with refresh=true once, after the Sprint catalog refresh, then roster with refresh=true once', async ({ page }) => {
     const calls = await installMyTeamFixture(page, { prefs: MY_TEAM_PREFS });
     await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
     await expect(selectionLabel(page)).toHaveText('Team Alpha');
+    await expect.poll(() => myTeamCalls(calls, 'roster').length).toBe(1);
     const before = calls.length;
     await refresh(page).click();
     await expect.poll(() => myTeamCalls(calls, 'teams').length).toBe(2);
@@ -113,6 +116,11 @@ test('the manual Refresh sends teams with refresh=true once, after the Sprint ca
     const sprintIndex = after.findIndex((call) => call.path === '/api/sprints');
     expect(sprintIndex, 'the catalog refresh goes first').toBeGreaterThanOrEqual(0);
     expect(after.indexOf(teams[0])).toBeGreaterThan(sprintIndex);
+    // Task 3: one Refresh sends `teams?refresh=true` and then `roster?refresh=true` for the selected Team, each once.
+    const roster = after.filter((call) => call.path === '/api/my-team/roster');
+    expect(roster).toHaveLength(1);
+    expect(roster[0].params).toEqual({ group: 'grp-a', sprint: '2026Q4', team: 'team-a2', refresh: 'true' });
+    expect(after.indexOf(roster[0])).toBeGreaterThan(after.indexOf(teams[0]));
     expect(after.filter((call) => ['/api/missing-info', '/api/backlog-epics', '/api/tasks-with-team-name'].includes(call.path))).toEqual([]);
 });
 
@@ -123,14 +131,16 @@ test('switching into My Team reads teams once; switching back to Catch Up sends 
     await engMode(page, 'My Team').click();
     await expect(selectionLabel(page)).toHaveText('Team Alpha');
     await page.waitForTimeout(400);
-    expect(myTeamCalls(calls)).toHaveLength(1);
+    expect(myTeamCalls(calls, 'teams')).toHaveLength(1);
+    expect(myTeamCalls(calls, 'roster')).toHaveLength(1);
     await engMode(page, 'Catch Up').click();
     await expect(engMode(page, 'Catch Up')).toHaveAttribute('aria-checked', 'true');
     await page.waitForTimeout(600);
-    expect(myTeamCalls(calls)).toHaveLength(1);
+    expect(myTeamCalls(calls)).toHaveLength(2);
     await engMode(page, 'My Team').click();
     await page.waitForTimeout(400);
-    expect(myTeamCalls(calls), 'each entry reads teams exactly once').toHaveLength(2);
+    expect(myTeamCalls(calls, 'teams'), 'each entry reads teams exactly once').toHaveLength(2);
+    expect(myTeamCalls(calls, 'roster'), 'and the roster once after it').toHaveLength(2);
 });
 
 test('an idle return re-reads teams once without cache bypass and no id-bound read', async ({ page }) => {
@@ -146,6 +156,25 @@ test('an idle return re-reads teams once without cache bypass and no id-bound re
     const teams = myTeamCalls(calls, 'teams');
     expect(teams, 'counted once').toHaveLength(2);
     expect(teams[1].params.refresh, 'an automatic refresh never bypasses the cache').toBeUndefined();
+    const roster = myTeamCalls(calls, 'roster');
+    expect(roster, 'one roster per teams read, never doubled').toHaveLength(2);
+    expect(roster[1].params.refresh, 'the background roster re-read never bypasses the cache').toBeUndefined();
     expect(idBoundCalls(calls)).toEqual([]);
     expect(calls.filter((call) => ['/api/missing-info', '/api/backlog-epics'].includes(call.path))).toEqual([]);
+});
+
+test('a Team switch sends one roster for the new Team and no teams read', async ({ page }) => {
+    const calls = await installMyTeamFixture(page, { prefs: MY_TEAM_PREFS });
+    await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
+    await expect(selectionLabel(page)).toHaveText('Team Alpha');
+    await expect.poll(() => myTeamCalls(calls, 'roster').length).toBe(1);
+    await page.locator('.view-selector .team-dropdown-toggle').click();
+    await page.locator('.view-selector .team-dropdown-panel label.team-dropdown-option', { hasText: 'Team Beta' }).click();
+    await expect(selectionLabel(page)).toHaveText('Team Beta');
+    await page.waitForTimeout(500);
+    expect(myTeamCalls(calls, 'teams')).toHaveLength(1);
+    const roster = myTeamCalls(calls, 'roster');
+    expect(roster).toHaveLength(2);
+    expect(roster[1].params).toEqual({ group: 'grp-a', sprint: '2026Q4', team: 'team-a1' });
+    expect(idBoundCalls(calls)).toEqual([]);
 });

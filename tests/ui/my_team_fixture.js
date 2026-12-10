@@ -47,13 +47,44 @@ function teamsBody({ teamIds, names = {}, roles = {}, unresolved = [], ...over }
     };
 }
 
+// A `roster` body shaped like the route's: the lead (reporter), the delivery owner (assignee) and the watchers merged into one
+// `people` list by account id with their roles, sorted by name (backend `_roster_people`). Synthetic people only.
+const rosterPerson = (id, name) => ({ accountId: `acc-${id}`, displayName: name, avatarUrl: null });
+const ROSTER_LEAD = rosterPerson('a', 'Person A');
+const ROSTER_OWNER = rosterPerson('b', 'Person B');
+const rosterMembers = (count) => Array.from({ length: count }, (_, index) => rosterPerson(String.fromCharCode(99 + index), `Person ${String.fromCharCode(67 + index)}`));
+function rosterBody({ rosterStatus = 'ok', lead = ROSTER_LEAD, deliveryOwner = ROSTER_OWNER, watchers = rosterMembers(3), watcherCount, ticketKey = 'TKT-101',
+    candidates, sprint = '2026Q4', viewerAccountId = 'acc-viewer', candidatesReason = null, capacity = 10 } = {}) {
+    const people = new Map();
+    const add = (person, role) => {
+        if (!person) return;
+        const entry = people.get(person.accountId) || { ...person, roles: [] };
+        if (!entry.roles.includes(role)) entry.roles.push(role);
+        people.set(person.accountId, entry);
+    };
+    add(lead, 'team_lead');
+    add(deliveryOwner, 'delivery_owner');
+    watchers.forEach((watcher) => add(watcher, 'member'));
+    const unavailable = rosterStatus === 'unavailable' || rosterStatus === 'candidates_unavailable';
+    const hasTicket = !['candidates_unavailable', 'missing_ticket', 'duplicate'].includes(rosterStatus);
+    return {
+        status: unavailable ? 'unavailable' : 'ok', rosterStatus, candidatesReason, joinEligible: false, joinRefusal: null,
+        ticketKey: hasTicket ? ticketKey : null, candidates: candidates || (hasTicket ? [{ ticketKey, capacity }] : []), sprint,
+        capacity: hasTicket ? capacity : null, lead: hasTicket ? lead : null, deliveryOwner: hasTicket ? deliveryOwner : null,
+        people: hasTicket ? [...people.values()].sort((a, b) => (a.displayName || '').toLowerCase().localeCompare((b.displayName || '').toLowerCase()) || a.accountId.localeCompare(b.accountId)) : [],
+        watcherCount: hasTicket ? (watcherCount ?? watchers.length) : null, viewerAccountId,
+    };
+}
+
 const json = (route, body, status = 200, headers = {}) => route.fulfill({ status, contentType: 'application/json', headers, body: JSON.stringify(body) });
 
 // `teams(url, call)` answers /api/my-team/teams: an object `{ status, body, headers }` or a Promise of one (to hold a reply).
+// `roster(url, calls)` answers /api/my-team/roster the same way (default: an `ok` roster for the requested Sprint).
 async function installMyTeamFixture(page, {
     prefs = {}, capsule = null, remembered = null, groups = GROUPS, sprints = SPRINTS, sprintsStatus = 200, catalog = CATALOG,
     teams = (url) => ({ status: 200, body: teamsBody({ teamIds: (groups.find((group) => group.id === url.searchParams.get('group'))?.teamIds) || [] }) }),
-    epmEnabled = false, viewport = { width: 1280, height: 900 }, userCanEditSettings = true,
+    roster = (url) => ({ status: 200, body: rosterBody({ sprint: url.searchParams.get('sprint') }) }),
+    epmEnabled = false, viewport = { width: 1280, height: 900 }, userCanEditSettings = true, jiraUrl = 'https://jira.example',
 } = {}) {
     await buildDashboardBundle();
     await page.setViewportSize(viewport);
@@ -81,6 +112,10 @@ async function installMyTeamFixture(page, {
             const answer = await teams(url, calls);
             return json(route, answer.body, answer.status, answer.headers || {});
         }
+        if (url.pathname === '/api/my-team/roster') {
+            const answer = await roster(url, calls);
+            return json(route, answer.body, answer.status, answer.headers || {});
+        }
         if (url.pathname.startsWith('/api/my-team/')) return json(route, { error: 'not_stubbed' }, 500);
         if (url.pathname === '/api/auth/refresh') return route.fulfill({ status: 204, body: '' });
         if (url.pathname === '/api/auth/csrf') return json(route, { csrfToken: 'csrf-token' });
@@ -89,7 +124,7 @@ async function installMyTeamFixture(page, {
         if (url.pathname === '/api/analytics/context') return json(route, { enabled: false });
         if (url.pathname === '/api/config') {
             return json(route, {
-                jiraUrl: 'https://jira.example', capacityProject: '', authMode: 'atlassian_oauth', groupQueryTemplateEnabled: false,
+                jiraUrl, capacityProject: '', authMode: 'atlassian_oauth', groupQueryTemplateEnabled: false,
                 settingsAdminOnly: !userCanEditSettings, userCanEditSettings, projectsConfigured: true, environmentConfigExists: true,
                 epmViewEnabled: epmEnabled, epmHomeReadAvailable: epmEnabled, epm: { version: 2, labelPrefix: '', scope: {}, projects: {} },
                 viewConfig: { workspaceId: 'workspace-test', viewConfigId: 'view-test', view: { epm: { version: 2, labelPrefix: '', scope: {}, projects: {}, ...(epmEnabled ? { enabled: true } : {}) } } },
@@ -143,4 +178,4 @@ const modeHeaderFrame = (page, surface = '.view-selector') => page.evaluate((roo
     };
 }, surface);
 
-module.exports = { appBaseUrl, AUTH_RESUME_KEY, REMEMBERED_KEY, GROUPS, SPRINTS, CATALOG, teamsBody, installMyTeamFixture, engMode, myTeamCalls, settle, modeHeaderFrame };
+module.exports = { appBaseUrl, AUTH_RESUME_KEY, REMEMBERED_KEY, GROUPS, SPRINTS, CATALOG, teamsBody, rosterBody, rosterPerson, rosterMembers, installMyTeamFixture, engMode, myTeamCalls, settle, modeHeaderFrame };

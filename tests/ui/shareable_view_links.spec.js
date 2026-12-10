@@ -566,13 +566,16 @@ for (const [mode, query] of [
     });
 }
 
-// #311: a My Team link applies its mode, Department, Sprint and Team whatever the recipient's saved mode, reads only `teams`
-// among the My Team routes, and Share is enabled once it settles (Share covers My Team, docs/features/shareable-view-links.md).
+// #311: a My Team link applies its mode, Department, Sprint and Team whatever the recipient's saved mode, reads `teams`
+// then the linked Team's `roster` (Task 3 strip) among the My Team routes, and Share is enabled once it settles (Share covers My Team, docs/features/shareable-view-links.md).
 test('a my-team link applies its mode and Team whatever the saved mode, and Share is enabled once it settles', async ({ page }) => {
     const calls = await installLinkFixture(page, { analytics: ANALYTICS_ENABLED, prefs: { showPlanning: true } });
     await page.route('**/api/my-team/teams**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
         status: 'ok', enabled: true, capacityProjectVisible: true, sprintState: 'current', sprintStateReason: null, capacityState: 'ok', rolesComplete: true, rolesReason: null,
         teams: ['team-b1', 'team-b2'].map(id => ({ catalogTeamId: id, teamName: TEAM_NAMES[id], nameResolved: true, role: null, state: 'ok', joinEligible: false, joinRefusal: null })),
+    }) }));
+    await page.route('**/api/my-team/roster**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+        status: 'ok', rosterStatus: 'ok', ticketKey: 'TKT-201', candidates: [], sprint: '2026Q4', lead: null, deliveryOwner: null, people: [], watcherCount: 0, viewerAccountId: 'acc-viewer',
     }) }));
     await page.goto(`${appBaseUrl}/?v=1&mode=my-team&group=grp-b&sprint=2026Q4&team=team-b2`, { waitUntil: 'domcontentloaded' });
     await expect.poll(() => applyEvents(page).then(events => events.length)).toBe(1);
@@ -583,7 +586,8 @@ test('a my-team link applies its mode and Team whatever the saved mode, and Shar
     expect((await applyEvents(page))[0]).toMatchObject({ result: 'success' });
     await expect.poll(() => shareState(page)).toEqual({ disabled: false, terminal: true });
     const myTeamReads = calls.filter(call => call.pathname.startsWith('/api/my-team/'));
-    expect(myTeamReads.map(call => [call.pathname, call.params.group, call.params.sprint])).toEqual([['/api/my-team/teams', 'grp-b', '2026Q4']]);
+    expect(myTeamReads.map(call => [call.pathname, call.params.group, call.params.sprint])).toEqual([['/api/my-team/teams', 'grp-b', '2026Q4'], ['/api/my-team/roster', 'grp-b', '2026Q4']]);
+    expect(myTeamReads[1].params.team).toBe('team-b2');
 });
 
 test('a deliberate interaction while the scope loads cancels the link and keeps what was applied (V16)', async ({ page }) => {

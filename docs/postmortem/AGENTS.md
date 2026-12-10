@@ -13,6 +13,7 @@ Before touching related code, review existing postmortems in this directory and 
 - Use `MRTXXX-short-title.md`.
 - Number postmortems sequentially in creation order, oldest first.
 - Keep titles short, lowercase, and hyphen-separated after the ID.
+- Success analyses use `PSXXX-short-title.md`, numbered separately, with before, what was done, why it worked, practices to repeat and action items; index them under "Success Analyses" in `README.md`.
 
 ## Required content
 

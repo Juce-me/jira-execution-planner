@@ -721,6 +721,27 @@ class StoryReadinessConcurrentBatchTests(unittest.TestCase):
         result, _timing, _wall = run_readiness_compute(_ReadinessJira(epics=2))
         self.assertNotIn('ancestorMismatchCount', result)
 
+    def test_readiness_epic_assignee_is_the_shaped_person_with_an_allowlisted_photo(self):
+        # Planning's Epic rows fall back to this assignee when no Epic details are loaded: it must carry `avatarUrl`
+        # (the raw Jira `avatarUrls` map is neither read by the page nor safe to forward) and no email.
+        photo = 'https://avatar-management--avatars.us-west-2.prod.public.atl-paas.net/712020:0/0/32'
+        raw = {'accountId': 'acc-1', 'displayName': 'Synthetic Owner', 'emailAddress': 'owner@example.invalid',
+               'avatarUrls': {'32x32': photo, '48x48': photo}}
+
+        def respond(kind, payload):
+            if kind != 'enrichment':
+                return None
+            rows = [{'id': '1', 'key': 'PROD-1', 'fields': {
+                'summary': 'Synthetic PROD-1', 'status': {'name': 'In Progress'}, 'priority': {'name': 'High'},
+                'assignee': raw, 'labels': ['team_alpha', 'team_beta'], 'components': [],
+                'parent': None, 'project': {'key': 'PROD'}, 'customfield_track': {'value': 'Committed'},
+                'customfield_team': {'id': 'team-a'}}}]
+            return _FakeResponse(200, {'issues': rows, 'isLast': True})
+
+        result, _timing, _wall = run_readiness_compute(_ReadinessJira(epics=1, respond=respond))
+        self.assertEqual(result['epics'][0]['assignee'],
+                         {'accountId': 'acc-1', 'displayName': 'Synthetic Owner', 'avatarUrl': photo})
+
     def test_compute_runs_child_and_enrichment_batches_with_a_cap_of_four(self):
         # The four child batches must be in flight together (a serial run breaks the barrier).
         first_wave = threading.Barrier(JIRA_BATCH_CONCURRENCY, timeout=5)

@@ -572,7 +572,7 @@ def _story_readiness_compute(context, requested, group_snapshot, projects, confi
                 'status': {'name': str((fields.get('status') or {}).get('name') or '').strip()},
                 'priority': ({'name': str((fields.get('priority') or {}).get('name') or '').strip()}
                              if fields.get('priority') else None),
-                'assignee': fields.get('assignee') if isinstance(fields.get('assignee'), dict) else None,
+                'assignee': shape_jira_person(fields.get('assignee'), avatar=True),
                 'labels': fields.get('labels') if isinstance(fields.get('labels'), list) else [],
                 'components': [item['name'] for item in (fields.get('components') or []) if isinstance(item, dict) and item.get('name')],
                 'projectTrack': _story_readiness_project_track(fields.get(track_field)),

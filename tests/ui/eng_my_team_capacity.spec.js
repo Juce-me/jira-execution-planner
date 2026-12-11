@@ -84,6 +84,29 @@ test('current Sprint: values inside the team bar, the delta beside the total, pe
     await shot(page, 'current');
 });
 
+test('an over-capacity team bar ends in the track\'s rounded cap: segments are separated on their left edge, never a white right border', async ({ page }) => {
+    await open(page, { roster: (url) => ({ status: 200, body: rosterBody({ sprint: url.searchParams.get('sprint'), capacity: 40, watchers: [C, D] }) }) });
+    const team = panel(page).locator('.my-team-people-row--team');
+    await expect(team.locator('.my-team-capacity-total')).toContainText('over');
+    const result = await team.evaluate((row) => {
+        const track = row.querySelector('.story-subtasks-progress-track');
+        const segments = [...track.querySelectorAll('.story-subtasks-progress-segment')];
+        const last = segments[segments.length - 1].getBoundingClientRect();
+        return {
+            rights: segments.map((node) => getComputedStyle(node).borderRightWidth),
+            lefts: segments.map((node) => getComputedStyle(node).borderLeftWidth),
+            radius: getComputedStyle(track).borderTopRightRadius,
+            lastRight: last.right, trackRight: track.getBoundingClientRect().right,
+        };
+    });
+    expect(result.rights.every((width) => width === '0px'), 'no segment paints a right border over the rounded cap').toBe(true);
+    expect(result.lefts[0], 'the first segment has no separator').toBe('0px');
+    expect(result.lefts.slice(1).every((width) => width === '1px'), 'later segments carry the separator on their left edge').toBe(true);
+    expect(parseFloat(result.radius)).toBeGreaterThan(0);
+    expect(Math.abs(result.lastRight - result.trackRight)).toBeLessThanOrEqual(1);
+    await shot(page, 'over');
+});
+
 test('the sort dropdown reuses sprint-dropdown and orders by the key with the header naming it; viewer first, Unassigned last', async ({ page }) => {
     await open(page, { roster: (url) => ({ status: 200, body: rosterBody({ sprint: url.searchParams.get('sprint'), capacity: 60, watchers: [C, D], viewerAccountId: C.accountId }) }) });
     const rows = panel(page).locator('.my-team-people-row:not(.my-team-people-row--team) .my-team-people-name');

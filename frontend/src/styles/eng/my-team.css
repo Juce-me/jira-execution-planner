@@ -8,11 +8,15 @@
             gap: 0.7rem;
         }
 
+        /* The ticket link and Sprint close the strip's one row at its right end (operator, 2026-12-11): they never shrink or
+           wrap, so long names ellipsize in their chips instead of pushing this slot off the row. */
         .my-team-strip-head {
             display: flex;
             align-items: center;
+            flex-shrink: 0;
             gap: 0.9rem;
-            min-height: 2rem;
+            margin-left: auto;
+            white-space: nowrap;
         }
 
         .my-team-strip-period,
@@ -22,14 +26,12 @@
         }
 
         .my-team-strip-note {
-            margin-left: auto;
             font-size: 0.75rem;
         }
 
         .my-team-strip-people {
             display: flex;
             align-items: center;
-            flex-wrap: wrap;
             gap: 1.3rem;
             min-width: 0;
         }
@@ -44,6 +46,7 @@
         .my-team-strip-others {
             display: inline-flex;
             align-items: center;
+            flex-shrink: 0;
             gap: 0.55rem;
             min-width: 0;
         }
@@ -116,6 +119,7 @@
         }
 
         .my-team-strip-separator {
+            flex-shrink: 0;
             width: 1px;
             height: 28px;
             background: var(--border);
@@ -379,11 +383,15 @@
             justify-content: center;
             overflow: hidden;
             white-space: nowrap;
-            border-right: 1px solid #fff;
             font-family: "IBM Plex Mono", monospace;
             font-size: 0.62rem;
             font-weight: 600;
             line-height: 1;
+        }
+
+        /* The separator sits on the left of every later segment, so the last segment ends in the track's rounded cap. */
+        .my-team-capacity-bar .story-subtasks-progress-segment + .story-subtasks-progress-segment {
+            border-left: 1px solid #fff;
         }
 
         .my-team-capacity-bar .story-subtasks-progress-done {

@@ -148,7 +148,103 @@ test('strip: long names ellipsize inside their chip with the full name as the ti
     expect(frame.people.every((person) => person.nameClipped), 'the long names ellipsize').toBe(true);
     await expect(strip(page).locator('.my-team-person-name').first()).toHaveAttribute('title', lead.displayName);
     expect(frame.membersClipped).toBe(false);
+    expectHeadAtRowEnd(await headFrame(page));
     await strip(page).screenshot({ path: path.join(shotDir, 'strip-long-names.png') });
+});
+
+// 2026-12-11 operator fix: the ticket link and the Sprint ("Ticket ↗ · <Sprint>", `my-team-strip-head`) no longer take a row
+// of their own above the people; they close the people row at its right end, so the strip keeps one row's height from the
+// loading skeleton on and nothing below it jumps when the roster arrives, is held after a failed refresh, or reads as unset.
+const headFrame = (page) => page.evaluate(() => {
+    const tenth = (value) => Math.round(value * 10) / 10;
+    const box = (node) => { if (!node) return null; const r = node.getBoundingClientRect(); return { left: tenth(r.left), right: tenth(r.right), top: tenth(r.top), bottom: tenth(r.bottom), width: tenth(r.width), height: tenth(r.height) }; };
+    const stripNode = document.querySelector('.my-team-strip');
+    const head = document.querySelector('.my-team-strip-head');
+    const row = document.querySelector('.my-team-strip-people');
+    const stripRight = stripNode.getBoundingClientRect().right;
+    const parts = head ? [...head.children] : [];
+    return {
+        strip: box(stripNode), head: box(head), row: box(row), others: box(document.querySelector('.my-team-strip-others')),
+        headInRow: Boolean(row && head && row.contains(head)),
+        parts: parts.map((node) => node.textContent),
+        clipped: parts.filter((node) => node.scrollWidth > node.clientWidth + 1 || node.getBoundingClientRect().right > stripRight + 0.5).map((node) => node.textContent),
+        rowOverflow: row ? row.scrollWidth > row.clientWidth + 1 : null,
+    };
+});
+
+function expectHeadAtRowEnd(frame) {
+    expect(frame.headInRow, 'the ticket link and Sprint share the people row').toBe(true);
+    expect(Math.abs(frame.head.right - frame.strip.right), 'the head closes the row at the strip\'s right edge').toBeLessThanOrEqual(0.5);
+    expect(Math.abs((frame.head.top + frame.head.bottom) / 2 - (frame.row.top + frame.row.bottom) / 2), 'the head is centred in the row').toBeLessThanOrEqual(1);
+    expect(frame.row.top, 'no row above the people').toBeLessThanOrEqual(frame.strip.top + 0.5);
+    if (frame.others) expect(frame.head.left, 'the head stays clear of the members').toBeGreaterThanOrEqual(frame.others.right);
+    expect(frame.clipped, 'no head label is clipped').toEqual([]);
+    expect(frame.rowOverflow, 'the row does not overflow').toBe(false);
+}
+
+test('strip: the ticket link and Sprint close the people row at its right edge, unclipped, with the settled link hover', async ({ page }) => {
+    await openMyTeam(page, { roster: () => ok({ watchers: rosterMembers(13), watcherCount: 13 }) });
+    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('13 other members');
+    await settle(page);
+    const frame = await headFrame(page);
+    expect(frame.parts).toEqual(['Ticket ↗', '· 2026Q4']);
+    expectHeadAtRowEnd(frame);
+    expect(frame.row.height, 'one row: the 48px lead chip sets the strip height').toBe(48);
+    expect(frame.strip.height).toBe(48);
+    const link = strip(page).locator('.my-team-ticket-link');
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(link).toHaveAttribute('aria-label', 'Open the capacity ticket in Jira');
+    await link.hover();
+    await settle(page);
+    expect(await link.evaluate((node) => getComputedStyle(node).textDecorationLine)).toBe('underline');
+    expect(await headFrame(page), 'hover moves nothing').toEqual(frame);
+});
+
+test('strip: the strip height and the capacity block top hold across loading, settled, held and unset', async ({ page }) => {
+    const gate = held();
+    let answer = 'ok';
+    await openMyTeam(page, {
+        roster: async () => {
+            await gate.promise;
+            if (answer === 'fail') return { status: 502, body: { error: 'jira_my_team_failed', status: 'error' } };
+            if (answer === 'unset') return ok({ rosterStatus: 'empty', lead: null, deliveryOwner: null, watchers: [], watcherCount: 0 });
+            return ok();
+        },
+    });
+    const capacity = view(page).locator('.my-team-capacity');
+    const measure = async () => {
+        await settle(page);
+        const stripBox = await strip(page).boundingBox();
+        const capacityBox = await capacity.boundingBox();
+        return { stripTop: stripBox.y, stripHeight: stripBox.height, capacityTop: capacityBox.y };
+    };
+    await expect(view(page).getByLabel('Loading Team')).toBeVisible();
+    await expect(capacity).toBeVisible();
+    const loading = await measure();
+    gate.release();
+    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 other members');
+    const settled = await measure();
+    const settledHead = await headFrame(page);
+    expectHeadAtRowEnd(settledHead);
+    expect(settled, 'the roster arriving moves nothing').toEqual(loading);
+    answer = 'fail';
+    await refreshButton(page).click();
+    await expect(strip(page).locator('.my-team-strip-note')).toHaveText(/^Last updated \d{2}:\d{2}$/);
+    expect(await measure(), 'the held strip moves nothing').toEqual(settled);
+    const heldHead = await headFrame(page);
+    expectHeadAtRowEnd(heldHead);
+    expect(heldHead.parts.slice(0, 2)).toEqual(['Ticket ↗', '· 2026Q4']);
+    await strip(page).screenshot({ path: path.join(shotDir, 'strip-held-head-row.png') });
+    answer = 'unset';
+    await strip(page).getByRole('button', { name: 'Retry' }).click();
+    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('Members not set yet');
+    await expect(strip(page).locator('.my-team-person-name')).toHaveText(['Not set', 'Not set']);
+    expect(await measure(), 'the unset roster moves nothing').toEqual(settled);
+    const unsetHead = await headFrame(page);
+    expectHeadAtRowEnd(unsetHead);
+    expect(unsetHead.head, 'the head keeps its slot').toEqual(settledHead.head);
+    await strip(page).screenshot({ path: path.join(shotDir, 'strip-unset-head-row.png') });
 });
 
 test('strip: "Not set" for a missing lead and delivery owner, with the ticket link kept, and "Members not set yet" for an empty readable list', async ({ page }) => {

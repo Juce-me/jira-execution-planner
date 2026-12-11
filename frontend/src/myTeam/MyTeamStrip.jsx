@@ -5,9 +5,10 @@ import TrackedExternalLink from '../components/TrackedExternalLink.jsx';
 import { buildJiraBrowseLinkAnalytics } from '../analytics/externalLinks.js';
 import { buildStripModel, initialsOf, tintOf } from './myTeamPeople.js';
 
-// The My Team Team strip (#311 Task 3, spec sections 5, 6 and 12; approved mock 02-team-strip): the capacity-ticket link and
-// the Sprint, the lead (48px avatar), the delivery owner and the member stack with "+N" and "N other members". The header Teams
-// picker is the only Team control (no strip switcher). A previous Sprint's roster is shown as Jira lists it (no history label).
+// The My Team Team strip (#311 Task 3, spec sections 5, 6 and 12; approved mock 02-team-strip): one row of the lead (48px
+// avatar), the delivery owner and the member stack with "+N" and "N other members", closed at its right end by the
+// capacity-ticket link and the Sprint. The header Teams picker is the only Team control (no strip switcher). A previous
+// Sprint's roster is shown as Jira lists it (no history label).
 const TICKET_LINK_ANALYTICS = buildJiraBrowseLinkAnalytics({ issueKind: 'unknown', sourceSurface: 'my_team' });
 
 function Avatar({ person, size, className = '' }) {
@@ -149,25 +150,26 @@ export default function MyTeamStrip({ roster, jiraUrl, sprintValue, teamName, te
         </div>
     );
     const duplicate = duplicateOf(payload.candidates);
-    if (payload.rosterStatus === 'duplicate') return <div className="my-team-strip">{head}{duplicate}</div>;
+    // The head closes the strip's one row at its right end (operator, 2026-12-11): no row of its own above the people, so the
+    // strip keeps the loading skeleton's height and nothing below it moves when the roster arrives, is held or reads as unset.
+    const row = (content) => <div className="my-team-strip-people">{content}{head}</div>;
+    if (payload.rosterStatus === 'duplicate') return <div className="my-team-strip">{row(duplicate)}</div>;
     if (payload.rosterStatus === 'missing_ticket') {
         return (
             <div className="my-team-strip">
-                {head}
-                <Message title={`No capacity ticket for ${sprintValue}`} text={teamName ? `Expected summary “Team info ${sprintValue} - ${teamName}”.` : ''} />
+                {row(<Message title={`No capacity ticket for ${sprintValue}`} text={teamName ? `Expected summary “Team info ${sprintValue} - ${teamName}”.` : ''} />)}
             </div>
         );
     }
     if (payload.rosterStatus === 'ticket_unreadable') {
-        return <div className="my-team-strip">{head}<Message title="Capacity ticket unreadable" text="The ticket could not be read." action={retry} /></div>;
+        return <div className="my-team-strip">{row(<Message title="Capacity ticket unreadable" text="The ticket could not be read." action={retry} />)}</div>;
     }
     const model = buildStripModel(payload);
     const unsetMembers = payload.rosterStatus === 'empty' || payload.rosterStatus === 'restricted';
     return (
         <div className="my-team-strip">
-            {head}
             {duplicate}
-            <div className="my-team-strip-people">
+            {row(<>
                 {model.leads.map((entry) => <PersonChip key={entry.labels.join('|')} entry={entry} />)}
                 <span className="my-team-strip-separator" aria-hidden="true" />
                 <div className="my-team-strip-others">
@@ -179,7 +181,7 @@ export default function MyTeamStrip({ roster, jiraUrl, sprintValue, teamName, te
                     )}
                     <span className={`my-team-strip-members${unsetMembers ? ' is-unset' : ''}`}>{model.membersText}</span>
                 </div>
-            </div>
+            </>)}
         </div>
     );
 }

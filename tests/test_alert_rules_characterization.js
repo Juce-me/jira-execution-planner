@@ -8,25 +8,18 @@ const { renderToString } = require('react-dom/server');
 
 // Characterization (green on the current code) of the Catch Up alert rules that My Team (#311) will share: the blocked status,
 // the Story Points present rule, the excluded statuses, the Missing Labels predicate, flat issue-key dismissal, the readiness
-// replacement of Empty and Waiting, and the per-group snapshot of dismissals. The rules live inline in dashboard.jsx
-// (normalizeStatus, hasStoryPoints, isExcludedStatus) and in useEngAlerts.js today; the pins hold across their later move to
-// alertRules.js, so the real functions are read out of the source, never re-implemented here.
+// replacement of Empty and Waiting, and the per-group snapshot of dismissals. The shared rules live in
+// eng/alertRules.js (normalizeStatus, hasStoryPoints, isExcludedStatus, the blocked and Missing Labels predicates); the real
+// functions are imported from there, never re-implemented here.
 const root = path.join(__dirname, '..');
 const dashboardSource = fs.readFileSync(path.join(root, 'frontend/src/dashboard.jsx'), 'utf8');
 const hookPath = path.join(root, 'frontend/src/eng/useEngAlerts.js');
 
-function inlineFunction(name) {
-    const start = dashboardSource.indexOf(`const ${name} = `);
-    assert.notEqual(start, -1, `dashboard.jsx no longer defines ${name} inline; point this pin at its new owner`);
-    const end = dashboardSource.indexOf('\n            };', start);
-    const oneLine = dashboardSource.indexOf(';\n', start);
-    const stop = end !== -1 && end < dashboardSource.indexOf('\n            const ', start + 10) ? end + '\n            };'.length : oneLine + 1;
-    const body = dashboardSource.slice(start, stop);
-    return new Function(`${body}; return ${name};`)();
-}
-const normalizeStatus = inlineFunction('normalizeStatus');
-const hasStoryPoints = inlineFunction('hasStoryPoints');
-const isExcludedStatus = inlineFunction('isExcludedStatus');
+const alertRulesPath = path.join(root, 'frontend/src/eng/alertRules.js');
+const alertRulesCode = esbuild.buildSync({ entryPoints: [alertRulesPath], bundle: true, write: false, platform: 'node', format: 'cjs' }).outputFiles[0].text;
+const alertRulesModule = { exports: {} };
+new Function('module', 'exports', 'require', alertRulesCode)(alertRulesModule, alertRulesModule.exports, require);
+const { normalizeStatus, hasStoryPoints, isExcludedStatus } = alertRulesModule.exports;
 
 function story(key, status = 'In Progress', epicKey = 'PROD-1', extra = {}) {
     return { key, fields: { summary: key, status: { name: status }, priority: { name: 'High' }, customfield_10004: 3, teamId: 'team-a', teamName: 'Alpha', epicKey, ...extra } };

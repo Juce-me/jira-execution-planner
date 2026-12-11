@@ -164,6 +164,7 @@ import { createSettingsDraftReadGuard, useSettingsConfigBaselineRevision } from 
 import { useSettingsPermissions } from './settings/useSettingsPermissions.js';
 import { createEmptyEpmConfigDraft } from './settings/epmConfigDraft.js';
 import { createPerformanceGate } from './eng/loadPerformance.js';
+import { normalizeStatus } from './eng/alertRules.js';
 import { useJiraFieldPickers } from './settings/useJiraFieldPickers.js';
 import { readWorkConfigBootstrap, useWorkConfigurationSettings } from './settings/useWorkConfigurationSettings.js';
 import { usePriorityWeightsSettings } from './settings/usePriorityWeightsSettings.js';
@@ -1987,9 +1988,6 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 sprintSearch,
             ]);
 
-            const normalizeStatus = (status) => {
-                return (status || '').toLowerCase().replace(/\s+/g, ' ').trim();
-            };
             const normalizeEpicKey = (value) => {
                 const normalized = String(value || '').trim().toUpperCase();
                 return normalized || 'NO_EPIC';
@@ -5367,16 +5365,6 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 return `${jiraUrl}/issues/?jql=${jql}`;
             };
 
-            const hasStoryPoints = (task) => {
-                const sp = task.fields.customfield_10004;
-                if (sp === null || sp === undefined || sp === '') {
-                    return false;
-                }
-                const numeric = parseFloat(sp);
-                return !Number.isNaN(numeric) && numeric > 0;
-            };
-
-            const isExcludedStatus = (status) => status === 'killed' || status === 'postponed' || status === 'done';
             const isTaskInSelectedSprint = (task) => {
                 if (!selectedSprint) return false;
                 return issueMatchesSelectedSprint(task, {
@@ -5406,8 +5394,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             };
             const alerts = useEngAlerts({
                 scope, workModel, entityNames,
-                dismissedAlertKeys, visibleTasks, normalizeStatus, isExcludedStatus, getTeamInfo,
-                missingPlanningInfoTasks, isTaskInSelectedSprint, hasStoryPoints, priorityOrder,
+                dismissedAlertKeys, visibleTasks, getTeamInfo,
+                missingPlanningInfoTasks, isTaskInSelectedSprint, priorityOrder,
                 activeGroupTeamLabels, resolveTeamName, tasks, alertScopeTooLarge, epicsInScope,
                 isFutureSprintSelected, backlogProductEpics, backlogTechEpics, selectedSprintState,
                 dismissedStoryRequirementIds, engWorkHierarchy, readyToCloseEpicsInScope, readyToCloseTasks,

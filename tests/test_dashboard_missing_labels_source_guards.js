@@ -18,7 +18,8 @@ test('missing-label rule passes the Team half when any alias of the resolved Tea
     const block = source.slice(start, source.indexOf('const missingLabelEpicKeySet', start));
 
     assert.match(block, /if \(!epicMatchesPlanningSprintValue\(epic\)\) return false;/);
-    assert.match(block, /!epicHasPlanningSprintLabel\(epic\)/);
+    assert.match(block, /hasSprintLabel: epicHasPlanningSprintLabel\(epic\)/);
+    assert.match(block, /isMissingLabelsLegacyEpic\(/);
     assert.match(block, /epicHasFuturePlanningTeamLabel\(epic, \{/);
     // Word-boundary match: the removed singular helper name is a prefix of
     // the still-used plural `getFuturePlanningExpectedTeamLabels`, so a

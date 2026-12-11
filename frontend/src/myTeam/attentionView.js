@@ -64,12 +64,11 @@ export function cohortNote(cohort) {
 const cohortChecked = cohort => cohort?.status !== 'error' && cohort?.payload?.meta?.complete === true && cohort.payload.meta.capped !== true;
 const epicsChecked = (gate, held) => Boolean(gate?.epicsRequiredAvailable) && ['ready', 'held'].includes(held?.state) && !held?.failed;
 
-// 'hidden' (previous Sprint, or the Sprint state is unavailable: an unresolved active Sprint or no admitted id, spec section 12
-// "no attention block"), 'not_available' (Legacy structure), 'loading' (the cohort has not answered and nothing is held),
+// 'hidden' (previous Sprint, a Legacy structure, or the Sprint state is unavailable: an unresolved active Sprint or no admitted id,
+// spec section 12 "no attention block"), 'loading' (the cohort has not answered and nothing is held),
 // 'empty' (every source read completely, Epics Required included, and nothing qualifies) or 'list'.
 export function attentionBlockState({ gate, cohort, held, items = [] } = {}) {
     if (gate?.block === 'hidden' || gate?.block === 'unavailable') return 'hidden';
-    if (gate?.block === 'not_available') return 'not_available';
     if (!items.length && cohort?.status !== 'error' && !cohort?.payload) return 'loading';
     if (!items.length && cohortChecked(cohort) && epicsChecked(gate, held)) return 'empty';
     return 'list';

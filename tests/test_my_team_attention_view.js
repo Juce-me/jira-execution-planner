@@ -58,7 +58,6 @@ test('test_attention_block_state_order_and_no_false_empty', async () => {
     const { attentionBlockState } = await loadView();
     const base = { gate: GATE, cohort: COHORT, held: READY, items: [] };
     assert.equal(attentionBlockState({ ...base, gate: { ...GATE, block: 'hidden', ok: false } }), 'hidden');
-    assert.equal(attentionBlockState({ ...base, gate: { ...GATE, block: 'not_available', ok: false } }), 'not_available');
     assert.equal(attentionBlockState({ ...base, gate: { ...GATE, block: 'unavailable', ok: false } }), 'hidden', 'Sprint state unavailable: no attention block (spec section 12)');
     assert.equal(attentionBlockState(base), 'empty', 'every source checked and nothing qualifies');
     assert.equal(attentionBlockState({ ...base, held: { state: 'idle' } }), 'list', 'idle is not checked: no empty claim before Epics required is read');
@@ -118,7 +117,7 @@ test('test_readiness_inputs_gate_scope_ready_and_composite_revisions', async () 
     assert.deepEqual(inputs.revisions, readinessRevisionsFor({ authority: base.authority, configuration: base.configuration }), 'the hook gets the held-key revisions');
     assert.equal(myTeamReadinessInputs({ ...base, active: false }).enabled, false, 'outside My Team the gate never enables the read');
     assert.equal(myTeamReadinessInputs({ ...base, structure: 'legacy' }).enabled, false);
-    assert.equal(myTeamReadinessInputs({ ...base, structure: 'legacy' }).gate.block, 'not_available');
+    assert.equal(myTeamReadinessInputs({ ...base, structure: 'legacy' }).gate.block, 'hidden');
     assert.equal(myTeamReadinessInputs({ ...base, sprintValue: '2026Q3', catalogState: 'closed' }).gate.block, 'hidden', 'previous Sprint');
     assert.equal(myTeamReadinessInputs({ ...base, sprintValue: '2027Q1', catalogState: 'future' }).gate.sprintKind, 'future');
     assert.equal(myTeamReadinessInputs({ ...base, catalogState: 'closed' }).enabled, false, 'catalog state disagrees');

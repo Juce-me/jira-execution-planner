@@ -502,6 +502,10 @@
         .alert-story > .alert-action { grid-column: 4; }
         /* The card body clips (overflow: hidden): leave the outer 3px of the --hover-ring inside the row. */
         .alert-story > .alert-remove { grid-column: 5; justify-self: end; margin-right: 3px; }
+        /* #311: an in-place Story Points editor sits in the action column; its feedback lane spans the row on its own (second)
+           line, placed explicitly so the dismiss control that follows it in the DOM stays on the first line. */
+        .alert-story > .story-points-editor-wrap { grid-column: 4; }
+        .alert-story > .story-points-editor-feedback--lane { grid-column: 1 / -1; grid-row: 2; }
 
         /* The Jira key is secondary to the summary: same place, smaller. */
         .alert-story .epic-key {

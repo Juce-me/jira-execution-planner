@@ -77,7 +77,7 @@ export function myTeamReadGate({ configSettled, authLocked, groupId, sprintValue
 // The attention gate (spec section 7, rev 12): the one owner of whether My Team shows its attention block and sends the
 // Department readiness read. `ok` (send readiness) needs the DELIVERY structure, a current or future Sprint by `YYYYQn` order
 // against the active Sprint value, an admitted numeric Sprint id AND the catalog row's own state `active` or `future`. A previous
-// Sprint hides the block; a Legacy structure shows "Not available for this Sprint"; no admitted id is "Unavailable for this
+// Sprint and a Legacy structure hide the block (operator, 2026-12-11: no "not available" panel); no admitted id is "Unavailable for this
 // Sprint" (no cohort either), derived from the id, never from the readiness hook's `idle`; a catalog state that is neither
 // `active` nor `future` makes Epics Required alone unavailable (`epicsRequiredAvailable: false`) while the cohort categories stay.
 const READINESS_CATALOG_STATES = new Set(['active', 'future']);
@@ -85,7 +85,7 @@ export function myTeamReadinessGate({ structure, sprintValue, activeSprintValue,
     const sprintKind = sprintPhase(sprintValue, activeSprintValue);
     const closed = (block, reason) => ({ ok: false, block, reason, sprintKind, epicsRequiredAvailable: false });
     if (sprintKind === 'previous') return closed('hidden', 'previous_sprint');
-    if (structure !== 'delivery') return closed('not_available', 'legacy_structure');
+    if (structure !== 'delivery') return closed('hidden', 'legacy_structure');
     if (!sprintKind) return closed('unavailable', 'sprint_unresolved');
     if (!/^[0-9]+$/.test(String(sprintId ?? '').trim())) return closed('unavailable', 'no_admitted_id');
     if (!READINESS_CATALOG_STATES.has(String(catalogState ?? '').trim().toLowerCase())) {

@@ -307,11 +307,11 @@ test('readiness: a Sprint switch reads once for the new id; a Team switch and a 
     await expect(attention(page)).toHaveCount(0);
 });
 
-test('readiness: the Legacy structure reads none and says the attention block is not available', async ({ page }) => {
+test('readiness: the Legacy structure reads none and shows no attention block', async ({ page }) => {
     const calls = await installMyTeamFixture(page, { prefs: MY_TEAM_PREFS });
     await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
     await expect(selectionLabel(page)).toHaveText('Team Alpha');
-    await expect(view(page)).toContainText('Not available for this Sprint');
+    await expect(view(page).locator('.my-team-attention')).toHaveCount(0);
     await page.waitForTimeout(500);
     expect(readinessCalls(calls)).toEqual([]);
 });

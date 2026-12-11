@@ -4,7 +4,8 @@ import { fetchEditableIssueField, searchIssueFieldUsers, updateIssueField } from
 import { enqueueEngIssueMutations } from './engIssueMutationQueue.js';
 import { hasIssueUserSearchThreshold, normalizeIssueUserSuggestions } from './engIssueFieldEditUtils.js';
 import { WORK_WRITE_ERROR_MESSAGES } from '../workStructure/writeErrors.js';
-import { contextKey as configurationKey, writeStampOf } from '../workStructure/configurationContext.js';
+import { writeStampOf } from '../workStructure/configurationContext.js';
+import { myTeamDraftKey, scopeFenceKey } from './issueFieldDraftKeys.js';
 
 const KNOWN_REJECTION_CODES = new Set([
     'invalid_json', 'invalid_issue_key', 'invalid_field', 'invalid_query', 'invalid_value', 'unsupported_field',
@@ -57,21 +58,7 @@ function unknownSubmissionKey(editor) {
 // other editor (Catch Up, Planning, Board) is unscoped and keeps the global stamp and its unchanged behavior.
 const scopeText = value => (value === null || value === undefined ? '' : String(value));
 
-// The My Team draft key: principal, site, workspace, group, Sprint value, Team id, issue key, field. Two drafts in one Team
-// and one issue in two Teams never collide, and another signed-in principal never reads this principal's draft.
-export function myTeamDraftKey(scope, issueKey, field) {
-    return JSON.stringify([scopeText(scope?.principal), scopeText(scope?.site), scopeText(scope?.workspace), scopeText(scope?.group),
-        scopeText(scope?.sprintValue), scopeText(scope?.teamId), normalizedIssueKey(issueKey), String(field || '')]);
-}
-
-// The dispatch and acknowledgement fence: the draft scope plus the admitted Sprint id, the configuration and the generation.
-// A switch away and back (A to B to A) admits a new generation, so an outcome for the old intent never matches it.
-export function scopeFenceKey(scope) {
-    if (!scope) return '';
-    return JSON.stringify([scopeText(scope.principal), scopeText(scope.site), scopeText(scope.workspace), scopeText(scope.group),
-        scopeText(scope.sprintValue), scopeText(scope.sprintId), scopeText(scope.teamId), configurationKey(scope.configuration),
-        Number.isFinite(scope.generation) ? scope.generation : 0]);
-}
+export { myTeamDraftKey, scopeFenceKey };
 
 function freezeScope(scope) {
     if (!scope || typeof scope !== 'object') return null;
@@ -224,6 +211,7 @@ export function createEngIssueFieldEditController(options = {}) {
     const revertOwn = (frozen, code, error) => runtimeOptions.onRevert?.({
         ...frozen.editor,
         value: code === 'stale_issue' && Object.prototype.hasOwnProperty.call(error, 'currentValue') ? error.currentValue : frozen.base.currentValue,
+        expected: frozen.desiredValue,
     });
     // An unknown scoped submission belongs to its own frozen scope: Check Jira reads with its stamp after any work-context
     // change; an unscoped one stays bound to the global context, as before.
@@ -425,7 +413,8 @@ export function createEngIssueFieldEditController(options = {}) {
         // An unknown outcome keeps it until Check Jira settles it, and a scope change drops it with the scope's own reload.
         // While the write is open every read lays the value back on top (`holdPendingValue`); the hold ends when the write settles.
         if (runtimeOptions.onOptimistic?.({ ...editor, value }) === true) frozen.hold = editState?.holdPendingValue?.(editor.issueKey, editor.field, value);
-        const revert = currentValue => runtimeOptions.onRevert?.({ ...editor, value: currentValue });
+        // `expected`: the optimistic value, so a host's rollback applies only where that value still shows.
+        const revert = currentValue => runtimeOptions.onRevert?.({ ...editor, value: currentValue, expected: value });
         const release = () => { if (!frozen.hold) return; editState?.releasePendingValue?.(frozen.hold); frozen.hold = null; };
         if (isCurrentEditor(editor.id)) publish({ status: 'queued', outcome: null, errorCode: '', errorMessage: '', retryAfterSeconds: null });
         try {
@@ -444,9 +433,11 @@ export function createEngIssueFieldEditController(options = {}) {
                 return sent;
             }, { signal: frozen.controller.signal, shouldStart: () => canDispatch(frozen) });
             if (getContextKey() !== frozen.contextKey || isAuthLocked() || !fenceHolds(frozen)) {
-                // A late acknowledgement for another fence is discarded; the landed write settles its own draft.
+                // A late acknowledgement for another fence is discarded; the landed write settles its own draft. Within the same
+                // global context the confirmed value is Jira's: the host may patch that issue by key outside the stale scope.
                 if (frozen.draftKey) writeDraft(frozen.draftKey, null);
-                if (frozen.fence) runtimeOptions.onScopeStale?.(frozen.editor.scope);
+                const sameContext = getContextKey() === frozen.contextKey && !isAuthLocked();
+                if (frozen.fence) runtimeOptions.onScopeStale?.(frozen.editor.scope, sameContext ? { ...editor, value: response?.value, response } : null);
                 return null;
             }
             frozen.editState?.confirmMutation?.(frozen.mutation, response?.value, { mappingRevision: response?.mappingRevision ?? base.mappingRevision });

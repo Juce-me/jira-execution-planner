@@ -2,6 +2,7 @@ import * as React from 'react';
 import { fetchEngTasks } from '../api/engApi.js';
 import { isAuthenticationRequiredError } from '../api/authRequired.js';
 import { isCurrentContext, sprintContextKey } from './sprintContext.js';
+import { cohortScopeKey, patchCohortPayload, registerMyTeamCohortPatcher, registerMyTeamCohortStaleListener, takeMyTeamCohortStale } from './cohortPatch.js';
 
 // The My Team Team cohort (#311 Task 4, spec section 7): one `tasks-with-team-name` read with `teamIds=[team]`, the admitted
 // Sprint id, its value and the Department, through `fetchEngTasks` (`api_surface=eng_tasks`, `feature_name=my_team`, default
@@ -42,6 +43,8 @@ export function useMyTeamTasks({ backendUrl, enabled, context, groupId, read, te
     const run = React.useCallback(async ({ refresh = false } = {}) => {
         const scope = scopeRef.current;
         if (!scope.key) return;
+        // A scope marked stale by a write acknowledged under another fence reads past the server cache once.
+        if (takeMyTeamCohortStale(cohortScopeKey(scope.groupId, scope.context.sprintId, scope.context.teamId))) refresh = true;
         const id = ++requestRef.current;
         abortRef.current?.abort();
         const controller = new AbortController();
@@ -74,6 +77,16 @@ export function useMyTeamTasks({ backendUrl, enabled, context, groupId, read, te
     useMyTeamReadTrigger({ key, read, teams, run: (refresh) => run({ refresh }).catch(() => {}) });
 
     React.useEffect(() => () => abortRef.current?.abort(), []);
+    // A confirmed, optimistic or rolled-back field edit patches the held cohort like Catch Up's lists (one patch, both views).
+    React.useEffect(() => registerMyTeamCohortPatcher((issueKey, fieldName, fieldValue, expected) => setState((previous) => {
+        const payload = patchCohortPayload(previous.payload, issueKey, fieldName, fieldValue, expected);
+        return payload === previous.payload ? previous : { ...previous, payload };
+    })), []);
+
+    React.useEffect(() => registerMyTeamCohortStaleListener((staleKey) => {
+        const scope = scopeRef.current;
+        if (scope.key && staleKey === cohortScopeKey(scope.groupId, scope.context.sprintId, scope.context.teamId)) run().catch(() => {});
+    }), []);
 
     const view = key && state.key === key ? state : null;
     return {

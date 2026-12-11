@@ -190,11 +190,14 @@ test.describe('action links pin the alert and still open', () => {
         });
     }
 
-    test('Missing info local "Fix fields →" pins and opens the Story Points editor', async ({ page }) => {
+    test('Missing info rows edit Story Points in place: no "Fix fields →" link; the title pins without opening the card editor', async ({ page }) => {
         await openPinDashboard(page);
-        await alertRow(page, 'eng-alert-missing', 'PIN-1').locator('.alert-action', { hasText: 'Fix fields →' }).click();
+        // #311 Task 6: the row hosts its own Story Points editor, so the old hand-off link to the card editor is gone.
+        await expect(alertRow(page, 'eng-alert-missing', 'PIN-1').locator('.alert-action', { hasText: 'Fix fields →' })).toHaveCount(0);
+        await expect(alertRow(page, 'eng-alert-missing', 'PIN-1').getByRole('textbox', { name: 'Story Points' })).toBeVisible();
+        await clickPrimary(page, 'eng-alert-missing', 'PIN-1');
         await expectPinned(page, { key: 'PIN-1', note: 'Missing info' });
-        await expect(page.locator('.task-item[data-issue-key="PIN-1"]').getByRole('textbox', { name: 'Story Points' })).toBeFocused();
+        await expect(page.locator('.task-item[data-issue-key="PIN-1"]').getByRole('textbox', { name: 'Story Points' })).not.toBeFocused();
     });
 
     for (const sprintState of ['active', 'future']) {
@@ -409,8 +412,10 @@ test('resolved by a real Story Points edit: the pin stays, × records no dismiss
     const { state, calls } = await openPinDashboard(page);
     await dismissFromList(page, 'eng-alert-missing', 'PIN-2');
     await clickPrimary(page, 'eng-alert-missing', 'PIN-1');
+    // The title reveals the Story without opening its card editor (#311 Task 6); the card's own inline editor still edits it.
     const input = page.locator('.task-item[data-issue-key="PIN-1"]').getByRole('textbox', { name: 'Story Points' });
-    await expect(input).toBeFocused();
+    await input.click();
+    await expect(input).toBeEditable();
     await input.fill('5');
     await input.press('Enter');
     await expect.poll(() => calls.filter(call => call.pathname === '/api/issues/PIN-1/field' && call.method === 'POST').length).toBe(1);

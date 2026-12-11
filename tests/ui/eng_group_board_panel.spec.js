@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
+const { stubStaleThenRejected, expectSharedHostStoryPoints } = require('./story_points_shared_host_fixture');
 const { installDashboardShell } = require('./epm_view_fixture');
 const { installHeldTransitions } = require('./eng_board_dashboard_fixture');
 
@@ -792,6 +793,14 @@ test('the Legacy panel shows the Epic and Story Sprint values independently of B
     expect((await sprint.boundingBox()).x).toBeCloseTo((await heading.boundingBox()).x);
     expect(descriptionCalls(calls, 'PLAT-1').map(call => call.params.includeSprint)).toEqual(['true']);
     await panel(page).screenshot({ path: `${screenshotDir}/panel-after-sprint.png`, animations: 'disabled' });
+});
+
+test('Board Story Points keep the shared behaviour: a stale reload re-seeds and blur after an error closes', async ({ page }) => {
+    const calls = [];
+    await openBoard(page, calls, { editStoryFields: true });
+    const state = await stubStaleThenRejected(page, 'PLAT-101', { before: 1, after: 7 });
+    await openPanel(page, 'PLAT-1');
+    await expectSharedHostStoryPoints(panel(page).locator('[data-story-key="PLAT-101"]').getByRole('textbox', { name: 'Story Points' }), state, { after: 7 });
 });
 
 test('Sprint and SP edit only the represented Story, with Updated at the far right', async ({ page }) => {

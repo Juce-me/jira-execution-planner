@@ -135,9 +135,9 @@ test('test_readiness_gate_requires_delivery_current_or_future_admitted_id_and_ca
     // Previous Sprint: no block at all (hidden), before any attention read.
     assert.deepEqual(myTeamReadinessGate({ ...GATE, sprintValue: '2026Q3', catalogState: 'closed' }),
         { ok: false, block: 'hidden', reason: 'previous_sprint', sprintKind: 'previous', epicsRequiredAvailable: false });
-    // Legacy structure: "Not available for this Sprint", before any attention read.
+    // Legacy structure: no block at all (hidden), before any attention read.
     const legacy = myTeamReadinessGate({ ...GATE, structure: 'legacy' });
-    assert.deepEqual([legacy.ok, legacy.block, legacy.reason], [false, 'not_available', 'legacy_structure']);
+    assert.deepEqual([legacy.ok, legacy.block, legacy.reason], [false, 'hidden', 'legacy_structure']);
     // No admitted numeric id: unavailable, derived from the id (no readiness status is an input).
     for (const sprintId of [null, '', '2026Q4', 'abc', ' ']) {
         const gate = myTeamReadinessGate({ ...GATE, sprintId });

@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
+const { stubStaleThenRejected, expectSharedHostStoryPoints } = require('./story_points_shared_host_fixture');
 const { installDashboardShell } = require('./epm_view_fixture');
 const { createPlanningReviewMock } = require('./planning_review_mock');
 
@@ -322,7 +323,9 @@ test('Catch Up paints visible tasks before starting progressive alert requests',
     await expect(page.locator('.alerts-panel-toolbar')).toBeVisible();
 });
 
-test('missing Story Points alert reveals the dashboard story and activates its inline editor', async ({ page }) => {
+// #311 Task 6: a Missing info row edits Story Points in place (host `catch_up_alert`); its title still reveals the Story, but no
+// longer opens the card's editor, and the row's editor and the card's never both edit one issue.
+test('missing Story Points alert title reveals the dashboard story without opening its card editor', async ({ page }) => {
     const calls = await installFixture(page);
     await seedMode(page, 'catchUp');
     await page.goto(`${appBaseUrl}/`, { waitUntil: 'networkidle' });
@@ -341,11 +344,73 @@ test('missing Story Points alert reveals the dashboard story and activates its i
     await expect(story).toBeVisible();
     await expect(story).toHaveClass(/task-highlight/);
     const pointsInput = story.getByRole('textbox', { name: 'Story Points' });
-    await expect(pointsInput).toBeFocused();
-    await expect(pointsInput).toBeEditable();
-    await expect(pointsInput).toHaveClass(/story-points-alert-highlight/);
-    await expect.poll(() => calls.some(call => call.pathname === '/api/issues/PROD-1/editable-fields' && call.params.field === 'storyPoints')).toBe(true);
-    await page.screenshot({ path: path.join(screenshotDir, 'missing-story-points-editor-focused.png') });
+    await expect(pointsInput).not.toBeFocused();
+    await page.waitForTimeout(300);
+    expect(calls.filter(call => call.pathname === '/api/issues/PROD-1/editable-fields')).toEqual([]);
+    await page.screenshot({ path: path.join(screenshotDir, 'missing-story-points-title-reveal.png') });
+});
+
+test('missing Story Points alert row edits in place with one own-key POST and never opens the card editor', async ({ page }) => {
+    const calls = await installFixture(page);
+    await seedMode(page, 'catchUp');
+    await page.goto(`${appBaseUrl}/`, { waitUntil: 'networkidle' });
+    await waitForCallCount(calls, isAlertCall, 5);
+
+    const row = page.locator('#eng-alert-missing .alert-story').filter({ hasText: 'PROD-1' });
+    const rowInput = row.getByRole('textbox', { name: 'Story Points' });
+    const cardInput = page.locator('.task-item[data-issue-key="PROD-1"]').getByRole('textbox', { name: 'Story Points' });
+    await expect(row.getByRole('link', { name: 'Fix fields →' })).toHaveCount(0);
+    await expect(row.locator('.story-points-editor-feedback--lane')).toHaveCount(1);
+    // The always-present lane makes this row taller than the 32px alert row minimum (measured 53.56px at 1280px).
+    expect(await row.evaluate(node => node.getBoundingClientRect().height)).toBeLessThanOrEqual(56);
+    await rowInput.focus();
+    await expect(rowInput).toBeEditable();
+    await expect.poll(() => calls.filter(call => call.pathname === '/api/issues/PROD-1/editable-fields' && call.params.field === 'storyPoints').length).toBe(1);
+    // One issue key, one editor: the card stays closed (read-only) while the row edits.
+    await expect(cardInput).not.toBeEditable();
+    const width = await rowInput.evaluate(node => node.getBoundingClientRect().width);
+    expect(width).toBeGreaterThanOrEqual(23);
+    await rowInput.fill('5');
+    await rowInput.press('Enter');
+    await waitForCallCount(calls, call => call.pathname === '/api/issues/PROD-1/field' && call.method === 'POST', 1);
+    const posts = calls.filter(call => call.pathname.endsWith('/field') && call.method === 'POST');
+    expect(posts.map(call => call.pathname)).toEqual(['/api/issues/PROD-1/field']);
+    expect(posts[0].body).toMatchObject({ field: 'storyPoints', value: 5, baseValue: 3, mappingRevision: 'synthetic-story-points' });
+    await page.screenshot({ path: path.join(screenshotDir, 'missing-story-points-in-place.png') });
+});
+
+test('a pending alert-row Story Points write never duplicates the card feedback id', async ({ page }) => {
+    // #311 Task 6 review M3: the card shows its own feedback for the pending key while the row's lane is present.
+    const calls = await installFixture(page);
+    let release;
+    let posted = 0;
+    await page.route(/\/api\/issues\/PROD-1\/field$/, async route => {
+        posted += 1;
+        await new Promise(resolve => { release = resolve; });
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: 'success', value: 5, mappingRevision: 'synthetic-story-points' }) });
+    });
+    await seedMode(page, 'catchUp');
+    await page.goto(`${appBaseUrl}/`, { waitUntil: 'networkidle' });
+    await waitForCallCount(calls, isAlertCall, 5);
+    const row = page.locator('#eng-alert-missing .alert-story').filter({ hasText: 'PROD-1' });
+    const rowInput = row.getByRole('textbox', { name: 'Story Points' });
+    await rowInput.focus();
+    await expect(rowInput).toBeEditable();
+    await rowInput.fill('5');
+    await rowInput.press('Enter');
+    await expect.poll(() => posted).toBe(1);
+    await expect(page.locator('.task-item[data-issue-key="PROD-1"] .story-points-editor-feedback')).toHaveCount(1);
+    const ids = await page.evaluate(() => [...document.querySelectorAll('[id]')].map(node => node.id));
+    expect(ids.length, 'no duplicate DOM ids').toBe(new Set(ids).size);
+    release();
+});
+
+test('Catch Up card Story Points keep the shared behaviour: a stale reload re-seeds and blur after an error closes', async ({ page }) => {
+    await installFixture(page);
+    const state = await stubStaleThenRejected(page, 'PROD-1', { before: 3, after: 7, mappingRevision: 'synthetic-story-points' });
+    await seedMode(page, 'catchUp');
+    await page.goto(`${appBaseUrl}/`, { waitUntil: 'networkidle' });
+    await expectSharedHostStoryPoints(page.locator('.task-item[data-issue-key="PROD-1"]').getByRole('textbox', { name: 'Story Points' }), state, { after: 7 });
 });
 
 test('Catch Up issue card Story Points round a third decimal half-up before the single POST', async ({ page }) => {

@@ -11,7 +11,7 @@ const CAPACITY_WORKFLOW_ACTIONS = new Set([
 const ISSUE_FIELD_EDIT_WORKFLOW_ACTIONS = new Set(['open', 'submit', 'result']);
 const ISSUE_FIELD_EDIT_FIELDS = new Set(['assignee', 'delivery_owner', 'story_points', 'summary', 'team', 'sprint']);
 const ISSUE_FIELD_EDIT_KINDS = new Set(['initiative', 'epic', 'story', 'objective']);
-const ISSUE_FIELD_EDIT_SURFACES = new Set(['catch_up', 'planning', 'board']);
+const ISSUE_FIELD_EDIT_SURFACES = new Set(['catch_up', 'planning', 'board', 'my_team']);
 const ISSUE_FIELD_EDIT_RESULTS = new Set(['success', 'unchanged', 'conflict', 'failure', 'unknown']);
 const BOARD_SMALL_SCREEN_REASONS = new Set(['short', 'narrow', 'touch']);
 const SHARE_VIEW_RESULTS = new Map([
@@ -74,6 +74,7 @@ export function buildIssueFieldEditAnalyticsParams(workflowAction, {
         || !ISSUE_FIELD_EDIT_SURFACES.has(sourceSurface)
         || (['summary', 'team'].includes(fieldName) && sourceSurface !== 'planning')
         || (fieldName === 'sprint' && sourceSurface !== 'board')
+        || (sourceSurface === 'my_team' && fieldName !== 'story_points')
         || (workflowAction === 'result' && !ISSUE_FIELD_EDIT_RESULTS.has(result))) {
         return null;
     }

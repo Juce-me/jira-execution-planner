@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const esbuild = require('./fixture_bundles');
 const { test, expect } = require('@playwright/test');
+const { stubStaleThenRejected, expectSharedHostStoryPoints } = require('./story_points_shared_host_fixture');
 const { modeHeaderFrame } = require('./my_team_fixture');
 const { installDashboardShell } = require('./epm_view_fixture');
 const { hoverEvidence } = require('./design_system_hover_helpers');
@@ -825,6 +826,18 @@ for (const passive of [true, false]) test(`table status chips retain shared pres
         await expect(chip).toHaveCSS('background-color','rgb(105, 192, 255)');
         await expect(chip).toHaveCSS('transform','none');
     }
+});
+
+test('Planning Story Points keep the shared behaviour: a stale reload re-seeds and blur after an error closes', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await installPlanningFixture(page, { authMode: 'atlassian_oauth' });
+    await page.route(/\/api\/eng\/sprints\/[^/?]+\/review(?:\?.*)?$/, route => json(route, { schemaRevision: 0, columns: [], capabilities: { canRead: false, canSave: false } }));
+    const state = await stubStaleThenRejected(page, 'PLAN-1', { before: 1, after: 7 });
+    await openPlanning(page, { expectStories: false });
+    await page.getByRole('radio', { name: 'Stories', exact: true }).click();
+    const story = page.locator('.planning-review-table tbody tr[data-issue-key="PLAN-1"]');
+    await story.scrollIntoViewIfNeeded();
+    await expectSharedHostStoryPoints(story.getByRole('textbox', { name: 'Story Points', exact: true }), state, { after: 7 });
 });
 
 for (const width of [1280]) test(`Story rows match compact Epic row height with the real Jira editor at ${width}px`, async ({ page }, testInfo) => {

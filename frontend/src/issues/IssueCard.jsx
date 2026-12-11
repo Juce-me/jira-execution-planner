@@ -160,9 +160,11 @@ export default function IssueCard({
         // decides the write target from the mapped type; a parent never renders as a card, so this opens nothing new.
         && (isPlanningLeaf ?? ['story', 'epic'].includes(String(task.fields.issuetype?.name || '').trim().toLowerCase()))
         && task.fields.issuetype?.subtask !== true;
+    // An editor opened by an alert row (`host`, #311) is that row's: one issue key has one open editor, never the card's too.
     const fieldIsActive = field => fieldEditingEnabled
         && issueFieldEdits.activeEditor?.issueKey === task.key
-        && issueFieldEdits.activeEditor.field === field;
+        && issueFieldEdits.activeEditor.field === field
+        && !issueFieldEdits.activeEditor.host;
     const fieldEditorProps = field => {
         const active = fieldIsActive(field);
         return {

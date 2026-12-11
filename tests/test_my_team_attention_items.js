@@ -184,6 +184,28 @@ test('test_zero_is_missing_positive_is_not', async () => {
     assert.deepEqual(buildAttentionItems(input({ cohort })).map(item => item.key), ['ENG-40', 'ENG-41', 'ENG-42', 'ENG-43', 'ENG-44']);
 });
 
+test('test_held_edit_keeps_its_missing_story_points_row_until_settled', async () => {
+    const { buildAttentionItems } = await load();
+    // #311 Task 6: an optimistic or drafted positive value must not remove the row being edited; only that key is held.
+    const cohort = cohortOf(issue('ENG-50', { sp: 5 }), issue('ENG-51', { sp: 3 }), issue('ENG-52', { sp: null }));
+    assert.deepEqual(buildAttentionItems(input({ cohort, holdKeys: new Set(['ENG-50']) })).map(item => item.key), ['ENG-50', 'ENG-52']);
+    assert.deepEqual(buildAttentionItems(input({ cohort })).map(item => item.key), ['ENG-52']);
+    // A held key outside the cohort adds nothing.
+    assert.deepEqual(buildAttentionItems(input({ cohort, holdKeys: new Set(['ENG-99']) })).map(item => item.key), ['ENG-52']);
+});
+
+test('test_held_edit_keeps_its_editor_row_when_a_refresh_would_remove_it', async () => {
+    const { buildAttentionItems } = await load();
+    // #311 Task 6 review I4: an item a refresh removes keeps its editor until settled: a held key that became Blocked, an
+    // excluded status or dismissed (the shared Catch Up namespace) stays a Missing Story Points row while its draft lives.
+    const cohort = cohortOf(issue('ENG-60', { status: 'Blocked', sp: 5 }), issue('ENG-61', { status: 'Killed', sp: null }), issue('ENG-62', { sp: null }));
+    const holdKeys = new Set(['ENG-60', 'ENG-61', 'ENG-62']);
+    const held = buildAttentionItems(input({ cohort, holdKeys, dismissedIssueKeys: ['ENG-62'] }));
+    assert.deepEqual(sources(held), ['missing_story_points:ENG-60', 'missing_story_points:ENG-61', 'missing_story_points:ENG-62']);
+    // Without the hold the usual rules apply.
+    assert.deepEqual(sources(buildAttentionItems(input({ cohort, dismissedIssueKeys: ['ENG-62'] }))), ['blocked:ENG-60']);
+});
+
 test('test_set_team_capacity_only_unique_readable_blank_ticket_and_no_stored_number', async () => {
     const { buildAttentionItems } = await load();
     const raised = candidates => buildAttentionItems(input({ candidates, capacity: blankCapacity })).length;

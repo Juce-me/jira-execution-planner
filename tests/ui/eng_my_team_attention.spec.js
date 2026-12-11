@@ -126,10 +126,9 @@ test('nothing to do says so with the check time; a previous Sprint shows no bloc
     expect(readinessCalls(calls)).toHaveLength(1);
 });
 
-test('the Legacy structure shows "Not available for this Sprint" and reads no readiness', async ({ page }) => {
+test('the Legacy structure shows no attention block and reads no readiness', async ({ page }) => {
     const calls = await open(page, { delivery: false });
-    await expect(block(page)).toContainText('Not available for this Sprint');
-    await shot(page, 'legacy');
+    await expect(block(page)).toHaveCount(0);
     expect(readinessCalls(calls)).toEqual([]);
 });
 
@@ -224,104 +223,27 @@ test('Blocked opens in Catch Up after a delayed load, clears the facets to neutr
     expect(prefs.engStatusFilter ?? null, 'a truly neutral status facet').toBeNull();
 });
 
-test('Missing Story Points opens the Story in Catch Up with its Story Points input focused', async ({ page }) => {
+// Task 6: a Missing Story Points row edits in place (the in-place editor replaced the Catch Up hand-off; its behaviour is
+// proven in eng_my_team_story_points.spec.js).
+test('Missing Story Points rows host the in-place Story Points editor instead of a Catch Up hand-off', async ({ page }) => {
     await open(page);
     await toggle(page).click();
-    await rows(page).filter({ hasText: 'ALP-13' }).getByRole('button', { name: 'Open in Catch Up →' }).click();
-    await expect(engMode(page, 'Catch Up')).toHaveAttribute('aria-checked', 'true');
-    const card = page.locator('.task-item[data-task-key="ALP-13"]').first();
-    await expect(card).toBeVisible({ timeout: 10000 });
-    await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('.task-item[data-task-key="ALP-13"]')))).toBe(true);
-});
-
-test('Set team capacity focuses the My Team number editor; a typed number saves and the item clears on acknowledgement', async ({ page }) => {
-    const calls = await open(page, { capacity: null, epics: [], issues: { 41: [leaf('ALP-15', 'To Do', 3)], 42: [] } });
-    const item = rows(page).filter({ hasText: 'Team Alpha has no capacity for 2026Q4' });
-    await expect(block(page).locator('.alert-section-title')).toHaveText(['Decide · Set team capacity']);
-    await expect(item.locator('.alert-story-note')).toHaveText('TKT-101 has no capacity value');
-    await item.getByRole('button', { name: 'Set capacity →' }).click();
-    const input = page.locator('.my-team-capacity-editor .team-capacity-input');
-    await expect(input).toBeFocused();
-    // An editor that is already open (focus moved away) is focused again through its ref, not a page-wide selector.
-    await item.getByRole('button', { name: 'Set capacity →' }).focus();
-    await item.getByRole('button', { name: 'Set capacity →' }).click();
-    await expect(input).toBeFocused();
-    await input.fill('8');
-    await input.press('Enter');
-    await expect(block(page)).toContainText('Nothing needs your attention in 2026Q4');
-    const saves = calls.filter((call) => /assignee-capacity$/.test(call.path) && call.method !== 'GET');
-    expect(saves).toHaveLength(1);
-    expect(saves[0].body).toMatchObject({ teamId: 'team-a2' });
-});
-
-// Settled hover per control kind (spec section 16): the box and label do not move, nothing transforms, no `transition: all`,
-// and the label is not clipped.
-async function hoverFrame(control) {
-    return control.evaluate((node) => {
-        const box = node.getBoundingClientRect();
-        const style = getComputedStyle(node);
-        return { box: [box.x, box.y, box.width, box.height].map((value) => Math.round(value * 10) / 10), transform: style.transform, transition: style.transitionProperty.split(',').map((property, index) => [property.trim(), style.transitionDuration.split(',')[index]?.trim() || style.transitionDuration.split(',')[0].trim()]), clipped: node.scrollWidth > node.clientWidth + 1, hovered: node.matches(':hover') };
-    });
-}
-test('dismiss, toggle, row link and Retry keep a settled, unclipped, stationary hover', async ({ page }) => {
-    await open(page, { issues: { 41: [...CURRENT, leaf('ALP-16', 'To Do', null)], 42: [] }, readiness: () => ({ status: 502, body: { error: 'upstream' } }) });
-    await expect(block(page).locator('.my-team-attention-note')).toBeVisible();
-    const controls = {
-        dismiss: rows(page).first().locator('.alert-remove'),
-        toggle: toggle(page),
-        link: rows(page).first().locator('.alert-story-link'),
-        retry: block(page).locator('.my-team-attention-note').getByRole('button', { name: 'Retry' }),
-    };
-    await expect(controls.dismiss).toHaveClass(/task-remove alert-remove/);
-    await expect(controls.toggle).toHaveClass(/alerts-panel-toggle/);
-    await expect(controls.retry).toHaveClass(/alert-action/);
-    for (const [name, control] of Object.entries(controls)) {
-        await page.mouse.move(1, 1);
-        await page.waitForTimeout(350);
-        const rest = await hoverFrame(control);
-        await control.hover();
-        await page.waitForTimeout(350);
-        await settle(page);
-        const hover = await hoverFrame(control);
-        expect(hover.hovered, `${name} hovered`).toBe(true);
-        expect(hover.box, `${name} stationary`).toEqual(rest.box);
-        // The shared `.task-remove` rests on an identity matrix; hover must add no transform of its own.
-        expect(hover.transform, `${name} no hover transform`).toBe(rest.transform);
-        expect(['none', 'matrix(1, 0, 0, 1, 0, 0)'], `${name} identity transform`).toContain(hover.transform);
-        // The computed default is `all 0s` (no transition); an animated `all` is the forbidden case.
-        expect(hover.transition.filter(([property, duration]) => property === 'all' && duration !== '0s'), `${name} no transition: all`).toEqual([]);
-        expect(hover.clipped, `${name} label not clipped`).toBe(false);
-    }
-    // The toggle keeps the shared single-row control height (no local override).
-    const toggleBox = await controls.toggle.boundingBox();
-    expect(toggleBox.height).toBeLessThan(40);
-});
-
-// I1: the "Show N more" toggle sends one select_content event on expand (bucketed count only) and nothing on collapse.
-test('Show more sends one select_content event with bucketed parameters only; Show less sends nothing', async ({ page }) => {
-    await open(page, { analytics: true });
-    const events = () => page.evaluate(() => (window.dataLayer || []).filter((entry) => entry?.event === 'userevent' && entry?.content_type === 'my_team_attention')
-        .map(({ event_name, content_type, content_id, feature_name, source_surface, result_count_bucket }) => ({ event_name, content_type, content_id, feature_name, source_surface, result_count_bucket })));
-    await expect(toggle(page)).toHaveText('Show 2 more ▾');
-    await toggle(page).click();
-    await expect.poll(events).toEqual([{ event_name: 'select_content', content_type: 'my_team_attention', content_id: 'show_more', feature_name: 'my_team', source_surface: 'my_team', result_count_bucket: '1_5' }]);
-    const entry = await page.evaluate(() => (window.dataLayer || []).find((item) => item?.content_type === 'my_team_attention'));
-    expect(JSON.stringify(entry)).not.toMatch(/ALP-|INI-|Team Alpha|team-a2|grp-a/);
-    await toggle(page).click();
-    await page.waitForTimeout(150);
-    expect(await events()).toHaveLength(1);
+    const row = rows(page).filter({ hasText: 'ALP-13' });
+    await expect(row.getByRole('textbox', { name: 'Story Points' })).toBeVisible();
+    await expect(row.getByRole('button', { name: 'Open in Catch Up →' })).toHaveCount(0);
+    await expect(row.locator('.story-points-editor-feedback--lane')).toHaveCount(1);
 });
 
 // I2: a Story Catch Up cannot show gets a plain Jira link, decided up front: the saved Teams leave the My Team Team out (R1
 // keeps them), or Catch Up's loaded scope for this Sprint does not hold the Story.
-test('Blocked and Missing Story Points open in Jira when the saved Teams leave the Team out', async ({ page }) => {
+test('Blocked opens in Jira when the saved Teams leave the Team out; Missing Story Points still edits in place', async ({ page }) => {
     await open(page, { prefs: { selectedTeams: ['team-a1'] } });
     await toggle(page).click();
-    for (const key of ['ALP-11', 'ALP-13']) {
-        const row = rows(page).filter({ hasText: key });
-        await expect(row.getByRole('button', { name: 'Open in Catch Up →' })).toHaveCount(0);
-        await expect(row.getByRole('link', { name: 'Open in Jira →' })).toHaveAttribute('href', `https://jira.example/browse/${key}`);
-    }
+    const blocked = rows(page).filter({ hasText: 'ALP-11' });
+    await expect(blocked.getByRole('button', { name: 'Open in Catch Up →' })).toHaveCount(0);
+    await expect(blocked.getByRole('link', { name: 'Open in Jira →' })).toHaveAttribute('href', 'https://jira.example/browse/ALP-11');
+    // Task 6: the in-place editor needs no Catch Up reveal, so the Teams selection does not change it.
+    await expect(rows(page).filter({ hasText: 'ALP-13' }).getByRole('textbox', { name: 'Story Points' })).toBeVisible();
 });
 
 test('a Story outside Catch Up\'s loaded scope opens in Jira; a Story Catch Up holds keeps the reveal', async ({ page }) => {

@@ -6,6 +6,10 @@ import { buildJiraBrowseLinkAnalytics, buildJiraCreateLinkAnalytics } from '../a
 import { initialsOf, tintOf } from './myTeamPeople.js';
 import { attentionCheckedAt, attentionTitle, cohortNote, epicsRequiredNote, splitAttentionRows } from './attentionView.js';
 import { trackAttentionShowMore } from './attentionActions.js';
+import StoryPointsEditor from '../issues/StoryPointsEditor.jsx';
+import { storyPointsLane } from '../issues/storyPointsLane.jsx';
+import { myTeamDraftKey } from '../eng/issueFieldDraftKeys.js';
+import { parseStoryPointsDraft } from '../eng/engIssueFieldEditUtils.js';
 
 // My Team "Needs your attention" (#311 Task 5d-2, spec sections 7 and 12; approved mock 04-attention). A flat list inside the
 // existing alert frame (`alerts-panel-shell`, toolbar with the `alerts-panel-summary-pill total` count) under plain category
@@ -18,6 +22,11 @@ const BROWSE_EPIC = buildJiraBrowseLinkAnalytics({ issueKind: 'epic', sourceSurf
 const BROWSE_INITIATIVE = buildJiraBrowseLinkAnalytics({ issueKind: 'initiative', sourceSurface: 'my_team' });
 const CREATE_EPIC = buildJiraCreateLinkAnalytics({ issueKind: 'epic', sourceSurface: 'my_team' });
 const clock = (time) => { const date = new Date(time); return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`; };
+// Typed back to the value Jira holds (the editor's own `unchanged` rule): no draft is kept for it.
+const sameAsShown = (text, metadata) => {
+    const parsed = parseStoryPointsDraft(String(text ?? ''));
+    return parsed.valid && typeof metadata?.currentValue === 'number' && parsed.value === metadata.currentValue;
+};
 const browse = (jiraUrl, key) => (jiraUrl && key ? `${String(jiraUrl).replace(/\/+$/, '')}/browse/${encodeURIComponent(key)}` : '');
 
 function Avatar({ person }) {
@@ -65,11 +74,27 @@ function RowAction({ item, model }) {
     return null;
 }
 
+// A Missing Story Points row holding a draft, a write or the open editor keeps it: neither dismissal nor Show less drops it.
+export const rowHoldsEdit = (item, model) => item.source === 'missing_story_points' && Boolean(model.storyPoints?.heldKeys?.has(item.key));
+
 function Row({ item, model }) {
     const key = item.source === 'set_team_capacity' ? model.sprintValue : item.key;
     const url = item.source === 'set_team_capacity' ? '' : browse(model.jiraUrl, item.key);
     const title = <><span className="epic-key">{key}</span>{' '}{item.summary}</>;
-    const dismiss = () => (item.source === 'epics_required' || item.source === 'set_team_capacity' ? model.onDismissComposite?.(item.identity) : model.onDismissIssue?.(item.key));
+    const holds = rowHoldsEdit(item, model);
+    const dismiss = () => {
+        if (holds) return;
+        if (item.source === 'epics_required' || item.source === 'set_team_capacity') model.onDismissComposite?.(item.identity);
+        else model.onDismissIssue?.(item.key);
+    };
+    // Fill info · Missing Story Points edits in place (host `my_team_attention`, the row's frozen admitted scope); one issue
+    // key has one open editor, matched by its scoped draft key so one issue in two Teams never shares it.
+    const sp = item.source === 'missing_story_points' ? model.storyPoints : null;
+    const fieldEdits = sp?.fieldEdits || null;
+    const draft = fieldEdits ? fieldEdits.getDraft(sp.scope, item.key, 'storyPoints') : null;
+    const active = Boolean(fieldEdits) && fieldEdits.activeEditor?.host === 'my_team_attention' && fieldEdits.activeEditor.field === 'storyPoints'
+        && fieldEdits.activeEditor.draftKey === myTeamDraftKey(sp.scope, item.key, 'storyPoints');
+    const lane = storyPointsLane({ fieldEdits, active, draft, scoped: true });
     return (
         <div className="alert-story" data-attention-source={item.source} data-attention-key={item.key || undefined}>
             <div className="alert-story-main">
@@ -81,8 +106,20 @@ function Row({ item, model }) {
                 </div>
             </div>
             {item.reasonLine && <div className="alert-story-note">{item.reasonLine}</div>}
-            <RowAction item={item} model={model} />
-            <button type="button" className="task-remove alert-remove" onClick={dismiss} aria-label={item.source === 'set_team_capacity' ? `Dismiss Set team capacity for ${key}` : `Dismiss ${key}`} title="Dismiss from alerts">×</button>
+            {fieldEdits ? (
+                <StoryPointsEditor
+                    issueKey={item.key} currentValue={sp.valueOf(item.key)} isOpen={active} retainedDraft={draft ? draft.text : null}
+                    metadata={active ? fieldEdits.metadata : null} loading={active && fieldEdits.status === 'loading'}
+                    submitting={active && ['queued', 'saving'].includes(fieldEdits.status)} pending={fieldEdits.pendingIssueKeys?.has(item.key)}
+                    error={lane.error} statusMessage={lane.statusMessage} lane laneActions={lane.actions} holdOnBlur={lane.hold}
+                    configurationChanged={active && fieldEdits.outcome?.configurationChanged === true}
+                    onOpen={() => fieldEdits.openEditor({ issueKey: item.key, field: 'storyPoints', host: 'my_team_attention', issueKind: sp.issueKind, sourceSurface: 'my_team', scope: sp.scope })}
+                    onClose={(reason) => { if (reason === 'escape' || reason === 'unchanged') fieldEdits.discardDraft(); fieldEdits.closeEditor(reason); }}
+                    onDraftChange={(text) => (sameAsShown(text, fieldEdits.metadata) ? fieldEdits.discardDraft() : fieldEdits.setDraft(text))}
+                    onSubmit={fieldEdits.submit} triggerClassName="task-inline-sp"
+                />
+            ) : <RowAction item={item} model={model} />}
+            <button type="button" className="task-remove alert-remove" onClick={dismiss} aria-disabled={holds || undefined} aria-label={item.source === 'set_team_capacity' ? `Dismiss Set team capacity for ${key}` : `Dismiss ${key}`} title={holds ? 'Save or discard the Story Points draft first' : 'Dismiss from alerts'}>×</button>
         </div>
     );
 }
@@ -110,13 +147,6 @@ export default function MyTeamAttention({ model }) {
     const { state, items, gate, held, cohort, sprintValue } = model;
     const childPlural = model.names?.childPlural || 'Epics';
     if (state === 'hidden') return null;
-    if (state === 'not_available') {
-        return (
-            <section className="my-team-attention" aria-label={`Needs your attention · ${sprintValue}`}>
-                <div className="my-team-message"><b>Not available for this Sprint</b> Needs your attention uses the new structure only.</div>
-            </section>
-        );
-    }
     if (state === 'loading') {
         return (
             <section className="my-team-attention" aria-label={`Needs your attention · ${sprintValue}`}>
@@ -148,7 +178,10 @@ export default function MyTeamAttention({ model }) {
     const epicsNote = erNote ? <Note title={erNote.title} text={erNote.text} action={noteAction(erNote.action)} /> : null;
     const cohortProblem = cohortNote(cohort);
     const view = splitAttentionRows(items, { expanded });
+    // Show less never hides a row that holds a Story Points draft, write or open editor (the list stays expanded).
+    const collapseBlocked = expanded && view.after.some((section) => section.items.some((item) => rowHoldsEdit(item, model)));
     const toggle = () => {
+        if (collapseBlocked) return;
         if (!expanded) trackAttentionShowMore(view.hiddenCount);
         setExpanded(!expanded);
     };
@@ -173,7 +206,8 @@ export default function MyTeamAttention({ model }) {
             </div></div>
             {view.hiddenCount > 0 && (
                 <div className="my-team-attention-more">
-                    <button type="button" className="alerts-panel-toggle" aria-expanded={expanded} onClick={toggle}>
+                    <button type="button" className="alerts-panel-toggle" aria-expanded={expanded} onClick={toggle} aria-disabled={collapseBlocked || undefined}
+                        title={collapseBlocked ? 'Save or discard the Story Points draft first' : undefined}>
                         {expanded ? 'Show less ▴' : `Show ${view.hiddenCount} more ▾`}
                     </button>
                 </div>

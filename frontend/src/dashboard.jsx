@@ -93,6 +93,7 @@ import { useMyTeamShell } from './myTeam/useMyTeamShell.js';
 import MyTeamMode from './myTeam/MyTeamMode.jsx';
 import { useHeldReadiness } from './myTeam/useHeldReadiness.js';
 import { catchUpIssueKeysFor, revealInCatchUp } from './myTeam/attentionActions.js';
+import { markMyTeamCohortStale, patchMyTeamCohorts } from './myTeam/cohortPatch.js';
 import StatusTransitionMenu from './issues/StatusTransitionMenu.jsx';
 import { StatusColourProvider } from './issues/StatusColourContext.jsx';
 import PriorityTransitionMenu from './issues/PriorityTransitionMenu.jsx';
@@ -5025,7 +5026,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 recentEditKeysRef.current.set(issueKey, Date.now());
                 strictBoard.applyIssueField(issueKey, fieldName, fieldValue);
                 storyReadiness.applyIssueField?.(issueKey, fieldName, fieldValue);
-                const patchList = prev => patchEngIssueList(prev, issueKey, fieldName, fieldValue, meta?.expected);
+                const patchList = prev => patchEngIssueList(prev, issueKey, fieldName, fieldValue, meta?.expected, meta?.phase);
                 [setProductTasks, setTechTasks, setLoadedProductTasks, setLoadedTechTasks, setReadyToCloseProductTasks, setReadyToCloseTechTasks,
                     setProductEpicsInScope, setTechEpicsInScope, setReadyToCloseProductEpicsInScope, setReadyToCloseTechEpicsInScope,
                     setMissingPlanningInfoTasks, setMissingInfoEpics, setBacklogProductEpics, setBacklogTechEpics].forEach(setter => setter(patchList));
@@ -5037,10 +5038,12 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 if (meta?.reveal) { if (meta.phase === 'optimistic') noteEditStart(issueKey); else if (meta.phase === 'confirmed') noteConfirmed(issueKey); }
                 if (meta?.phase !== 'optimistic' && meta?.phase !== 'rejected') invalidateEngIssueFieldSources({ field: fieldName });
                 applyLocalSubtaskField(issueKey, fieldName, fieldValue, meta?.expected);
+                if (meta?.cohort !== false) patchMyTeamCohorts(issueKey, fieldName, fieldValue, meta?.expected); // one patch: Catch Up's lists and the My Team cohort
             }, [applyLocalSubtaskField, strictBoard, storyReadiness.applyIssueField, deferReorder, reorderLanesFor, noteEditStart, noteConfirmed]);
             const strictBoardMutationProps = strictEngBoardMutationProps({ active: boardScopeRequested, scopeType: strictBoardData.scope?.type, coordinator: strictBoard.mutationCoordinator, refresh: refreshAfterStrictBoardMutation, sourceSurface: statusTransitionSourceSurface, loadLegacy: refreshLegacyBoardTasks, retrySubtasks: retryStorySubtasks });
             const issueFieldEdits = useEngIssueFieldEdits({ backendUrl: BACKEND_URL, issueEditState: issueEditStateRef.current, getContextKey: () => `${authMode}|${jiraUrl}|${authResumeStagedRevision}|${workContextKey}`,
-                onAuthRecoveryRequired: () => trackAppError('auth', 'session_recovery', 'reauth'), onActiveEditorChange: editor => holdEditor('fields', editor?.issueKey), onAction: (workflowAction, editor, result) => trackIssueFieldEditAction(workflowAction, { fieldName: editor.field === 'deliveryOwner' ? 'delivery_owner' : editor.field === 'storyPoints' ? 'story_points' : editor.field, issueKind: editor.issueKind, sourceSurface: editor.sourceSurface, result }), onConfirm: edit => strictBoardMutationProps.onFieldConfirmed(edit, applyLocalEngIssueField), onOptimistic: edit => edit.field === 'storyPoints' && edit.sourceSurface === 'planning' && (applyLocalEngIssueField(edit.issueKey, 'customfield_10004', edit.value, { phase: 'optimistic' }), true), onRevert: edit => edit.field === 'storyPoints' && edit.sourceSurface === 'planning' && applyLocalEngIssueField(edit.issueKey, 'customfield_10004', edit.value, { phase: 'rejected' }) });
+                onAuthRecoveryRequired: () => trackAppError('auth', 'session_recovery', 'reauth'), onActiveEditorChange: editor => holdEditor('fields', editor?.issueKey), onAction: (workflowAction, editor, result) => trackIssueFieldEditAction(workflowAction, { fieldName: editor.field === 'deliveryOwner' ? 'delivery_owner' : editor.field === 'storyPoints' ? 'story_points' : editor.field, issueKind: editor.issueKind, sourceSurface: editor.sourceSurface, result }), onConfirm: edit => strictBoardMutationProps.onFieldConfirmed(edit, applyLocalEngIssueField), onOptimistic: edit => edit.field === 'storyPoints' && (edit.sourceSurface === 'my_team' ? void patchMyTeamCohorts(edit.issueKey, 'customfield_10004', edit.value) : edit.sourceSurface === 'planning' && (applyLocalEngIssueField(edit.issueKey, 'customfield_10004', edit.value, { phase: 'optimistic' }), true)), onRevert: edit => edit.field === 'storyPoints' && (edit.sourceSurface === 'my_team' ? patchMyTeamCohorts(edit.issueKey, 'customfield_10004', edit.value, edit.expected) : edit.sourceSurface === 'planning' && applyLocalEngIssueField(edit.issueKey, 'customfield_10004', edit.value, { phase: 'rejected' })),
+                getAdmittedScope: () => (selectedView === 'eng' && showMyTeam ? myTeamShell.editScope : null), onScopeStale: (scope, ack) => { if (ack) applyLocalEngIssueField(ack.issueKey, 'customfield_10004', ack.value, { cohort: false }); markMyTeamCohortStale(scope); } }); // #311: the My Team row's admitted scope (real principal), read at dispatch; a late acknowledgement for another fence patches Catch Up by key and marks that cohort stale, never the current row
             const issueFieldEditsEnabled = authMode === 'atlassian_oauth' && statusTransitionEnabled; React.useEffect(() => { issueFieldEdits.contextChanged(); }, [selectedSprint, activeGroupId, statusTransitionSourceSurface, issueFieldEditsEnabled]);
             const engMutationScopeKey = buildMutationScopeKey({ boardScopeType: strictBoardData.scope?.type, boardScopeSprintId: strictBoardData.scope?.sprintId, selectedSprint, activeGroupId, sourceSurface: statusTransitionSourceSurface });
             mutationScopeRef.current = engMutationScopeKey;
@@ -5716,6 +5719,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 onRefresh: () => refreshActiveViewFromJira({ operator: true }), openSettings: canEditSharedConfiguration ? () => openGroupManage('project') : null, jiraUrl, workContext, boardColumns: activeGroup?.board?.columns,
                 siblingSprints, siblingsSettled, sprintsLoading, onFallbackSprint: sprint => commitMyTeamSprint({ sprintValue: sprint.value, sprintId: sprint.id, sprintName: sprint.name }),
                 attention: { gate: myTeamReadiness.gate, held: myTeamHeldReadiness, structure: combinedWorkModel ? 'delivery' : 'legacy', names: entityNames, dismissedIssueKeys: dismissedAlertKeys, dismissedCompositeIds: dismissedStoryRequirementIds,
+                    fieldEdits: issueFieldEditsEnabled ? issueFieldEdits : null, principal: authResumePrincipalRef.current?.viewConfigId || '', site: jiraUrl,
                     catchUpIssueKeys: catchUpIssueKeysFor({ selectedTeams, teamId: myTeamScope.teamId, loadedKeys: sprintWorkLoaded ? new Set([...productTasks, ...techTasks].map(task => task.key)) : null }), onDismissIssue: key => dismissAlertItem(key, { suppressCelebration: true }), onDismissComposite: id => dismissStoryRequirement({ id }),
                     onReveal: (issueKey, options) => revealInCatchUp({ issueKey, ...options, facetSetters: { setEngStatusFilter, setEngPriorityFilter, setEngProjectTrackFilter, setEngAllocationFilter, setShowTech, setShowProduct }, openCatchUp: () => applyEngMode('catch-up') }) } });
             const renderEngModeControl = () => (
@@ -7067,7 +7071,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                             alertProps={createAlertPanelProps({
                                                 alerts, alertFlags: shareViewOptions.alertFlags, buildKeyListLink, dismissAlertItem, getBlockedAlertStatusLabel, getFuturePlanningNeedsStoriesReasonText,
                                                 handleAlertStoryClick, handleStoryRequirementClick, dismissStoryRequirement, isFutureSprintSelected, selectedSprintState, jiraUrl,
-                                                pinAlert: alertPinState.pinAlert
+                                                pinAlert: alertPinState.pinAlert, issueFieldEdits: issueFieldEditsEnabled ? issueFieldEdits : null
                                             })}
                                         />
                                     ) : null}

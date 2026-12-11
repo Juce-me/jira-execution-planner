@@ -121,7 +121,7 @@ test('useEngAlerts is a handle in App(), not a destructure', () => {
 
 test('every name EngAlertsPanel destructures from alertProps exists on the panel props builder', () => {
     const names = panelNames();
-    assert.equal(names.length, 55, 'EngAlertsPanel destructure size changed; review the builder');
+    assert.equal(names.length, 56, 'EngAlertsPanel destructure size changed; review the builder');
     assert.equal(new Set(names).size, names.length);
     const { keys } = builder();
     assert.deepEqual(names.filter((name) => !keys.includes(name)), []);

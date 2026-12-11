@@ -16,6 +16,7 @@ import { postShareViewNotice } from '../shareView/store.js';
 import { jiraCreateTargetBoundary, useJiraCreateTargets } from '../eng/jiraCreateTarget.js';
 import { buildAttentionItems } from './attentionItems.js';
 import { attentionBlockState } from './attentionView.js';
+import { myTeamDraftKey, scopeFenceKey } from '../eng/issueFieldDraftKeys.js';
 
 // The My Team shell controller (#311 Task 2b, spec section 4): read gates, the `teams` read, Team names, the default Team rule,
 // the single-Team picker model for the shared Teams control and the hand-off links. Kept out of dashboard.jsx.
@@ -97,10 +98,40 @@ export function useMyTeamShell({
         selectTeam(result.teamId, result.status === 'picked' ? source : 'default');
     }, [reading, groupId, sprintValue, teamIds, names, namesSettled, teams.settled, teams.roleTeamIds, rolesUsable, readBlocked, hasTeams, teamId, source, settled, workspaceId]);
 
-    // An open picker defers the automatic refresh (freshness guard).
+    // Task 6: the in-place Story Points editor of the attention rows. The admitted edit scope (real principal, site,
+    // workspace, Department, Sprint value and id, Team, work configuration) freezes into every editor opened under it; its
+    // generation moves on every change, so a switch away and back (A to B to A) is a new fence. Drafts are the controller's,
+    // kept per scope: the rows this scope holds a draft, a pending write or the open editor for stay listed until settled.
+    const fieldEdits = attention?.fieldEdits || null;
+    const generationRef = React.useRef({ key: '', generation: 0 });
+    // No principal yet (it resolves with the auth resume): no edit scope, so no draft is ever keyed under an empty principal.
+    const editParts = active && fieldEdits && attention?.principal && teamId && groupId && sprintCatalogReady && /^[0-9]+$/.test(String(selectedSprint ?? '')) ? [
+        String(attention.principal || ''), String(attention.site || ''), String(workspaceId || ''), String(groupId), String(sprintValue || ''),
+        String(selectedSprint), String(teamId), workContext ? JSON.stringify([workContext.id, workContext.revision, workContext.quarter, workContext.digest || null]) : '',
+    ] : null;
+    const editPartsKey = editParts ? JSON.stringify(editParts) : '';
+    if (editPartsKey !== generationRef.current.key) generationRef.current = { key: editPartsKey, generation: generationRef.current.generation + 1 };
+    const editGeneration = generationRef.current.generation;
+    const editScope = React.useMemo(() => (editParts ? {
+        principal: editParts[0], site: editParts[1], workspace: editParts[2], group: editParts[3], sprintValue: editParts[4], sprintId: editParts[5],
+        teamId: editParts[6], configuration: workContext || null, generation: editGeneration,
+    } : null), [editPartsKey, editGeneration]);
+    const heldKeys = new Set();
+    if (fieldEdits && editScope) {
+        fieldEdits.listDrafts(editScope.principal).forEach((draft) => {
+            if (draft.draftKey === myTeamDraftKey(editScope, draft.issueKey, 'storyPoints')) heldKeys.add(draft.issueKey);
+        });
+        const open = fieldEdits.activeEditor;
+        if (open?.host === 'my_team_attention' && open.draftKey === myTeamDraftKey(editScope, open.issueKey, 'storyPoints')) heldKeys.add(open.issueKey);
+    }
+    // An editor frozen under another fence (a Team or Sprint switch, A to B to A) closes: an undispatched write is abandoned,
+    // a dispatched one finishes under its own fence, and the draft stays for its own scope.
+    const openFence = fieldEdits?.activeEditor?.host === 'my_team_attention' ? scopeFenceKey(fieldEdits.activeEditor.scope) : '';
+    const currentFence = scopeFenceKey(editScope);
     React.useEffect(() => {
-        scope.freshnessRef.current.interaction = Boolean(active && pickerOpen);
-    }, [active, pickerOpen, scope.freshnessRef]);
+        if (openFence && openFence !== currentFence) fieldEdits?.closeEditor();
+    }, [openFence, currentFence]);
+
 
     // "Choose a Team" opens the picker once per Department and Sprint value (spec section 12), only after the default rule has
     // settled on no Team with every name read; a name that arrives later picks the Team and closes the picker it opened.
@@ -191,6 +222,13 @@ export function useMyTeamShell({
     const gate = attention?.gate || null;
     const entityNames = attention?.names || {};
     const entries = capacityModel && gate?.epicsRequiredAvailable ? attention.held.teamEntries : [];
+    // An open picker, or a Story Points draft or open editor of this scope whose row is listed (so the user can still reach
+    // it), defers the automatic refresh (freshness guard). A held draft whose issue left this Team's cohort is kept for its
+    // scope but never defers the refresh indefinitely.
+    const editing = (cohort.payload?.issues || []).some((issue) => heldKeys.has(issue?.key) && String(issue?.fields?.teamId ?? issue?.fields?.team?.id ?? '') === String(teamId ?? ''));
+    React.useEffect(() => {
+        scope.freshnessRef.current.interaction = Boolean(active && (pickerOpen || editing));
+    }, [active, pickerOpen, editing, scope.freshnessRef]);
     const createTargetFor = useJiraCreateTargets(entries.map(({ epic }) => String(epic.projectKey || '')).filter(Boolean), entityNames.child, entityNames.childTypeId, {
         boundary: jiraCreateTargetBoundary({ jiraUrl, configurationId: workContext?.id, configurationRevision: workContext?.revision }), maxProjects: 8,
     });
@@ -202,11 +240,15 @@ export function useMyTeamShell({
             cohort: cohort.payload, readiness: gate.epicsRequiredAvailable ? held.snapshot : null, candidates: capacityModel.candidates, capacity: capacityModel.capacity,
             sprintKind: gate.sprintKind, structure: attention.structure, scope: scopeOfItems, dismissedIssueKeys: attention.dismissedIssueKeys,
             dismissedCompositeIds: attention.dismissedCompositeIds, jiraUrl, createTargetFor, names: attention.names,
-            catchUpIssueKeys: attention.catchUpIssueKeys,
+            catchUpIssueKeys: attention.catchUpIssueKeys, holdKeys: heldKeys,
         });
         // Avatars: the leaf's assignee from the cohort, the Initiative's from the readiness snapshot.
         const people = new Map();
-        (cohort.payload?.issues || []).forEach((issue) => { if (issue?.fields?.assignee?.accountId) people.set(issue.key, issue.fields.assignee); });
+        const points = new Map();
+        (cohort.payload?.issues || []).forEach((issue) => {
+            if (issue?.fields?.assignee?.accountId) people.set(issue.key, issue.fields.assignee);
+            if (issue?.key) points.set(issue.key, issue.fields?.customfield_10004 ?? null);
+        });
         entries.forEach(({ epic }) => { if (epic.assignee?.accountId) people.set(epic.key, epic.assignee); });
         const { pencil, stored, capacity } = capacityModel;
         return {
@@ -216,6 +258,8 @@ export function useMyTeamShell({
             // A Story opens in Catch Up only when Catch Up can show it (`catchUpIssueKeysFor`); any other gets a plain Jira link.
             canReveal: (key) => !(attention.catchUpIssueKeys instanceof Set) || attention.catchUpIssueKeys.has(key),
             onRefresh, openSettings,
+            // The in-place Story Points editor of Missing Story Points rows (null without OAuth editing: the row reveals in Catch Up).
+            storyPoints: fieldEdits && editScope ? { fieldEdits, scope: editScope, issueKind: entityNames.childKind || 'epic', valueOf: (key) => points.get(key) ?? null, heldKeys } : null,
             // Set team capacity focuses the My Team number editor (the draft of this scope is kept if one is open).
             canSetCapacity: pencil.visible && !pencil.disabled,
             setCapacity: () => {
@@ -227,7 +271,7 @@ export function useMyTeamShell({
     })();
 
     return {
-        teams, teamId, settled, guard, readBlocked, catalogBlocked, onRefresh, openSettings, capacity: capacityModel, attention: attentionModel,
+        teams, teamId, settled, guard, readBlocked, catalogBlocked, onRefresh, openSettings, capacity: capacityModel, attention: attentionModel, editScope,
         strip: { roster, jiraUrl, sprintValue, teamName: teamId ? names[teamId] || null : null },
         handoff: { links },
         // The picker that opens by itself for "Choose a Team" keeps the focus where the user has it.

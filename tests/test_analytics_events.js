@@ -1285,7 +1285,14 @@ test('issue field edit analytics builder emits only the fixed bounded contract',
         fieldName: 'story_points', issueKind: 'story', sourceSurface: 'planning', result: 'failure',
     })).length, 5);
 
+    // #311: the My Team attention row edits Story Points in place (surface `my_team`); nothing else is edited there.
+    assert.deepEqual(buildIssueFieldEditAnalyticsParams('result', {
+        fieldName: 'story_points', issueKind: 'epic', sourceSurface: 'my_team', result: 'success', issueKey: 'DEMO-1', teamName: 'Private Team', storyPoints: 5,
+    }), {
+        feature_name: 'eng_issue_field_edits', workflow_action: 'result', field_name: 'story_points', issue_kind: 'epic', source_surface: 'my_team', result: 'success',
+    });
     for (const invalid of [
+        ['open', { fieldName: 'assignee', issueKind: 'epic', sourceSurface: 'my_team' }],
         ['cancel', { fieldName: 'assignee', issueKind: 'story', sourceSurface: 'catch_up' }],
         ['open', { fieldName: 'raw_field', issueKind: 'story', sourceSurface: 'catch_up' }],
         ['open', { fieldName: 'assignee', issueKind: 'subtask', sourceSurface: 'catch_up' }],

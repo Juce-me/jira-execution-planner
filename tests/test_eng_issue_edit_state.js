@@ -148,12 +148,34 @@ test('story point zero differs from null and invalidates only dependent lazy sou
     const updated = patchEngLoadedState(state, new Map(), 'DEMO-1', 'storyPoints', 0).state;
 
     assert.equal(updated.productTasks[0].fields.customfield_10004, 0);
-    assert.deepEqual(updated.missingPlanningInfoTasks[0].fields.missingFields, ['Team']);
+    // #311: a saved 0 is still missing Story Points, so the server reason stays (the row stays in both views).
+    assert.deepEqual(updated.missingPlanningInfoTasks[0].fields.missingFields, ['Story Points', 'Team']);
     assert.deepEqual(updated.missingInfoEpics[0].missingFields, ['Assignee', 'Stories']);
+    // A confirmed positive value clears it, under the field name or its storage id (the confirmed edit patches `customfield_10004`).
+    for (const field of ['storyPoints', 'customfield_10004']) {
+        assert.deepEqual(patchEngLoadedState(state, new Map(), 'DEMO-1', field, 3).state.missingPlanningInfoTasks[0].fields.missingFields, ['Team']);
+    }
     assert.deepEqual(updated.dependencyData, {});
     assert.deepEqual(updated.dependencyLookupCache, {});
     assert.equal(updated.excludedCapacityData, null);
     assert.deepEqual(updated.projectTrackPhaseData, { untouched: true });
+});
+
+test('an optimistic Story Points value never clears the Missing info reason; only a confirmed positive does', async () => {
+    // #311 Task 6 review I2: Planning's optimistic patch must not remove Catch Up's Missing info item before confirmation,
+    // so a rejected rollback (base null or 0) leaves the item exactly as it was.
+    const { patchEngIssueList } = await loadState();
+    const missing = [{ ...story('DEMO-1', null), fields: { ...story('DEMO-1', null).fields, missingFields: ['Story Points'] } }];
+    for (const phase of ['optimistic', 'provisional']) {
+        const optimistic = patchEngIssueList(missing, 'DEMO-1', 'customfield_10004', 5, undefined, phase);
+        assert.equal(optimistic.length, 1, `${phase} keeps the item`);
+        assert.deepEqual(optimistic[0].fields.missingFields, ['Story Points']);
+        assert.equal(optimistic[0].fields.customfield_10004, 5);
+        const rolledBack = patchEngIssueList(optimistic, 'DEMO-1', 'customfield_10004', null, undefined, 'rejected');
+        assert.deepEqual(rolledBack.map(item => [item.key, item.fields.missingFields, item.fields.customfield_10004]), [['DEMO-1', ['Story Points'], null]]);
+    }
+    assert.deepEqual(patchEngIssueList(missing, 'DEMO-1', 'customfield_10004', 5, undefined, 'confirmed'), []);
+    assert.deepEqual(patchEngIssueList(missing, 'DEMO-1', 'customfield_10004', 5), [], 'a confirmed edit (no phase) clears it');
 });
 
 test('flat Epic missing-field summaries retain their top-level shape', async () => {

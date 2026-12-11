@@ -207,7 +207,7 @@ test('My Team: capture works without a numeric Sprint id and reads the single My
     assert.equal(Object.hasOwn(mt.buildMyTeamShareViewState({ groupId: 'grp-a', sprintValue: '2026Q4', teamId: null }), 'team'), false);
 });
 
-test('My Team: the four hand-offs follow each destination\'s rules and none is offered for a value-only Sprint', () => {
+test('My Team: the four hand-offs follow each destination\'s rules', () => {
     const mt = loadMyTeamCapture();
     const scope = { groupId: 'grp-a', sprintId: 4182, teamId: 't-1' };
     const plain = value => JSON.parse(JSON.stringify(value));
@@ -215,7 +215,4 @@ test('My Team: the four hand-offs follow each destination\'s rules and none is o
     assert.deepEqual(plain(mt.buildMyTeamHandoffState({ ...scope, destination: 'planning' })), { version: 1, mode: 'planning', group: 'grp-a', sprint: '4182', teams: ['t-1'] });
     assert.deepEqual(plain(mt.buildMyTeamHandoffState({ ...scope, destination: 'board' })), { version: 1, mode: 'board', group: 'grp-a', sprint: '4182' }, 'the Board loses the Team');
     assert.deepEqual(plain(mt.buildMyTeamHandoffState({ ...scope, destination: 'statistics' })), { version: 1, mode: 'statistics', group: 'grp-a', sprint: '4182', stats: 'teams', teams: ['t-1'] });
-    for (const destination of ['catch-up', 'planning', 'board', 'statistics']) {
-        assert.equal(mt.buildMyTeamHandoffState({ ...scope, sprintId: null, destination }), null, `${destination}: value-only`);
-    }
 });

@@ -8,7 +8,7 @@ import { formatPoints } from './capacityBars.js';
 
 // The My Team Capacity and People block (#311 Task 4, spec sections 6, 8 and 12; approved mock 03-capacity-people). It owns
 // its loading, held-data and retry states independently of the strip: a failed block shows Retry beside a healthy strip.
-// The scope label names the rendered Sprint. A value-only Sprint (no admitted id) shows "Unavailable for this Sprint".
+// The scope label names the rendered Sprint (always an admitted one: a value no catalog holds opens on the current Sprint).
 
 const REASON_TEXT = {
     capacity_unavailable: 'Capacity project not visible to you',
@@ -81,9 +81,7 @@ export default function MyTeamCapacityPanel({ model }) {
         </div>
     );
     let body = null;
-    if (state === 'unavailable_for_sprint') {
-        body = <div className="my-team-message"><b>Unavailable for this Sprint</b> Capacity, People and the stored number need a Sprint from your catalog.</div>;
-    } else if (state === 'loading') {
+    if (state === 'loading') {
         body = <LoadingRows className="my-team-capacity-loading" ariaLabel="Loading capacity" rows={3} columns={3} />;
     } else if (state === 'error') {
         body = (
@@ -140,7 +138,7 @@ export default function MyTeamCapacityPanel({ model }) {
                     onDiscard={stored.discard}
                 />
             )}
-            {stored.doc?.status === 'error' && state !== 'unavailable_for_sprint' && (
+            {stored.doc?.status === 'error' && (
                 <div className="my-team-capacity-notice">
                     Stored number could not be read.
                     <button type="button" className="alert-action" onClick={stored.retryRead}>Retry</button>

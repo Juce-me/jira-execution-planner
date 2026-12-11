@@ -1,6 +1,6 @@
 // The My Team Sprint context (#311 Task 4, spec sections 7, 8 and 10): one immutable record admitted per rendered scope. The
 // cohort and the stored number are read and settled under it, so a reply for another Team, Sprint or work configuration is
-// recognised as late and discarded. `sprintId` is the admitted numeric Jira id or null (a value-only Sprint has no cohort).
+// recognised as late and discarded. `sprintId` is the admitted numeric Jira id, never a value without a catalog row.
 const SPRINT_VALUE = /^([0-9]{4})Q([1-4])$/;
 
 const admittedId = (value) => {
@@ -25,12 +25,6 @@ export function sprintContextKey(context) {
 }
 
 export const isCurrentContext = (context, latest) => Boolean(context && latest) && sprintContextKey(context) === sprintContextKey(latest);
-
-// Whether the id-bound blocks (cohort, bars, People, stored number) can read for this context.
-export function idBoundState(context) {
-    if (!context?.teamId) return 'no_team';
-    return context.sprintId ? 'admitted' : 'unavailable_for_sprint';
-}
 
 // Previous, current or future by the `YYYYQn` value order against the server's active Sprint value; never the Jira `state`.
 export function sprintPhase(sprintValue, activeSprintValue) {

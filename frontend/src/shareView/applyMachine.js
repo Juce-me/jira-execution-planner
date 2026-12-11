@@ -98,11 +98,9 @@ export function stepApplyMachine(previous, input) {
     // Stage A: scope. Nothing else is meaningful until the link's own group and Sprint are in place.
     if (!state.ran.A) {
         const { gate } = input;
-        // My Team (#311) reads by Sprint value: a validated catalog passes with or without Sprints, and a failed one applies by value.
-        const catalogOpen = input.myTeam ? gate.catalogAttempt === 'validated' || gate.catalogAttempt === 'failed' : gate.catalog === 'validated';
-        if (gate.groupsFailed || gate.adminGate === 'missing' || (!input.myTeam && gate.catalog === 'failed')) return drop();
+        if (gate.groupsFailed || gate.adminGate === 'missing' || gate.catalog === 'failed') return drop();
         const open = !gate.groupsLoading && !gate.onboardingRequired && gate.adminGate === 'clear'
-            && catalogOpen && !gate.capsulesPending && gate.epmHomeReadReady;
+            && gate.catalog === 'validated' && !gate.capsulesPending && gate.epmHomeReadReady;
         if (open && state.armedActive === null) state.armedActive = state.active;
         if (state.armedActive !== null && state.active - state.armedActive >= APPLY_STAGE_BUDGET_MS.A) return drop();
         if (!open) return wait();

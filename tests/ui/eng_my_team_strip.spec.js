@@ -244,17 +244,17 @@ test('strip: a Sprint with no ticket for the Team says "No capacity ticket for <
     await strip(page).screenshot({ path: path.join(shotDir, 'strip-no-ticket.png') });
 });
 
+// 2026-12-11: no name-keyed exception. A failed or validated-empty catalog has no current Sprint: nothing My Team-specific loads.
 for (const [title, options] of [['a validated-empty catalog', { sprints: [] }], ['a failed catalog', { sprintsStatus: 500 }]]) {
-    test(`strip: after ${title} arrival, teams and roster load and the strip renders while the id-bound reads stay at zero`, async ({ page }) => {
-        const calls = await installMyTeamFixture(page, options);
-        await page.goto(`${appBaseUrl}/?v=1&mode=my-team&group=grp-a&sprint=2026Q4&team=team-a2`, { waitUntil: 'domcontentloaded' });
-        await expect(selectionLabel(page)).toHaveText('Team Alpha', { timeout: 15000 });
-        await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 other members', { timeout: 15000 });
-        await expect(strip(page).locator('.my-team-person-name')).toHaveText(['Person A', 'Person B']);
-        await page.waitForTimeout(400);
-        expect(myTeamCalls(calls, 'teams')).toHaveLength(1);
-        expect(myTeamCalls(calls, 'roster')).toHaveLength(1);
-        expect(myTeamCalls(calls, 'roster')[0].params).toEqual({ group: 'grp-a', sprint: '2026Q4', team: 'team-a2' });
+    test(`strip: with ${title}, My Team shows the catalog-blocked state and sends no teams, roster or id-bound read`, async ({ page }) => {
+        const calls = await installMyTeamFixture(page, { ...options, prefs: { showMyTeam: true, showPlanning: false, showStats: false, showBoard: false } });
+        await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
+        await expect(page.getByRole('region', { name: 'My Team' })).toContainText('Sprint catalog unavailable', { timeout: 15000 });
+        await expect(page.getByRole('region', { name: 'My Team' }).getByRole('button', { name: 'Retry' })).toBeVisible();
+        await expect(strip(page)).toHaveCount(0);
+        await expect(selectionLabel(page), 'the picker is not stuck on Loading').toHaveText('Team');
+        await page.waitForTimeout(500);
+        expect(myTeamCalls(calls)).toEqual([]);
         expect(idBoundCalls(calls)).toEqual([]);
     });
 }

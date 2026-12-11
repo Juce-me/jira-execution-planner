@@ -2,7 +2,7 @@ import * as React from 'react';
 import { fetchMyTeamTeams } from '../api/myTeamApi.js';
 import { isAuthenticationRequiredError } from '../api/authRequired.js';
 
-// The My Team `teams` read (#311, spec sections 4 and 12). It runs only while the name-keyed gate is open (`enabled`), reads
+// The My Team `teams` read (#311, spec sections 4 and 12). It runs only while the read gate is open (`enabled`), reads
 // once per (Department, Sprint value) scope, sends `refresh=true` only for an explicit Refresh (`read.bypass` with a new
 // nonce), and discards a reply that arrives for another scope. The non-retryable 503 `my_team_context_unsupported` is held:
 // no manual, automatic or Retry read runs again until the scope or the session (`sessionKey`) changes. A gate that closes and

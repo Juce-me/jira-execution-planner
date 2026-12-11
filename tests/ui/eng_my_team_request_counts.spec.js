@@ -83,18 +83,22 @@ test('a share link applies the linked Team before role defaults and reads teams 
     expect(page.url()).toBe(`${appBaseUrl}/`);
 });
 
-test('a link arriving after a validated-empty catalog loads teams, sends no id-bound read and offers no hand-off; a Refresh that admits an id sends the cohort, CSRF and planned/read once each', async ({ page }) => {
+// 2026-12-11: a Sprint that no catalog holds does not exist. A link opens on the current Sprint with a notice; a failed or
+// validated-empty catalog has no current Sprint, so My Team shows the catalog-blocked state with Retry and loads nothing.
+test('a saved My Team with a validated-empty catalog shows the blocked state with Retry and sends no My Team request; a Retry that admits the catalog loads it once', async ({ page }) => {
     let sprints = [];
-    const calls = await installMyTeamFixture(page, { sprints: [] });
+    const calls = await installMyTeamFixture(page, { prefs: MY_TEAM_PREFS, sprints: [] });
     await page.route('**/api/sprints**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sprints }) }));
-    await page.goto(`${appBaseUrl}/?v=1&mode=my-team&group=grp-a&sprint=2026Q4&team=team-a2`, { waitUntil: 'domcontentloaded' });
-    await expect(selectionLabel(page)).toHaveText('Team Alpha', { timeout: 10000 });
-    await expect(view(page)).toContainText('Open in Catch Up, Planning, Board and Statistics need a Sprint from your catalog');
-    await expect(view(page).getByRole('link', { name: 'Open in Catch Up' })).toHaveCount(0);
-    expect(myTeamCalls(calls, 'teams')).toHaveLength(1);
+    await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
+    await expect(view(page)).toContainText('Sprint catalog unavailable', { timeout: 10000 });
+    await expect(view(page).getByRole('button', { name: 'Retry' })).toBeVisible();
+    await expect(selectionLabel(page), 'the picker is not stuck on Loading').toHaveText('Team');
+    await page.waitForTimeout(500);
+    expect(myTeamCalls(calls)).toEqual([]);
     expect(idBoundCalls(calls)).toEqual([]);
     sprints = SPRINTS;
-    await refresh(page).click();
+    await view(page).getByRole('button', { name: 'Retry' }).click();
+    await expect(selectionLabel(page)).toHaveText('Team Alpha', { timeout: 10000 });
     await expect(view(page).getByRole('link', { name: 'Open in Catch Up' })).toBeVisible();
     await expect(view(page).getByRole('link', { name: 'Open in Board' })).toHaveAttribute('href', /mode=board&group=grp-a&sprint=41$/);
     await expect(view(page).getByRole('link', { name: 'Open in Planning' })).toHaveAttribute('href', /teams=team-a2/);
@@ -105,28 +109,37 @@ test('a link arriving after a validated-empty catalog loads teams, sends no id-b
     await expect(handoff.locator('> span').first()).toHaveText('Open in');
     await expect(handoff.getByRole('link')).toHaveText(['Catch Up →', 'Planning →', 'Board →', 'Statistics →']);
     await expect(handoff).toContainText('Board keeps the Sprint and Department, not the Team.');
-    const teams = myTeamCalls(calls, 'teams');
-    expect(teams).toHaveLength(2);
-    expect(teams[1].params.refresh).toBe('true');
     await expect.poll(() => plannedCalls(calls).length).toBe(1);
     await page.waitForTimeout(500);
+    expect(myTeamCalls(calls, 'teams'), 'one teams read once the catalog validated').toHaveLength(1);
     expect(cohortCalls(calls), 'one cohort read').toHaveLength(1);
     expect(csrfCalls(calls), 'one CSRF token read').toHaveLength(1);
-    expect(plannedCalls(calls), 'one planned/read').toHaveLength(1);
     expect(plannedCalls(calls)[0].body).toEqual({ teamIds: ['team-a2'] });
     expect(calls.filter((call) => call.path === '/api/eng/story-readiness')).toEqual([]);
 });
 
-test('a link arriving after a failed catalog applies by value, loads teams and sends no id-bound read', async ({ page }) => {
-    const calls = await installMyTeamFixture(page, { sprintsStatus: 500 });
-    await page.goto(`${appBaseUrl}/?v=1&mode=my-team&group=grp-a&sprint=2026Q4`, { waitUntil: 'domcontentloaded' });
+test('a saved My Team with a failed Sprint catalog shows the blocked state with Retry and sends no My Team request', async ({ page }) => {
+    const calls = await installMyTeamFixture(page, { prefs: MY_TEAM_PREFS, sprintsStatus: 500 });
+    await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
+    await expect(view(page)).toContainText('Sprint catalog unavailable', { timeout: 15000 });
+    await expect(view(page).getByRole('button', { name: 'Retry' })).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(myTeamCalls(calls)).toEqual([]);
+    expect(idBoundCalls(calls)).toEqual([]);
+    await expect(view(page).locator('.my-team-capacity')).toHaveCount(0);
+});
+
+test('a link whose Sprint value no catalog holds opens on the current Sprint with the not-found notice, reading teams and the id-bound blocks once', async ({ page }) => {
+    const calls = await installMyTeamFixture(page);
+    await page.goto(`${appBaseUrl}/?v=1&mode=my-team&group=grp-a&sprint=2030Q1&team=team-a2`, { waitUntil: 'domcontentloaded' });
     await expect(engMode(page, 'My Team')).toHaveAttribute('aria-checked', 'true', { timeout: 15000 });
     await expect(selectionLabel(page)).toHaveText('Team Alpha', { timeout: 15000 });
-    await expect(page.getByText('Opened by Sprint value: this Sprint is not in your catalog.')).toBeVisible();
+    await expect(page.getByText('The requested Sprint was not found, so the current Sprint is shown.')).toBeVisible();
+    await expect.poll(() => plannedCalls(calls).length).toBe(1);
     expect(myTeamCalls(calls, 'teams')).toHaveLength(1);
-    expect(idBoundCalls(calls)).toEqual([]);
-    // A value-only Sprint keeps the strip while the id-bound blocks say why they are empty.
-    await expect(view(page).locator('.my-team-capacity')).toContainText('Unavailable for this Sprint');
+    expect(myTeamCalls(calls, 'teams')[0].params, 'the current Sprint\'s value, not the linked one').toEqual({ group: 'grp-a', sprint: '2026Q4' });
+    expectIdBoundOnce(calls, 'team-a2');
+    await expect(view(page).getByRole('link', { name: 'Open in Board' })).toHaveAttribute('href', /sprint=41$/);
 });
 
 test('the manual Refresh sends teams with refresh=true once, after the Sprint catalog refresh, then roster, the cohort with refresh=true, CSRF and planned/read once each', async ({ page }) => {

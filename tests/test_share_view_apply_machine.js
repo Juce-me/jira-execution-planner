@@ -598,30 +598,29 @@ const MY_TEAM_PLAN = { c: { teams: false, facets: false }, d: false };
 const myTeamInput = (over = {}) => ({
     myTeam: true, resolution: { ok: true, plan: MY_TEAM_PLAN },
     ...over,
-    gate: { catalog: 'failed', catalogAttempt: 'validated', ...(over.gate || {}) },
+    gate: { catalog: 'validated', ...(over.gate || {}) },
     b: { planningHydrated: false, myTeamSettled: false, ...(over.b || {}) },
 });
 
-test('My Team: a validated empty catalog passes Stage A (the ordinary path drops it)', () => {
-    const sim = simulate();
-    assert.deepEqual(sim.step(myTeamInput()), [{ type: 'run', stage: 'A', scopeChange: true }]);
-    const ordinary = simulate();
-    assert.deepEqual(ordinary.step({ gate: { catalog: 'failed' } }), [{ type: 'finish', result: 'dropped', categories: [] }]);
+test('My Team: the catalog gate is the ordinary one: a validated catalog passes Stage A; an empty or failed catalog drops the link', () => {
+    assert.deepEqual(simulate().step(myTeamInput()), [{ type: 'run', stage: 'A', scopeChange: true }]);
+    // A failed or validated-empty catalog is `failed` for every mode (no current Sprint can be chosen): the link is dropped, as in Catch Up.
+    assert.deepEqual(simulate().step(myTeamInput({ gate: { catalog: 'failed' } })), [{ type: 'finish', result: 'dropped', categories: [] }]);
 });
 
-test('My Team: a failed catalog applies by value and finishes partial with the Sprint value notice', () => {
+test('My Team: an unmatched Sprint value applies on the current Sprint and finishes partial with the sprintNotFound category', () => {
     const sim = simulate();
-    const failed = { gate: { catalogAttempt: 'failed' }, reported: ['sprintValue'] };
-    assert.deepEqual(sim.step(myTeamInput(failed)), [{ type: 'run', stage: 'A', scopeChange: true }]);
-    assert.deepEqual(sim.step(myTeamInput({ ...failed, commit: 2, scope: { equal: true }, b: { myTeamSettled: true } })), [{ type: 'run', stage: 'B' }]);
-    assert.deepEqual(sim.step(myTeamInput({ ...failed, commit: 3, scope: { equal: true }, b: { myTeamSettled: true } })), [{ type: 'releaseHold' }]);
-    assert.deepEqual(sim.step(myTeamInput({ ...failed, commit: 3, scope: { equal: true }, b: { myTeamSettled: true } })),
-        [{ type: 'finish', result: 'partial', categories: ['sprintValue'] }]);
+    const fellBack = { reported: ['sprintNotFound'] };
+    assert.deepEqual(sim.step(myTeamInput(fellBack)), [{ type: 'run', stage: 'A', scopeChange: true }]);
+    assert.deepEqual(sim.step(myTeamInput({ ...fellBack, commit: 2, scope: { equal: true }, b: { myTeamSettled: true } })), [{ type: 'run', stage: 'B' }]);
+    assert.deepEqual(sim.step(myTeamInput({ ...fellBack, commit: 3, scope: { equal: true }, b: { myTeamSettled: true } })), [{ type: 'releaseHold' }]);
+    assert.deepEqual(sim.step(myTeamInput({ ...fellBack, commit: 3, scope: { equal: true }, b: { myTeamSettled: true } })),
+        [{ type: 'finish', result: 'partial', categories: ['sprintNotFound'] }]);
 });
 
-test('My Team: a pending catalog attempt waits; a value held by a sibling still pending waits inside the Stage A budget, then applies', () => {
+test('My Team: a pending catalog waits; a value held by a sibling still pending waits inside the Stage A budget, then applies', () => {
     const sim = simulate();
-    assert.deepEqual(sim.step(myTeamInput({ gate: { catalogAttempt: 'pending' } }), 1000), []);
+    assert.deepEqual(sim.step(myTeamInput({ gate: { catalog: 'pending' } }), 1000), []);
     assert.deepEqual(sim.step(myTeamInput({ resolution: { ok: false, pending: true, categories: [] } }), 1000), []);
     assert.deepEqual(sim.step(myTeamInput({ resolution: { ok: false, pending: true, categories: [] } }), APPLY_STAGE_BUDGET_MS.A - 1), []);
     assert.deepEqual(sim.step(myTeamInput(), 0), [{ type: 'run', stage: 'A', scopeChange: true }]);

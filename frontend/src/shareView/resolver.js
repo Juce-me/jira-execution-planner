@@ -35,16 +35,20 @@ const normalizeId = (value) => String(value ?? '').trim().toLowerCase();
 const normalizeTeamIds = (ids) => unique((ids || []).map((id) => String(id || '').trim()).filter(Boolean));
 
 // My Team (#311): the Sprint value's best catalog row (active, then closed, then future), searched in the viewed catalog, then in
-// the sibling configurations' rows. No hit while a sibling is unanswered is `pending`; a settled miss, or a failed viewed catalog
-// (`byValue`), is value-only: the link applies by value with no Sprint id.
-function resolveMyTeamSprint(value, ctx) {
+// the sibling configurations' rows. No hit while a sibling is unanswered is `pending` (null); a settled miss does not exist for My
+// Team (2026-12-11): it opens on the viewed catalog's current Sprint (active, else the latest row) with `fellBack`, and with an
+// empty catalog there is none (undefined). A remembered value goes through the same function.
+export function resolveMyTeamSprint(value, ctx) {
     const best = rows => rows.filter(row => quarterFromSprintName(row?.name) === value)
         .sort((a, b) => (SPRINT_STATE_RANK[String(a.state || '').toLowerCase()] ?? 3) - (SPRINT_STATE_RANK[String(b.state || '').toLowerCase()] ?? 3))[0];
-    const valueOnly = { id: null, name: value, state: null, value };
-    if (ctx.byValue) return valueOnly;
     const row = best(ctx.sprints || []) || best(ctx.siblingSprints || []);
     if (row) return { id: row.id, name: row.name, state: row.state, value };
-    return ctx.siblingsSettled ? valueOnly : null;
+    if (!ctx.siblingsSettled) return null;
+    const rows = ctx.sprints || [];
+    const currentQuarter = ctx.currentQuarter || getCurrentQuarterLabel();
+    // The same order as `defaultSprintId` (dashboardRuntime.js): active, else the Sprint named for the current quarter, else the latest row.
+    const current = rows.find(entry => String(entry.state || '').toLowerCase() === 'active') || rows.find(entry => entry.name === currentQuarter) || rows[rows.length - 1];
+    return current ? { id: current.id, name: current.name, state: current.state, value: quarterFromSprintName(current.name), fellBack: true } : undefined;
 }
 
 function resolveMyTeamScope(state, ctx, group) {
@@ -52,7 +56,7 @@ function resolveMyTeamScope(state, ctx, group) {
     const reported = [...(group ? [] : ['group']), ...(sprint === undefined ? ['sprint'] : [])];
     if (reported.length) return { ok: false, reason: group ? 'sprint_unresolved' : 'group_unresolved', reported };
     if (sprint === null) return { ok: false, pending: true, reason: 'sprint_pending', reported: [] };
-    return { ok: true, group: { id: group.id, teamIds: normalizeTeamIds(group.teamIds) }, sprint, mode: SHARE_VIEW_MY_TEAM_MODE, reported };
+    return { ok: true, group: { id: group.id, teamIds: normalizeTeamIds(group.teamIds) }, sprint, mode: SHARE_VIEW_MY_TEAM_MODE, reported: sprint.fellBack ? ['sprintNotFound'] : [] };
 }
 
 // The link's one Team, when it is a Team of the group; a foreign or unknown Team is reported and never requested.
@@ -63,7 +67,7 @@ export function resolveShareViewMyTeam(state, group) {
 
 // ctx = { visibleGroups: [{ id, teamIds }], sprints: [{ id, name, state, ... }],
 //         boardScopeReady?: (groupId, scope) => boolean, currentQuarter?: 'YYYYQn',
-//         siblingSprints?, siblingsSettled?, byValue? (My Team only) }
+//         siblingSprints?, siblingsSettled? (My Team only) }
 export function resolveShareViewScope(state, ctx) {
     if (state.mode === SHARE_VIEW_MY_TEAM_MODE && isShareViewMode(state.mode)) {
         return resolveMyTeamScope(state, ctx, (ctx.visibleGroups || []).find((entry) => String(entry.id) === state.group));

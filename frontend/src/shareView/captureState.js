@@ -78,16 +78,15 @@ export function buildShareViewState({ mode, groupId, sprintId, snapshot, searchQ
     return Object.fromEntries(Object.entries(candidate).filter(([, value]) => value !== undefined));
 }
 
-// My Team (#311): the Department, the Sprint value (no numeric id needed) and the single My Team Team.
+// My Team (#311): the Department, the Sprint value (the link grammar, not a numeric id) and the single My Team Team.
 export function buildMyTeamShareViewState({ groupId, sprintValue, teamId }) {
     const state = { version: SHARE_VIEW_VERSION, mode: SHARE_VIEW_MY_TEAM_MODE, group: String(groupId), sprint: String(sprintValue) };
     return teamId ? { ...state, team: String(teamId) } : state;
 }
 
 // The four My Team hand-offs (spec section 4): Catch Up and Planning take the Team as `teams`, the Board ignores Team scope, and
-// Statistics opens the Team-honouring Teams view. Each needs an admitted Sprint id, so a value-only Sprint offers none (null).
+// Statistics opens the Team-honouring Teams view. Each carries the admitted Sprint id.
 export function buildMyTeamHandoffState({ destination, groupId, sprintId, teamId }) {
-    if (sprintId === null || sprintId === undefined || sprintId === '') return null;
     const state = { version: SHARE_VIEW_VERSION, mode: destination, group: String(groupId), sprint: String(sprintId) };
     const teams = teamId ? [String(teamId)] : undefined;
     if (destination === 'board') return state;

@@ -10,9 +10,8 @@ const CATEGORY_LABELS = new Map([
     ['focus', 'highlighted item'],
 ]);
 
-const MY_TEAM_SPRINT_VALUE_NOTICE = 'Opened by Sprint value: this Sprint is not in your catalog.';
-// My Team (#311): the four hand-offs need an admitted Sprint id; a value-only Sprint shows this note instead.
-export const MY_TEAM_HANDOFF_NOTE = 'Open in Catch Up, Planning, Board and Statistics need a Sprint from your catalog';
+// My Team (#311): a Sprint value no catalog holds opens on the current Sprint.
+const MY_TEAM_SPRINT_NOT_FOUND_NOTICE = 'The requested Sprint was not found, so the current Sprint is shown.';
 
 function labelList(categories) {
     const labels = [...CATEGORY_LABELS].filter(([category]) => categories.includes(category)).map(([, label]) => label);
@@ -44,8 +43,7 @@ export function shareViewNoticeMessage(notice) {
         }
         case 'partial': {
             const list = labelList(categories);
-            // My Team (#311): a failed Sprint catalog opens the link by its Sprint value.
-            if (categories.includes('sprintValue')) return `${MY_TEAM_SPRINT_VALUE_NOTICE}${list ? ` Part of this link was not applied: ${list}.` : ''}`;
+            if (categories.includes('sprintNotFound')) return `${MY_TEAM_SPRINT_NOT_FOUND_NOTICE}${list ? ` Part of this link was not applied: ${list}.` : ''}`;
             return `Part of this link was not applied${list ? `: ${list}` : ''}. Everything else was applied.`;
         }
         default:

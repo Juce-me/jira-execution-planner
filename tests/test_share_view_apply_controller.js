@@ -904,19 +904,30 @@ test('My Team: an admitted Sprint value commits group, value, id and Team in one
     assert.equal(rig.tracked[0].sourceSurface, 'my_team');
 });
 
-test('My Team: a validated empty catalog and a settled sibling miss apply by value with no Sprint id', () => {
+test('My Team: an unmatched Sprint value (a settled sibling miss too) commits the current active Sprint and finishes partial with the not-found notice', () => {
+    const sprintCatalogState = { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: [{ id: 60, name: '2027Q1', state: 'active' }, { id: 50, name: '2026Q3', state: 'closed' }] };
+    const rig = createRig({ link: MY_TEAM_LINK, options: { sprintCatalogState } });
+    rig.tick();
+    assert.deepEqual(rig.take().at(-1), ['commitMyTeamScope', { sprintValue: '2027Q1', sprintId: 60, sprintName: '2027Q1', teamId: 't3' }]);
+    commitMyTeam(rig, { sprint: 60, value: '2027Q1' });
+    rig.tick();
+    rig.tick();
+    rig.tick();
+    assert.deepEqual(rig.store.log.at(-1), ['finish', 'partial', ['sprintNotFound']]);
+    const { shareViewNoticeMessage } = (() => { const loaded = { exports: {} }; new Function('module', 'exports', 'require', BUNDLE)(loaded, loaded.exports, () => ({})); return loaded.exports; })();
+    assert.equal(shareViewNoticeMessage({ kind: 'partial', categories: ['sprintNotFound'] }), 'The requested Sprint was not found, so the current Sprint is shown.');
+    assert.equal(shareViewNoticeMessage({ kind: 'partial', categories: ['sprintNotFound', 'teams'] }), 'The requested Sprint was not found, so the current Sprint is shown. Part of this link was not applied: Teams.');
+});
+
+test('My Team: a validated-empty catalog drops the link (no current Sprint to open on), as in every other ENG mode', () => {
     const rig = createRig({ link: MY_TEAM_LINK, options: { sprintCatalogState: { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: [] } } });
     rig.tick();
-    assert.deepEqual(rig.take().at(-1), ['commitMyTeamScope', { sprintValue: '2026Q4', sprintId: null, sprintName: '2026Q4', teamId: 't3' }]);
-    commitMyTeam(rig, { sprint: null });
-    rig.tick();
-    rig.tick();
-    rig.tick();
-    assert.deepEqual(rig.store.log.at(-1), ['finish', 'done', []]);
+    assert.equal(rig.log.some(([name]) => name === 'commitMyTeamScope'), false);
+    assert.equal(rig.store.snapshot().phase, 'dropped');
 });
 
 test('My Team: a value held only by a sibling waits for the sibling, then maps to its id', () => {
-    const rig = createRig({ link: MY_TEAM_LINK, options: { sprintCatalogState: { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: [] }, siblingsSettled: false } });
+    const rig = createRig({ link: MY_TEAM_LINK, options: { sprintCatalogState: { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: [{ id: 50, name: '2026Q3', state: 'active' }] }, siblingsSettled: false } });
     rig.tick();
     assert.deepEqual(rig.take(), [], 'a sibling is still unanswered');
     rig.o.siblingSprints = [{ id: 77, name: '2026Q4', state: 'active', configurationId: 'legacy' }];
@@ -925,19 +936,11 @@ test('My Team: a value held only by a sibling waits for the sibling, then maps t
     assert.deepEqual(rig.take().at(-1), ['commitMyTeamScope', { sprintValue: '2026Q4', sprintId: 77, sprintName: '2026Q4', teamId: 't3' }]);
 });
 
-test('My Team: a failed catalog applies by value with the Sprint value notice', () => {
+test('My Team: a failed catalog drops the link and commits no scope', () => {
     const rig = createRig({ link: MY_TEAM_LINK, options: { sprintCatalogState: { authority: 'unknown', status: 'error', validatedSnapshot: null, availableSprints: VALUE_SPRINTS } } });
     rig.tick();
-    assert.deepEqual(rig.take().at(-1), ['commitMyTeamScope', { sprintValue: '2026Q4', sprintId: null, sprintName: '2026Q4', teamId: 't3' }]);
-    commitMyTeam(rig, { sprint: null });
-    rig.tick();
-    rig.tick();
-    rig.tick();
-    const finish = rig.store.log.at(-1);
-    assert.deepEqual(finish, ['finish', 'partial', ['sprintValue']]);
-    const { shareViewNoticeMessage } = (() => { const loaded = { exports: {} }; new Function('module', 'exports', 'require', BUNDLE)(loaded, loaded.exports, () => ({})); return loaded.exports; })();
-    assert.equal(shareViewNoticeMessage({ kind: 'partial', categories: ['sprintValue'] }), 'Opened by Sprint value: this Sprint is not in your catalog.');
-    assert.equal(shareViewNoticeMessage({ kind: 'partial', categories: ['sprintValue', 'teams'] }), 'Opened by Sprint value: this Sprint is not in your catalog. Part of this link was not applied: Teams.');
+    assert.equal(rig.log.some(([name]) => name === 'commitMyTeamScope'), false);
+    assert.equal(rig.store.snapshot().phase, 'dropped');
 });
 
 test('My Team: a rejected link Team is never requested; Stage B settles on the default-rule Team and the apply terminates', () => {

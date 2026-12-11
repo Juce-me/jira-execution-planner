@@ -108,14 +108,15 @@ test('a Department with no Teams shows a disabled picker and sends zero My Team 
     expect(myTeamCalls(calls)).toEqual([]);
 });
 
-test('a value-only Sprint opened cold with no Sprint record or Team catalog picks the Team once the teams read names it', async ({ page }) => {
+test('an unmatched link Sprint value opened cold with no Team catalog opens on the current Sprint and picks the Team once the teams read names it', async ({ page }) => {
     const calls = await installMyTeamFixture(page, { catalog: {}, prefs: { selectedSprint: null, sprintName: '' },
         teams: () => ({ status: 200, body: teamsBody({ teamIds: GROUPS[0].teamIds, names: { 'team-a1': 'Team Beta', 'team-a2': 'Team Alpha', 'team-a3': 'Team Delta' } }) }) });
     await page.goto(`${appBaseUrl}/?v=1&mode=my-team&group=grp-a&sprint=2027Q1`, { waitUntil: 'domcontentloaded' });
     await expect(engMode(page, 'My Team')).toHaveAttribute('aria-checked', 'true');
     await expect(selectionLabel(page)).toHaveText('Team Alpha');
-    expect(myTeamCalls(calls, 'teams')[0].params).toMatchObject({ group: 'grp-a', sprint: '2027Q1' });
-    await expect(view(page)).toContainText('Open in Catch Up, Planning, Board and Statistics need a Sprint from your catalog');
+    expect(myTeamCalls(calls, 'teams')[0].params, 'the current Sprint\'s value, not the linked one').toMatchObject({ group: 'grp-a', sprint: '2026Q4' });
+    await expect(page.getByText('The requested Sprint was not found, so the current Sprint is shown.')).toBeVisible();
+    await expect(view(page).getByRole('link', { name: 'Open in Catch Up' })).toBeVisible();
 });
 
 test('Catch Up alert, task and readiness requests do not fire in My Team', async ({ page }) => {
@@ -255,7 +256,7 @@ for (const width of [1060, 1280, 1680]) {
 
 
 // I1: when every name is unresolved after the read settled, the page asks "Choose a Team" with the picker open, once.
-test('every name unresolved: the page asks to choose a Team with the picker opened once, never an id, and no value-only note', async ({ page }) => {
+test('every name unresolved: the page asks to choose a Team with the picker opened once, never an id', async ({ page }) => {
     await openMyTeam(page, { catalog: {}, teams: () => ({ status: 200, body: teamsBody({ teamIds: GROUPS[0].teamIds, unresolved: GROUPS[0].teamIds }) }) });
     const panel = page.locator('.view-selector .team-dropdown-panel');
     await expect(panel, 'the picker opens by itself').toBeVisible();
@@ -265,7 +266,6 @@ test('every name unresolved: the page asks to choose a Team with the picker open
     await expect(filter).not.toBeFocused();
     await expect(panel.locator('label.team-dropdown-option')).toHaveText(['Team name unavailable', 'Team name unavailable', 'Team name unavailable']);
     await expect(view(page)).toContainText('Choose a Team');
-    await expect(view(page)).not.toContainText('need a Sprint from your catalog');
     await expect(page.locator('.view-selector')).not.toContainText('team-a');
     await settle(page);
     const selector = await page.locator('.view-selector').boundingBox();

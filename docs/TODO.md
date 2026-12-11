@@ -115,3 +115,4 @@ RICE = (Reach x Impact x Confidence) / Effort
     - The `backend/routes/dev_routes.py` Board measurement campaign projects without Allocation options, so for DELIVERY it still counts children by the Legacy project map (`product|tech|other`); diagnostics only.
   - DELIVERY Allocation split, PR 334 review, backlog: any Settings save retires in-flight Sprint scan attempts (a re-list recovers); the `purpose=alerts` Initiative batch still requests the Allocation field (one extra field, no extra request).
   - Running the Python suite from a checkout whose `.env` enables the flag or DB/OAuth storage fails about 20 environment-dependent cases; a clean environment passes.
+  - Catch Up's Missing Labels does not request `components` unless an Allocation field is mapped, and silently shows fewer or no items for more than 250 Initiatives or a failed read (found while dropping Missing Labels from My Team v1, #311, 2026-12-11; not changed there).

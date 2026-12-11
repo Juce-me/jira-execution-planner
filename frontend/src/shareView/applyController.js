@@ -35,11 +35,11 @@ export function readFacetOptionIds(model) {
 }
 
 // The resolver reads each Sprint's start date to order a Statistics range, so the catalog entries go in as they are. My Team (#311)
-// also searches the sibling configurations' rows and, when the viewed catalog failed, applies its Sprint by value.
+// also searches the sibling configurations' rows; a value no catalog holds opens on the current Sprint.
 const resolverContext = o => ({
     visibleGroups: o.visibleControlGroups || [],
     sprints: o.sprintCatalogState.availableSprints || [],
-    siblingSprints: o.siblingSprints || [], siblingsSettled: Boolean(o.siblingsSettled), byValue: readGate(o).catalogAttempt === 'failed',
+    siblingSprints: o.siblingSprints || [], siblingsSettled: Boolean(o.siblingsSettled),
 });
 
 // Re-run before every stage, so a settings save or a refresh that removed the group or Sprint mid-apply stops the link.
@@ -51,7 +51,7 @@ export function resolveApplyPlan(o, state) {
         const myTeam = resolveShareViewMyTeam(state, scope.group);
         return {
             ok: true, scope, myTeam, teams: { teams: null, reported: [] },
-            reported: [...scope.reported, ...myTeam.reported, ...(context.byValue ? ['sprintValue'] : [])],
+            reported: [...scope.reported, ...myTeam.reported],
             plan: { c: { teams: false, facets: false }, d: false },
         };
     }
@@ -66,7 +66,7 @@ export function resolveApplyPlan(o, state) {
 function runStageA(o, state, { scope, teams, myTeam }, scopeChange) {
     o.setSelectedView('eng');
     o.restoredInitialEpmViewRef.current = true;
-    // My Team commits the group, Sprint value, admitted id (or null) and Team in one batch, before any role default.
+    // My Team commits the group, Sprint value, admitted id and Team in one batch, before any role default.
     if (scope.mode === SHARE_VIEW_MY_TEAM_MODE) {
         o.setActiveGroupId(scope.group.id);
         o.commitMyTeamScope({ sprintValue: scope.sprint.value, sprintId: scope.sprint.id, sprintName: scope.sprint.name, teamId: myTeam.team });
@@ -173,8 +173,6 @@ function readGate(o) {
         configSettled: Boolean(o.sharedConfigReady), groupsLoading: Boolean(o.groupsLoading), groupsFailed: Boolean(o.groupsFailed),
         onboardingRequired: Boolean(o.onboardingRequired), adminGate: o.adminSettingsGate.status,
         catalog: validated ? ((catalog.availableSprints || []).length ? 'validated' : 'failed') : unrecoverable ? 'failed' : 'pending',
-        // My Team's own reading: a validated catalog passes with or without Sprints.
-        catalogAttempt: validated ? 'validated' : unrecoverable ? 'failed' : 'pending',
         capsulesPending: Boolean(o.pendingShellAuthResumeRef.current || o.pendingPlanningAuthResumeRef.current),
         epmHomeReadReady: !o.savedViewIsEpm || Boolean(o.epmHomeReadReady),
     };
@@ -235,7 +233,7 @@ export function createApplyController({ readOptions, now = clock }) {
             resolution: preScope ? (resolved.ok ? { ok: true, plan: resolved.plan } : { ok: false, pending: resolved.pending, categories: resolved.categories }) : null,
             myTeam,
             scope: { equal: Boolean(target) && String(o.activeGroupId) === target.groupId && (myTeam
-                ? o.myTeamSprintValue === target.sprintValue && (target.sprintId === null ? (o.selectedSprint ?? null) === null : String(o.selectedSprint) === target.sprintId)
+                ? o.myTeamSprintValue === target.sprintValue && String(o.selectedSprint) === target.sprintId
                 : String(o.selectedSprint) === target.sprintId) },
             b: {
                 // The admitted link Team, or the completed default-Team rule when the link's Team was rejected.
@@ -272,7 +270,7 @@ export function createApplyController({ readOptions, now = clock }) {
     };
 
     const targetOf = scope => (scope.mode === SHARE_VIEW_MY_TEAM_MODE
-        ? { groupId: scope.group.id, sprintId: scope.sprint.id === null ? null : String(scope.sprint.id), sprintValue: scope.sprint.value }
+        ? { groupId: scope.group.id, sprintId: String(scope.sprint.id), sprintValue: scope.sprint.value }
         : { groupId: scope.group.id, sprintId: String(scope.sprint.id) });
     const scopeKey = o => JSON.stringify([String(o.activeGroupId), String(o.selectedSprint)]);
     const targetKey = resolution => JSON.stringify([String(resolution.scope.group.id), String(resolution.scope.sprint.id)]);

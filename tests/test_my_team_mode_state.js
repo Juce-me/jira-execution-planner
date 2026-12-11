@@ -73,31 +73,28 @@ test('default Team: the rule waits for names, never picks by id while a resolved
     assert.deepEqual(chooseDefaultMyTeam(base({ teamIds: [] })), { teamId: null, status: 'choose' }, 'defensive guard: no Teams');
 });
 
-test('myTeamReadGates: nameKeyed is true for a validated-empty and for a failed catalog, false while the attempt is pending', async () => {
-    const { myTeamReadGates } = await load();
-    const ready = { configSettled: true, authLocked: false, groupId: 'g-1', sprintValue: '2026Q4', teamId: 't-1', sprintCatalogReady: false };
-    assert.equal(myTeamReadGates({ ...ready, catalogAttempt: 'validated' }).nameKeyed, true);
-    assert.equal(myTeamReadGates({ ...ready, catalogAttempt: 'failed' }).nameKeyed, true);
-    assert.equal(myTeamReadGates({ ...ready, catalogAttempt: 'pending' }).nameKeyed, false);
+test('myTeamReadGate: one gate, open only with the App\'s sprintCatalogReady; a failed, validated-empty or pending catalog opens nothing', async () => {
+    const { myTeamReadGate } = await load();
+    const ready = { configSettled: true, authLocked: false, groupId: 'g-1', sprintValue: '2026Q4', teamId: 't-1', sprintCatalogReady: true };
+    assert.equal(myTeamReadGate(ready), true);
+    // `teams` no longer runs on a failed or validated-empty catalog (the 2026-12-10 name-keyed exception was removed on 2026-12-11).
+    assert.equal(myTeamReadGate({ ...ready, sprintCatalogReady: false }), false);
+    assert.equal(myTeamReadGate({ ...ready, sprintCatalogReady: false }, 'roster'), false);
 });
 
-test('myTeamReadGates: auth locked, bootstrap unsettled, no group or an unresolved Sprint value close both gates; roster also needs a Team', async () => {
-    const { myTeamReadGates } = await load();
-    const ready = { configSettled: true, authLocked: false, groupId: 'g-1', sprintValue: '2026Q4', teamId: 't-1', catalogAttempt: 'validated', sprintCatalogReady: true };
-    assert.deepEqual(myTeamReadGates(ready), { nameKeyed: true, idBound: true });
+test('myTeamReadGate: auth locked, bootstrap unsettled, no group or an unresolved Sprint value close it; roster also needs a Team', async () => {
+    const { myTeamReadGate } = await load();
+    const ready = { configSettled: true, authLocked: false, groupId: 'g-1', sprintValue: '2026Q4', teamId: 't-1', sprintCatalogReady: true };
     for (const closed of [{ authLocked: true }, { configSettled: false }, { groupId: '' }, { sprintValue: '' }, { sprintValue: '2026Q5' }]) {
-        assert.deepEqual(myTeamReadGates({ ...ready, ...closed }), { nameKeyed: false, idBound: false }, JSON.stringify(closed));
+        assert.equal(myTeamReadGate({ ...ready, ...closed }), false, JSON.stringify(closed));
     }
-    assert.equal(myTeamReadGates({ ...ready, teamId: null }).nameKeyed, true, '`teams` needs no Team');
-    assert.equal(myTeamReadGates({ ...ready, teamId: null }, 'roster').nameKeyed, false, '`roster` needs a selected Team');
+    assert.equal(myTeamReadGate({ ...ready, teamId: null }), true, '`teams` needs no Team');
+    assert.equal(myTeamReadGate({ ...ready, teamId: null }, 'roster'), false, '`roster` needs a selected Team');
 });
 
-test('myTeamReadGates: idBound is nameKeyed plus sprintCatalogReady only', async () => {
-    const { myTeamReadGates } = await load();
-    const ready = { configSettled: true, authLocked: false, groupId: 'g-1', sprintValue: '2026Q4', teamId: 't-1', catalogAttempt: 'failed' };
-    assert.equal(myTeamReadGates({ ...ready, sprintCatalogReady: false }).idBound, false);
-    assert.equal(myTeamReadGates({ ...ready, sprintCatalogReady: true }).idBound, true);
-    assert.equal(myTeamReadGates({ ...ready, catalogAttempt: 'pending', sprintCatalogReady: true }).idBound, false);
+test('the name-keyed gate is gone', async () => {
+    const state = await load();
+    assert.equal(state.myTeamReadGates, undefined);
 });
 
 test('myTeamCatalogAttempt: validated with or without Sprints, failed or exhausted without a snapshot, else pending', async () => {

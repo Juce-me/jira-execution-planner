@@ -67,11 +67,13 @@ function rateLimitText(error) {
 }
 
 export default function MyTeamMode({ shell }) {
-    const { teams, guard, readBlocked, handoff } = shell;
+    const { teams, guard, readBlocked, catalogBlocked, handoff } = shell;
     const retry = { label: 'Retry', onClick: teams.retry };
     let content = null;
     if (guard) {
         content = null;
+    } else if (catalogBlocked) {
+        content = <StateLine title="Sprint catalog unavailable" text="No current Sprint can be chosen." action={{ label: 'Retry', onClick: shell.onRefresh }} />;
     } else if (teams.status === 'context_unsupported') {
         content = (
             <div className="my-team-message is-centered">
@@ -102,16 +104,15 @@ export default function MyTeamMode({ shell }) {
                 {lines}
                 {shell.teamId && <MyTeamStrip {...shell.strip} teamsRetry={retryShown ? null : teams.retry} />}
                 {shell.capacity && <MyTeamCapacityPanel model={shell.capacity} />}
-                {(handoff.links.length > 0 || handoff.note) && (
+                {handoff.links.length > 0 && (
                     <div className="my-team-handoff">
-                        {handoff.links.length > 0 && <span>Open in</span>}
+                        <span>Open in</span>
                         {handoff.links.map((link) => (
                             <React.Fragment key={link.ariaLabel}>
                                 <a className="alert-action" href={link.href} aria-label={link.ariaLabel}>{link.label}</a>
                                 {link.disclosure && <span>{link.disclosure}</span>}
                             </React.Fragment>
                         ))}
-                        {handoff.note && <span>{handoff.note}</span>}
                     </div>
                 )}
             </>

@@ -114,7 +114,7 @@ test('the My Team segment is the first ENG mode option and is always offered', (
     const control = read('frontend/src/eng/EngModeControl.jsx');
     const values = [...control.matchAll(/value: '([a-z-]+)'/g)].map((match) => match[1]);
     assert.deepEqual(values, ['my-team', 'catch-up', 'planning', 'board', 'statistics']);
-    assert.match(control, /\{ value: 'my-team', label: 'My Team', title: '[^']+' \}/, 'never disabled: My Team works for closed and value-only Sprints');
+    assert.match(control, /\{ value: 'my-team', label: 'My Team', title: '[^']+' \}/, 'never disabled: My Team works for closed Sprints');
 });
 
 test('every dashboard.jsx line naming showBoard either names My Team or is a Board-only site', () => {
@@ -251,11 +251,19 @@ test('mode sites: the freshness surface resolver gives My Team its own surface a
 
 test('mode sites: the 2a fixes stay pinned (quarter-mode-only link intent, no stale closed-entry comment)', () => {
     const dashboard = read('frontend/src/dashboard.jsx');
-    const start = dashboard.indexOf('const commitMyTeamScope = (');
+    const start = dashboard.indexOf('const commitMyTeamSprint = (');
     const body = dashboard.slice(start, dashboard.indexOf('const shareViewOptions', start));
-    assert.match(body, /if \(quarterMode\) \{ quarterIntentRef\.current = \{ quarter: sprintValue, explicit: true \}/, 'the link intent is set only in quarter mode');
+    assert.match(body, /if \(quarterMode && sprintValue\) \{ quarterIntentRef\.current = \{ quarter: sprintValue, explicit: true \}/, 'the link intent is set only in quarter mode');
     assert.match(body, /myTeamScope\.selectTeam\(teamId, 'link'\)/);
     assert.doesNotMatch(dashboard, /while the My Team entry is closed/, 'the 2a closed-entry comment describes removed behaviour');
+});
+
+test('the My Team shell: a blocked catalog settles names with the plain Team label, and the remembered fallback never returns silently for a legacy-named Sprint', () => {
+    const shell = read('frontend/src/myTeam/useMyTeamShell.js');
+    assert.match(shell, /const namesSettled = teams\.settled \|\| readBlocked \|\| catalogBlocked;/);
+    assert.match(shell, /catalogBlocked \? 'Team' : 'Loading…'/);
+    assert.match(shell, /if \(!found\?\.fellBack\) return;/, 'no value guard: the notice and the no-quarter-value state show');
+    assert.match(shell, /siblingSprints = NO_SPRINTS/);
 });
 
 test('the My Team adapter joins the refreshDueSprintCatalog follow-up and its interaction ref blocks automatic refresh', async () => {

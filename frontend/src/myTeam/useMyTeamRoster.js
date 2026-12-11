@@ -3,7 +3,7 @@ import { fetchMyTeamRoster } from '../api/myTeamApi.js';
 import { isAuthenticationRequiredError } from '../api/authRequired.js';
 import { duplicatePick } from './myTeamPeople.js';
 
-// The My Team `roster` read (#311 Task 3, spec sections 5 and 12). It runs for the selected Team under the name-keyed gate and only
+// The My Team `roster` read (#311 Task 3, spec sections 5 and 12). It runs for the selected Team under the read gate and only
 // after Task 2b's `teams` read has a payload for the same Department and Sprint value (a roster never searches: the candidate
 // set belongs to `teams`). It re-reads when the Team, the duplicate pick or the `teams` payload changes, and sends
 // `refresh=true` only after a forced `teams` read (the manual Refresh: `teams?refresh=true`, then `roster?refresh=true`).

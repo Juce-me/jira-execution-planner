@@ -718,7 +718,7 @@ test('My Team: the context key carries the Sprint value and the Team id, so a re
     assert.notEqual(readFreshnessScopeGuards(input).scopeKey, scopeA, 'and the scope guard rejects a late Team A result');
     const teamB = readFreshnessEnvironment(input).contextKey;
     input.myTeamSprintValue = '2027Q1';
-    assert.notEqual(readFreshnessEnvironment(input).contextKey, teamB, 'two value-only Sprints (selectedSprint null for both) differ');
+    assert.notEqual(readFreshnessEnvironment(input).contextKey, teamB, 'a different Sprint value differs');
     input.showMyTeam = false;
     input.myTeamTeamId = 'team-a';
     const catchUp = readFreshnessEnvironment(input).contextKey;

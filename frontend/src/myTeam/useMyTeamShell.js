@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { chooseDefaultMyTeam, myTeamCatalogAttempt, myTeamReadGates, orderTeams } from './myTeamModeState.js';
+import { chooseDefaultMyTeam, myTeamCatalogAttempt, myTeamReadGate, orderTeams } from './myTeamModeState.js';
 import { readRememberedTeam, rememberExplicitTeamPick } from './rememberedTeam.js';
 import { useMyTeamTeams } from './useMyTeamTeams.js';
 import { useMyTeamRoster } from './useMyTeamRoster.js';
@@ -11,18 +11,20 @@ import { myTeamCapacity, pencilState } from './myTeamCapacity.js';
 import { readPendingAuthenticationRequired } from '../api/authRequired.js';
 import { buildMyTeamHandoffState } from '../shareView/captureState.js';
 import { encodeShareView } from '../shareView/codec.js';
+import { resolveMyTeamSprint } from '../shareView/resolver.js';
+import { postShareViewNotice } from '../shareView/store.js';
 
 // The My Team shell controller (#311 Task 2b, spec section 4): read gates, the `teams` read, Team names, the default Team rule,
 // the single-Team picker model for the shared Teams control and the hand-off links. Kept out of dashboard.jsx.
 const SPRINT_VALUE = /^[0-9]{4}Q[1-4]$/;
+const NO_SPRINTS = [];
 // Board ignores Team scope (`teamsApply` is false), so its hand-off says it keeps the Sprint and Department only (spec section 4).
 const HANDOFFS = [['catch-up', 'Catch Up'], ['planning', 'Planning'], ['board', 'Board', 'Board keeps the Sprint and Department, not the Team.'], ['statistics', 'Statistics']];
-const VALUE_ONLY_NOTE = 'Open in Catch Up, Planning, Board and Statistics need a Sprint from your catalog. Use Refresh in the header.';
 
 export function useMyTeamShell({
     active, linkApplying, backendUrl, scope, groupId, teamIds, catalogNames, configSettled, sprintValue, sprintLabel, sprintCatalogState,
     sprintCatalogReady, selectedSprint, workspaceId, sessionKey, pickerOpen, openPicker, closePicker, trackFilterChanged, onRefresh, openSettings, jiraUrl,
-    workContext = null, boardColumns = [],
+    workContext = null, boardColumns = [], siblingSprints = NO_SPRINTS, siblingsSettled = false, sprintsLoading = false, onFallbackSprint = null,
 }) {
     // A My Team link with no admitted Team settles on the default rule before its Stage B shows the mode, so the shell also
     // reads while that apply runs (latched until the mode shows or the apply ends, so the hand-over sends no second read).
@@ -35,14 +37,28 @@ export function useMyTeamShell({
     if (reading && !entryRef.current.reading) entryRef.current.entry += 1;
     entryRef.current.reading = reading;
     const catalogAttempt = myTeamCatalogAttempt(sprintCatalogState);
-    const gates = myTeamReadGates({ configSettled, authLocked: Boolean(readPendingAuthenticationRequired()), groupId, sprintValue, catalogAttempt, sprintCatalogReady });
+    // The one read gate: every My Team read waits for the validated catalog to hold the selected Sprint id.
+    const authLocked = Boolean(readPendingAuthenticationRequired());
+    const gateOpen = myTeamReadGate({ configSettled, authLocked, groupId, sprintValue, sprintCatalogReady });
     const hasTeams = teamIds.length > 0;
+    // A remembered Sprint value that no catalog holds opens on the current Sprint with the not-found notice (a link does the same
+    // in its apply); a value a catalog holds is left to the ordinary Sprint selection.
+    const availableSprints = sprintCatalogState?.availableSprints || NO_SPRINTS;
+    React.useEffect(() => {
+        if (!active || linkApplying || sprintsLoading || catalogAttempt !== 'validated' || sprintCatalogReady || !SPRINT_VALUE.test(String(sprintValue ?? ''))) return;
+        const found = resolveMyTeamSprint(sprintValue, { sprints: availableSprints, siblingSprints, siblingsSettled });
+        if (!found?.fellBack) return;
+        onFallbackSprint?.(found);
+        postShareViewNotice(['sprintNotFound']);
+    }, [active, linkApplying, sprintsLoading, catalogAttempt, sprintCatalogReady, sprintValue, availableSprints, siblingSprints, siblingsSettled]);
     const guard = !groupId || !hasTeams;
+    // A failed or validated-empty catalog has no current Sprint to open on: the blocked state with Retry, and nothing loads.
+    const catalogBlocked = reading && !guard && (catalogAttempt === 'failed' || (catalogAttempt === 'validated' && !availableSprints.length));
     // A Sprint with no `YYYYQn` value (a legacy name) cannot key the reads: ask for a Sprint instead of loading forever.
     const readBlocked = reading && !guard && !SPRINT_VALUE.test(String(sprintValue ?? ''))
         && (String(sprintLabel ?? '').trim() !== '' || catalogAttempt === 'validated' || catalogAttempt === 'failed');
-    const teams = useMyTeamTeams({ backendUrl, enabled: reading && !guard && gates.nameKeyed, groupId, sprintValue, sessionKey, entry: entryRef.current.entry, read: scope.read, freshnessRef: scope.freshnessRef });
-    const namesSettled = teams.settled || readBlocked;
+    const teams = useMyTeamTeams({ backendUrl, enabled: reading && !guard && gateOpen, groupId, sprintValue, sessionKey, entry: entryRef.current.entry, read: scope.read, freshnessRef: scope.freshnessRef });
+    const namesSettled = teams.settled || readBlocked || catalogBlocked;
 
     // Names: the Team catalog first, then the `teams` read where the name resolved; never an id.
     const names = React.useMemo(() => {
@@ -108,25 +124,24 @@ export function useMyTeamShell({
     const options = orderTeams(teamIds, names).map((id) => ({
         id, label: names[id] || null, placeholder: names[id] ? null : (namesSettled ? 'Team name unavailable' : 'Loading name'),
     }));
-    const selectionLabel = !groupId ? 'Team' : !hasTeams ? 'No Teams' : teamId ? (names[teamId] || (namesSettled ? 'Team name unavailable' : 'Loading name')) : (settled ? 'Choose a Team' : 'Loading…');
+    const selectionLabel = !groupId ? 'Team' : !hasTeams ? 'No Teams' : teamId ? (names[teamId] || (namesSettled ? 'Team name unavailable' : 'Loading name')) : (settled ? 'Choose a Team' : catalogBlocked ? 'Team' : 'Loading…');
     const widthLabel = options.reduce((longest, option) => {
         const label = option.label || option.placeholder;
         return label.length > longest.length ? label : longest;
     }, selectionLabel);
 
-    // Task 3: the selected Team's roster under the name-keyed gate (`roster` also needs the Team), after the `teams` read.
-    const rosterGate = myTeamReadGates({ configSettled, authLocked: Boolean(readPendingAuthenticationRequired()), groupId, sprintValue, catalogAttempt, teamId }, 'roster').nameKeyed;
+    // Task 3: the selected Team's roster under the same gate (`roster` also needs the Team), after the `teams` read.
+    const rosterGate = myTeamReadGate({ configSettled, authLocked, groupId, sprintValue, sprintCatalogReady, teamId }, 'roster');
     const roster = useMyTeamRoster({ backendUrl, enabled: reading && !guard && rosterGate, groupId, sprintValue, teamId, teams });
 
-    const idBound = myTeamReadGates({ configSettled, authLocked: false, groupId, sprintValue, catalogAttempt, sprintCatalogReady }).idBound;
-    const links = idBound && teamId ? HANDOFFS.map(([destination, label, disclosure]) => {
+    const links = gateOpen && teamId ? HANDOFFS.map(([destination, label, disclosure]) => {
         const encoded = encodeShareView(buildMyTeamHandoffState({ destination, groupId, sprintId: selectedSprint, teamId }));
         return encoded?.ok ? { label: `${label} →`, ariaLabel: `Open in ${label}`, disclosure: disclosure || '', href: `${window.location.pathname}?${encoded.query}` } : null;
     }).filter(Boolean) : [];
 
-    // Task 4: the Team cohort and the stored number under the id-bound gate, read and settled under one admitted context.
-    const blocksEnabled = reading && !guard && !readBlocked && gates.idBound && Boolean(teamId);
-    const sprintId = gates.idBound ? selectedSprint : null;
+    // Task 4: the Team cohort and the stored number under the same gate, read and settled under one admitted context.
+    const blocksEnabled = reading && !guard && !readBlocked && gateOpen && Boolean(teamId);
+    const sprintId = gateOpen ? selectedSprint : null;
     const context = React.useMemo(() => admitSprintContext({
         sprintValue, sprintId, teamId, workConfiguration: workContext ? { id: workContext.id, revision: workContext.revision } : null,
     }), [sprintValue, sprintId, teamId, workContext?.id, workContext?.revision]);
@@ -135,7 +150,7 @@ export function useMyTeamShell({
     const [peopleSort, setPeopleSort] = React.useState('name');
     // Derived each render from the held reads (at most 250 items): no request, storage or write.
     const capacityModel = (() => {
-        if (!teamId || guard || readBlocked || !gates.nameKeyed) return null;
+        if (!teamId || guard || readBlocked || !gateOpen) return null;
         const teamRow = (teams.payload?.teams || []).find((row) => String(row?.catalogTeamId ?? '') === String(teamId)) || null;
         const rosterPayload = roster.payload;
         const candidates = rosterPayload
@@ -146,14 +161,14 @@ export function useMyTeamShell({
             candidates, capacityConfigured, sprints: sprintCatalogState?.availableSprints || [],
             // A `candidates_unavailable` roster reply lands as the hook's error (no payload): capacity is then unavailable.
             rolesState: { rowState: teamRow?.state || null, rosterStatus: rosterPayload?.rosterStatus || (roster.error?.code === 'candidates_unavailable' ? 'candidates_unavailable' : null) },
-            stored: gates.idBound ? stored.doc : { status: 'ready', canRead: true, document: null },
+            stored: stored.doc,
         });
         const phase = sprintPhase(sprintValue, teams.payload?.activeSprint) || 'current';
         const issues = cohort.payload?.issues || [];
         const aggregate = aggregateCohort(issues, { boardColumns });
         const rows = buildPeopleRows({ roster: rosterPayload, cohort: aggregate, rosterPending: !rosterPayload && roster.status !== 'error' });
         const unassigned = rows.find((row) => row.unassigned) || null;
-        const state = !gates.idBound ? 'unavailable_for_sprint' : cohort.status === 'error' && !cohort.payload ? 'error' : cohort.payload ? 'ready' : 'loading';
+        const state = cohort.status === 'error' && !cohort.payload ? 'error' : cohort.payload ? 'ready' : 'loading';
         return {
             scopeKey: sprintContextKey(context), state, sprintValue, phase, teamName: names[teamId] || null, cohort, stored, capacity, rows,
             pencil: pencilState({ sprintId: context.sprintId, capabilities: stored.doc?.capabilities || null }),
@@ -165,10 +180,9 @@ export function useMyTeamShell({
     })();
 
     return {
-        teams, teamId, settled, guard, readBlocked, onRefresh, openSettings, capacity: capacityModel,
+        teams, teamId, settled, guard, readBlocked, catalogBlocked, onRefresh, openSettings, capacity: capacityModel,
         strip: { roster, jiraUrl, sprintValue, teamName: teamId ? names[teamId] || null : null },
-        // The value-only note blames the Sprint only when the Sprint has no admitted id (not when no Team is chosen yet).
-        handoff: { links, note: !idBound && !readBlocked && gates.nameKeyed ? VALUE_ONLY_NOTE : '' },
+        handoff: { links },
         // The picker that opens by itself for "Choose a Team" keeps the focus where the user has it.
         picker: { options, selectedId: teamId, selectionLabel, widthLabel, disabled: guard, autoFocus: !choosing, onPick },
     };

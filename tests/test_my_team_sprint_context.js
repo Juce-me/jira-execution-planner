@@ -24,17 +24,15 @@ test('mixed Legacy and DELIVERY Sprints key apart even with the same Team and Sp
     assert.equal(admitSprintContext({ sprintValue: '2026Q3', sprintId: 40, workConfiguration: null, teamId: 'team-a1' }).workConfiguration, null);
 });
 
-test('a closed or missing Sprint and a value-only Sprint have no admitted id', async () => {
+test('a closed Sprint is admitted; a missing or malformed id is never admitted', async () => {
     const { admitSprintContext } = await load();
     // A closed Sprint is admitted like any other (any Sprint, closed ones included).
     assert.equal(admitSprintContext({ sprintValue: '2026Q1', sprintId: '7', teamId: 't' }).sprintId, '7');
     for (const sprintId of [null, undefined, '', 'abc', '2026Q4', -1, 1.5]) {
         assert.equal(admitSprintContext({ sprintValue: '2026Q4', sprintId, teamId: 't' }).sprintId, null, String(sprintId));
     }
-    const { idBoundState } = await load();
-    assert.equal(idBoundState(admitSprintContext({ sprintValue: '2026Q4', sprintId: null, teamId: 't' })), 'unavailable_for_sprint');
-    assert.equal(idBoundState(admitSprintContext({ sprintValue: '2026Q4', sprintId: 41, teamId: 't' })), 'admitted');
-    assert.equal(idBoundState(admitSprintContext({ sprintValue: '2026Q4', sprintId: 41, teamId: null })), 'no_team');
+    const sprintContext = await load();
+    assert.equal(sprintContext.idBoundState, undefined, 'the unavailable-for-Sprint state was removed on 2026-12-11: an admitted Sprint always has an id');
 });
 
 test('the Sprint phase follows the value order, never the Jira state', async () => {

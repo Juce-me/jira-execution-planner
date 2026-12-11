@@ -5685,14 +5685,13 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 trackSelectContent,
                 onEnterCatchUp: () => { if (planningAlertsDirtyRef.current) rearmCatchUpAlerts(); },
             });
-            // My Team (#311): the link's Sprint value, admitted id (or null) and Team; the apply already asked the Planning guard.
-            const commitMyTeamScope = ({ sprintValue, sprintId, sprintName: name, teamId }) => {
-                // Outside quarter mode the intent is unused, and flipping `explicit` there resets a null-context catalog that nothing re-reads.
-                if (quarterMode) { quarterIntentRef.current = { quarter: sprintValue, explicit: true }; setQuarterIntentState(quarterIntentRef.current); }
+            // My Team (#311): the Sprint value, id and name of a link (the apply already asked the Planning guard) or of a remembered value that fell back to the current Sprint. Outside quarter mode the intent is unused, and flipping `explicit` there resets a null-context catalog that nothing re-reads.
+            const commitMyTeamSprint = ({ sprintValue, sprintId, sprintName: name }) => {
+                if (quarterMode && sprintValue) { quarterIntentRef.current = { quarter: sprintValue, explicit: true }; setQuarterIntentState(quarterIntentRef.current); }
                 setSelectedSprint(sprintId);
                 setSprintName(name);
-                myTeamScope.selectTeam(teamId, 'link');
             };
+            const commitMyTeamScope = ({ teamId, ...sprint }) => { commitMyTeamSprint(sprint); myTeamScope.selectTeam(teamId, 'link'); };
             const shareViewOptions = {
                 sharedConfigReady, groupsLoading, groupsFailed: Boolean(groupsError || boardGroupsReadFailed), onboardingRequired: groupPreferences.onboardingRequired,
                 adminSettingsGate, sprintCatalogState, epmHomeReadReady, savedViewIsEpm: savedInitialViewRef.current === 'epm', visibleControlGroups,
@@ -5721,7 +5720,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             const myTeamShell = useMyTeamShell({ active: selectedView === 'eng' && showMyTeam, linkApplying: !shareView.applyTerminal, backendUrl: BACKEND_URL, scope: myTeamScope, groupId: activeGroup?.id || null, teamIds: activeGroupTeamIds, catalogNames: teamNameLookup, configSettled: sharedConfigReady,
                 sprintValue: myTeamSprintValue, sprintLabel: sprintName, sprintCatalogState, sprintCatalogReady, selectedSprint, workspaceId: authResumePrincipalRef.current?.workspaceId || '', sessionKey: `${authResumePrincipalRef.current?.workspaceId || ''}|${authResumePrincipalRef.current?.viewConfigId || ''}`,
                 pickerOpen: showTeamDropdown, openPicker: () => applyExclusiveDropdownState('team', false), closePicker: () => setShowTeamDropdown(false), trackFilterChanged,
-                onRefresh: () => refreshActiveViewFromJira({ operator: true }), openSettings: canEditSharedConfiguration ? () => openGroupManage('project') : null, jiraUrl, workContext, boardColumns: activeGroup?.board?.columns });
+                onRefresh: () => refreshActiveViewFromJira({ operator: true }), openSettings: canEditSharedConfiguration ? () => openGroupManage('project') : null, jiraUrl, workContext, boardColumns: activeGroup?.board?.columns,
+                siblingSprints, siblingsSettled, sprintsLoading, onFallbackSprint: sprint => commitMyTeamSprint({ sprintValue: sprint.value, sprintId: sprint.id, sprintName: sprint.name }) });
             const renderEngModeControl = () => (
                 <EngModeControl
                     activeMode={activeEngMode}

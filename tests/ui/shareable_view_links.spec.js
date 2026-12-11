@@ -570,6 +570,8 @@ for (const [mode, query] of [
 // then the linked Team's `roster` (Task 3 strip) among the My Team routes, and Share is enabled once it settles (Share covers My Team, docs/features/shareable-view-links.md).
 test('a my-team link applies its mode and Team whatever the saved mode, and Share is enabled once it settles', async ({ page }) => {
     const calls = await installLinkFixture(page, { analytics: ANALYTICS_ENABLED, prefs: { showPlanning: true } });
+    // My Team keys by the Sprint value, so this test's catalog holds a quarter-named active Sprint (a value no catalog holds opens on it).
+    await page.route('**/api/sprints**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sprints: [{ id: 41, name: '2026Q4', state: 'active', startDate: '2026-05-01' }, { id: 40, name: '2026Q3', state: 'closed', startDate: '2026-04-15' }] }) }));
     await page.route('**/api/my-team/teams**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
         status: 'ok', enabled: true, capacityProjectVisible: true, sprintState: 'current', sprintStateReason: null, capacityState: 'ok', rolesComplete: true, rolesReason: null,
         teams: ['team-b1', 'team-b2'].map(id => ({ catalogTeamId: id, teamName: TEAM_NAMES[id], nameResolved: true, role: null, state: 'ok', joinEligible: false, joinRefusal: null })),
@@ -581,7 +583,6 @@ test('a my-team link applies its mode and Team whatever the saved mode, and Shar
     await expect.poll(() => applyEvents(page).then(events => events.length)).toBe(1);
     await expect(engMode(page, 'My Team')).toHaveAttribute('aria-checked', 'true');
     await expect(teamLabel(page)).toHaveText('Beta Two');
-    // This fixture's Sprints have no quarter names, so the value opens My Team by value (no Sprint id).
     expect(await readPrefs(page)).toMatchObject({ activeGroupId: 'grp-b', showMyTeam: true, showPlanning: false });
     expect((await applyEvents(page))[0]).toMatchObject({ result: 'success' });
     await expect.poll(() => shareState(page)).toEqual({ disabled: false, terminal: true });

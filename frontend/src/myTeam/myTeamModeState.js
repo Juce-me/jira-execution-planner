@@ -1,6 +1,6 @@
 import * as React from 'react';
 
-// My Team mode state (#311, spec sections 4 and 12): the pure default-Team rule, the two read gates, and the small App-level
+// My Team mode state (#311, spec sections 4 and 12): the pure default-Team rule, the one read gate, and the small App-level
 // selection state that keeps the single My Team Team apart from the saved multi-Team selection.
 
 const SPRINT_VALUE = /^[0-9]{4}Q[1-4]$/;
@@ -54,8 +54,8 @@ export function chooseDefaultMyTeam({ teamIds, names = {}, namesSettled = false,
     return firstByName(department, names, namesSettled);
 }
 
-// The Sprint catalog attempt as My Team reads it: a validated catalog passes with or without Sprints, an unrecoverable
-// error or exhausted attempt is `failed` (the name-keyed reads still run), anything still loading is `pending`.
+// The Sprint catalog attempt as My Team reads it: a validated catalog (with or without Sprints), an unrecoverable error or
+// exhausted attempt is `failed` (My Team shows the catalog-blocked state with Retry), anything still loading is `pending`.
 export function myTeamCatalogAttempt(catalog = {}) {
     if (catalog.authority === 'auth_locked') return 'auth_locked';
     if (catalog.authority === 'validated') return 'validated';
@@ -63,14 +63,13 @@ export function myTeamCatalogAttempt(catalog = {}) {
     return 'pending';
 }
 
-// Two read gates (spec section 4 (f)). `nameKeyed` (`teams`, `roster`): bootstrap settled, auth unlocked, group resolved, the
-// Sprint value resolved and the catalog attempt settled; `roster` also needs a selected Team. `idBound` (the cohort, readiness,
-// the stored number and its CSRF) is `nameKeyed` plus the App's existing `sprintCatalogReady`, passed in, never re-derived.
-export function myTeamReadGates({ configSettled, authLocked, groupId, sprintValue, catalogAttempt, teamId = null, sprintCatalogReady = false } = {}, read = 'teams') {
-    const nameKeyed = Boolean(configSettled) && !authLocked && Boolean(String(groupId ?? '').trim())
-        && SPRINT_VALUE.test(String(sprintValue ?? '')) && (catalogAttempt === 'validated' || catalogAttempt === 'failed')
+// The one read gate (spec section 4 (f), reduced 2026-12-11): bootstrap settled, auth unlocked, group resolved, the Sprint value
+// resolved and the App's existing `sprintCatalogReady` (a validated catalog that holds the selected Sprint id), passed in, never
+// re-derived. Every My Team read waits for it; `roster` also needs a selected Team.
+export function myTeamReadGate({ configSettled, authLocked, groupId, sprintValue, teamId = null, sprintCatalogReady = false } = {}, read = 'teams') {
+    return Boolean(configSettled) && !authLocked && Boolean(String(groupId ?? '').trim())
+        && SPRINT_VALUE.test(String(sprintValue ?? '')) && Boolean(sprintCatalogReady)
         && (read !== 'roster' || Boolean(teamId));
-    return { nameKeyed, idBound: nameKeyed && Boolean(sprintCatalogReady) };
 }
 
 // The single My Team Team (never the saved multi-Team selection) and the My Team read request. `settled` turns true when a

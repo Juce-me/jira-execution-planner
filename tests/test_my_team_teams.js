@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { mountBundledHook } = require('./react_hook_harness');
 
-// Task 2b (#311): `useMyTeamTeams` owns the `teams` read. It runs only under the name-keyed gate, reads with `refresh=true`
+// Task 2b (#311): `useMyTeamTeams` owns the `teams` read. It runs only under the read gate, reads with `refresh=true`
 // only for an explicit Refresh, discards a late response from another scope, and maps the non-retryable 503
 // `my_team_context_unsupported` to its own held state instead of the generic transient-503 retry.
 const ENTRY = path.join(__dirname, '..', 'frontend', 'src', 'myTeam', 'useMyTeamTeams.js');
@@ -35,7 +35,7 @@ function rig() {
     return { hook, calls, pending, freshnessRef, flush };
 }
 
-test('a closed name-keyed gate sends no teams read', () => {
+test('a closed read gate sends no teams read', () => {
     const { hook, calls } = rig();
     const result = hook.render({ enabled: false });
     assert.equal(calls.length, 0);

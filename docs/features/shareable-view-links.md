@@ -34,7 +34,7 @@ A link never carries your saved preferences, Planning row selections or review d
 - A click, a tap or a key press (including Escape, except modifier and lock keys) while it applies stops the link and keeps what was applied. Scrolling alone does not, until the scroll to the target begins. Reloading the page before it finishes drops the link; open it again.
 - A first-time user is held through the Department popup; the link is dropped if its group is not among the Departments they picked. The Catch Up tour starts after the link has finished.
 - If you open a link while signed out, you sign in and then land in the shared view. The link is kept for up to 15 minutes.
-- A My Team link applies its Team before any role default. A Team that is not in the link's Department is skipped (the notice names Teams) and My Team picks the Department's default Team. A Sprint value that is not in your catalog still opens My Team by value (the notice says so); its Open in Catch Up, Planning, Board and Statistics links appear only once a Sprint from your catalog is selected.
+- A My Team link applies its Team before any role default. A Team that is not in the link's Department is skipped (the notice names Teams) and My Team picks the Department's default Team. A Sprint value that is not in your catalog does not exist for My Team: the link opens on the current active Sprint and the notice says the requested Sprint was not found. With a failed or empty Sprint catalog the link is not applied, as in every other mode.
 - The link has 90 seconds in total; the Department and Sprint step and the options step have 5 seconds each, the data step and the scroll 20 seconds each.
 
 ## What the notices mean

@@ -117,3 +117,13 @@ test('role labels are the UI words, in lead, delivery owner, member order', asyn
     assert.deepEqual(roleLabels(['member', 'delivery_owner', 'team_lead']), ['Lead', 'Delivery owner', 'Member']);
     assert.deepEqual(roleLabels([]), []);
 });
+
+test('a delivery owner with no assigned work shows no capacity bar or number; any other role or any work keeps them', async () => {
+    const { showsPersonCapacity } = await load();
+    assert.equal(showsPersonCapacity({ roles: ['delivery_owner'], total: 0 }), false);
+    assert.equal(showsPersonCapacity({ roles: ['delivery_owner'], total: 3 }), true, 'work assigned to the owner is still counted');
+    assert.equal(showsPersonCapacity({ roles: ['delivery_owner', 'member'], total: 0 }), true, 'a watcher keeps the capacity column');
+    assert.equal(showsPersonCapacity({ roles: ['team_lead'], total: 0 }), true);
+    assert.equal(showsPersonCapacity({ roles: ['member'], total: 0 }), true);
+    assert.equal(showsPersonCapacity({ unassigned: true, total: 0 }), true);
+});

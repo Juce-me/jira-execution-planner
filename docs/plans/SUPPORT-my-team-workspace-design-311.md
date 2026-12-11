@@ -351,7 +351,7 @@ The brief asks for unresolved rules to be identified, not answered. Decisions be
 | Attention presentation | Four items, "Show more" flat list, Epics Required first, no aggregation; failed Story Points save stays in the row with the typed number kept and an inline error. |
 | Capacity source (2026-12-09) | Inherits Planning's "Team capacity (not in Jira)": the ticket's value, else the stored number (same app-database value in Planning and My Team); a ticket value wins; any user the existing save route admits can edit the stored number in My Team (there is no lead gate; the lead is the intended audience; last-write-wins). |
 | Capacity display (2026-12-08) | Team row: label, bar with segment values inside, total over capacity, delta ("15 SP over") on the right; person bars scale to the largest person's load. |
-| People (2026-12-08) | Roster is the ticket's watchers, lead and delivery owner; a previous Sprint's roster is shown as Jira lists it today with no label; rows sortable by Total, Done, In progress and Left through a dropdown in the panel header; no composite score. |
+| People (2026-12-08) | Roster is the ticket's watchers, lead and delivery owner; a previous Sprint's roster is shown as Jira lists it today with no label; rows sortable by Total, Done, In progress and Left through a dropdown in the panel header; no composite score. A delivery owner who holds only that role and has no assigned work shows no capacity bar or number (operator, 2026-12-11). |
 | Share links (2026-12-08) | Required in v1; keys `team` (catalog Team id in the same Department) plus the existing Sprint key. |
 | Alert sourcing | Option 2 (pure derivation extracted). |
 | Dismissal | Session-only, shared with Catch Up; resolved work disappears from both. |

@@ -11,6 +11,13 @@ export function roleLabels(roles = []) {
     return ROLE_ORDER.filter(([role]) => roles.includes(role)).map(([, label]) => label);
 }
 
+// A delivery owner who only holds that role and has no assigned work has no capacity to show: no bar and no number
+// (operator, 2026-12-11). Work assigned to them, or a member or lead role, keeps the column.
+export const showsPersonCapacity = (row) => {
+    const roles = row?.roles || [];
+    return !(roles.includes('delivery_owner') && !roles.includes('member') && !roles.includes('team_lead') && !(row.total > 0));
+};
+
 const fold = (person) => String(person?.displayName || '').toLowerCase();
 const isUnassigned = (person) => Boolean(person?.unassigned) || !person?.accountId;
 function byName(a, b) {

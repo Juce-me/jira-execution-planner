@@ -342,3 +342,82 @@ test('an invalid-scope answer consumes the outstanding refresh and a revision of
     assert.deepEqual(refreshFlags(calls), [false, true, false]);
     mounted.unmount();
 });
+
+// Refresh ownership and httpStatus (#311): the outstanding manual refresh belongs to the (scopeKey, authRevision, configRevision) it
+// was issued under; a read under another triple drops it. The Catch Up sprint switch after a failed forced refresh is therefore no
+// longer forced: the deliberate shared-hook change.
+test('store error carries http status, zero without a response', async () => {
+    const { calls, mounted } = readinessHarness(null);
+    mounted.render();
+    calls.story[0].reject(Object.assign(new Error('bad gateway'), { status: 502 }));
+    await flush();
+    assert.equal(mounted.render().error.httpStatus, 502);
+    mounted.render({ ...OTHER_SPRINT });
+    calls.story[1].reject(new Error('network down'));
+    await flush();
+    const failed = mounted.render({ ...OTHER_SPRINT });
+    assert.equal(failed.status, 'unavailable');
+    assert.equal(failed.error.httpStatus, 0);
+    mounted.unmount();
+});
+
+test('a forced refresh failing 502 then a scope change sends no refresh for the new scope', async () => {
+    const { calls, mounted } = readinessHarness(null);
+    mounted.render({ refreshRevision: 1 });
+    calls.story[0].reject(Object.assign(new Error('bad gateway'), { status: 502 }));
+    await flush();
+    assert.equal(mounted.render({ refreshRevision: 1 }).canRetry, true);
+    mounted.render({ refreshRevision: 1, ...OTHER_SPRINT });
+    assert.deepEqual(refreshFlags(calls), [true, false]);
+    mounted.unmount();
+});
+
+test('a forced refresh failing 502 then an auth or config change sends no refresh', async () => {
+    for (const change of [{ authRevision: 'auth-2' }, { configRevision: 'config-2' }]) {
+        const { calls, mounted } = readinessHarness(null, { authRevision: 'auth-1', configRevision: 'config-1' });
+        mounted.render({ refreshRevision: 1 });
+        calls.story[0].reject(Object.assign(new Error('bad gateway'), { status: 502 }));
+        await flush();
+        mounted.render({ refreshRevision: 1 });
+        mounted.render({ refreshRevision: 1, ...change });
+        assert.deepEqual(refreshFlags(calls), [true, false], JSON.stringify(change));
+        mounted.unmount();
+    }
+});
+
+test('retry in the same triple keeps the forced refresh across repeated failures', async () => {
+    const { calls, mounted } = readinessHarness(null);
+    mounted.render({ refreshRevision: 1 });
+    calls.story[0].reject(Object.assign(new Error('bad gateway'), { status: 502 }));
+    await flush();
+    mounted.render({ refreshRevision: 1 }).retry();
+    mounted.render({ refreshRevision: 1 });
+    calls.story[1].reject(Object.assign(new Error('bad gateway'), { status: 502 }));
+    await flush();
+    mounted.render({ refreshRevision: 1 }).retry();
+    mounted.render({ refreshRevision: 1 });
+    assert.deepEqual(refreshFlags(calls), [true, true, true]);
+    mounted.unmount();
+});
+
+test('a new refresh revision after a failed forced refresh is forced under the new scope', async () => {
+    const { calls, mounted } = readinessHarness(null);
+    mounted.render({ refreshRevision: 1 });
+    calls.story[0].reject(Object.assign(new Error('bad gateway'), { status: 502 }));
+    await flush();
+    mounted.render({ refreshRevision: 1 });
+    mounted.render({ refreshRevision: 2, ...OTHER_SPRINT });
+    assert.deepEqual(refreshFlags(calls), [true, true]);
+    mounted.unmount();
+});
+
+test('catch up sprint switch after a failed forced refresh is not forced', async () => {
+    const { calls, mounted } = readinessHarness(null);
+    mounted.render({ refreshRevision: 1 });
+    calls.story[0].reject(Object.assign(new Error('bad gateway'), { status: 502 }));
+    await flush();
+    mounted.render({ refreshRevision: 1 });
+    mounted.render({ refreshRevision: 1, ...OTHER_SPRINT });
+    assert.equal(refreshFlags(calls)[1], false);
+    mounted.unmount();
+});

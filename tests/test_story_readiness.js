@@ -266,3 +266,79 @@ test('recheckEpicAlerts releases the retained read after a scope change and afte
     assert.equal(missing.state.releases, 1, 'a missing merge callback still finishes the read');
     missing.mounted.unmount();
 });
+
+// Outstanding manual refresh (`refreshRevision`): the behavior of the shared hook that stays when My Team adds its own refresh
+// ownership. A request carries `refresh: true` only while the latest revision is non-zero and not yet consumed.
+const refreshFlags = calls => calls.story.map(call => call.options.refresh);
+const OTHER_SPRINT = { sprintId: '3002', sprintName: 'Sprint 43' };
+const otherSnapshot = (...epics) => ({ schemaVersion: 1, complete: true, scope: { ...SCOPE, ...OTHER_SPRINT }, epics });
+
+test('a successful read consumes the outstanding refresh: a later read of the same revision sends no refresh, a new revision does', async () => {
+    const { calls, mounted } = readinessHarness(null);
+    mounted.render({ refreshRevision: 1 });
+    assert.deepEqual(refreshFlags(calls), [true]);
+    calls.story[0].resolve(snapshotOf(readinessEpic('EPIC-1')));
+    await flush();
+    assert.equal(mounted.render({ refreshRevision: 1 }).status, 'ready');
+
+    mounted.render({ refreshRevision: 1, ...OTHER_SPRINT });
+    assert.deepEqual(refreshFlags(calls), [true, false], 'the consumed revision is not sent again for the next read');
+    calls.story[1].resolve(otherSnapshot(readinessEpic('EPIC-2')));
+    await flush();
+    mounted.render({ refreshRevision: 2, ...OTHER_SPRINT });
+    assert.deepEqual(refreshFlags(calls), [true, false, true], 'a new revision is forced once');
+    mounted.unmount();
+});
+
+test('a non-retryable error consumes the outstanding refresh', async () => {
+    const { calls, mounted } = readinessHarness(null);
+    mounted.render({ refreshRevision: 1 });
+    assert.deepEqual(refreshFlags(calls), [true]);
+    calls.story[0].reject(Object.assign(new Error('forbidden'), { status: 403, code: 'missing_project_access' }));
+    await flush();
+    const failed = mounted.render({ refreshRevision: 1 });
+    assert.equal(failed.status, 'access_denied');
+    assert.equal(failed.canRetry, false);
+
+    mounted.render({ refreshRevision: 1, ...OTHER_SPRINT });
+    assert.deepEqual(refreshFlags(calls), [true, false], 'the failed forced read is not forced again');
+    mounted.unmount();
+});
+
+test('retry() after a retryable failure re-sends the forced refresh for the same scope', async () => {
+    const { calls, mounted } = readinessHarness(null);
+    mounted.render({ refreshRevision: 1 });
+    calls.story[0].reject(Object.assign(new Error('bad gateway'), { status: 502 }));
+    await flush();
+    const failed = mounted.render({ refreshRevision: 1 });
+    assert.equal(failed.status, 'unavailable');
+    assert.equal(failed.canRetry, true);
+
+    failed.retry();
+    mounted.render({ refreshRevision: 1 });
+    assert.deepEqual(refreshFlags(calls), [true, true], 'the same-scope retry is still forced');
+    calls.story[1].resolve(snapshotOf(readinessEpic('EPIC-1')));
+    await flush();
+    assert.equal(mounted.render({ refreshRevision: 1 }).status, 'ready');
+
+    mounted.render({ refreshRevision: 1, ...OTHER_SPRINT });
+    assert.deepEqual(refreshFlags(calls), [true, true, false], 'the retry success consumed the refresh');
+    mounted.unmount();
+});
+
+test('an invalid-scope answer consumes the outstanding refresh and a revision of zero never forces', async () => {
+    const { calls, mounted } = readinessHarness(null);
+    mounted.render({ refreshRevision: 0 });
+    assert.deepEqual(refreshFlags(calls), [false]);
+    calls.story[0].resolve({ ...snapshotOf(readinessEpic('EPIC-1')), scope: { ...SCOPE, sprintId: '9' } });
+    await flush();
+    assert.equal(mounted.render({ refreshRevision: 0 }).status, 'invalid_scope');
+    mounted.render({ refreshRevision: 1 });
+    assert.deepEqual(refreshFlags(calls), [false, true]);
+    calls.story[1].resolve({ ...snapshotOf(readinessEpic('EPIC-1')), scope: { ...SCOPE, sprintId: '9' } });
+    await flush();
+    assert.equal(mounted.render({ refreshRevision: 1 }).status, 'invalid_scope');
+    mounted.render({ refreshRevision: 1, ...OTHER_SPRINT });
+    assert.deepEqual(refreshFlags(calls), [false, true, false]);
+    mounted.unmount();
+});

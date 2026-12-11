@@ -531,7 +531,7 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) test(`Planning overvie
     await page.mouse.move(5, height - 5);
     await details.click();
     await expect(panel.getByRole('button', { name: 'Hide capacity details', exact: true })).toHaveAttribute('aria-expanded', 'true');
-    await expect(panel.getByRole('button', { name: 'Hide capacity details', exact: true })).toHaveText('Hide details');
+    await expect(panel.getByRole('button', { name: 'Hide capacity details', exact: true })).toHaveText('Hide');
     await expect(panel.locator('#planning-panel-details')).toBeVisible();
     const expanded = await overviewRowGeometry(panel);
     expect(expanded.map(entry => entry.name)).toEqual([...overviewRowNames.slice(0, -1), 'Hide capacity details']);

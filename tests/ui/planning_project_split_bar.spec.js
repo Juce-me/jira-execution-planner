@@ -112,3 +112,23 @@ for (const scenario of [
         await page.screenshot({ path: testInfo.outputPath('stuck-hover.png'), animations: 'disabled' });
     });
 }
+
+// A zero-width No Allocation fill kept its 8px side padding and stuck out past the track's right edge.
+for (const [label, viewport] of [['laptop', { width: 1366, height: 800 }], ['wide', { width: 1920, height: 1080 }]]) {
+    test(`${label}: a zero No Allocation share stays inside the track and keeps its Excluded readout`, async ({ browser }) => {
+        const context = await browser.newContext({ viewport });
+        const page = await context.newPage();
+        await page.setContent('<div style="margin:100px 20px" id="root"></div>');
+        await page.addStyleTag({ content: css }); await page.addScriptTag({ content: script });
+        await page.evaluate(() => window.renderBar({ selectedProjectEntries: [{ id: 'PRODUCT', storyPoints: 8.3 }, { id: 'TECH', storyPoints: 0 }, { id: 'NONE', storyPoints: 0 }], excludedProjectStats: { NONE: 25 }, compact: false }));
+        await expect(page.locator('.project-bar-fill.product')).toBeVisible();
+        await expect(page.locator('.project-bar-fill.none')).toHaveAttribute('data-tooltip', /Excluded: 25\.0 SP/);
+        const overflow = await page.evaluate(() => {
+            const track = document.querySelector('.capacity-bar-track').getBoundingClientRect();
+            return [...document.querySelectorAll('.capacity-bar-track .project-bar-fill')]
+                .filter(n => n.getBoundingClientRect().right > track.right + 0.5).length;
+        });
+        expect(overflow, 'no fill extends past the track').toBe(0);
+        await context.close();
+    });
+}

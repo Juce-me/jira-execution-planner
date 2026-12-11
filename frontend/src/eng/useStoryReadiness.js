@@ -198,7 +198,11 @@ export function useStoryReadiness({
                 return;
             }
             completedRefreshRevisionRef.current = refreshRevision;
-            setState({ status: STORY_READINESS_STATUS.READY, snapshot: fencedSnapshot(issueEditState, snapshot, readToken), error: null, canRetry: false });
+            // `readUnder` (read-only, #311): the triple this snapshot was read under, so a holder can tell it from an older read.
+            setState({
+                status: STORY_READINESS_STATUS.READY, snapshot: fencedSnapshot(issueEditState, snapshot, readToken), error: null, canRetry: false,
+                readUnder: { scopeKey, authRevision, configRevision },
+            });
         }).catch((error) => {
             if (!current || controller.signal.aborted || error?.name === 'AbortError') return;
             const classified = classifyStoryReadinessError(error);

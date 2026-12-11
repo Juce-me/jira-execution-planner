@@ -421,3 +421,24 @@ test('catch up sprint switch after a failed forced refresh is not forced', async
     assert.equal(refreshFlags(calls)[1], false);
     mounted.unmount();
 });
+
+test('a READY read records the (scopeKey, authRevision, configRevision) it was read under, read-only and with no extra request', async () => {
+    const state = await newEditState();
+    const { calls, mounted } = readinessHarness(state, { authRevision: 'auth-1', configRevision: 'cfg-1' });
+    let result = mounted.render();
+    assert.equal(result.readUnder ?? null, null, 'nothing recorded while loading');
+    calls.story[0].resolve(snapshotOf(readinessEpic('EPIC-1')));
+    await flush();
+    result = mounted.render();
+    assert.equal(result.status, 'ready');
+    assert.deepEqual(result.readUnder, { scopeKey: result.scopeKey, authRevision: 'auth-1', configRevision: 'cfg-1' });
+    // A revision change re-reads (the existing behavior) and the old record is gone with the old snapshot.
+    result = mounted.render({ configRevision: 'cfg-2' });
+    assert.equal(calls.story.length, 2);
+    assert.equal(mounted.render({ configRevision: 'cfg-2' }).readUnder ?? null, null);
+    calls.story[1].reject(Object.assign(new Error('boom'), { status: 502 }));
+    await flush();
+    assert.equal(mounted.render({ configRevision: 'cfg-2' }).readUnder ?? null, null, 'a failure records nothing');
+    assert.equal(calls.story.length, 2, 'no extra request');
+    mounted.unmount();
+});

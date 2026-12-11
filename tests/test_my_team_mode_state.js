@@ -121,3 +121,46 @@ test('useMyTeamScopeState: a link with no admitted Team keeps source link unsett
     scope = hook.render();
     assert.deepEqual({ teamId: scope.teamId, source: scope.source, settled: scope.settled }, { teamId: 't-1', source: 'pick', settled: true });
 });
+
+// Task 5d-1: the attention gate (spec section 7, rev 12). Synthetic Sprint values and ids.
+const GATE = { structure: 'delivery', sprintValue: '2026Q4', activeSprintValue: '2026Q4', sprintId: '7001', catalogState: 'active' };
+
+test('test_readiness_gate_requires_delivery_current_or_future_admitted_id_and_catalog_state', async () => {
+    const { myTeamReadinessGate } = await load();
+    assert.deepEqual(myTeamReadinessGate(GATE), { ok: true, block: 'shown', reason: null, sprintKind: 'current', epicsRequiredAvailable: true });
+    const future = myTeamReadinessGate({ ...GATE, sprintValue: '2027Q1', catalogState: 'future' });
+    assert.equal(future.ok, true);
+    assert.equal(future.sprintKind, 'future');
+    assert.equal(myTeamReadinessGate({ ...GATE, catalogState: 'FUTURE' }).ok, true, 'the catalog state is compared case-insensitively');
+    // Previous Sprint: no block at all (hidden), before any attention read.
+    assert.deepEqual(myTeamReadinessGate({ ...GATE, sprintValue: '2026Q3', catalogState: 'closed' }),
+        { ok: false, block: 'hidden', reason: 'previous_sprint', sprintKind: 'previous', epicsRequiredAvailable: false });
+    // Legacy structure: "Not available for this Sprint", before any attention read.
+    const legacy = myTeamReadinessGate({ ...GATE, structure: 'legacy' });
+    assert.deepEqual([legacy.ok, legacy.block, legacy.reason], [false, 'not_available', 'legacy_structure']);
+    // No admitted numeric id: unavailable, derived from the id (no readiness status is an input).
+    for (const sprintId of [null, '', '2026Q4', 'abc', ' ']) {
+        const gate = myTeamReadinessGate({ ...GATE, sprintId });
+        assert.deepEqual([gate.ok, gate.block, gate.reason], [false, 'unavailable', 'no_admitted_id'], String(sprintId));
+    }
+    // No active Sprint value (the order cannot be decided): unavailable, never "current".
+    const unresolved = myTeamReadinessGate({ ...GATE, activeSprintValue: null });
+    assert.deepEqual([unresolved.ok, unresolved.block, unresolved.reason], [false, 'unavailable', 'sprint_unresolved']);
+});
+
+test('test_catalog_state_mismatch_makes_epics_required_alone_unavailable', async () => {
+    const { myTeamReadinessGate } = await load();
+    for (const catalogState of ['closed', '', null, 'unknown']) {
+        const gate = myTeamReadinessGate({ ...GATE, catalogState });
+        assert.equal(gate.ok, false, `${catalogState}: no readiness read`);
+        assert.equal(gate.block, 'shown', `${catalogState}: the cohort categories still render`);
+        assert.equal(gate.epicsRequiredAvailable, false);
+        assert.equal(gate.reason, 'catalog_state');
+    }
+});
+
+test('the readiness gate never reads a readiness status: idle is not an input', async () => {
+    const { myTeamReadinessGate } = await load();
+    assert.equal(myTeamReadinessGate({ ...GATE, readinessStatus: 'idle' }).ok, true);
+    assert.equal(myTeamReadinessGate({ ...GATE, sprintId: null, readinessStatus: 'ready' }).block, 'unavailable');
+});

@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { sprintPhase } from './sprintContext.js';
 
 // My Team mode state (#311, spec sections 4 and 12): the pure default-Team rule, the one read gate, and the small App-level
 // selection state that keeps the single My Team Team apart from the saved multi-Team selection.
@@ -70,6 +71,26 @@ export function myTeamReadGate({ configSettled, authLocked, groupId, sprintValue
     return Boolean(configSettled) && !authLocked && Boolean(String(groupId ?? '').trim())
         && SPRINT_VALUE.test(String(sprintValue ?? '')) && Boolean(sprintCatalogReady)
         && (read !== 'roster' || Boolean(teamId));
+}
+
+// The attention gate (spec section 7, rev 12): the one owner of whether My Team shows its attention block and sends the
+// Department readiness read. `ok` (send readiness) needs the DELIVERY structure, a current or future Sprint by `YYYYQn` order
+// against the active Sprint value, an admitted numeric Sprint id AND the catalog row's own state `active` or `future`. A previous
+// Sprint hides the block; a Legacy structure shows "Not available for this Sprint"; no admitted id is "Unavailable for this
+// Sprint" (no cohort either), derived from the id, never from the readiness hook's `idle`; a catalog state that is neither
+// `active` nor `future` makes Epics Required alone unavailable (`epicsRequiredAvailable: false`) while the cohort categories stay.
+const READINESS_CATALOG_STATES = new Set(['active', 'future']);
+export function myTeamReadinessGate({ structure, sprintValue, activeSprintValue, sprintId, catalogState } = {}) {
+    const sprintKind = sprintPhase(sprintValue, activeSprintValue);
+    const closed = (block, reason) => ({ ok: false, block, reason, sprintKind, epicsRequiredAvailable: false });
+    if (sprintKind === 'previous') return closed('hidden', 'previous_sprint');
+    if (structure !== 'delivery') return closed('not_available', 'legacy_structure');
+    if (!sprintKind) return closed('unavailable', 'sprint_unresolved');
+    if (!/^[0-9]+$/.test(String(sprintId ?? '').trim())) return closed('unavailable', 'no_admitted_id');
+    if (!READINESS_CATALOG_STATES.has(String(catalogState ?? '').trim().toLowerCase())) {
+        return { ok: false, block: 'shown', reason: 'catalog_state', sprintKind, epicsRequiredAvailable: false };
+    }
+    return { ok: true, block: 'shown', reason: null, sprintKind, epicsRequiredAvailable: true };
 }
 
 // The single My Team Team (never the saved multi-Team selection) and the My Team read request. `settled` turns true when a

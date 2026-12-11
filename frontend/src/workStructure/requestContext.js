@@ -38,9 +38,15 @@ export const stampParams = (params, options = {}) => applyContextToParams(params
 export const stampBody = body => (active ? { ...body, ...contextBody(active) } : body);
 
 // Own-key Jira writes and review calls carry the nested stamp; unpromoted (no active context) bodies are untouched.
-export const stampWriteBody = body => (active ? { ...body, configuration: writeStampOf(active) } : body);
-// GET write-options routes name the stamp by query; their digest is optional server-side but always sent.
-export const stampWriteParams = params => applyContextToParams(params, active);
+// A caller holding a frozen stamp (`writeStampOf` of the context it rendered under, or null for none) passes it as
+// `explicit`; it is then used instead of the module-global context, so a later scope switch cannot restamp the write.
+const stampOf = explicit => (explicit === undefined ? writeStampOf(active) : explicit);
+export const stampWriteBody = (body, explicit) => {
+    const stamp = stampOf(explicit);
+    return stamp ? { ...body, configuration: writeStampOf(stamp) } : body;
+};
+// GET write-options routes name the stamp by query; their digest is optional server-side but always sent when known.
+export const stampWriteParams = (params, explicit) => applyContextToParams(params, stampOf(explicit));
 
 // A write rejected as `configuration_scope_changed` asks the dashboard to re-read the configuration summaries. The
 // rejected draft stays where it is and is never replayed here; the user repeats the action under the new context.

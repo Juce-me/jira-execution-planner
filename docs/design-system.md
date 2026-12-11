@@ -104,7 +104,7 @@ After a workspace is promoted to quarterly work configurations, every adapted wr
 
 | Write kind (builder, route) | Stamp placement | Own-key target in the combined model | Call-site pin |
 | --- | --- | --- | --- |
-| `updateIssueField` `POST /api/issues/<key>/field`; options `fetchEditableIssueField` (query), `searchIssueFieldUsers` (body) | body `configuration`; GET query | The edited cell's own issue key: Sprint and Story Points on the Board child row, Story Points on the Planning Epic row, Summary/Team/Assignee on the row's own issue. A child control never writes its parent | `useEngIssueFieldEdits.js` controller dispatches `updateField` once with `editor.issueKey`; Planning table `renderPlanningReviewFieldEditor` passes `row.key` |
+| `updateIssueField` `POST /api/issues/<key>/field`; options `fetchEditableIssueField` (query), `searchIssueFieldUsers` (body) | body `configuration`; GET query | The edited cell's own issue key: Sprint and Story Points on the Board child row, Story Points on the Planning Epic row, Summary/Team/Assignee on the row's own issue. A child control never writes its parent | `useEngIssueFieldEdits.js` controller dispatches `updateField` once with `editor.issueKey`; Planning table `renderPlanningReviewFieldEditor` passes `row.key`. Alert-row Story Points hosts (#311, pinned before wiring in `alertRowEditors`): the Catch Up alert row (`EngAlertsPanel.jsx`, host `catch_up_alert`) opens `task.key` and the My Team attention row (`MyTeamAttention.jsx`, host `my_team_attention`) opens `item.key`, each with `field: 'storyPoints'` and its explicit `host`; a My Team editor also carries its frozen admitted scope, so the metadata read and the save send that scope's stamp explicitly (`fetchEditableIssueField`/`updateIssueField` `{ stamp }`) and `updateIssueField` re-checks the scope fence (`shouldSend`) after the CSRF await, before any request |
 | `transitionIssues` `POST /api/issues/transitions`; options `fetchIssueTransitionOptions` | body `configuration` | Every status pill writes only its own issue key, in every view, never the Planning selection | `useEngStatusTransitions.js` single-issue and bulk paths pass the pill's `issueKey`; status call sites unchanged |
 | `updateIssuePriorities` `POST /api/issues/priorities`; options `fetchIssuePriorityOptions` | body `configuration`; query only with `issueKey` | The priority control's own issue key | `useEngPriorityTransitions.js` single-issue path |
 | `updateIssueProjectTrack` `POST /api/issues/project-track`; options `fetchIssueProjectTrackOptions` | body `configuration`; GET query (required `issueKey`) | The header control's own key: the Initiative in the combined model (Project Track and Delivery owner live on the Initiative), the Epic in Legacy | `useEngProjectTrackTransitions.js` submit passes `issueKey` from the opened header target |
@@ -512,6 +512,26 @@ The single JSON block is the machine-readable source for paths, symbols, imports
     "readPin": "readPlannedNumbers(backendUrl, scope.sprintId, [scope.teamId],",
     "savePin": "saveAssigneeCapacity(backendUrl, scope.sprintId, body,",
     "editor": "frontend/src/myTeam/StoredCapacityEditor.jsx"
+  },
+  "alertRowEditors": {
+    "hook": "useEngIssueFieldEdits",
+    "api": "updateIssueField",
+    "field": "storyPoints",
+    "component": "StoryPointsEditor",
+    "triggerClassName": "task-inline-sp",
+    "wired": false,
+    "sites": [
+      {
+        "path": "frontend/src/eng/EngAlertsPanel.jsx",
+        "host": "catch_up_alert",
+        "key": "task.key"
+      },
+      {
+        "path": "frontend/src/myTeam/MyTeamAttention.jsx",
+        "host": "my_team_attention",
+        "key": "item.key"
+      }
+    ]
   },
   "statusPill": {
     "path": "frontend/src/ui/StatusPill.jsx",

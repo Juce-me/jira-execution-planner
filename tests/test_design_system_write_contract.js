@@ -570,3 +570,68 @@ test('adversarial My Team stored-number call sites fail', () => {
         assert.throws(() => storedCapacityPolicy(files), undefined, file);
     }
 });
+
+
+// #311 Task 6: the two alert-row Story Points hosts (Catch Up's alert row and My Team's attention row) are pinned before any
+// wiring. Each host opens the shared controller for its own row's issue key only, with an explicit host identity, so one issue
+// key has one open editor and an alert row never edits another row's (or a card's) issue. `wired` stays false until the hosting
+// slice renders the editor; then every site must carry exactly one open call and one StoryPointsEditor with the pinned binding.
+function alertRowSitePolicy(source, site, entry) {
+    const code = compact(normalize(source));
+    const opens = code.split('openEditor(').length - 1;
+    const editors = elementProps(source, entry.component);
+    assert.equal(opens, entry.wired ? 1 : 0, `${site.path}: ${entry.wired ? 'exactly one' : 'no'} field editor open`);
+    assert.equal(editors.length, entry.wired ? 1 : 0, `${site.path}: Story Points editor count`);
+    if (!entry.wired) return;
+    assert.ok(code.includes(`openEditor({issueKey:${site.key},field:"storyPoints",host:"${site.host}",`), `${site.path}: the editor opens its own row key with its host identity`);
+    assert.doesNotMatch(editors[0], /\.\.\./, `${site.path}: editor props cannot hide the key`);
+    const props = compact(editors[0]);
+    assert.ok(props.includes(`issueKey:${site.key},`) || props.endsWith(`issueKey:${site.key}}`), `${site.path}: the editor shows its own row key`);
+    assert.ok(props.includes(`triggerClassName:"${entry.triggerClassName}"`), `${site.path}: shared inline Story Points slot`);
+}
+
+function alertRowEditorPolicy(files, entry = registry.alertRowEditors) {
+    assert.ok(entry, 'docs/design-system.md registers the alert-row Story Points hosts (alertRowEditors)');
+    assert.equal(entry.hook, registry.editors.hook);
+    assert.equal(entry.api, registry.editors.api);
+    assert.equal(entry.field, 'storyPoints');
+    assert.equal(entry.component, 'StoryPointsEditor');
+    assert.equal(entry.triggerClassName, 'task-inline-sp');
+    assert.ok(registry.editors.components.includes(entry.component));
+    assert.equal(typeof entry.wired, 'boolean');
+    assert.deepEqual(entry.sites.map(site => site.path).sort(), ['frontend/src/eng/EngAlertsPanel.jsx', 'frontend/src/myTeam/MyTeamAttention.jsx']);
+    assert.equal(new Set(entry.sites.map(site => site.host)).size, entry.sites.length, 'each alert-row host has its own identity');
+    for (const site of entry.sites) {
+        assert.match(site.host, /^[a-z_]+$/);
+        assert.ok(files.has(site.path), site.path);
+        alertRowSitePolicy(files.get(site.path), site, entry);
+    }
+    const controller = compact(normalize(files.get('frontend/src/eng/useEngIssueFieldEdits.js')));
+    assert.ok(controller.includes('host:String(descriptor?.host||"")'), 'the controller keeps the explicit host identity of the open descriptor');
+}
+
+test('alert-row Story Points hosts are pinned with their own key and host identity before wiring', () => {
+    alertRowEditorPolicy(sources);
+});
+
+test('adversarial alert-row Story Points hosts fail', () => {
+    const entry = registry.alertRowEditors;
+    assert.ok(entry, 'registered');
+    const wired = { ...entry, wired: true };
+    const site = entry.sites.find(candidate => candidate.path.endsWith('MyTeamAttention.jsx'));
+    const good = `import StoryPointsEditor from '../issues/StoryPointsEditor.jsx';
+export function Row({ item, items, fieldEdits }) {
+    const onOpen = () => fieldEdits.openEditor({ issueKey: ${site.key}, field: 'storyPoints', host: '${site.host}', sourceSurface: 'my_team' });
+    return <StoryPointsEditor issueKey={${site.key}} onOpen={onOpen} onSubmit={fieldEdits.submit} triggerClassName="task-inline-sp" />;
+}`;
+    assert.doesNotThrow(() => alertRowSitePolicy(good, site, wired));
+    for (const source of [
+        good.replace(`issueKey: ${site.key}, field`, 'issueKey: items[0].key, field'),
+        good.replace(`host: '${site.host}'`, "host: 'catch_up_alert'"),
+        good.replace(`issueKey={${site.key}}`, '{...hidden}'),
+        good.replace('triggerClassName="task-inline-sp"', 'triggerClassName="my-own-sp"'),
+        good.replace('return <', `fieldEdits.openEditor({ issueKey: ${site.key}, field: 'storyPoints', host: '${site.host}' }); return <`),
+    ]) assert.throws(() => alertRowSitePolicy(source, site, wired), undefined, source);
+    // Before the hosting slice flips `wired`, any editor in an alert host is an unregistered write element.
+    assert.throws(() => alertRowSitePolicy(good, site, { ...entry, wired: false }));
+});

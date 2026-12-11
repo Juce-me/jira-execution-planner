@@ -70,8 +70,9 @@ function issueFieldUrl(backendUrl, issueKey, suffix) {
     return `${backendUrl}/api/issues/${encodeURIComponent(String(issueKey || '').trim())}/${suffix}`;
 }
 
-export function fetchEditableIssueField(backendUrl, issueKey, field, { signal } = {}) {
-    const query = stampWriteParams(new URLSearchParams({ field: String(field || '') }));
+// `stamp` (optional): the frozen write stamp of a scoped editor; omitted, the module-global active context stamps the call.
+export function fetchEditableIssueField(backendUrl, issueKey, field, { signal, stamp } = {}) {
+    const query = stampWriteParams(new URLSearchParams({ field: String(field || '') }), stamp);
     return trackedFetch('jira_issue_field_edits', withQuery(issueFieldUrl(backendUrl, issueKey, 'editable-fields'), query), {
         method: 'GET', cache: 'no-cache', signal,
         headers: { 'X-Requested-With': 'jira-execution-planner' },
@@ -79,19 +80,24 @@ export function fetchEditableIssueField(backendUrl, issueKey, field, { signal } 
         .then(issueFieldJsonOrError).catch(surfaceStale);
 }
 
-export async function searchIssueFieldUsers(backendUrl, issueKey, payload, { signal } = {}) {
+export async function searchIssueFieldUsers(backendUrl, issueKey, payload, { signal, stamp } = {}) {
     const { csrfToken } = await fetchCsrfToken(backendUrl);
     return trackedFetch('jira_issue_field_edits', issueFieldUrl(backendUrl, issueKey, 'user-options'), {
         method: 'POST', cache: 'no-cache', signal, headers: headers(csrfToken || ''),
-        body: JSON.stringify(stampWriteBody(payload)),
+        body: JSON.stringify(stampWriteBody(payload, stamp)),
     }, { featureName: 'eng_issue_field_edits', suppressAbortResult: true }).then(issueFieldJsonOrError).catch(surfaceStale);
 }
 
-export async function updateIssueField(backendUrl, issueKey, payload, { signal } = {}) {
+// The pre-network fence (#311, spec section 7): `shouldSend()` runs after the CSRF await and before `fetch`. A false result
+// sends no request and resolves this value; the caller keeps its draft. Jira's own results are `success` or `unchanged`.
+const NOT_SENT = Object.freeze({ sent: false, result: 'not_sent' });
+
+export async function updateIssueField(backendUrl, issueKey, payload, { signal, stamp, shouldSend } = {}) {
     const { csrfToken } = await fetchCsrfToken(backendUrl);
+    if (shouldSend && !shouldSend()) return NOT_SENT;
     return trackedFetch('jira_issue_field_edits', issueFieldUrl(backendUrl, issueKey, 'field'), {
         method: 'POST', cache: 'no-cache', signal, headers: headers(csrfToken || ''),
-        body: JSON.stringify(stampWriteBody(payload)),
+        body: JSON.stringify(stampWriteBody(payload, stamp)),
     }, { featureName: 'eng_issue_field_edits' }).then(issueFieldJsonOrError).catch(surfaceStale);
 }
 

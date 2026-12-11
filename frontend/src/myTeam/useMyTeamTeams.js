@@ -43,7 +43,7 @@ export function useMyTeamTeams({ backendUrl, enabled, groupId, sprintValue, sess
             settleSequence += 1;
             const settledAt = settleSequence;
             if (response.ok && body && Array.isArray(body.teams)) {
-                setState({ scopeKey: scope.scopeKey, status: 'ready', payload: body, error: null, forced: bypass, settledAt });
+                setState({ scopeKey: scope.scopeKey, status: 'ready', payload: body, error: null, forced: bypass, settledAt, loadedAt: settledAt });
                 return { status: 'ok' };
             }
             if (response.status === 503 && body?.error === CONTEXT_UNSUPPORTED) {
@@ -114,6 +114,8 @@ export function useMyTeamTeams({ backendUrl, enabled, groupId, sprintValue, sess
             // Task 3: whether the held payload came from a forced (`refresh=true`) read, and the settle sequence of the last read.
             payloadForced: Boolean(view?.forced),
             settledAt: view?.settledAt || 0,
+            // Task 4: the settle sequence of the read that produced the held payload (a failed re-read leaves it unchanged).
+            payloadSettledAt: view?.loadedAt || 0,
             names,
             roleTeamIds,
             rolesComplete: Boolean(payload?.rolesComplete),

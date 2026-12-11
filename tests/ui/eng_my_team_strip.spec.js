@@ -212,7 +212,8 @@ test('strip: "Roles may be incomplete" shows with Retry above a rendered strip',
     await expect(view(page)).toContainText('Roles may be incomplete');
     await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 other members');
     await expect(view(page).getByRole('button', { name: 'Retry' })).toHaveCount(1);
-    const message = await view(page).locator('.my-team-message').boundingBox();
+    // Task 4's capacity block below the strip reuses `my-team-message` for its own states; this is the roles line.
+    const message = await view(page).locator('.my-team-message').filter({ hasText: 'Roles may be incomplete' }).boundingBox();
     const stripBox = await strip(page).boundingBox();
     expect(message.y + message.height).toBeLessThanOrEqual(stripBox.y);
 });

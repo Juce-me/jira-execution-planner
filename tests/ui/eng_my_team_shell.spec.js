@@ -123,9 +123,14 @@ test('Catch Up alert, task and readiness requests do not fire in My Team', async
     await expect(selectionLabel(page)).toHaveText('Team Alpha');
     await page.waitForTimeout(500);
     const paths = calls.map((call) => call.path);
-    for (const pathname of ['/api/tasks-with-team-name', '/api/missing-info', '/api/backlog-epics', '/api/eng/story-readiness']) {
+    for (const pathname of ['/api/missing-info', '/api/backlog-epics', '/api/eng/story-readiness']) {
         expect(paths.filter((value) => value === pathname), pathname).toEqual([]);
     }
+    // Task 4: My Team's own cohort read is the one task search, scoped to the selected Team, never a Catch Up purpose read.
+    const cohort = calls.filter((call) => call.path === '/api/tasks-with-team-name');
+    expect(cohort).toHaveLength(1);
+    expect(cohort[0].params.purpose).toBeUndefined();
+    expect(GROUPS[0].teamIds).toContain(cohort[0].params.teamIds);
 });
 
 test('the compact header shows the Department as read-only text beside the single-Team picker', async ({ page }) => {

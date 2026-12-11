@@ -1,15 +1,36 @@
-// #311 Task 2b request counts: `/api/my-team/*`, the ordinary task read, readiness and the planned-number read for each My Team
-// arrival and action. Task 2b owns only `teams`; the id-bound reads (cohort `tasks-with-team-name`, readiness, `planned/read`
-// and its CSRF) have no hook yet, so they are asserted at zero here and at the gate (`myTeamReadGates(...).idBound`) in node.
+// #311 request counts: `/api/my-team/*`, the ordinary task read, readiness and the planned-number read for each My Team
+// arrival and action. Task 4 adds the id-bound Team cohort (`tasks-with-team-name` with `teamIds=[team]`), the stored-number
+// `planned/read` and its CSRF token read, each once per admitted Team and Sprint id (spec section 16: an admitted Sprint sends
+// teams, roster, cohort, CSRF and planned/read; a Team switch sends roster, cohort, CSRF and planned/read). Readiness stays at
+// zero until Task 5.
 // These cases replace the 2a closed-entry smoke (a `mode=my-team` link, a capsule and a saved preference now open My Team).
 const { test, expect } = require('@playwright/test');
-const { appBaseUrl, AUTH_RESUME_KEY, SPRINTS, installMyTeamFixture, engMode, myTeamCalls } = require('./my_team_fixture');
+const { appBaseUrl, AUTH_RESUME_KEY, SPRINTS, installMyTeamFixture, engMode, myTeamCalls, teamsBody } = require('./my_team_fixture');
 const { installLifecycleControl } = require('./eng_epic_refresh_fixture');
 
 const MY_TEAM_PREFS = { showMyTeam: true, showPlanning: false, showStats: false, showBoard: false };
 const ID_BOUND = ['/api/tasks-with-team-name', '/api/eng/story-readiness'];
 const count = (calls, pathname) => calls.filter((call) => call.path === pathname).length;
-const idBoundCalls = (calls) => calls.filter((call) => ID_BOUND.includes(call.path) || call.path.includes('/planned'));
+const idBoundCalls = (calls) => calls.filter((call) => ID_BOUND.includes(call.path) || call.path.includes('/planned') || call.path === '/api/auth/csrf');
+// The My Team cohort is the task read with exactly one Team id; Catch Up's task reads carry the whole selection or none.
+const cohortCalls = (calls) => calls.filter((call) => call.path === '/api/tasks-with-team-name' && call.params.teamIds && !call.params.teamIds.includes(','));
+const plannedCalls = (calls) => calls.filter((call) => /\/assignee-capacity\/planned\/read$/.test(call.path));
+const csrfCalls = (calls) => calls.filter((call) => call.path === '/api/auth/csrf');
+// One admitted Team and Sprint id: one cohort read, one CSRF token read and one planned/read, readiness none (Task 5).
+function expectIdBoundOnce(calls, team, { refresh } = {}) {
+    const cohort = cohortCalls(calls);
+    expect(cohort, 'one cohort read').toHaveLength(1);
+    expect(cohort[0].params).toMatchObject({ sprint: '41', sprintName: '2026Q4', groupId: 'grp-a', teamIds: team });
+    expect(cohort[0].params.purpose, 'the default purpose').toBeUndefined();
+    expect(cohort[0].params.refresh).toBe(refresh);
+    expect(csrfCalls(calls), 'one CSRF token read').toHaveLength(1);
+    const planned = plannedCalls(calls);
+    expect(planned, 'one planned/read').toHaveLength(1);
+    expect(planned[0].path).toBe('/api/eng/sprints/41/assignee-capacity/planned/read');
+    expect(planned[0].body).toEqual({ teamIds: [team] });
+    expect(calls.filter((call) => call.path === '/api/eng/story-readiness'), 'readiness is Task 5').toEqual([]);
+    expect(calls.filter((call) => call.method === 'PATCH'), 'no write').toEqual([]);
+}
 const selectionLabel = (page) => page.locator('.view-selector .team-dropdown-selection-label');
 const view = (page) => page.getByRole('region', { name: 'My Team' });
 const refresh = (page) => page.getByRole('button', { name: 'Refresh tasks and sprints from Jira' });
@@ -23,7 +44,7 @@ test('ordinary cold start in Catch Up sends zero My Team requests', async ({ pag
     expect(myTeamCalls(calls)).toEqual([]);
 });
 
-test('a restored My Team preference reads teams once after scope settles and sends no id-bound read', async ({ page }) => {
+test('a restored My Team preference reads teams once after scope settles, then the cohort, CSRF and planned/read once each', async ({ page }) => {
     const calls = await installMyTeamFixture(page, { prefs: MY_TEAM_PREFS });
     await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
     await expect(selectionLabel(page)).toHaveText('Team Alpha');
@@ -31,7 +52,7 @@ test('a restored My Team preference reads teams once after scope settles and sen
     expect(myTeamCalls(calls).map((call) => call.path), 'teams, then the selected Team\'s roster (Task 3)').toEqual(['/api/my-team/teams', '/api/my-team/roster']);
     expect(myTeamCalls(calls, 'teams')[0].params).toEqual({ group: 'grp-a', sprint: '2026Q4' });
     expect(myTeamCalls(calls, 'roster')[0].params, 'roster under the name-keyed gate with the selected Team').toEqual({ group: 'grp-a', sprint: '2026Q4', team: 'team-a2' });
-    expect(idBoundCalls(calls)).toEqual([]);
+    expectIdBoundOnce(calls, 'team-a2');
 });
 
 test('an auth-resume capsule whose engMode is my-team reopens My Team on the persisted Sprint value and the default-rule Team', async ({ page }) => {
@@ -50,7 +71,7 @@ test('an auth-resume capsule whose engMode is my-team reopens My Team on the per
     expect(myTeamCalls(calls, 'teams')[0].params, 'the persisted Sprint 41 is read by its value').toMatchObject({ group: 'grp-a', sprint: '2026Q4' });
 });
 
-test('a share link applies the linked Team before role defaults and reads teams once', async ({ page }) => {
+test('a share link applies the linked Team before role defaults and reads teams once, then the id-bound reads once', async ({ page }) => {
     const calls = await installMyTeamFixture(page);
     await page.goto(`${appBaseUrl}/?v=1&mode=my-team&group=grp-a&sprint=2026Q4&team=team-a1`, { waitUntil: 'domcontentloaded' });
     await expect(engMode(page, 'My Team')).toHaveAttribute('aria-checked', 'true');
@@ -58,11 +79,11 @@ test('a share link applies the linked Team before role defaults and reads teams 
     await page.waitForTimeout(400);
     expect(myTeamCalls(calls).map((call) => call.path)).toEqual(['/api/my-team/teams', '/api/my-team/roster']);
     expect(myTeamCalls(calls, 'roster')[0].params.team, 'the linked Team').toBe('team-a1');
-    expect(idBoundCalls(calls)).toEqual([]);
+    expectIdBoundOnce(calls, 'team-a1');
     expect(page.url()).toBe(`${appBaseUrl}/`);
 });
 
-test('a link arriving after a validated-empty catalog loads teams, sends no id-bound read and offers no hand-off; a Refresh that admits an id enables them', async ({ page }) => {
+test('a link arriving after a validated-empty catalog loads teams, sends no id-bound read and offers no hand-off; a Refresh that admits an id sends the cohort, CSRF and planned/read once each', async ({ page }) => {
     let sprints = [];
     const calls = await installMyTeamFixture(page, { sprints: [] });
     await page.route('**/api/sprints**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sprints }) }));
@@ -87,7 +108,13 @@ test('a link arriving after a validated-empty catalog loads teams, sends no id-b
     const teams = myTeamCalls(calls, 'teams');
     expect(teams).toHaveLength(2);
     expect(teams[1].params.refresh).toBe('true');
-    expect(idBoundCalls(calls), 'the id-bound hooks arrive in Tasks 4 and 5').toEqual([]);
+    await expect.poll(() => plannedCalls(calls).length).toBe(1);
+    await page.waitForTimeout(500);
+    expect(cohortCalls(calls), 'one cohort read').toHaveLength(1);
+    expect(csrfCalls(calls), 'one CSRF token read').toHaveLength(1);
+    expect(plannedCalls(calls), 'one planned/read').toHaveLength(1);
+    expect(plannedCalls(calls)[0].body).toEqual({ teamIds: ['team-a2'] });
+    expect(calls.filter((call) => call.path === '/api/eng/story-readiness')).toEqual([]);
 });
 
 test('a link arriving after a failed catalog applies by value, loads teams and sends no id-bound read', async ({ page }) => {
@@ -98,13 +125,16 @@ test('a link arriving after a failed catalog applies by value, loads teams and s
     await expect(page.getByText('Opened by Sprint value: this Sprint is not in your catalog.')).toBeVisible();
     expect(myTeamCalls(calls, 'teams')).toHaveLength(1);
     expect(idBoundCalls(calls)).toEqual([]);
+    // A value-only Sprint keeps the strip while the id-bound blocks say why they are empty.
+    await expect(view(page).locator('.my-team-capacity')).toContainText('Unavailable for this Sprint');
 });
 
-test('the manual Refresh sends teams with refresh=true once, after the Sprint catalog refresh, then roster with refresh=true once', async ({ page }) => {
+test('the manual Refresh sends teams with refresh=true once, after the Sprint catalog refresh, then roster, the cohort with refresh=true, CSRF and planned/read once each', async ({ page }) => {
     const calls = await installMyTeamFixture(page, { prefs: MY_TEAM_PREFS });
     await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
     await expect(selectionLabel(page)).toHaveText('Team Alpha');
     await expect.poll(() => myTeamCalls(calls, 'roster').length).toBe(1);
+    await expect.poll(() => plannedCalls(calls).length).toBe(1);
     const before = calls.length;
     await refresh(page).click();
     await expect.poll(() => myTeamCalls(calls, 'teams').length).toBe(2);
@@ -121,7 +151,29 @@ test('the manual Refresh sends teams with refresh=true once, after the Sprint ca
     expect(roster).toHaveLength(1);
     expect(roster[0].params).toEqual({ group: 'grp-a', sprint: '2026Q4', team: 'team-a2', refresh: 'true' });
     expect(after.indexOf(roster[0])).toBeGreaterThan(after.indexOf(teams[0]));
-    expect(after.filter((call) => ['/api/missing-info', '/api/backlog-epics', '/api/tasks-with-team-name'].includes(call.path))).toEqual([]);
+    expect(after.filter((call) => ['/api/missing-info', '/api/backlog-epics'].includes(call.path))).toEqual([]);
+    expect(after.filter((call) => call.path === '/api/tasks-with-team-name' && !cohortCalls([call]).length), 'no Catch Up task read').toEqual([]);
+    expectIdBoundOnce(after, 'team-a2', { refresh: 'true' });
+});
+
+test('a manual Refresh whose forced teams read fails sends the forced id-bound reads once and no extra follow-up read', async ({ page }) => {
+    let failTeams = false;
+    const calls = await installMyTeamFixture(page, {
+        prefs: MY_TEAM_PREFS,
+        teams: (url) => (failTeams ? { status: 502, body: { error: 'upstream' } } : { status: 200, body: teamsBody({ teamIds: ['team-a1', 'team-a2', 'team-a3'] }) }),
+    });
+    await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
+    await expect(selectionLabel(page)).toHaveText('Team Alpha');
+    await expect.poll(() => plannedCalls(calls).length).toBe(1);
+    const before = calls.length;
+    failTeams = true;
+    await refresh(page).click();
+    await expect.poll(() => myTeamCalls(calls, 'teams').length).toBe(2);
+    await page.waitForTimeout(600);
+    const after = calls.slice(before);
+    // The held teams payload stays; its failed forced re-read is no idle return, so nothing follows it.
+    expect(cohortCalls(after).map((call) => call.params.refresh)).toEqual(['true']);
+    expect(plannedCalls(after)).toHaveLength(1);
 });
 
 test('switching into My Team reads teams once; switching back to Catch Up sends no further My Team request', async ({ page }) => {
@@ -143,13 +195,15 @@ test('switching into My Team reads teams once; switching back to Catch Up sends 
     expect(myTeamCalls(calls, 'roster'), 'and the roster once after it').toHaveLength(2);
 });
 
-test('an idle return re-reads teams once without cache bypass and no id-bound read', async ({ page }) => {
+test('an idle return re-reads teams once without cache bypass, then the cohort, CSRF and planned/read once each', async ({ page }) => {
     const lifecycle = await installLifecycleControl(page);
     const calls = await installMyTeamFixture(page, { prefs: MY_TEAM_PREFS });
     await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
     await expect(selectionLabel(page)).toHaveText('Team Alpha');
+    await expect.poll(() => plannedCalls(calls).length).toBe(1);
     await page.waitForTimeout(400);
     expect(myTeamCalls(calls, 'teams')).toHaveLength(1);
+    const before = calls.length;
     await lifecycle.returnAfter(13 * 60 * 1000);
     await expect.poll(() => myTeamCalls(calls, 'teams').length).toBe(2);
     await page.waitForTimeout(800);
@@ -159,15 +213,18 @@ test('an idle return re-reads teams once without cache bypass and no id-bound re
     const roster = myTeamCalls(calls, 'roster');
     expect(roster, 'one roster per teams read, never doubled').toHaveLength(2);
     expect(roster[1].params.refresh, 'the background roster re-read never bypasses the cache').toBeUndefined();
-    expect(idBoundCalls(calls)).toEqual([]);
+    expectIdBoundOnce(calls.slice(before), 'team-a2');
     expect(calls.filter((call) => ['/api/missing-info', '/api/backlog-epics'].includes(call.path))).toEqual([]);
 });
 
-test('a Team switch sends one roster for the new Team and no teams read', async ({ page }) => {
+test('a Team switch sends roster, cohort, CSRF and planned/read once each for the new Team and no teams read', async ({ page }) => {
     const calls = await installMyTeamFixture(page, { prefs: MY_TEAM_PREFS });
     await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
     await expect(selectionLabel(page)).toHaveText('Team Alpha');
     await expect.poll(() => myTeamCalls(calls, 'roster').length).toBe(1);
+    await expect.poll(() => plannedCalls(calls).length).toBe(1);
+    await page.waitForTimeout(300);
+    const before = calls.length;
     await page.locator('.view-selector .team-dropdown-toggle').click();
     await page.locator('.view-selector .team-dropdown-panel label.team-dropdown-option', { hasText: 'Team Beta' }).click();
     await expect(selectionLabel(page)).toHaveText('Team Beta');
@@ -176,5 +233,9 @@ test('a Team switch sends one roster for the new Team and no teams read', async 
     const roster = myTeamCalls(calls, 'roster');
     expect(roster).toHaveLength(2);
     expect(roster[1].params).toEqual({ group: 'grp-a', sprint: '2026Q4', team: 'team-a1' });
-    expect(idBoundCalls(calls)).toEqual([]);
+    const after = calls.slice(before);
+    expect(after.map((call) => call.path).filter((path) => path !== '/api/analytics/context').sort(), 'four requests').toEqual([
+        '/api/auth/csrf', '/api/eng/sprints/41/assignee-capacity/planned/read', '/api/my-team/roster', '/api/tasks-with-team-name',
+    ]);
+    expectIdBoundOnce(after, 'team-a1');
 });

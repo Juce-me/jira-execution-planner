@@ -76,6 +76,18 @@ function rosterBody({ rosterStatus = 'ok', lead = ROSTER_LEAD, deliveryOwner = R
     };
 }
 
+// Task 4: a cohort body with the additive completeness `meta`, and stored-number bodies shaped like the routes'.
+const tasksBody = ({ issues = [], meta = { capped: false, complete: true, epicsInScopeComplete: true } } = {}) => ({ issues, epics: {}, epicsInScope: [], names: {}, total: null, meta });
+const CAPABILITIES = { canRead: true, canSave: true, reason: null };
+const plannedReadBody = (sprintId, teamIds = [], documents = {}, capabilities = CAPABILITIES) => ({
+    sprintId: String(sprintId), capabilities,
+    teams: teamIds.map((teamId) => ({ teamId, revision: 0, planned: null, inherited: null, ...(documents[teamId] || {}) })),
+});
+const plannedSaveBody = (sprintId, body) => ({
+    teamId: body.teamId, sprintId: String(sprintId), revision: 1, rows: [], capabilities: CAPABILITIES,
+    planned: body.planned?.value === null || body.planned?.value === undefined ? null : body.planned, inherited: null,
+});
+
 const json = (route, body, status = 200, headers = {}) => route.fulfill({ status, contentType: 'application/json', headers, body: JSON.stringify(body) });
 
 // `teams(url, call)` answers /api/my-team/teams: an object `{ status, body, headers }` or a Promise of one (to hold a reply).
@@ -84,14 +96,23 @@ async function installMyTeamFixture(page, {
     prefs = {}, capsule = null, remembered = null, groups = GROUPS, sprints = SPRINTS, sprintsStatus = 200, catalog = CATALOG,
     teams = (url) => ({ status: 200, body: teamsBody({ teamIds: (groups.find((group) => group.id === url.searchParams.get('group'))?.teamIds) || [] }) }),
     roster = (url) => ({ status: 200, body: rosterBody({ sprint: url.searchParams.get('sprint') }) }),
+    // Task 4: the Team cohort, the stored-number read and its planned-only save (bodies recorded in `calls[i].body`).
+    tasks = () => ({ status: 200, body: tasksBody() }),
+    planned = (sprintId, body) => ({ status: 200, body: plannedReadBody(sprintId, body.teamIds) }),
+    savePlanned = (sprintId, body) => ({ status: 200, body: plannedSaveBody(sprintId, body) }),
     epmEnabled = false, viewport = { width: 1280, height: 900 }, userCanEditSettings = true, jiraUrl = 'https://jira.example',
+    analytics = false,
 } = {}) {
     await buildDashboardBundle();
     await page.setViewportSize(viewport);
     const calls = [];
     page.on('request', (request) => {
         const url = new URL(request.url());
-        if (url.pathname.startsWith('/api/')) calls.push({ path: url.pathname, search: url.search, params: Object.fromEntries(url.searchParams), at: Date.now() });
+        if (url.pathname.startsWith('/api/')) {
+            let body = null;
+            try { body = request.postDataJSON(); } catch { body = null; }
+            calls.push({ path: url.pathname, method: request.method(), search: url.search, params: Object.fromEntries(url.searchParams), body, at: Date.now() });
+        }
     });
     await installDashboardShell(page);
     await page.route(/https?:\/\/[^/]+\/\?v=[^#]*$/, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: dashboardHtml }));
@@ -121,7 +142,7 @@ async function installMyTeamFixture(page, {
         if (url.pathname === '/api/auth/csrf') return json(route, { csrfToken: 'csrf-token' });
         if (url.pathname === '/api/auth/status') return json(route, { authMode: 'atlassian_oauth', authenticated: true, email: 'profile@example.com' });
         if (url.pathname === '/api/epm/access') return json(route, epmEnabled ? { state: 'available', epmHomeReadAvailable: true } : { state: 'disabled', epmHomeReadAvailable: false });
-        if (url.pathname === '/api/analytics/context') return json(route, { enabled: false });
+        if (url.pathname === '/api/analytics/context') return json(route, analytics ? { enabled: true, measurementId: 'G-SYNTHETIC' } : { enabled: false });
         if (url.pathname === '/api/config') {
             return json(route, {
                 jiraUrl, capacityProject: '', authMode: 'atlassian_oauth', groupQueryTemplateEnabled: false,
@@ -141,7 +162,17 @@ async function installMyTeamFixture(page, {
         if (url.pathname === '/api/sprints') return sprintsStatus === 200 ? json(route, { sprints }) : json(route, { error: 'sprint_catalog_failed' }, sprintsStatus);
         if (url.pathname === '/api/stats/priority-weights-config') return json(route, { weights: [], source: 'test' });
         if (url.pathname === '/api/eng/story-readiness') return json(route, { schemaVersion: 1, complete: true, scope: {}, epics: [] });
-        if (url.pathname === '/api/tasks-with-team-name') return json(route, { issues: [], epics: {}, epicsInScope: [], names: {} });
+        if (url.pathname === '/api/tasks-with-team-name') {
+            const answer = await tasks(url, calls);
+            return json(route, answer.body, answer.status, answer.headers || {});
+        }
+        const plannedMatch = url.pathname.match(/^\/api\/eng\/sprints\/([^/]+)\/assignee-capacity(\/planned\/read)?$/);
+        if (plannedMatch) {
+            const body = route.request().postDataJSON() || {};
+            const answer = await (plannedMatch[2] ? planned(plannedMatch[1], body, calls) : savePlanned(plannedMatch[1], body, calls));
+            if (answer.abort) return route.abort('failed');
+            return json(route, answer.body, answer.status, answer.headers || {});
+        }
         if (url.pathname === '/api/missing-info') return json(route, { issues: [], epics: [], count: 0, epicCount: 0 });
         if (url.pathname === '/api/backlog-epics') return json(route, { epics: [] });
         if (url.pathname === '/api/capacity') return json(route, { enabled: false, capacity: [], teams: [], totalCapacity: 0 });
@@ -178,4 +209,4 @@ const modeHeaderFrame = (page, surface = '.view-selector') => page.evaluate((roo
     };
 }, surface);
 
-module.exports = { appBaseUrl, AUTH_RESUME_KEY, REMEMBERED_KEY, GROUPS, SPRINTS, CATALOG, teamsBody, rosterBody, rosterPerson, rosterMembers, installMyTeamFixture, engMode, myTeamCalls, settle, modeHeaderFrame };
+module.exports = { tasksBody, plannedReadBody, plannedSaveBody, CAPABILITIES, appBaseUrl, AUTH_RESUME_KEY, REMEMBERED_KEY, GROUPS, SPRINTS, CATALOG, teamsBody, rosterBody, rosterPerson, rosterMembers, installMyTeamFixture, engMode, myTeamCalls, settle, modeHeaderFrame };

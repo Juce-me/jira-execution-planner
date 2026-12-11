@@ -2,6 +2,7 @@ import * as React from 'react';
 import LoadingState from '../ui/LoadingState.jsx';
 import { publishAuthenticationRequired } from '../api/authRequired.js';
 import MyTeamStrip from './MyTeamStrip.jsx';
+import MyTeamCapacityPanel from './MyTeamCapacityPanel.jsx';
 
 // The My Team shell (#311 Task 2b, spec section 12): page states, then the Team strip (Task 3), then the hand-off row. Every state uses
 // one state-line composition from the approved mock (`my-team-message`); its actions are the mock's `alert-action` text
@@ -100,6 +101,7 @@ export default function MyTeamMode({ shell }) {
             <>
                 {lines}
                 {shell.teamId && <MyTeamStrip {...shell.strip} teamsRetry={retryShown ? null : teams.retry} />}
+                {shell.capacity && <MyTeamCapacityPanel model={shell.capacity} />}
                 {(handoff.links.length > 0 || handoff.note) && (
                     <div className="my-team-handoff">
                         {handoff.links.length > 0 && <span>Open in</span>}

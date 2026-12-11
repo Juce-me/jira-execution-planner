@@ -5721,7 +5721,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             const myTeamShell = useMyTeamShell({ active: selectedView === 'eng' && showMyTeam, linkApplying: !shareView.applyTerminal, backendUrl: BACKEND_URL, scope: myTeamScope, groupId: activeGroup?.id || null, teamIds: activeGroupTeamIds, catalogNames: teamNameLookup, configSettled: sharedConfigReady,
                 sprintValue: myTeamSprintValue, sprintLabel: sprintName, sprintCatalogState, sprintCatalogReady, selectedSprint, workspaceId: authResumePrincipalRef.current?.workspaceId || '', sessionKey: `${authResumePrincipalRef.current?.workspaceId || ''}|${authResumePrincipalRef.current?.viewConfigId || ''}`,
                 pickerOpen: showTeamDropdown, openPicker: () => applyExclusiveDropdownState('team', false), closePicker: () => setShowTeamDropdown(false), trackFilterChanged,
-                onRefresh: () => refreshActiveViewFromJira({ operator: true }), openSettings: canEditSharedConfiguration ? () => openGroupManage('project') : null, jiraUrl });
+                onRefresh: () => refreshActiveViewFromJira({ operator: true }), openSettings: canEditSharedConfiguration ? () => openGroupManage('project') : null, jiraUrl, workContext, boardColumns: activeGroup?.board?.columns });
             const renderEngModeControl = () => (
                 <EngModeControl
                     activeMode={activeEngMode}

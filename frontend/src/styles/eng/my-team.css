@@ -179,3 +179,270 @@
             height: 48px;
             border-radius: 50%;
         }
+
+        /* My Team Capacity and People (#311 Task 4), in the approved mock's composition (tmp/my-team-mock 03-capacity-people).
+           Declared new kinds registered in docs/design-system.md ("My Team Capacity and People"). Every size, radius and font
+           family is an existing baselined value; no suffix (pill, chip, badge, button) class is added. The bar is the Board's
+           `story-subtasks-progress`: the track fills its cell, the in-progress segment is flat blue (the shimmer is disabled
+           across the rows), and Left is the new grey modifier with a 1px white seam. Spacing lives on My Team wrappers. */
+        .my-team-capacity {
+            /* One People grid for the column header and every row (avatar, name, bar, number). */
+            --my-team-people-columns: 30px 12rem minmax(0, 36rem) 5.5rem;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            overflow: hidden;
+        }
+
+        .my-team-capacity-head {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            min-height: 2.1rem;
+            padding: 0.55rem 0.9rem 0.1rem;
+        }
+
+        .my-team-capacity-label {
+            font-family: "IBM Plex Mono", monospace;
+            font-size: 0.72rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-secondary);
+        }
+
+        .my-team-capacity-note,
+        .my-team-capacity-editor-context {
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+        }
+
+        .my-team-people-sort {
+            margin-left: auto;
+        }
+
+        .my-team-capacity-editor {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            padding: 0.2rem 0.9rem 0.3rem;
+        }
+
+        .my-team-capacity-editor .team-capacity-input {
+            width: 5.2rem;
+            max-width: 5.2rem;
+            flex: 0 0 auto;
+        }
+
+        .my-team-capacity-error {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.6rem;
+            padding: 0 0.9rem 0.4rem;
+            font-size: 0.8rem;
+            color: #d4380d;
+        }
+
+        .my-team-capacity-error.is-quiet {
+            color: var(--text-secondary);
+        }
+
+        .my-team-capacity-notice {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            padding: 0.35rem 0.9rem;
+            border-top: 1px solid #efece6;
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+        }
+
+        /* Inside the panel the state line keeps its text and actions but not its own frame (the panel clips). */
+        .my-team-capacity .my-team-message {
+            border: 0;
+            border-radius: 0;
+            background: transparent;
+        }
+
+        .my-team-capacity-loading {
+            padding: 0.6rem 0.9rem;
+        }
+
+        .my-team-people-header {
+            display: grid;
+            grid-template-columns: var(--my-team-people-columns);
+            justify-content: start;
+            gap: 0.9rem;
+            padding: 0.35rem 0.9rem 0;
+            text-align: right;
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+        }
+
+        .my-team-people-header > span {
+            grid-column: 4;
+        }
+
+        .my-team-people-row {
+            position: relative;
+            display: grid;
+            grid-template-columns: var(--my-team-people-columns);
+            justify-content: start;
+            align-items: center;
+            gap: 0.9rem;
+            padding: 0.4rem 0.9rem;
+            border-top: 1px solid #efece6;
+            cursor: pointer;
+        }
+
+        .my-team-people-row:first-of-type {
+            border-top: 0;
+        }
+
+        .my-team-people-row--team {
+            padding: 0.5rem 0.9rem 0.8rem;
+            border-top: 0;
+            cursor: default;
+        }
+
+        .my-team-people-team-label {
+            grid-column: 1 / span 2;
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+        }
+
+        .my-team-people-name {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            color: var(--text-primary);
+        }
+
+        .my-team-people-name .my-team-role-label {
+            margin-left: 0.35rem;
+            font-size: 0.75rem;
+        }
+
+        .my-team-people-row.is-unassigned .my-team-people-name {
+            color: var(--text-secondary);
+        }
+
+        .my-team-people-row .team-stat-value {
+            text-align: right;
+            white-space: nowrap;
+        }
+
+        .my-team-people-row .team-stat-value.is-zero {
+            color: var(--muted);
+        }
+
+        .my-team-capacity-total {
+            line-height: 1.2;
+        }
+
+        .my-team-capacity-total small {
+            display: block;
+            font-size: 0.8rem;
+            font-weight: 400;
+            color: var(--text-primary);
+        }
+
+        .my-team-capacity-total.is-over,
+        .my-team-capacity-total.is-over small {
+            color: #d4380d;
+        }
+
+        .my-team-capacity-bar {
+            display: flex;
+            width: 100%;
+        }
+
+        .my-team-capacity-bar .story-subtasks-progress-track {
+            position: relative;
+            width: 100%;
+            height: 0.5rem;
+            overflow: hidden;
+            border-radius: 999px;
+            background: transparent;
+        }
+
+        .my-team-capacity-bar--team .story-subtasks-progress-track {
+            height: 1rem;
+            background: #e8edf7;
+        }
+
+        .my-team-capacity-bar .story-subtasks-progress-segment {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            white-space: nowrap;
+            border-right: 1px solid #fff;
+            font-family: "IBM Plex Mono", monospace;
+            font-size: 0.62rem;
+            font-weight: 600;
+            line-height: 1;
+        }
+
+        .my-team-capacity-bar .story-subtasks-progress-done {
+            color: #17330a;
+        }
+
+        .my-team-capacity-bar .story-subtasks-progress-in-progress {
+            background: #2f80ed;
+            animation: none;
+            color: #fff;
+        }
+
+        .story-subtasks-progress-left {
+            background: #aab4c8;
+            color: #1a1a1a;
+        }
+
+        .my-team-capacity-bar .microbar-marker {
+            z-index: 1;
+        }
+
+        .my-team-person-issues {
+            padding: 0.2rem 0.9rem 0.5rem 3.8rem;
+            background: #fbfaf7;
+        }
+
+        .my-team-person-issue {
+            display: flex;
+            align-items: center;
+            gap: 0.7rem;
+            padding: 0.22rem 0;
+            border-top: 1px solid #efece6;
+            font-size: 0.9rem;
+        }
+
+        .my-team-person-issue:first-child {
+            border-top: 0;
+        }
+
+        .my-team-person-issue.is-empty {
+            color: var(--text-secondary);
+        }
+
+        .my-team-person-issue-summary {
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .my-team-person-issue b {
+            min-width: 3.2rem;
+            text-align: right;
+            font-family: "IBM Plex Mono", monospace;
+            font-size: 0.85rem;
+        }
+
+        .my-team-readout {
+            pointer-events: none;
+            z-index: 30;
+        }

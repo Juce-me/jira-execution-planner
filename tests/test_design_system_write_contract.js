@@ -511,3 +511,62 @@ test('presentational components reject direct transport bypasses', () => {
     for (const transport of ['fetch', 'trackedFetch', 'apiFetch']) assert.throws(() => presentationalPolicy('frontend/src/issues/StatusTransitionMenu.jsx', `${transport}('/api/issues/transitions', { method: 'POST' });`), /transport/);
     assert.doesNotThrow(() => presentationalPolicy('frontend/src/issues/StatusTransitionMenu.jsx', '// fetch is forbidden here\nexport const display = 1;'));
 });
+
+
+// #311 Task 4: My Team's stored Team capacity number (application storage, never Jira). One call site reads the Team's number
+// and one saves it, through the plain functions of `assigneeCapacityApi.js`; never Planning's controller, the Jira capacity
+// adapter, its mirror or reconcile, the previous-Sprint prefill or the per-person document read.
+function storedCapacityPolicy(files) {
+    const entry = registry.storedCapacity;
+    assert.ok(entry, 'docs/design-system.md registers the My Team stored-number call site (storedCapacity)');
+    assert.ok(fs.existsSync(path.join(root, entry.path)), entry.path);
+    assert.deepEqual(entry.symbols, ['readPlannedNumbers', 'saveAssigneeCapacity']);
+    for (const [file, source] of files) {
+        if (!file.startsWith('frontend/src/myTeam/')) continue;
+        const code = normalize(source);
+        const imports = [...code.matchAll(/import\s+([\s\S]*?)\s+from\s+["']([^"']+)["'];/g)];
+        for (const [, specifiers, relative] of imports) {
+            const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), relative));
+            assert.doesNotMatch(target, /api\/(?:capacityApi|jiraIssueApi)(?:\.js)?$/, `${file}: My Team never imports a Jira capacity or issue writer`);
+            assert.doesNotMatch(target, /usePlanningAssigneeCapacity|planningAssigneeCapacityController|useEngCapacity|PlanningTeamCapacityCards/, `${file}: Planning's capacity owners are not hosted`);
+            if (!/api\/assigneeCapacityApi(?:\.js)?$/.test(target)) continue;
+            assert.equal(file, entry.path, `${file}: only ${entry.path} calls the stored-number API`);
+            assert.match(specifiers.trim(), /^\{[\s\S]*\}$/, `${file}: named imports only`);
+            const names = specifiers.replace(/[{}]/g, '').split(',').map(value => value.trim()).filter(Boolean);
+            assert.deepEqual(names.sort(), entry.symbols, `${file}: exactly the read and save functions, no aliases`);
+        }
+        assert.doesNotMatch(code, /createAssigneeCapacityController|fetchAssigneeCapacity|updateCapacity|\/api\/capacity\b/, `${file}: no controller, per-person read or Jira capacity route`);
+        // No My Team file reaches the stored-number route by a direct transport, around the pinned API functions.
+        assert.doesNotMatch(code, /assignee-capacity/, `${file}: no direct assignee-capacity URL (only the pinned API functions)`);
+    }
+    const local = compact(normalize(files.get(entry.path)).replace(/import\s+[\s\S]*?\s+from\s+["'][^"']+["'];/g, ''));
+    for (const pin of [entry.readPin, entry.savePin]) assert.equal(local.split(compact(pin)).length - 1, 1, `${entry.path}: exactly one pinned call ${pin}`);
+    for (const symbol of entry.symbols) assert.equal(local.split(symbol).length - 1, 1, `${symbol}: one direct dispatch, never aliased`);
+    const editor = normalize(files.get(entry.editor));
+    assert.doesNotMatch(editor, /from\s+["'][^"']*\/api\//, `${entry.editor}: the editor is presentational and imports no API`);
+    assert.doesNotMatch(editor, /\b(?:fetch|trackedFetch|apiFetch)\s*\(/, `${entry.editor}: no direct transport`);
+}
+
+test('My Team stored-number call site is pinned: one read, one planned-only save, no Jira capacity path', () => {
+    storedCapacityPolicy(sources);
+});
+
+test('adversarial My Team stored-number call sites fail', () => {
+    const entry = registry.storedCapacity;
+    assert.ok(entry, 'registered');
+    const base = new Map(sources);
+    const variants = [
+        [entry.path, read(entry.path) + "\nexport const again = (b, s, t) => saveAssigneeCapacity(b, s, t);"],
+        ['frontend/src/myTeam/Intruder.js', "import { saveAssigneeCapacity } from '../api/assigneeCapacityApi.js'; saveAssigneeCapacity();"],
+        ['frontend/src/myTeam/Intruder.js', "import { updateCapacity } from '../api/capacityApi.js'; updateCapacity();"],
+        ['frontend/src/myTeam/Intruder.js', "import { createAssigneeCapacityController } from '../eng/planningAssigneeCapacityController.js';"],
+        [entry.editor, read(entry.editor) + "\nimport { readPlannedNumbers } from '../api/assigneeCapacityApi.js';"],
+        ['frontend/src/myTeam/Intruder.js', "fetch(`/api/eng/sprints/${id}/assignee-capacity`, { method: 'PATCH' });"],
+        ['frontend/src/myTeam/Intruder.js', "trackedFetch('x', '/api/eng/sprints/41/assignee-capacity/planned/read');"],
+    ];
+    for (const [file, source] of variants) {
+        const files = new Map(base);
+        files.set(file, source);
+        assert.throws(() => storedCapacityPolicy(files), undefined, file);
+    }
+});

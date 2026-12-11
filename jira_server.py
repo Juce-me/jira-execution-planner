@@ -126,6 +126,7 @@ from backend.services.alert_epics import (
     AlertEpicScopeTooLarge,
     build_alert_epic_payloads as build_alert_epic_payloads_service,
     fetch_epics_for_alert_scope as fetch_epics_for_alert_scope_service,
+    classify_search_page,
     fetch_epics_by_keys_for_alert as fetch_epics_by_keys_for_alert_service,
     quote_jql_value,
 )
@@ -3149,10 +3150,11 @@ def issue_has_sprint(value):
     return True
 
 
-def fetch_epics_for_empty_alert(jql, headers, team_field_id, epic_name_field, sprint_field_id=None, scope_team_ids=None, scope_team_labels=None, scope_sprint_label=None, complete_alert_scope=False, epic_keys=None, roles=None, context=None):
+def fetch_epics_for_empty_alert(jql, headers, team_field_id, epic_name_field, sprint_field_id=None, scope_team_ids=None, scope_team_labels=None, scope_sprint_label=None, complete_alert_scope=False, epic_keys=None, roles=None, context=None, with_completeness=False):
     """Fetch epics matching the current sprint/team filters so UI can flag epics with 0 stories.
 
-    ``context`` (a captured auth context) lets the read run on a worker without the Flask request."""
+    ``context`` (a captured auth context) lets the read run on a worker without the Flask request. ``with_completeness``
+    (#311) returns ``{epics, complete}`` from the same single read instead of the list existing callers receive."""
     epic_jql = derive_epic_jql(remove_team_filter_from_jql(jql), EPIC_EMPTY_TEAM_IDS, roles=roles)
     if roles is None or roles.uses_epic_link:
         epic_jql = add_sprint_label_alternative_to_jql(epic_jql, scope_sprint_label)
@@ -3160,7 +3162,8 @@ def fetch_epics_for_empty_alert(jql, headers, team_field_id, epic_name_field, sp
     if scope_clause:
         epic_jql = add_clause_to_jql(epic_jql, scope_clause)
     elif roles is not None and not roles.is_legacy:
-        return []  # no Team aliases: an unscoped query would list every open Initiative in the projects
+        # no Team aliases: an unscoped query would list every open Initiative in the projects (nothing in scope to read)
+        return {'epics': [], 'complete': True} if with_completeness else []
     if epic_keys:
         epic_jql = add_clause_to_jql(epic_jql, f'issueKey in ({", ".join(quote_jql_value(key) for key in epic_keys)})')
     return fetch_epics_for_alert_scope_service(
@@ -3173,7 +3176,54 @@ def fetch_epics_for_empty_alert(jql, headers, team_field_id, epic_name_field, sp
         log_warning_fn=log_warning,
         allocation_field_id=(roles.allocation_field_id or None) if roles is not None and not roles.is_legacy else None,
         allocation_value=_allocation.allocation_value,
+        with_completeness=with_completeness,
     )
+
+
+def collect_task_search_pages(tasks_jqls, search, *, fields_list, max_results, page_size):
+    """Read the task queries by the strict terminal-page rule (#311 spec section 7), recording completeness evidence.
+
+    Returns ``{issues, names, total, complete, capped, failed_response, failed_jql}``. ``complete`` is true only when every
+    query ended on a terminal page and nothing was capped; ``capped`` when the cap stopped a nonfinal search or left a query
+    unread. A non-200 stops at once with ``failed_response`` (the route keeps its existing error answer); a 200 whose body is not
+    a JSON object raises, as the loop did before #311."""
+    issues, names, total = [], {}, None
+    complete, capped = True, False
+    for tasks_jql in tasks_jqls:
+        if len(issues) >= max_results:
+            complete, capped = False, True  # a further query left unread
+            break
+        next_page_token, seen_tokens, terminal = None, set(), False
+        while len(issues) < max_results:
+            payload = {'jql': tasks_jql, 'maxResults': min(page_size, max_results - len(issues)), 'fields': fields_list}
+            if next_page_token:
+                payload['nextPageToken'] = next_page_token
+            response = search(payload)
+            log_debug(f'Jira search page response status={response.status_code}')
+            if response.status_code != 200:
+                return {'issues': issues, 'names': names, 'total': total, 'complete': False, 'capped': False,
+                        'failed_response': response, 'failed_jql': tasks_jql}
+            # A 200 that is not a JSON object raises as before (the route's uncached error answer for every caller), never a
+            # silent partial result that Catch Up would also receive and cache.
+            data = response.json()
+            if not isinstance(data, dict):
+                raise ValueError('Jira search page is not a JSON object')
+            state, token = classify_search_page(data, seen_tokens)
+            if not names:
+                names = data.get('names', {}) or {}
+            total = data.get('total', total)
+            if isinstance(data.get('issues'), list):
+                issues.extend(data['issues'])
+            if state != 'nonfinal':
+                terminal = state == 'terminal'
+                break
+            seen_tokens.add(token)
+            next_page_token = token
+        else:
+            capped = True  # the cap stopped a search whose last page was nonfinal
+        complete = complete and terminal
+    return {'issues': issues, 'names': names, 'total': total, 'complete': complete and not capped, 'capped': capped,
+            'failed_response': None, 'failed_jql': None}
 
 
 def fetch_backlog_epics_for_alert(jql, headers, team_field_id, sprint_field_id, epic_link_field, roles=None):
@@ -3725,9 +3775,6 @@ def fetch_tasks(include_team_name=False):
 
         max_results = 250
         page_size = 100
-        collected_issues = []
-        names_map = {}
-        total_issues = None
 
         log_info(
             f'Jira task fetch start purpose={request_purpose} sprint={sprint or "all"} '
@@ -3739,58 +3786,30 @@ def fetch_tasks(include_team_name=False):
         # The search never asks for `expand=names`, so the names-map fallbacks cannot change its fields.
         scope_future = None
         if not is_epic_refresh and not lightweight_ready_to_close:
-            scope_future = start_lane_helper(lane_helpers, auth_context, scoped_epics_fetcher, jql, headers, team_field_id, None, sprint_field_id, team_ids, team_label_values, sprint_name, complete_alert_scope=(request_purpose == 'alerts'), context=auth_context)
+            scope_future = start_lane_helper(lane_helpers, auth_context, scoped_epics_fetcher, jql, headers, team_field_id, None, sprint_field_id, team_ids, team_label_values, sprint_name, complete_alert_scope=(request_purpose == 'alerts'), context=auth_context, with_completeness=(request_purpose != 'alerts'))
 
         jira_fetch_started = time.perf_counter()
-        for tasks_jql in tasks_jqls:
-            next_page_token = None
-            while len(collected_issues) < max_results:
-                remaining = max_results - len(collected_issues)
-                page_limit = min(page_size, remaining)
-                payload = {
-                    'jql': tasks_jql,
-                    'maxResults': page_limit,
-                    'fields': fields_list
-                }
-                if next_page_token:
-                    payload['nextPageToken'] = next_page_token
-
-                response = epic_refresh_call(is_epic_refresh, jira_search_request, payload)
-                log_debug(f'Jira search page response status={response.status_code}')
-
-                if response.status_code != 200:
-                    error_text = response.text
-                    log_error(f'Jira search failed: status={response.status_code}')
-
-                    try:
-                        error_json = response.json()
-                        log_debug(f'Jira error payload keys={sorted((error_json or {}).keys()) if isinstance(error_json, dict) else "non-dict"}')
-                    except Exception:
-                        pass
-
-                    error_response = jsonify({
-                        'error': f'Jira API error: {response.status_code}',
-                        'details': error_text,
-                        'jql_used': tasks_jql
-                    })
-                    error_response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
-                    error_response.headers['Pragma'] = 'no-cache'
-                    error_response.headers['Expires'] = '0'
-                    return error_response, response.status_code
-
-                data = response.json()
-                if not names_map:
-                    names_map = data.get('names', {}) or {}
-                total_issues = data.get('total', total_issues)
-
-                issues = data.get('issues', [])
-                if not issues:
-                    break
-
-                collected_issues.extend(issues)
-                next_page_token = data.get('nextPageToken')
-                if data.get('isLast', not next_page_token) or not next_page_token:
-                    break
+        collected = collect_task_search_pages(tasks_jqls, partial(epic_refresh_call, is_epic_refresh, jira_search_request),
+                                              fields_list=fields_list, max_results=max_results, page_size=page_size)
+        if collected['failed_response'] is not None:
+            response = collected['failed_response']
+            error_text = response.text
+            log_error(f'Jira search failed: status={response.status_code}')
+            try:
+                error_json = response.json()
+                log_debug(f'Jira error payload keys={sorted((error_json or {}).keys()) if isinstance(error_json, dict) else "non-dict"}')
+            except Exception:
+                pass
+            error_response = jsonify({
+                'error': f'Jira API error: {response.status_code}',
+                'details': error_text,
+                'jql_used': collected['failed_jql']
+            })
+            error_response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+            error_response.headers['Pragma'] = 'no-cache'
+            error_response.headers['Expires'] = '0'
+            return error_response, response.status_code
+        collected_issues, names_map, total_issues = collected['issues'], collected['names'], collected['total']
         record_timing('jira_search', jira_fetch_started)
 
         data = {
@@ -3843,6 +3862,7 @@ def fetch_tasks(include_team_name=False):
         record_timing('normalize_tasks', normalize_started)
 
         enrich_epics_started = time.perf_counter()
+        epics_scope_complete = False
         if is_epic_refresh:
             epic_details = epic_refresh_call(True, scoped_details_fetcher, epic_keys_filter, headers, epic_name_field)
             epics_in_scope = []
@@ -3888,8 +3908,11 @@ def fetch_tasks(include_team_name=False):
         else:
             epic_details = scoped_details_fetcher(epic_keys, headers, epic_name_field, context=auth_context,
                                                   max_concurrency=JIRA_BATCH_CONCURRENCY)
-            epics_in_scope = (scope_future.result() if scope_future is not None else
-                              scoped_epics_fetcher(jql, headers, team_field_id, epic_name_field, sprint_field_id, team_ids, team_label_values, sprint_name, complete_alert_scope=(request_purpose == 'alerts')))
+            scope_result = (scope_future.result() if scope_future is not None else
+                            scoped_epics_fetcher(jql, headers, team_field_id, epic_name_field, sprint_field_id, team_ids, team_label_values, sprint_name, complete_alert_scope=(request_purpose == 'alerts'), with_completeness=(request_purpose != 'alerts')))
+            # #311: the paged sibling answers `{epics, complete}`; the complete alert scope raises rather than return a partial list.
+            epics_in_scope, epics_scope_complete = ((scope_result['epics'], bool(scope_result['complete'])) if isinstance(scope_result, dict)
+                                                    else (scope_result, request_purpose == 'alerts'))
         record_timing('epic_enrichment', enrich_epics_started)
         if report_work_types:  # from the raw rows, before trimming; cached with the response
             work_types_started = time.perf_counter()
@@ -3990,6 +4013,8 @@ def fetch_tasks(include_team_name=False):
         if is_epic_refresh:
             data.update(epic_refresh_meta(len(slim_issues), max_results, epic_keys_filter, epic_details))
         data['epicsInScope'] = epics_in_scope
+        # #311 additive cohort evidence (spec section 7): terminal pages, never a row count; `total` stays as Jira reported it.
+        data['meta'] = {'capped': collected['capped'], 'complete': collected['complete'], 'epicsInScopeComplete': epics_scope_complete}
         data['teamFieldId'] = team_field_id
         if include_debug_timings:
             timings_ms['issueCount'] = len(slim_issues)
@@ -4009,7 +4034,7 @@ def fetch_tasks(include_team_name=False):
                 cache_store_started = time.perf_counter()
                 with _cache_lock:
                     if get_jira_issue_cache_generation() == cache_generation:
-                        TASKS_CACHE[cache_key] = {'timestamp': time.time(), 'data': {key: value for key, value in data.items() if key != 'debugTimingsMs'}, 'completeness': 'capped' if len(slim_issues) >= max_results else 'unknown'}
+                        TASKS_CACHE[cache_key] = {'timestamp': time.time(), 'data': {key: value for key, value in data.items() if key != 'debugTimingsMs'}, 'completeness': 'capped' if collected['capped'] else ('complete' if collected['complete'] else 'partial')}
                 record_timing('cache_store', cache_store_started)
             if cache_enabled and is_epic_refresh:
                 evict_scope_entries(TASKS_CACHE, _cache_lock, lambda purpose: build_jira_home_process_cache_key(

@@ -271,9 +271,12 @@
             }
         }
 
-        /* Catch Up alone shares intrinsic status sizing across rows. The interactive wrapper
-           remains the positioned menu anchor; its trigger fills the same track as passive pills.
-           Board's six-cell template and Planning's bounded popovers keep their existing rules. */
+        /* Catch Up and the Board epic panel share intrinsic status sizing across rows: the
+           status track is max-content (a fixed 5.8rem clipped long statuses such as
+           "Awaiting Customer Validation" out of the coloured pill), and every row follows it
+           through a subgrid so the columns stay aligned. The interactive wrapper remains the
+           positioned menu anchor; its trigger fills the same track as passive pills. Planning's
+           bounded popovers keep their existing rules. */
         @media (min-width: 761px) {
             [data-catch-up-list] .story-subtasks-panel {
                 width: 100%;
@@ -284,17 +287,26 @@
                 column-gap: 0.55rem;
             }
 
-            [data-catch-up-list] .story-subtask-row {
+            .story-subtasks-rows:has(> .story-subtask-head) {
+                grid-template-columns: 1.1rem minmax(0, 1fr) max-content minmax(5rem, 7rem) 6.5rem 3rem 5.3rem;
+                column-gap: 0.55rem;
+            }
+
+            [data-catch-up-list] .story-subtask-row,
+            .story-subtasks-rows:has(> .story-subtask-head) > :is(.story-subtask-row.has-priority, .story-subtask-head) {
                 grid-column: 1 / -1;
                 grid-template-columns: subgrid;
             }
 
-            [data-catch-up-list] .story-subtask-row > .status-transition {
+            [data-catch-up-list] .story-subtask-row > .status-transition,
+            .story-subtasks-rows:has(> .story-subtask-head) > .story-subtask-row.has-priority > .status-transition {
                 min-width: max-content;
             }
 
             [data-catch-up-list] .story-subtask-row > .task-status,
-            [data-catch-up-list] .story-subtask-row > .status-transition > .task-status {
+            [data-catch-up-list] .story-subtask-row > .status-transition > .task-status,
+            .story-subtasks-rows:has(> .story-subtask-head) > .story-subtask-row.has-priority > .task-status,
+            .story-subtasks-rows:has(> .story-subtask-head) > .story-subtask-row.has-priority > .status-transition > .task-status {
                 width: 100%;
                 min-width: max-content;
             }

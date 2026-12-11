@@ -118,12 +118,13 @@ test('role labels are the UI words, in lead, delivery owner, member order', asyn
     assert.deepEqual(roleLabels([]), []);
 });
 
-test('a delivery owner with no assigned work shows no capacity bar or number; any other role or any work keeps them', async () => {
-    const { showsPersonCapacity } = await load();
-    assert.equal(showsPersonCapacity({ roles: ['delivery_owner'], total: 0 }), false);
-    assert.equal(showsPersonCapacity({ roles: ['delivery_owner'], total: 3 }), true, 'work assigned to the owner is still counted');
-    assert.equal(showsPersonCapacity({ roles: ['delivery_owner', 'member'], total: 0 }), true, 'a watcher keeps the capacity column');
-    assert.equal(showsPersonCapacity({ roles: ['team_lead'], total: 0 }), true);
-    assert.equal(showsPersonCapacity({ roles: ['member'], total: 0 }), true);
-    assert.equal(showsPersonCapacity({ unassigned: true, total: 0 }), true);
+test('a delivery owner has no People row unless they are also a watcher or the lead', async () => {
+    const { showsPersonRow } = await load();
+    assert.equal(showsPersonRow({ roles: ['delivery_owner'], total: 0 }), false);
+    assert.equal(showsPersonRow({ roles: ['delivery_owner'], total: 3 }), false, 'work assigned to the owner is not a row; it stays in the Team totals');
+    assert.equal(showsPersonRow({ roles: ['delivery_owner', 'member'], total: 0 }), true, 'a watcher keeps the row');
+    assert.equal(showsPersonRow({ roles: ['team_lead', 'delivery_owner'], total: 0 }), true);
+    assert.equal(showsPersonRow({ roles: ['team_lead'], total: 0 }), true);
+    assert.equal(showsPersonRow({ roles: ['member'], total: 0 }), true);
+    assert.equal(showsPersonRow({ unassigned: true, total: 0 }), true);
 });

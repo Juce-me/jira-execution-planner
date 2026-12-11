@@ -11,11 +11,11 @@ export function roleLabels(roles = []) {
     return ROLE_ORDER.filter(([role]) => roles.includes(role)).map(([, label]) => label);
 }
 
-// A delivery owner who only holds that role and has no assigned work has no capacity to show: no bar and no number
-// (operator, 2026-12-11). Work assigned to them, or a member or lead role, keeps the column.
-export const showsPersonCapacity = (row) => {
+// A delivery owner has no capacity, so no People row, unless they are also a watcher (member) or the lead (operator,
+// 2026-12-11). Work assigned to them still counts in the Team totals; only the row is dropped.
+export const showsPersonRow = (row) => {
     const roles = row?.roles || [];
-    return !(roles.includes('delivery_owner') && !roles.includes('member') && !roles.includes('team_lead') && !(row.total > 0));
+    return !(roles.includes('delivery_owner') && !roles.includes('member') && !roles.includes('team_lead'));
 };
 
 const fold = (person) => String(person?.displayName || '').toLowerCase();

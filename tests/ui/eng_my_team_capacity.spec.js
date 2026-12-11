@@ -63,8 +63,8 @@ test('current Sprint: values inside the team bar, the delta beside the total, pe
     }));
     for (const right of edges.values) expect(Math.abs(right - edges.header)).toBeLessThan(1.5);
     const rows = panel(page).locator('.my-team-people-row:not(.my-team-people-row--team)');
-    await expect(rows.locator('.my-team-people-name')).toHaveText([/^Person A\s*Lead/, /^Person B\s*Delivery owner/, /^Person C\s*Member/, /^Person D\s*Member/, /^Person X\s*Not in current roster/, /^Unassigned/]);
-    await expect(rows.locator('.team-stat-value')).toHaveText(['8', '7', '4', '0', '5', '32']);
+    await expect(rows.locator('.my-team-people-name')).toHaveText([/^Person A\s*Lead/, /^Person C\s*Member/, /^Person D\s*Member/, /^Person X\s*Not in current roster/, /^Unassigned/]);
+    await expect(rows.locator('.team-stat-value')).toHaveText(['8', '4', '0', '5', '32']);
     // Person bars: scaled to the largest named person (8); the zero row is a quiet 0 with no bar; Unassigned is capped.
     const widths = await rows.evaluateAll((nodes) => nodes.map((row) => {
         const track = row.querySelector('.story-subtasks-progress-track');
@@ -73,12 +73,12 @@ test('current Sprint: values inside the team bar, the delta beside the total, pe
         return Math.round((filled / track.getBoundingClientRect().width) * 100);
     }));
     expect(widths[0]).toBeGreaterThanOrEqual(99);
-    expect(Math.abs(widths[1] - 88)).toBeLessThanOrEqual(2);
-    expect(widths[3]).toBeNull();
-    expect(widths[5]).toBeGreaterThanOrEqual(99);
-    await expect(rows.nth(3).locator('.team-stat-value')).toHaveClass(/is-zero/);
+    expect(Math.abs(widths[1] - 50)).toBeLessThanOrEqual(2);
+    expect(widths[2]).toBeNull();
+    expect(widths[4]).toBeGreaterThanOrEqual(99);
+    await expect(rows.nth(2).locator('.team-stat-value')).toHaveClass(/is-zero/);
     const sum = await rows.evaluateAll((nodes) => nodes.reduce((total, row) => total + Number(row.dataset.total), 0));
-    expect(sum, 'named rows plus Unassigned equal the Team total').toBe(56);
+    expect(sum, 'rows plus the delivery owner\'s 7 SP (no row, still in the Team total) equal the Team total').toBe(56 - 7);
     expect(nonReads(calls), 'no write').toEqual([]);
     await settle(page);
     await shot(page, 'current');
@@ -95,8 +95,8 @@ test('the sort dropdown reuses sprint-dropdown and orders by the key with the he
     await panel(page).locator('.sprint-dropdown-option', { hasText: 'Done' }).click();
     await expect(toggle).toContainText('Sort: Done');
     await expect(panel(page).locator('.my-team-people-header')).toHaveText(['Done SP']);
-    await expect(rows).toHaveText([/^Person C/, /^Person A/, /^Person X/, /^Person B/, /^Person D/, /^Unassigned/]);
-    await expect(panel(page).locator('.my-team-people-row:not(.my-team-people-row--team) .team-stat-value')).toHaveText(['4', '5', '5', '3', '0', '5']);
+    await expect(rows).toHaveText([/^Person C/, /^Person A/, /^Person X/, /^Person D/, /^Unassigned/]);
+    await expect(panel(page).locator('.my-team-people-row:not(.my-team-people-row--team) .team-stat-value')).toHaveText(['4', '5', '5', '0', '5']);
 });
 
 test('bar hover readouts are pointer-positioned in-app readouts inside every viewport edge', async ({ page }) => {

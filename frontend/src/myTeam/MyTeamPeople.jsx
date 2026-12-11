@@ -5,7 +5,7 @@ import { getIssueStatusClassName } from '../issues/issueViewUtils.js';
 import { resolveFloatingHoverPosition } from '../ui/hoverBubblePosition.js';
 import { trackEvent } from '../analytics/analytics.js';
 import { buildSortChangedParams } from '../analytics/dashboardAnalytics.js';
-import { initialsOf, orderPeople, roleLabels, showsPersonCapacity, tintOf } from './myTeamPeople.js';
+import { initialsOf, orderPeople, roleLabels, showsPersonRow, tintOf } from './myTeamPeople.js';
 import { formatPoints, sortColumn } from './capacityBars.js';
 
 // My Team People rows (#311 Task 4, spec sections 6 and 8; approved mock cap-*): avatar, name and role line, one bar scaled to
@@ -119,7 +119,7 @@ export default function MyTeamPeople({ rows, bars, phase, sort, viewerAccountId 
     const [expanded, setExpanded] = React.useState(() => new Set());
     const readout = useBarReadout();
     const column = sortColumn(sort);
-    const ordered = orderPeople(rows, viewerAccountId, sort);
+    const ordered = orderPeople(rows.filter(showsPersonRow), viewerAccountId, sort);
     const toggle = (id) => {
         if (!expanded.has(id)) trackRowExpand();
         setExpanded((previous) => {
@@ -148,7 +148,7 @@ export default function MyTeamPeople({ rows, bars, phase, sort, viewerAccountId 
                                 : <span className="my-team-avatar" data-tint={tintOf(row.accountId)} aria-label={[name, ...roleLabels(row.roles)].join(', ')}><PersonAvatar avatarUrl={row.avatarUrl} size={30}>{initialsOf(name)}</PersonAvatar></span>}
                             <span className="my-team-people-name">{name}{roleLine(row) && <span className="my-team-role-label">{roleLine(row)}</span>}</span>
                             {row.total === 0 ? <span /> : <SegmentBar segments={segments} readoutHandlers={readout.handlers(readoutLines)} />}
-                            {showsPersonCapacity(row) ? <b className={`team-stat-value${value === 0 ? ' is-zero' : ''}`}>{formatPoints(value)}</b> : <span />}
+                            <b className={`team-stat-value${value === 0 ? ' is-zero' : ''}`}>{formatPoints(value)}</b>
                         </div>
                         {open && <PersonIssues issues={row.issues || []} />}
                     </React.Fragment>

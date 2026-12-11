@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { sprintPhase } from './sprintContext.js';
+import { readinessRevisionsFor } from './useHeldReadiness.js';
 
 // My Team mode state (#311, spec sections 4 and 12): the pure default-Team rule, the one read gate, and the small App-level
 // selection state that keeps the single My Team Team apart from the saved multi-Team selection.
@@ -91,6 +92,28 @@ export function myTeamReadinessGate({ structure, sprintValue, activeSprintValue,
         return { ok: false, block: 'shown', reason: 'catalog_state', sprintKind, epicsRequiredAvailable: false };
     }
     return { ok: true, block: 'shown', reason: null, sprintKind, epicsRequiredAvailable: true };
+}
+
+// The active Sprint value from the client's Sprint catalog, by the server's rule (`resolve_active_sprint`): exactly one value
+// among the rows whose state is `active` and whose trimmed name is a `YYYYQn` value; none or several is null.
+export function myTeamActiveSprintValue(sprints = []) {
+    const values = new Set((sprints || [])
+        .filter((sprint) => String(sprint?.state ?? '').trim().toLowerCase() === 'active')
+        .map((sprint) => String(sprint?.name ?? '').trim())
+        .filter((name) => SPRINT_VALUE.test(name)));
+    return values.size === 1 ? [...values][0] : null;
+}
+
+// The My Team inputs of the one `useStoryReadiness` call (spec section 7 readiness inputs): the attention gate, the
+// scope-settled signal My Team passes as `primaryReady` (never `tasksFetched`, `loading` or `lastLoadedSprintRef`), whether
+// My Team enables the read, and the composite revisions, so every held-key change is also a hook revision change.
+export function myTeamReadinessInputs({
+    active = false, structure, sprintValue, sprints, sprintId, catalogState, configSettled, authLocked, groupId, sprintCatalogReady,
+    authority = {}, configuration = {},
+} = {}) {
+    const gate = myTeamReadinessGate({ structure, sprintValue, activeSprintValue: myTeamActiveSprintValue(sprints), sprintId, catalogState });
+    const scopeReady = myTeamReadGate({ configSettled, authLocked, groupId, sprintValue, sprintCatalogReady });
+    return { gate, scopeReady, enabled: Boolean(active && gate.ok), revisions: readinessRevisionsFor({ authority, configuration }), authority, configuration };
 }
 
 // The single My Team Team (never the saved multi-Team selection) and the My Team read request. `settled` turns true when a

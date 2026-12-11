@@ -126,6 +126,7 @@ export default function MyTeamCapacityPanel({ model }) {
             {head}
             {draft && (
                 <StoredCapacityEditor
+                    inputRef={model.editorInputRef}
                     teamName={teamName}
                     draft={draft}
                     context={editorContext}

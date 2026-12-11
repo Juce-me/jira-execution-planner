@@ -193,24 +193,56 @@ test('mode sites: the manual Refresh has an explicit My Team branch before the C
     assert.doesNotMatch(branch, /rearmCatchUpAlerts|loadMeasuredGroupTasks/);
 });
 
-// Runs the real branch source: the My Team reads (refresh=true) start only after the forced Sprint catalog refresh settles.
+// Runs the real branch source: the My Team reads (refresh=true) start only after the forced Sprint catalog refresh settles; the
+// shared readiness read is forced through its refresh nonce alone (Task 5), once, after the My Team read request, and only
+// when the attention gate reads readiness here (a closed gate would leave the forced read outstanding for Catch Up).
 test('mode sites: the My Team Refresh reads with bypass only after the Sprint catalog refresh settles, resolved or rejected', async () => {
     const branch = block(block(dashboard(), 'const refreshActiveViewFromJira = ', 'const manualRefreshDisabled'), 'if (showMyTeam) {', 'return;');
-    const run = new Function('showMyTeam', 'loadSprints', 'myTeamScope', `${branch} }`);
-    for (const outcome of ['resolve', 'reject']) {
-        const events = [];
-        let settle;
-        const loadSprints = (force, options) => {
-            events.push(['loadSprints', force, options]);
-            return new Promise((resolve, reject) => { settle = outcome === 'resolve' ? resolve : reject; });
-        };
-        run(true, loadSprints, { requestRead: (options) => events.push(['requestRead', options]) });
-        await new Promise((resolve) => setImmediate(resolve));
-        assert.deepEqual(events, [['loadSprints', true, { queueIfBusy: true }]], `${outcome}: no My Team read while the catalog refresh is in flight`);
-        settle(new Error('synthetic catalog failure'));
-        await new Promise((resolve) => setImmediate(resolve));
-        assert.deepEqual(events.slice(1), [['requestRead', { bypass: true }]], `${outcome}: one bypass read after the catalog settles`);
+    const run = new Function('showMyTeam', 'loadSprints', 'myTeamScope', 'setCatchUpAlertRefreshNonce', 'myTeamReadiness', `${branch} }`);
+    for (const gateOk of [true, false]) {
+        for (const outcome of ['resolve', 'reject']) {
+            const events = [];
+            let settle;
+            const loadSprints = (force, options) => {
+                events.push(['loadSprints', force, options]);
+                return new Promise((resolve, reject) => { settle = outcome === 'resolve' ? resolve : reject; });
+            };
+            run(true, loadSprints, { requestRead: (options) => events.push(['requestRead', options]) }, (update) => events.push(['readinessNonce', update(1)]), { gate: { ok: gateOk } });
+            await new Promise((resolve) => setImmediate(resolve));
+            assert.deepEqual(events, [['loadSprints', true, { queueIfBusy: true }]], `${outcome}: no My Team read while the catalog refresh is in flight`);
+            settle(new Error('synthetic catalog failure'));
+            await new Promise((resolve) => setImmediate(resolve));
+            assert.deepEqual(events.slice(1), gateOk ? [['requestRead', { bypass: true }], ['readinessNonce', 2]] : [['requestRead', { bypass: true }]],
+                `${outcome}, gate ${gateOk ? 'open' : 'closed'}: one bypass read${gateOk ? ' and one forced readiness' : ' and no forced readiness'} after the catalog settles`);
+        }
     }
+});
+
+// I3 (review of 5d-2): the one useStoryReadiness call takes the composite held-key revisions from `readinessRevisionsFor`
+// (through myTeamReadinessInputs), never the raw auth and configuration revisions, and useHeldReadiness is mounted right after
+// it with the very same authority and configuration objects, so the held key and the hook's revisions cannot drift apart.
+test('mode sites: the dashboard passes readinessRevisionsFor revisions to useStoryReadiness and mounts useHeldReadiness beside it', async () => {
+    const source = dashboard();
+    assert.equal(source.split('useStoryReadiness({').length - 1, 1, 'one useStoryReadiness instance');
+    assert.equal(source.split('useHeldReadiness({').length - 1, 1, 'one useHeldReadiness instance');
+    const inputs = statement(source, 'const myTeamReadiness = myTeamReadinessInputs({');
+    assert.match(inputs, /authority: \{ authRevision: authResumeStagedRevision,/);
+    assert.match(inputs, /configuration: \{ configRevision: `\$\{sharedConfigRevision\}:\$\{configRefreshNonce\}`, groupConfigRevision: groupsConfig\?\.configRevision, teamIds: activeGroupTeamIds \}/);
+    const hook = block(source, 'const storyReadiness = useStoryReadiness({', '});');
+    assert.match(hook, /\n\s*\.\.\.myTeamReadiness\.revisions,\n/, 'the composite revisions');
+    assert.doesNotMatch(hook, /\bauthRevision:|\bconfigRevision:/, 'no raw revision beside the composite ones');
+    assert.match(hook, /primaryReady: showMyTeam \? myTeamReadiness\.scopeReady : sprintWorkLoaded,/);
+    const after = source.slice(source.indexOf(hook) + hook.length).trimStart();
+    assert.ok(after.startsWith('const myTeamHeldReadiness = useHeldReadiness({'), 'useHeldReadiness is mounted right after the hook');
+    const held = statement(after, 'const myTeamHeldReadiness = useHeldReadiness({');
+    assert.match(held, /readiness: storyReadiness,/);
+    assert.match(held, /gateOk: myTeamReadiness\.gate\.ok,/);
+    assert.match(held, /authority: myTeamReadiness\.authority, configuration: myTeamReadiness\.configuration,/, 'the same objects the revisions came from');
+    const { myTeamReadinessInputs } = await import('../frontend/src/myTeam/myTeamModeState.js');
+    const { readinessRevisionsFor } = await import('../frontend/src/myTeam/useHeldReadiness.js');
+    const authority = { authRevision: 3, authMode: 'atlassian_oauth', jiraUrl: 'https://jira.example.invalid', principal: 'p' };
+    const configuration = { configRevision: '4:1', groupConfigRevision: 2, teamIds: ['t-1'] };
+    assert.deepEqual(myTeamReadinessInputs({ authority, configuration }).revisions, readinessRevisionsFor({ authority, configuration }));
 });
 
 test('mode sites: onboarding never starts a Catch Up tour in My Team', async () => {

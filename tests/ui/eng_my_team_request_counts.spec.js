@@ -1,11 +1,11 @@
 // #311 request counts: `/api/my-team/*`, the ordinary task read, readiness and the planned-number read for each My Team
 // arrival and action. Task 4 adds the id-bound Team cohort (`tasks-with-team-name` with `teamIds=[team]`), the stored-number
 // `planned/read` and its CSRF token read, each once per admitted Team and Sprint id (spec section 16: an admitted Sprint sends
-// teams, roster, cohort, CSRF and planned/read; a Team switch sends roster, cohort, CSRF and planned/read). Readiness stays at
-// zero until Task 5.
+// teams, roster, cohort, CSRF and planned/read; a Team switch sends roster, cohort, CSRF and planned/read). Under the default
+// (Legacy) fixture the attention gate is closed, so readiness stays at zero; Task 5's readiness table runs under DELIVERY below.
 // These cases replace the 2a closed-entry smoke (a `mode=my-team` link, a capsule and a saved preference now open My Team).
 const { test, expect } = require('@playwright/test');
-const { appBaseUrl, AUTH_RESUME_KEY, SPRINTS, installMyTeamFixture, engMode, myTeamCalls, teamsBody } = require('./my_team_fixture');
+const { appBaseUrl, AUTH_RESUME_KEY, SPRINTS, installMyTeamFixture, engMode, myTeamCalls, teamsBody, readinessBody } = require('./my_team_fixture');
 const { installLifecycleControl } = require('./eng_epic_refresh_fixture');
 
 const MY_TEAM_PREFS = { showMyTeam: true, showPlanning: false, showStats: false, showBoard: false };
@@ -16,7 +16,7 @@ const idBoundCalls = (calls) => calls.filter((call) => ID_BOUND.includes(call.pa
 const cohortCalls = (calls) => calls.filter((call) => call.path === '/api/tasks-with-team-name' && call.params.teamIds && !call.params.teamIds.includes(','));
 const plannedCalls = (calls) => calls.filter((call) => /\/assignee-capacity\/planned\/read$/.test(call.path));
 const csrfCalls = (calls) => calls.filter((call) => call.path === '/api/auth/csrf');
-// One admitted Team and Sprint id: one cohort read, one CSRF token read and one planned/read, readiness none (Task 5).
+// One admitted Team and Sprint id: one cohort read, one CSRF token read and one planned/read; readiness none (Legacy fixture).
 function expectIdBoundOnce(calls, team, { refresh } = {}) {
     const cohort = cohortCalls(calls);
     expect(cohort, 'one cohort read').toHaveLength(1);
@@ -28,7 +28,7 @@ function expectIdBoundOnce(calls, team, { refresh } = {}) {
     expect(planned, 'one planned/read').toHaveLength(1);
     expect(planned[0].path).toBe('/api/eng/sprints/41/assignee-capacity/planned/read');
     expect(planned[0].body).toEqual({ teamIds: [team] });
-    expect(calls.filter((call) => call.path === '/api/eng/story-readiness'), 'readiness is Task 5').toEqual([]);
+    expect(calls.filter((call) => call.path === '/api/eng/story-readiness'), 'no readiness under the Legacy structure').toEqual([]);
     expect(calls.filter((call) => call.method === 'PATCH'), 'no write').toEqual([]);
 }
 const selectionLabel = (page) => page.locator('.view-selector .team-dropdown-selection-label');
@@ -251,4 +251,156 @@ test('a Team switch sends roster, cohort, CSRF and planned/read once each for th
         '/api/auth/csrf', '/api/eng/sprints/41/assignee-capacity/planned/read', '/api/my-team/roster', '/api/tasks-with-team-name',
     ]);
     expectIdBoundOnce(after, 'team-a1');
+});
+
+// Task 5 readiness request counts (spec section 16): the one shared `useStoryReadiness` instance under the DELIVERY structure.
+// My Team passes its scope-settled signal as `primaryReady`, never `tasksFetched`, so My Team alone (no Catch Up task read) reads
+// readiness exactly once per admitted Sprint id; a Team switch, a previous Sprint, the Legacy structure and an unresolved active
+// Sprint read none; a manual Refresh forces exactly one; a forced read that failed is never replayed as forced.
+const DELIVERY_SPRINTS = [...SPRINTS, { id: 42, name: '2027Q1', state: 'future', startDate: '2027-01-01' }];
+const readinessCalls = (calls) => calls.filter((call) => call.path === '/api/eng/story-readiness');
+const catchUpTaskReads = (calls) => calls.filter((call) => call.path === '/api/tasks-with-team-name' && !cohortCalls([call]).length);
+const attention = (page) => page.locator('.my-team-attention');
+async function pickSprint(page, name) {
+    await page.locator('.view-selector .sprint-selector-control .sprint-dropdown-toggle').click();
+    await page.locator('.view-selector .sprint-selector-control .sprint-dropdown-option', { hasText: name }).click();
+}
+async function openDeliveryMyTeam(page, options = {}) {
+    const calls = await installMyTeamFixture(page, { prefs: MY_TEAM_PREFS, delivery: true, sprints: DELIVERY_SPRINTS, ...options });
+    await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
+    await expect(selectionLabel(page)).toHaveText('Team Alpha');
+    await expect.poll(() => plannedCalls(calls).length).toBe(1);
+    return calls;
+}
+
+test('readiness: a restored My Team cold start reads readiness once, with no Catch Up task read (tasksFetched stays false)', async ({ page }) => {
+    const calls = await openDeliveryMyTeam(page);
+    await expect(view(page)).toContainText('Nothing needs your attention in 2026Q4');
+    await page.waitForTimeout(500);
+    const readiness = readinessCalls(calls);
+    expect(readiness).toHaveLength(1);
+    expect(readiness[0].params).toMatchObject({ sprint: '41', sprintName: '2026Q4', sprintState: 'active', groupId: 'grp-a' });
+    expect(readiness[0].params.refresh).toBeUndefined();
+    expect(catchUpTaskReads(calls), 'Catch Up never loaded its tasks').toEqual([]);
+});
+
+test('readiness: a Sprint switch reads once for the new id; a Team switch and a previous Sprint read none', async ({ page }) => {
+    const calls = await openDeliveryMyTeam(page);
+    await expect.poll(() => readinessCalls(calls).length).toBe(1);
+    await pickSprint(page, '2027Q1');
+    await expect.poll(() => readinessCalls(calls).length).toBe(2);
+    await page.waitForTimeout(500);
+    expect(readinessCalls(calls)).toHaveLength(2);
+    expect(readinessCalls(calls)[1].params).toMatchObject({ sprint: '42', sprintName: '2027Q1', sprintState: 'future' });
+    expect(readinessCalls(calls)[1].params.refresh).toBeUndefined();
+    await expect.poll(() => plannedCalls(calls).length).toBe(2);
+    await page.locator('.view-selector .team-dropdown-toggle').click();
+    await page.locator('.view-selector .team-dropdown-panel label.team-dropdown-option', { hasText: 'Team Beta' }).click();
+    await expect(selectionLabel(page)).toHaveText('Team Beta');
+    await expect.poll(() => plannedCalls(calls).length).toBe(3);
+    await page.waitForTimeout(500);
+    expect(readinessCalls(calls), 'a Team switch reads no readiness').toHaveLength(2);
+    await pickSprint(page, '2026Q3');
+    await expect.poll(() => plannedCalls(calls).length).toBe(4);
+    await page.waitForTimeout(500);
+    expect(readinessCalls(calls), 'a previous Sprint reads no readiness').toHaveLength(2);
+    await expect(attention(page)).toHaveCount(0);
+});
+
+test('readiness: the Legacy structure reads none and says the attention block is not available', async ({ page }) => {
+    const calls = await installMyTeamFixture(page, { prefs: MY_TEAM_PREFS });
+    await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
+    await expect(selectionLabel(page)).toHaveText('Team Alpha');
+    await expect(view(page)).toContainText('Not available for this Sprint');
+    await page.waitForTimeout(500);
+    expect(readinessCalls(calls)).toEqual([]);
+});
+
+test('readiness: an unresolved active Sprint (no active row) reads none', async ({ page }) => {
+    const sprints = DELIVERY_SPRINTS.map((sprint) => (sprint.id === 41 ? { ...sprint, state: 'closed' } : sprint));
+    const calls = await installMyTeamFixture(page, { prefs: MY_TEAM_PREFS, delivery: true, sprints });
+    await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
+    await expect(selectionLabel(page)).toHaveText('Team Alpha');
+    await expect.poll(() => plannedCalls(calls).length).toBe(1);
+    await page.waitForTimeout(600);
+    expect(readinessCalls(calls)).toEqual([]);
+    await expect(attention(page), 'Sprint state unavailable: no attention block (spec section 12)').toHaveCount(0);
+});
+
+for (const delivery of [false, true]) {
+    test(`readiness: an ordinary Catch Up cold start still reads readiness exactly once (${delivery ? 'DELIVERY' : 'Legacy'})`, async ({ page }) => {
+        const calls = await installMyTeamFixture(page, { delivery, sprints: DELIVERY_SPRINTS });
+        await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
+        await expect(engMode(page, 'Catch Up')).toHaveAttribute('aria-checked', 'true');
+        await expect.poll(() => readinessCalls(calls).length).toBe(1);
+        await page.waitForTimeout(800);
+        expect(readinessCalls(calls)).toHaveLength(1);
+        expect(myTeamCalls(calls)).toEqual([]);
+    });
+}
+
+test('readiness: Catch Up to My Team on the same scope reads no second readiness', async ({ page }) => {
+    const calls = await installMyTeamFixture(page, { delivery: true, sprints: DELIVERY_SPRINTS });
+    await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
+    await expect(engMode(page, 'Catch Up')).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(() => readinessCalls(calls).length).toBe(1);
+    await page.waitForTimeout(400);
+    await engMode(page, 'My Team').click();
+    await expect(selectionLabel(page)).toHaveText('Team Alpha');
+    await expect.poll(() => plannedCalls(calls).length).toBe(1);
+    await page.waitForTimeout(600);
+    expect(readinessCalls(calls)).toHaveLength(1);
+});
+
+test('readiness: a manual Refresh forces exactly one readiness read', async ({ page }) => {
+    const calls = await openDeliveryMyTeam(page);
+    await expect.poll(() => readinessCalls(calls).length).toBe(1);
+    await page.waitForTimeout(300);
+    const before = calls.length;
+    await refresh(page).click();
+    await expect.poll(() => readinessCalls(calls.slice(before)).length).toBe(1);
+    await page.waitForTimeout(600);
+    const after = readinessCalls(calls.slice(before));
+    expect(after).toHaveLength(1);
+    expect(after[0].params).toMatchObject({ sprint: '41', refresh: 'true' });
+});
+
+test('readiness: a forced read that fails with 502, then a Sprint switch, reads once for the new id without refresh=true', async ({ page }) => {
+    const calls = await openDeliveryMyTeam(page, {
+        readiness: (url) => (url.searchParams.get('refresh') === 'true' ? { status: 502, body: { error: 'upstream' } } : { status: 200, body: readinessBody(url) }),
+    });
+    await expect.poll(() => readinessCalls(calls).length).toBe(1);
+    await page.waitForTimeout(300);
+    await refresh(page).click();
+    await expect.poll(() => readinessCalls(calls).length).toBe(2);
+    expect(readinessCalls(calls)[1].params.refresh).toBe('true');
+    await page.waitForTimeout(500);
+    const before = calls.length;
+    await pickSprint(page, '2027Q1');
+    await expect.poll(() => readinessCalls(calls.slice(before)).length).toBe(1);
+    await page.waitForTimeout(600);
+    const after = readinessCalls(calls.slice(before));
+    expect(after).toHaveLength(1);
+    expect(after[0].params.sprint).toBe('42');
+    expect(after[0].params.refresh, 'the failed forced read is not replayed as forced').toBeUndefined();
+});
+
+test('readiness: a Refresh that admits the Sprint id after a validated-empty catalog reads readiness exactly once', async ({ page }) => {
+    let sprints = [];
+    const calls = await installMyTeamFixture(page, { prefs: MY_TEAM_PREFS, delivery: true, sprints: [] });
+    await page.route('**/api/sprints**', (route) => {
+        const configurationId = new URL(route.request().url()).searchParams.get('configurationId');
+        const rows = configurationId ? sprints.map((sprint) => ({ ...sprint, configurationId })) : sprints;
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(configurationId ? { sprints: rows, context: { configurationId, configurationRevision: 2 } } : { sprints: rows }) });
+    });
+    await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
+    await expect(view(page)).toContainText('Sprint catalog unavailable', { timeout: 10000 });
+    await page.waitForTimeout(400);
+    expect(readinessCalls(calls)).toEqual([]);
+    sprints = DELIVERY_SPRINTS;
+    await refresh(page).click();
+    await expect(selectionLabel(page)).toHaveText('Team Alpha', { timeout: 10000 });
+    await expect.poll(() => readinessCalls(calls).length).toBe(1);
+    await page.waitForTimeout(800);
+    expect(readinessCalls(calls)).toHaveLength(1);
 });

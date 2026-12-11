@@ -13,6 +13,9 @@ import { buildMyTeamHandoffState } from '../shareView/captureState.js';
 import { encodeShareView } from '../shareView/codec.js';
 import { resolveMyTeamSprint } from '../shareView/resolver.js';
 import { postShareViewNotice } from '../shareView/store.js';
+import { jiraCreateTargetBoundary, useJiraCreateTargets } from '../eng/jiraCreateTarget.js';
+import { buildAttentionItems } from './attentionItems.js';
+import { attentionBlockState } from './attentionView.js';
 
 // The My Team shell controller (#311 Task 2b, spec section 4): read gates, the `teams` read, Team names, the default Team rule,
 // the single-Team picker model for the shared Teams control and the hand-off links. Kept out of dashboard.jsx.
@@ -24,7 +27,7 @@ const HANDOFFS = [['catch-up', 'Catch Up'], ['planning', 'Planning'], ['board', 
 export function useMyTeamShell({
     active, linkApplying, backendUrl, scope, groupId, teamIds, catalogNames, configSettled, sprintValue, sprintLabel, sprintCatalogState,
     sprintCatalogReady, selectedSprint, workspaceId, sessionKey, pickerOpen, openPicker, closePicker, trackFilterChanged, onRefresh, openSettings, jiraUrl,
-    workContext = null, boardColumns = [], siblingSprints = NO_SPRINTS, siblingsSettled = false, sprintsLoading = false, onFallbackSprint = null,
+    workContext = null, boardColumns = [], siblingSprints = NO_SPRINTS, siblingsSettled = false, sprintsLoading = false, onFallbackSprint = null, attention = null,
 }) {
     // A My Team link with no admitted Team settles on the default rule before its Stage B shows the mode, so the shell also
     // reads while that apply runs (latched until the mode shows or the apply ends, so the hand-over sends no second read).
@@ -148,6 +151,8 @@ export function useMyTeamShell({
     const cohort = useMyTeamTasks({ backendUrl, enabled: blocksEnabled, context, groupId, read: scope.read, teams });
     const stored = useMyTeamStoredCapacity({ backendUrl, enabled: blocksEnabled, context, read: scope.read, teams });
     const [peopleSort, setPeopleSort] = React.useState('name');
+    // The stored-number editor's input, so Set team capacity focuses it without a page-wide selector.
+    const editorInputRef = React.useRef(null);
     // Derived each render from the held reads (at most 250 items): no request, storage or write.
     const capacityModel = (() => {
         if (!teamId || guard || readBlocked || !gateOpen) return null;
@@ -174,13 +179,55 @@ export function useMyTeamShell({
             pencil: pencilState({ sprintId: context.sprintId, capabilities: stored.doc?.capabilities || null }),
             bars: computeBars({ buckets: aggregate.team, people: rows, unassigned, capacity: capacity.value, phase }),
             completeness: cohortCompleteness(cohort.payload?.meta, issues.length),
-            sort: peopleSort, onSort: setPeopleSort, viewerAccountId: rosterPayload?.viewerAccountId || null,
+            editorInputRef, sort: peopleSort, onSort: setPeopleSort, viewerAccountId: rosterPayload?.viewerAccountId || null,
             catchUpHref: links.find((link) => link.ariaLabel === 'Open in Catch Up')?.href || '',
+            // The candidate set of the rendered Sprint, complete only when the Department's ticket search completed and the Team's row is ok.
+            candidates: { complete: teams.payload?.ticketsComplete === true && teamRow?.state === 'ok', tickets: candidates },
+        };
+    })();
+
+    // Task 5: the attention list over the same cohort, candidate set and capacity verdict, plus the held Department readiness
+    // (re-filtered to the Team at render). Create targets: at most 8 projects per Jira site and work configuration.
+    const gate = attention?.gate || null;
+    const entityNames = attention?.names || {};
+    const entries = capacityModel && gate?.epicsRequiredAvailable ? attention.held.teamEntries : [];
+    const createTargetFor = useJiraCreateTargets(entries.map(({ epic }) => String(epic.projectKey || '')).filter(Boolean), entityNames.child, entityNames.childTypeId, {
+        boundary: jiraCreateTargetBoundary({ jiraUrl, configurationId: workContext?.id, configurationRevision: workContext?.revision }), maxProjects: 8,
+    });
+    const attentionModel = (() => {
+        if (!capacityModel || !gate || gate.block === 'hidden') return null;
+        const { held } = attention;
+        const scopeOfItems = { groupId, sprintId: context.sprintId, sprintName: sprintLabel, teamId, teamName: capacityModel.teamName };
+        const items = buildAttentionItems({
+            cohort: cohort.payload, readiness: gate.epicsRequiredAvailable ? held.snapshot : null, candidates: capacityModel.candidates, capacity: capacityModel.capacity,
+            sprintKind: gate.sprintKind, structure: attention.structure, scope: scopeOfItems, dismissedIssueKeys: attention.dismissedIssueKeys,
+            dismissedCompositeIds: attention.dismissedCompositeIds, jiraUrl, createTargetFor, names: attention.names,
+            catchUpIssueKeys: attention.catchUpIssueKeys,
+        });
+        // Avatars: the leaf's assignee from the cohort, the Initiative's from the readiness snapshot.
+        const people = new Map();
+        (cohort.payload?.issues || []).forEach((issue) => { if (issue?.fields?.assignee?.accountId) people.set(issue.key, issue.fields.assignee); });
+        entries.forEach(({ epic }) => { if (epic.assignee?.accountId) people.set(epic.key, epic.assignee); });
+        const { pencil, stored, capacity } = capacityModel;
+        return {
+            key: `${capacityModel.scopeKey}|${sprintLabel}`, gate, held, cohort, items, people, names: attention.names, jiraUrl, sprintValue, roster: roster.payload,
+            state: attentionBlockState({ gate, cohort, held, items }),
+            onDismissIssue: attention.onDismissIssue, onDismissComposite: attention.onDismissComposite, onReveal: attention.onReveal,
+            // A Story opens in Catch Up only when Catch Up can show it (`catchUpIssueKeysFor`); any other gets a plain Jira link.
+            canReveal: (key) => !(attention.catchUpIssueKeys instanceof Set) || attention.catchUpIssueKeys.has(key),
+            onRefresh, openSettings,
+            // Set team capacity focuses the My Team number editor (the draft of this scope is kept if one is open).
+            canSetCapacity: pencil.visible && !pencil.disabled,
+            setCapacity: () => {
+                // A closed editor focuses itself on opening; an open one (a kept draft) is focused through its ref.
+                stored.open(capacity.source === 'ticket' ? capacity.value : null);
+                window.requestAnimationFrame(() => editorInputRef.current?.focus());
+            },
         };
     })();
 
     return {
-        teams, teamId, settled, guard, readBlocked, catalogBlocked, onRefresh, openSettings, capacity: capacityModel,
+        teams, teamId, settled, guard, readBlocked, catalogBlocked, onRefresh, openSettings, capacity: capacityModel, attention: attentionModel,
         strip: { roster, jiraUrl, sprintValue, teamName: teamId ? names[teamId] || null : null },
         handoff: { links },
         // The picker that opens by itself for "Choose a Team" keeps the focus where the user has it.

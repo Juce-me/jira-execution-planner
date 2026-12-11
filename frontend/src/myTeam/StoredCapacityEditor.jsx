@@ -27,8 +27,9 @@ function statusLine(draft) {
     return null;
 }
 
-export default function StoredCapacityEditor({ teamName, draft, context, firstSaveNote, onChange, onSave, onCancel, onRetry, onCheckAgain, onDiscard }) {
-    const inputRef = React.useRef(null);
+export default function StoredCapacityEditor({ inputRef: sharedRef = null, teamName, draft, context, firstSaveNote, onChange, onSave, onCancel, onRetry, onCheckAgain, onDiscard }) {
+    const ownRef = React.useRef(null);
+    const inputRef = sharedRef || ownRef;
     const busy = draft.status === 'saving' || draft.status === 'checking';
     React.useEffect(() => { if (draft.open) inputRef.current?.focus(); }, [draft.open]);
     const line = statusLine(draft);

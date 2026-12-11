@@ -88,9 +88,11 @@ import { createAlertPanelProps, createAlertPinActions, useAlertPinState } from '
 import { useEngAlerts } from './eng/useEngAlerts.js';
 import { isStatusTransitionSurfaceEnabled, resolveSubtaskParentStoryKeys } from './eng/engStatusTransitionUtils.js';
 import { deriveActiveEngMode, useEngModeState } from './eng/engModeState.js';
-import { useMyTeamScopeState } from './myTeam/myTeamModeState.js';
+import { myTeamReadinessInputs, useMyTeamScopeState } from './myTeam/myTeamModeState.js';
 import { useMyTeamShell } from './myTeam/useMyTeamShell.js';
 import MyTeamMode from './myTeam/MyTeamMode.jsx';
+import { useHeldReadiness } from './myTeam/useHeldReadiness.js';
+import { catchUpIssueKeysFor, revealInCatchUp } from './myTeam/attentionActions.js';
 import StatusTransitionMenu from './issues/StatusTransitionMenu.jsx';
 import { StatusColourProvider } from './issues/StatusColourContext.jsx';
 import PriorityTransitionMenu from './issues/PriorityTransitionMenu.jsx';
@@ -3825,19 +3827,22 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 && !productTasksLoading
                 && !techTasksLoading
                 && String(lastLoadedSprintRef.current ?? '') === String(selectedSprint ?? '');
+            // My Team (#311 Task 5): the attention gate, its scope-settled primaryReady and the held-key revisions, which every reader of this one hook shares.
+            const myTeamReadiness = myTeamReadinessInputs({ active: selectedView === 'eng' && showMyTeam, structure: combinedWorkModel ? 'delivery' : 'legacy', sprintValue: myTeamSprintValue, sprints: availableSprints, sprintId: selectedSprint, catalogState: selectedSprintInfo?.state, configSettled: sharedConfigReady, authLocked: Boolean(readPendingAuthenticationRequired()), groupId: activeGroup?.id, sprintCatalogReady,
+                authority: { authRevision: authResumeStagedRevision, authMode, jiraUrl, principal: JSON.stringify([authResumePrincipalRef.current, connectionRecoveryPrincipalRef.current]) }, configuration: { configRevision: `${sharedConfigRevision}:${configRefreshNonce}`, groupConfigRevision: groupsConfig?.configRevision, teamIds: activeGroupTeamIds } });
             const storyReadiness = useStoryReadiness({
                 backendUrl: BACKEND_URL,
-                enabled: selectedView === 'eng' && (isCatchUpMode || showPlanning),
-                primaryReady: sprintWorkLoaded,
+                enabled: selectedView === 'eng' && (isCatchUpMode || showPlanning || myTeamReadiness.enabled),
+                primaryReady: showMyTeam ? myTeamReadiness.scopeReady : sprintWorkLoaded,
                 groupId: activeGroupId,
                 sprintId: selectedSprint,
                 sprintName: selectedSprintInfo?.name || '',
                 sprintState: selectedSprintState,
-                authRevision: authResumeStagedRevision,
-                configRevision: `${sharedConfigRevision}:${configRefreshNonce}`,
+                ...myTeamReadiness.revisions,
                 refreshRevision: catchUpAlertRefreshNonce,
                 issueEditState: issueEditStateRef.current,
             });
+            const myTeamHeldReadiness = useHeldReadiness({ readiness: storyReadiness, gateOk: myTeamReadiness.gate.ok, groupResolved: Boolean(activeGroup?.id), authority: myTeamReadiness.authority, configuration: myTeamReadiness.configuration, teamId: myTeamScope.teamId });
             const boardFreshnessRef = useRef({ interaction: false }); const onBoardInteractionChange = React.useCallback(active => { if (boardFreshnessRef.current.interaction === Boolean(active)) return; boardFreshnessRef.current.interaction = Boolean(active); notifyPlanningInteraction(previous => previous + 1); }, []);
             const strictBoard = useStrictEngBoardOwner({ active: strictBoardOwnerActive, backendUrl: BACKEND_URL, departmentId: activeGroupId, sprintId: selectedSprint, groupRevision: acceptedStrictBoardRevision, resolvedFocusColumnId: boardView?.focusedId || null, performanceGate, strictScope: boardStrictScope, freshnessBridge: boardFreshnessRef, trackApiResult, onAuthRequired: () => trackAppError('auth', 'session_recovery', 'reauth'), workContext });
             const strictBoardData = strictBoard.data; const refreshAfterStrictBoardMutation = strictBoard.refresh; const refreshLegacyBoardTasks = () => loadMeasuredGroupTasks({ forceRefresh: true });
@@ -5709,7 +5714,10 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 sprintValue: myTeamSprintValue, sprintLabel: sprintName, sprintCatalogState, sprintCatalogReady, selectedSprint, workspaceId: authResumePrincipalRef.current?.workspaceId || '', sessionKey: `${authResumePrincipalRef.current?.workspaceId || ''}|${authResumePrincipalRef.current?.viewConfigId || ''}`,
                 pickerOpen: showTeamDropdown, openPicker: () => applyExclusiveDropdownState('team', false), closePicker: () => setShowTeamDropdown(false), trackFilterChanged,
                 onRefresh: () => refreshActiveViewFromJira({ operator: true }), openSettings: canEditSharedConfiguration ? () => openGroupManage('project') : null, jiraUrl, workContext, boardColumns: activeGroup?.board?.columns,
-                siblingSprints, siblingsSettled, sprintsLoading, onFallbackSprint: sprint => commitMyTeamSprint({ sprintValue: sprint.value, sprintId: sprint.id, sprintName: sprint.name }) });
+                siblingSprints, siblingsSettled, sprintsLoading, onFallbackSprint: sprint => commitMyTeamSprint({ sprintValue: sprint.value, sprintId: sprint.id, sprintName: sprint.name }),
+                attention: { gate: myTeamReadiness.gate, held: myTeamHeldReadiness, structure: combinedWorkModel ? 'delivery' : 'legacy', names: entityNames, dismissedIssueKeys: dismissedAlertKeys, dismissedCompositeIds: dismissedStoryRequirementIds,
+                    catchUpIssueKeys: catchUpIssueKeysFor({ selectedTeams, teamId: myTeamScope.teamId, loadedKeys: sprintWorkLoaded ? new Set([...productTasks, ...techTasks].map(task => task.key)) : null }), onDismissIssue: key => dismissAlertItem(key, { suppressCelebration: true }), onDismissComposite: id => dismissStoryRequirement({ id }),
+                    onReveal: (issueKey, options) => revealInCatchUp({ issueKey, ...options, facetSetters: { setEngStatusFilter, setEngPriorityFilter, setEngProjectTrackFilter, setEngAllocationFilter, setShowTech, setShowProduct }, openCatchUp: () => applyEngMode('catch-up') }) } });
             const renderEngModeControl = () => (
                 <EngModeControl
                     activeMode={activeEngMode}
@@ -6030,7 +6038,9 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 }
                 // My Team refreshes the Sprint catalog, then its own reads with refresh=true; never the Catch Up loaders.
                 if (showMyTeam) {
-                    const readMyTeam = () => myTeamScope.requestRead({ bypass: true }); // after the catalog settles, failed or not
+                    // After the catalog settles, failed or not. Readiness gets refresh=true through its nonce only (never the Catch Up loaders),
+                    // and only when the attention gate reads it here: a closed gate would leave the forced read outstanding for Catch Up.
+                    const readMyTeam = () => { myTeamScope.requestRead({ bypass: true }); if (myTeamReadiness.gate.ok) setCatchUpAlertRefreshNonce(value => value + 1); };
                     void loadSprints(true, { queueIfBusy: true }).then(readMyTeam, readMyTeam);
                     return;
                 }

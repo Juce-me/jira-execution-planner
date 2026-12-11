@@ -7,7 +7,7 @@ function findStoryPointsInput(taskKey) {
     return task?.querySelector('input.story-points-editor') || null;
 }
 
-function activateStoryPointsInput(taskKey) {
+export function activateStoryPointsInput(taskKey) {
     const input = findStoryPointsInput(taskKey);
     if (!input) return false;
     const previousTimer = storyPointsHighlightTimers.get(input);

@@ -7,6 +7,8 @@ routes module and never holds a credential. The candidate set is one server-side
 search over the active Sprint's tickets; the roster reads one issue and one watchers list.
 """
 
+from __future__ import annotations
+
 import hashlib
 import json
 import logging

@@ -21,7 +21,7 @@ class EngBoardFrontendIntegrationSourceGuards(unittest.TestCase):
         self.assertIn('streamEngBoard({ backendUrl, ...options })', integration)
         self.assertIn('const [boardAllWorkAvailable, setBoardAllWorkAvailable] = useState(null);', source)
         # Board scope blocks the Sprint task load except while a Planning auth resume restores its plan (#331).
-        self.assertIn("if (!recoveringPlan && (selectedView !== 'eng' || isStatsSourceOnlyStatsView || boardScopeRequested)) return;", source)
+        self.assertIn("if (!recoveringPlan && (selectedView !== 'eng' || isStatsSourceOnlyStatsView || boardScopeRequested || showMyTeam)) return;", source)
         self.assertIn('strictBoardActive: boardScopeRequested,', source)
         self.assertNotIn('showBoard && boardAllWorkAvailable === null', source)
 

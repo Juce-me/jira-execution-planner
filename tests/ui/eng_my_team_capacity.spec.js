@@ -113,11 +113,15 @@ test('a member avatar in the strip scrolls to the person row in People below the
     await settle(page);
     const jump = page.locator('.my-team-strip .my-team-avatar-jump').filter({ has: page.locator(`[aria-label="${C.displayName}"]`) });
     await expect(jump).toHaveCount(1);
+    await page.evaluate(() => { document.querySelector('.my-team-capacity').style.marginTop = '1200px'; document.body.style.paddingBottom = '1500px'; window.__scrollSeen = []; window.addEventListener('scroll', () => window.__scrollSeen.push(window.scrollY)); });
     await jump.click();
     const row = page.locator(`.my-team-people-row[data-account-id="${C.accountId}"]`);
     await expect(row).toHaveClass(/is-highlighted/);
     await settle(page);
     const top = await row.evaluate((node) => node.getBoundingClientRect().top);
+    const seen = await page.evaluate(() => window.__scrollSeen);
+    expect(new Set(seen).size, 'an eased move through several offsets, not one instant jump').toBeGreaterThan(3);
+    expect(seen.at(-1)).toBeGreaterThan(0);
     expect(top, 'the row is in the viewport').toBeGreaterThanOrEqual(0);
     expect(await row.evaluate((node) => node.getBoundingClientRect().bottom)).toBeLessThanOrEqual(await page.evaluate(() => window.innerHeight));
     expect(await row.evaluate((node) => getComputedStyle(node).boxShadow)).not.toBe('none');

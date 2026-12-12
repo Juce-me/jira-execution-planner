@@ -108,15 +108,18 @@ test('test_empty_and_waiting_are_not_included', async () => {
 test('test_epics_required_create_link_decoded_and_fallback_to_open_initiative', async () => {
     const { buildAttentionItems } = await load();
     const readiness = readinessOf(initiative('INIT-12', [{ id: 't-a', name: 'Alpha', reason: 'no_stories' }]));
-    const createTargetFor = projectKey => (projectKey === 'INIT' ? { projectId: '10001', issueTypeId: '10002' } : null);
-    const [item] = buildAttentionItems(input({ readiness, createTargetFor }));
+    const createTargetFor = projectKey => (projectKey === 'INIT' ? { projectId: '10001', issueTypeId: '10002', componentIds: ['50772'] } : null);
+    const [item] = buildAttentionItems(input({ readiness, createTargetFor, scope: { ...SCOPE, viewerAccountId: 'acc-viewer' } }));
     assert.equal(item.action.type, 'create_in_jira');
     const url = new URL(item.action.url);
     assert.equal(url.origin + url.pathname, `${JIRA}/secure/CreateIssueDetails!init.jspa`);
     const params = Object.fromEntries(url.searchParams);
     assert.equal(params.pid, '10001');
     assert.equal(params.issuetype, '10002');
-    assert.equal(params.summary, 'Initiative INIT-12');
+    assert.equal(params.summary, '[A] Initiative INIT-12', 'the Team mnemonic starts the title');
+    assert.equal(params.reporter, 'acc-viewer', 'the signed-in account is the reporter');
+    assert.equal(new URL(item.action.url).searchParams.get('components'), '50772', 'the Department component');
+    assert.deepEqual([params.parent, params.parentIssueId, params.customfield_30102], ['912', '912', 'INIT-12'], 'the parent Initiative: ids for the parent fields, its key for Parent Link');
     assert.equal(params.customfield_30101, 't-a', 'Team prefilled');
     assert.equal(params.customfield_10101, '7001', 'Sprint prefilled by its admitted id');
     assert.match(params.description, /^Part of INIT-12: Initiative INIT-12\nTeam: Alpha\nSprint: 2026Q4/, 'the parent key travels in the description');

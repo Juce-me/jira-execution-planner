@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { searchProjects } from '../api/jiraCatalogApi.js';
+import { searchComponents, searchProjects } from '../api/jiraCatalogApi.js';
 import { fetchAvailableIssueTypes } from '../api/configApi.js';
 import { resolveBackendUrl } from '../api/backendUrl.js';
 
@@ -13,6 +13,7 @@ import { resolveBackendUrl } from '../api/backendUrl.js';
 const projects = new Map();   // `${boundary}\u0000${KEY}` -> { state: 'pending' | 'done' | 'failed', id }
 const issueTypes = new Map(); // boundary -> { state: 'pending' | 'done' | 'failed', ids: Map(lower-case name -> id) }
 let version = 0;
+const componentIds = new Map(); // `${boundary}\u0000${lower-case name}` -> { state: 'pending' | 'done' | 'failed', id }
 const listeners = new Set();
 const subscribe = listener => { listeners.add(listener); return () => listeners.delete(listener); };
 const settle = () => { version += 1; listeners.forEach(listener => listener()); };
@@ -46,6 +47,18 @@ async function readProjectId(backendUrl, key) {
     }
 }
 
+// The id of the component with exactly this name in the configuration's projects: '' when none, null when the request failed.
+async function readComponentId(backendUrl, name, scope) {
+    try {
+        const response = await searchComponents(backendUrl, { query: name, ...scope });
+        if (!response.ok) return null;
+        const match = ((await response.json())?.components || []).find(component => String(component?.name || '').trim().toLowerCase() === name.toLowerCase());
+        return /^\d+$/.test(String(match?.id || '')) ? String(match.id) : '';
+    } catch {
+        return null;
+    }
+}
+
 // The name -> id map, or null when the request failed.
 async function readIssueTypeIds(backendUrl) {
     const ids = new Map();
@@ -64,13 +77,23 @@ async function readIssueTypeIds(backendUrl) {
     return ids;
 }
 
-function ensure(boundary, projectKeys, needIssueTypes) {
+function ensure(boundary, projectKeys, needIssueTypes, componentNames = [], componentScope = {}) {
     const backendUrl = resolveBackendUrl(window);
     const types = issueTypes.get(boundary);
     if (needIssueTypes && (!types || types.state === 'failed')) {
         issueTypes.set(boundary, { state: 'pending', ids: new Map() });
         readIssueTypeIds(backendUrl).then(ids => {
             issueTypes.set(boundary, ids ? { state: 'done', ids } : { state: 'failed', ids: new Map() });
+            settle();
+        });
+    }
+    for (const name of componentNames) {
+        const entryKey = projectEntry(boundary, name.toLowerCase());
+        const entry = componentIds.get(entryKey);
+        if (entry && entry.state !== 'failed') continue;
+        componentIds.set(entryKey, { state: 'pending', id: '' });
+        readComponentId(backendUrl, name, componentScope).then(id => {
+            componentIds.set(entryKey, id === null ? { state: 'failed', id: '' } : { state: 'done', id });
             settle();
         });
     }
@@ -92,7 +115,7 @@ function ensure(boundary, projectKeys, needIssueTypes) {
 // requested at all. Options: `boundary` (from `jiraCreateTargetBoundary`; Planning passes none) and `maxProjects`, an opt-in cap
 // on the distinct projects this caller looks up per boundary across row expansion and scope switches (My Team passes 8;
 // without it every on-screen project is looked up, as before).
-export function useJiraCreateTargets(projectKeys, issueTypeName, configuredTypeId = null, { boundary = '', maxProjects = Infinity } = {}) {
+export function useJiraCreateTargets(projectKeys, issueTypeName, configuredTypeId = null, { boundary = '', maxProjects = Infinity, components = null } = {}) {
     const savedTypeId = /^\d+$/.test(String(configuredTypeId || '')) ? String(configuredTypeId) : '';
     React.useSyncExternalStore(subscribe, () => version, () => 0);
     const normalized = [...new Set(projectKeys.map(key => String(key || '').trim().toUpperCase()).filter(Boolean))];
@@ -101,12 +124,20 @@ export function useJiraCreateTargets(projectKeys, issueTypeName, configuredTypeI
     if (Number.isFinite(maxProjects)) admittedRef.current.keys = capProjectKeys(admittedRef.current.keys, normalized, maxProjects);
     const admitted = Number.isFinite(maxProjects) ? admittedRef.current.keys : null;
     const wanted = normalized.filter(key => !admitted || admitted.has(key)).sort().join('|');
-    React.useEffect(() => { if (wanted) ensure(boundary, wanted.split('|'), !savedTypeId); }, [wanted, savedTypeId, boundary]);
+    // `components` (My Team): { names, configurationId, configurationRevision, quarter } of the Department's components, looked up by
+    // name in the configuration's projects once per boundary; an unresolved name is left out of the link.
+    const componentNames = [...new Set((components?.names || []).map(name => String(name || '').trim()).filter(Boolean))];
+    const componentKey = JSON.stringify([componentNames, components?.configurationId ?? '', components?.configurationRevision ?? '', components?.quarter ?? '']);
+    React.useEffect(() => {
+        if (wanted) ensure(boundary, wanted.split('|'), !savedTypeId, componentNames, { configurationId: components?.configurationId || '', configurationRevision: components?.configurationRevision ?? null, quarter: components?.quarter || '' });
+    }, [wanted, savedTypeId, boundary, componentKey]);
     return projectKey => {
         const key = String(projectKey || '').trim().toUpperCase();
         if (admitted && !admitted.has(key)) return null;
         const projectId = projects.get(projectEntry(boundary, key))?.id;
         const issueTypeId = savedTypeId || issueTypes.get(boundary)?.ids.get(String(issueTypeName || '').trim().toLowerCase());
-        return projectId && issueTypeId ? { projectId, issueTypeId } : null;
+        if (!projectId || !issueTypeId) return null;
+        if (!components) return { projectId, issueTypeId };
+        return { projectId, issueTypeId, componentIds: componentNames.map(name => componentIds.get(projectEntry(boundary, name.toLowerCase()))?.id || '').filter(Boolean) };
     };
 }

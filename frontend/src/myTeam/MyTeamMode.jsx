@@ -69,6 +69,20 @@ function rateLimitText(error) {
     return Number.isFinite(error?.retryAfterSeconds) ? `Jira asks you to wait ${error.retryAfterSeconds} s.` : 'Jira asks you to wait a moment.';
 }
 
+// A quick eased scroll (ease-in-out cubic, 280 ms): it starts softly, speeds up and settles; no animation for reduced motion.
+function scrollPageTo(top) {
+    const from = window.scrollY;
+    const distance = top - from;
+    if (Math.abs(distance) < 2 || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { window.scrollTo({ top }); return; }
+    const started = performance.now();
+    const step = (now) => {
+        const t = Math.min(1, (now - started) / 280);
+        window.scrollTo({ top: from + distance * (t < 0.5 ? 4 * t * t * t : 1 - ((-2 * t + 2) ** 3) / 2) });
+        if (t < 1) window.requestAnimationFrame(step);
+    };
+    window.requestAnimationFrame(step);
+}
+
 export default function MyTeamMode({ shell }) {
     const { teams, guard, readBlocked, catalogBlocked, handoff } = shell;
     // A strip avatar scrolls to that person's People row (below the sticky stack) and highlights it for a moment.
@@ -78,7 +92,7 @@ export default function MyTeamMode({ shell }) {
     const showPerson = (accountId) => {
         const row = document.querySelector(`.my-team-people-row[data-account-id="${window.CSS.escape(String(accountId))}"]`);
         if (!row) return;
-        window.scrollTo({ top: Math.max(0, row.getBoundingClientRect().top + window.scrollY - measureStickyBottom() - 12) });
+        scrollPageTo(Math.max(0, row.getBoundingClientRect().top + window.scrollY - measureStickyBottom() - 12));
         setHighlightId(String(accountId));
         window.clearTimeout(highlightTimer.current);
         highlightTimer.current = window.setTimeout(() => setHighlightId(null), 2000);

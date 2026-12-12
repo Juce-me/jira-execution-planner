@@ -59,6 +59,7 @@ function epicsRequiredItems({ readiness, scope, names, jiraUrl, createTargetFor,
             parent: { key: epic.key, id: epic.id, summary: epic.summary },
             team: { id: team.id, name: text(team.name) || scope.teamName }, sprint: { id: scope.sprintId, name: scope.sprintName },
             names: { parent: names.parent, child: names.child },
+            reporterAccountId: text(scope.viewerAccountId), componentIds: target.componentIds || [],
         }) : '';
         return [{
             source: 'epics_required', heading, identity, key: epic.key, summary: text(epic.summary),

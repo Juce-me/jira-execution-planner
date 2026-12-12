@@ -17,14 +17,14 @@ test('the create link carries the verified prefill params on the classic create 
     const params = Object.fromEntries(url.searchParams);
     assert.deepEqual(params, {
         pid: '10001', issuetype: '10002',
-        summary: 'Parent summary & more', [JIRA_CREATE_FIELDS.epicName]: 'Parent summary & more',
+        summary: '[A] Parent summary & more', [JIRA_CREATE_FIELDS.epicName]: '[A] Parent summary & more',
         description: 'Part of DEMO-10: Parent summary & more\nTeam: Team Alpha\nSprint: 2027Q1 Sprint\nCreated from Planning: this Initiative has no Epic for this Team in this Sprint.',
         [JIRA_CREATE_FIELDS.team]: 'team-uuid-1', [JIRA_CREATE_FIELDS.sprint]: '42',
-        parent: '555', [JIRA_CREATE_FIELDS.parentLink]: '555',
+        parent: '555', parentIssueId: '555', [JIRA_CREATE_FIELDS.parentLink]: 'DEMO-10',
     });
     assert.deepEqual([JIRA_CREATE_FIELDS.epicName, JIRA_CREATE_FIELDS.team, JIRA_CREATE_FIELDS.sprint, JIRA_CREATE_FIELDS.parentLink], ['customfield_10608', 'customfield_30101', 'customfield_10101', 'customfield_30102']);
     assert.equal(url.searchParams.has('labels'), false);
-    assert.match(url.search, /summary=Parent\+summary\+%26\+more/);   // encoded, so '&' cannot split a param
+    assert.match(url.search, /summary=%5BA%5D\+Parent\+summary\+%26\+more/);   // encoded, so '&' cannot split a param
 });
 
 test('the create link is empty without the site, project id or issue type id', async () => {
@@ -33,14 +33,15 @@ test('the create link is empty without the site, project id or issue type id', a
     assert.equal(buildJiraCreateEpicUrl(), '');
 });
 
-test('params without a value are left out and parent params need the parent issue id', async () => {
+test('params without a value are left out; the parent id params need the parent issue id, Parent Link takes the key', async () => {
     const { buildJiraCreateEpicUrl, JIRA_CREATE_FIELDS } = await link();
     const noParentId = Object.fromEntries(parse(buildJiraCreateEpicUrl({ ...base, parent: { key: 'DEMO-10', summary: 'S' } })).searchParams);
     assert.equal('parent' in noParentId, false);
-    assert.equal(JIRA_CREATE_FIELDS.parentLink in noParentId, false);
+    assert.equal('parentIssueId' in noParentId, false);
+    assert.equal(noParentId[JIRA_CREATE_FIELDS.parentLink], 'DEMO-10');
     assert.match(noParentId.description, /^Part of DEMO-10: S/);   // the key stays in the description so the user can pick it
     const bare = Object.fromEntries(parse(buildJiraCreateEpicUrl({ jiraUrl: base.jiraUrl, projectId: '1', issueTypeId: '2', parent: { key: 'DEMO-1' }, sprint: { id: 'not-numeric', name: 'S' } })).searchParams);
-    assert.deepEqual(Object.keys(bare).sort(), ['description', 'issuetype', 'pid']);
+    assert.deepEqual(Object.keys(bare).sort(), [JIRA_CREATE_FIELDS.parentLink, 'description', 'issuetype', 'pid'].sort());
     assert.equal(bare.description, 'Part of DEMO-1\nSprint: S');
 });
 
@@ -56,4 +57,26 @@ test('the summary is trimmed and bounded to 255 and the description is shortened
     const kept = Object.fromEntries(parse(huge).searchParams);
     assert.equal(kept[JIRA_CREATE_FIELDS.team], 'team-uuid-1');   // ids survive; only the description shrank
     assert.equal(kept.pid, '10001');
+});
+
+test('the title starts with the Team mnemonic, not "Request:"; the Epic Name matches', async () => {
+    const { buildJiraCreateEpicUrl, teamMnemonic, JIRA_CREATE_FIELDS } = await link();
+    assert.deepEqual(['R&D Data Science', 'R&D BSW UI', 'AAEW', 'Distribution', 'BSW FinancialTools v-team', 'Team Alpha', ''].map(teamMnemonic), ['DS', 'BSWUI', 'AAEW', 'D', 'BSWF', 'A', '']);
+    const params = Object.fromEntries(parse(buildJiraCreateEpicUrl({ ...base, team: { id: 't', name: 'R&D Data Science' }, parent: { ...base.parent, summary: 'Request: Biglists management in UI' } })).searchParams);
+    assert.equal(params.summary, '[DS] Biglists management in UI');
+    assert.equal(params[JIRA_CREATE_FIELDS.epicName], '[DS] Biglists management in UI');
+    const again = Object.fromEntries(parse(buildJiraCreateEpicUrl({ ...base, team: { id: 't', name: 'R&D Data Science' }, parent: { ...base.parent, summary: '[DS] Already titled' } })).searchParams);
+    assert.equal(again.summary, '[DS] Already titled', 'no double prefix');
+    const noTeam = Object.fromEntries(parse(buildJiraCreateEpicUrl({ ...base, team: null })).searchParams);
+    assert.equal(noTeam.summary, 'Parent summary & more', 'no Team name, no prefix');
+});
+
+test('the reporter and the Department component ids are sent when known and never when empty or not numeric', async () => {
+    const { buildJiraCreateEpicUrl } = await link();
+    const url = parse(buildJiraCreateEpicUrl({ ...base, reporterAccountId: 'acc-viewer', componentIds: ['50772', '', 'x', '50773'] }));
+    assert.equal(url.searchParams.get('reporter'), 'acc-viewer');
+    assert.deepEqual(url.searchParams.getAll('components'), ['50772', '50773']);
+    const plain = parse(buildJiraCreateEpicUrl(base));
+    assert.equal(plain.searchParams.has('reporter'), false);
+    assert.equal(plain.searchParams.has('components'), false);
 });

@@ -28,7 +28,7 @@ const HANDOFFS = [['catch-up', 'Catch Up'], ['planning', 'Planning'], ['board', 
 export function useMyTeamShell({
     active, linkApplying, backendUrl, scope, groupId, teamIds, catalogNames, configSettled, sprintValue, sprintLabel, sprintCatalogState,
     sprintCatalogReady, selectedSprint, workspaceId, sessionKey, pickerOpen, openPicker, closePicker, trackFilterChanged, onRefresh, openSettings, jiraUrl,
-    workContext = null, boardColumns = [], siblingSprints = NO_SPRINTS, siblingsSettled = false, sprintsLoading = false, onFallbackSprint = null, attention = null,
+    workContext = null, departmentComponents = [], boardColumns = [], siblingSprints = NO_SPRINTS, siblingsSettled = false, sprintsLoading = false, onFallbackSprint = null, attention = null,
 }) {
     // A My Team link with no admitted Team settles on the default rule before its Stage B shows the mode, so the shell also
     // reads while that apply runs (latched until the mode shows or the apply ends, so the hand-over sends no second read).
@@ -231,11 +231,12 @@ export function useMyTeamShell({
     }, [active, pickerOpen, editing, scope.freshnessRef]);
     const createTargetFor = useJiraCreateTargets(entries.map(({ epic }) => String(epic.projectKey || '')).filter(Boolean), entityNames.child, entityNames.childTypeId, {
         boundary: jiraCreateTargetBoundary({ jiraUrl, configurationId: workContext?.id, configurationRevision: workContext?.revision }), maxProjects: 8,
+        components: { names: departmentComponents, configurationId: workContext?.id, configurationRevision: workContext?.revision, quarter: sprintValue },
     });
     const attentionModel = (() => {
         if (!capacityModel || !gate || gate.block === 'hidden') return null;
         const { held } = attention;
-        const scopeOfItems = { groupId, sprintId: context.sprintId, sprintName: sprintLabel, teamId, teamName: capacityModel.teamName };
+        const scopeOfItems = { groupId, sprintId: context.sprintId, sprintName: sprintLabel, teamId, teamName: capacityModel.teamName, viewerAccountId: roster.payload?.viewerAccountId || '' };
         const items = buildAttentionItems({
             cohort: cohort.payload, readiness: gate.epicsRequiredAvailable ? held.snapshot : null, candidates: capacityModel.candidates, capacity: capacityModel.capacity,
             sprintKind: gate.sprintKind, structure: attention.structure, scope: scopeOfItems, dismissedIssueKeys: attention.dismissedIssueKeys,

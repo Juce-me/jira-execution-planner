@@ -10,11 +10,15 @@ const entry = path.resolve(__dirname, '../frontend/src/eng/jiraCreateTarget.js')
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const flush = async (ticks = 6) => { for (let i = 0; i < ticks; i += 1) await settle(); };
 
-function loadModule({ projects = {}, issueTypes = [{ name: 'Epic', id: '10002', subtask: false }], failProjects = new Set(), failTypes = false } = {}) {
-    const calls = { projects: [], types: 0 };
+function loadModule({ projects = {}, issueTypes = [{ name: 'Epic', id: '10002', subtask: false }], failProjects = new Set(), failTypes = false, components = {} } = {}) {
+    const calls = { projects: [], types: 0, components: [] };
     const response = (ok, body) => ({ ok, json: async () => body });
     const api = {
         '../api/jiraCatalogApi.js': {
+            searchComponents: async (_url, args) => {
+                calls.components.push(args);
+                return response(true, { components: Object.entries(components).filter(([name]) => name.toLowerCase().includes(args.query.toLowerCase())).map(([name, id]) => ({ name, id })) });
+            },
             searchProjects: async (_url, { query }) => {
                 calls.projects.push(query);
                 if (failProjects.has(query)) return response(false, {});
@@ -108,4 +112,18 @@ test('capProjectKeys admits new keys in on-screen (row) order, not alphabeticall
     await flush();
     const targetFor = env2.render(keys, 'Epic', null, { maxProjects: 8 });
     assert.deepEqual(keys.map(key => Boolean(targetFor(key))), [...Array(8).fill(true), false, false], 'the first eight rows get links');
+});
+
+test('the Department component names resolve to ids once per boundary; an unknown name is left out and the link never waits for it', async () => {
+    const env = loadModule({ projects: { DEMO: '10001' }, components: { 'Team Comp': '50772', 'Team Comp Extra': '50999' } });
+    const boundary = env.mod.jiraCreateTargetBoundary({ jiraUrl: 'https://a.example.invalid', configurationId: 'delivery', configurationRevision: 7 });
+    const options = { boundary, components: { names: ['team comp', 'Missing Comp'], configurationId: 'delivery', configurationRevision: 7, quarter: '2027Q1' } };
+    env.render(['DEMO'], 'Epic', null, options);
+    await flush();
+    assert.deepEqual(env.render(['DEMO'], 'Epic', null, options)('DEMO'), { projectId: '10001', issueTypeId: '10002', componentIds: ['50772'] }, 'exact name, case-insensitive; the partial "Extra" match is ignored');
+    assert.deepEqual(env.calls.components.map(call => [call.query, call.configurationId, call.quarter]), [['team comp', 'delivery', '2027Q1'], ['Missing Comp', 'delivery', '2027Q1']]);
+    env.render(['DEMO'], 'Epic', null, options);
+    await flush();
+    assert.equal(env.calls.components.length, 2, 'one lookup per name and boundary');
+    assert.deepEqual(env.render(['DEMO'], 'Epic', null, { boundary })('DEMO'), { projectId: '10001', issueTypeId: '10002' }, 'a caller without components gets the plain target');
 });

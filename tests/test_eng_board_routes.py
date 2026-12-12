@@ -1034,7 +1034,7 @@ class EngBoardRouteContractTests(unittest.TestCase):
             )
 
         self.assertIs(upstream, response)
-        session_data.assert_called_once_with(context, diagnostic_transport=transport)
+        session_data.assert_called_once_with(context, diagnostic_transport=transport, http_post=None)
         self.assertIs(context, jira_get.call_args.args[1])
 
     def test_project_catalog_passes_scalar_timeout_to_shared_jira_retry_boundary(self):

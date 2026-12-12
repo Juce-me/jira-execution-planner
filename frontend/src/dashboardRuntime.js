@@ -587,13 +587,14 @@ export function createSprintCatalogController({
         acceptSource(source) {
             if (disposed) return state;
             const before = state;
-            const readInFlight = Boolean(activeRequest || observer?.promise);
+            // Like setContext: a catalog nobody has started reading stays unread (the app's startup gates decide when).
+            const started = Boolean(activeRequest || observer?.promise) || before.status !== 'unknown' || Boolean(before.validatedSnapshot);
             publish({ type: 'SOURCE', source });
             if (state === before) return state;
             retire();
-            // The retired read's response is discarded by the generation fence, so re-read under
-            // the new source instead of stranding the catalog in 'unknown' with no request.
-            if (readInFlight) void initiate(false);
+            // The retired read's response is discarded by the generation fence, and a held catalog is dropped with its
+            // source, so re-read under the new source instead of stranding the catalog in 'unknown' with no request.
+            if (started) void initiate(false);
             return state;
         },
         // Quarter/configuration intent. A different configuration retires in-flight reads and re-reads that

@@ -494,3 +494,33 @@ test('v2 rejects invalid group identities and retains exact scope binding', () =
         assert.equal(api.writeAuthResumeState(createStorage(), value, 1000), false);
     }
 });
+
+// Task 2b (#311): `my-team` is a valid capsule engMode; the capsule carries no Team or Sprint value.
+function loadModuleWithMyTeamEntry() {
+    const source = esbuild.buildSync({
+        stdin: { contents: "export * from './api/authResumeState.js';", resolveDir: path.join(__dirname, '..', 'frontend', 'src') },
+        bundle: true, write: false, format: 'cjs', platform: 'browser',
+    }).outputFiles[0].text;
+    const sandbox = { module: { exports: {} }, exports: {}, TextEncoder, console };
+    vm.runInContext(source, vm.createContext(sandbox));
+    return sandbox.module.exports;
+}
+
+function myTeamShellSnapshot(version) {
+    const snapshot = version === 2 ? sharedPlanningSnapshot() : planningSnapshot();
+    return { ...snapshot, view: { ...snapshot.view, engMode: 'my-team', selectedSprint: '' }, planning: version === 2 ? null : { ...snapshot.planning, selectedTaskKeys: [] } };
+}
+
+test('a My Team capsule round-trips with no Team or Sprint value (the default-rule Team reopens)', () => {
+    const api = loadModuleWithMyTeamEntry();
+    {
+        const snapshot = myTeamShellSnapshot(2);
+        const storage = createStorage();
+        assert.equal(api.writeAuthResumeState(storage, snapshot, 1000), true);
+        const restored = JSON.parse(JSON.stringify(api.readAuthResumeState(storage, snapshot.principal, 2000)));
+        assert.equal(restored.view.engMode, 'my-team');
+        assert.deepEqual(Object.keys(restored.view).sort(), ['activeGroupId', 'engMode', 'selectedSprint', 'selectedView', 'settingsOpen', 'settingsTab'], 'no Team or Sprint value is carried');
+        const legacy = createStorage();
+        assert.equal(api.writeAuthResumeState(legacy, myTeamShellSnapshot(1), 1000), true, 'the v1 validator accepts it too');
+    }
+});

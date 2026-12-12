@@ -26,6 +26,7 @@ const SITES = {
     'eng/EngBoardView.jsx': { kind: 'inherits', calls: 1, pills: 0, menus: 0, statusAttrs: 0, taskStatus: 1, hook: true },
     'eng/PlanningReviewTable.jsx': { kind: 'inherits', calls: 2, pills: 2, menus: 0, statusAttrs: 1, taskStatus: 0, note: 'the second pill is the "⚠️ N" missing-children count badge (excluded)' },
     'issues/IssueCard.jsx': { kind: 'inherits', calls: 4, pills: 2, menus: 2, statusAttrs: 2, taskStatus: 0 },
+    'myTeam/MyTeamPeople.jsx': { kind: 'inherits', calls: 1, pills: 1, menus: 0, statusAttrs: 1, taskStatus: 1, note: 'My Team (#311) expanded issue rows: passive pill, no transition menu' },
     'issues/StatusTransitionMenu.jsx': { kind: 'inherits', calls: 1, pills: 1, menus: 0, statusAttrs: 1, taskStatus: 0, hook: true },
     'settings/GroupBoardSettings.jsx': { kind: 'direct-style', calls: 1, pills: 1, menus: 0, statusAttrs: 0, taskStatus: 0 },
     'eng/EngFilterBar.jsx': { kind: 'excluded', reason: 'filter popover keeps its own soft tint', calls: 1, pills: 1, menus: 0, statusAttrs: 0, taskStatus: 0 },

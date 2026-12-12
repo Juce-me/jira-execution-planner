@@ -661,3 +661,98 @@ test('Lead Times filters are written for the Lead Times view only', () => {
     }
     assert.equal(Object.hasOwn(planFor({ mode: 'catch-up', ...extras }).apply, 'lproject'), false);
 });
+
+// ---- My Team (#311): the Sprint value resolves against the viewed catalog, then the sibling configurations ----
+
+function loadMyTeamResolver() {
+    const code = esbuild.buildSync({
+        stdin: {
+            contents: "export * from './shareView/resolver.js';",
+            resolveDir: SRC,
+        },
+        bundle: true, write: false, format: 'cjs', platform: 'node',
+    }).outputFiles[0].text;
+    const loaded = { exports: {} };
+    new Function('module', 'exports', 'require', code)(loaded, loaded.exports, require);
+    return loaded.exports;
+}
+
+const MT_GROUP = { id: 'g-1', teamIds: ['t-1', 't-2'] };
+const mtLink = (patch = {}) => ({ version: 1, mode: 'my-team', group: 'g-1', sprint: '2026Q4', team: 't-1', ...patch });
+const mtCtx = (patch = {}) => ({ visibleGroups: [MT_GROUP], sprints: [], siblingSprints: [], siblingsSettled: true, ...patch });
+
+test('My Team: a value in the viewed catalog maps to its admitted id; the best state wins among several rows', () => {
+    const { resolveShareViewScope } = loadMyTeamResolver();
+    const scope = resolveShareViewScope(mtLink(), mtCtx({ sprints: [
+        { id: 40, name: '2026Q4 Sprint 1', state: 'closed' }, { id: 41, name: '2026Q4 Sprint 2', state: 'active' }, { id: 50, name: '2027Q1', state: 'future' },
+    ] }));
+    assert.equal(scope.ok, true);
+    assert.equal(scope.mode, 'my-team');
+    assert.deepEqual({ ...scope.sprint }, { id: 41, name: '2026Q4 Sprint 2', state: 'active', value: '2026Q4' });
+    assert.deepEqual([...scope.reported], []);
+});
+
+test('My Team: a value held only by a sibling configuration maps to that sibling\'s id; a sibling still pending is pending', () => {
+    const { resolveShareViewScope } = loadMyTeamResolver();
+    const sibling = { id: 77, name: '2026Q4', state: 'active', configurationId: 'legacy' };
+    assert.equal(resolveShareViewScope(mtLink(), mtCtx({ siblingSprints: [sibling] })).sprint.id, 77);
+    const pending = resolveShareViewScope(mtLink(), mtCtx({ siblingsSettled: false }));
+    assert.equal(pending.ok, false);
+    assert.equal(pending.pending, true);
+});
+
+test('My Team: an unmatched value opens on the current active Sprint of the viewed catalog and reports the not-found notice category', () => {
+    const { resolveShareViewScope } = loadMyTeamResolver();
+    const sprints = [{ id: 40, name: '2026Q3', state: 'closed' }, { id: 51, name: '2027Q1', state: 'active' }, { id: 60, name: '2027Q2', state: 'future' }];
+    const scope = resolveShareViewScope(mtLink(), mtCtx({ sprints }));
+    assert.equal(scope.ok, true);
+    assert.deepEqual({ ...scope.sprint }, { id: 51, name: '2027Q1', state: 'active', value: '2027Q1', fellBack: true });
+    assert.deepEqual([...scope.reported], ['sprintNotFound']);
+    // A matched value never reports it, and no value-only Sprint (id null) exists any more.
+    assert.deepEqual([...resolveShareViewScope(mtLink({ sprint: '2027Q2' }), mtCtx({ sprints })).reported], []);
+    // With no active Sprint the latest catalog row stands in; a sibling still pending waits first.
+    assert.equal(resolveShareViewScope(mtLink(), mtCtx({ sprints: [sprints[0], sprints[2]] })).sprint.id, 60);
+    assert.equal(resolveShareViewScope(mtLink(), mtCtx({ sprints, siblingsSettled: false })).pending, true);
+});
+
+test('My Team: with no active Sprint the fallback follows defaultSprintId (the current-quarter name, else the latest row); a legacy-named current Sprint still falls back with a null value', () => {
+    const { resolveMyTeamSprint } = loadMyTeamResolver();
+    const sprints = [{ id: 1, name: '2026Q3', state: 'closed' }, { id: 2, name: '2026Q4', state: 'future' }, { id: 3, name: '2027Q1', state: 'future' }];
+    assert.equal(resolveMyTeamSprint('2030Q1', { sprints, siblingsSettled: true, currentQuarter: '2026Q4' }).id, 2);
+    assert.equal(resolveMyTeamSprint('2030Q1', { sprints, siblingsSettled: true, currentQuarter: '2029Q1' }).id, 3);
+    const legacy = resolveMyTeamSprint('2030Q1', { sprints: [{ id: 9, name: 'Sprint 9', state: 'active' }], siblingsSettled: true });
+    assert.deepEqual({ ...legacy }, { id: 9, name: 'Sprint 9', state: 'active', value: null, fellBack: true });
+});
+
+test('My Team: an empty catalog has no current Sprint to open on, so the link does not resolve', () => {
+    const { resolveShareViewScope } = loadMyTeamResolver();
+    const scope = resolveShareViewScope(mtLink(), mtCtx({ sprints: [] }));
+    assert.equal(scope.ok, false);
+    assert.deepEqual([...scope.reported], ['sprint']);
+});
+
+test('My Team: resolveMyTeamSprint maps a remembered unmatched value to the current Sprint and leaves a matched value alone', () => {
+    const { resolveMyTeamSprint } = loadMyTeamResolver();
+    const sprints = [{ id: 40, name: '2026Q3', state: 'closed' }, { id: 51, name: '2027Q1', state: 'active' }];
+    assert.deepEqual({ ...resolveMyTeamSprint('2030Q1', { sprints, siblingsSettled: true }) }, { id: 51, name: '2027Q1', state: 'active', value: '2027Q1', fellBack: true });
+    assert.equal(resolveMyTeamSprint('2026Q3', { sprints, siblingsSettled: true }).fellBack, undefined);
+    assert.equal(resolveMyTeamSprint('2030Q1', { sprints: [], siblingsSettled: true }), undefined, 'nothing to fall back to');
+});
+
+test('My Team: a missing group or Sprint value drops the link; the Team must be one of the group\'s Teams', () => {
+    const { resolveShareViewScope, resolveShareViewMyTeam } = loadMyTeamResolver();
+    const held = mtCtx({ sprints: [{ id: 41, name: '2026Q4', state: 'active' }] });
+    assert.deepEqual([...resolveShareViewScope(mtLink({ group: 'other' }), held).reported], ['group']);
+    assert.deepEqual([...resolveShareViewScope(mtLink({ sprint: undefined }), mtCtx()).reported], ['sprint']);
+    assert.deepEqual(JSON.parse(JSON.stringify(resolveShareViewMyTeam(mtLink(), MT_GROUP))), { team: 't-1', reported: [] });
+    assert.deepEqual(JSON.parse(JSON.stringify(resolveShareViewMyTeam(mtLink({ team: 'foreign' }), MT_GROUP))), { team: null, reported: ['teams'] });
+    assert.deepEqual(JSON.parse(JSON.stringify(resolveShareViewMyTeam(mtLink({ team: undefined }), MT_GROUP))), { team: null, reported: [] });
+});
+
+test('My Team: the field plan applies nothing and Teams and facets never apply', () => {
+    const { buildShareViewFieldPlan, resolveShareViewTeams, resolveShareViewFacets } = loadMyTeamResolver();
+    const scope = { ok: true, mode: 'my-team', group: MT_GROUP, sprint: { id: 41, value: '2026Q4' } };
+    assert.deepEqual(JSON.parse(JSON.stringify(buildShareViewFieldPlan(mtLink({ teams: ['t-2'], find: 'x' }), scope))), { apply: {}, reported: [] });
+    assert.equal(resolveShareViewTeams(mtLink({ teams: ['t-2'] }), MT_GROUP, 'my-team').teams, null);
+    assert.deepEqual(JSON.parse(JSON.stringify(resolveShareViewFacets(mtLink(), {}, 'my-team'))), { apply: {}, reported: [] });
+});

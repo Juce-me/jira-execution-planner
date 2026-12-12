@@ -19,6 +19,7 @@ const EVENT_NAMES = new Set([
     'epic_refresh_action',
     'board_action',
     'share_view_action',
+    'my_team_action',
     'external_link_opened',
     'api_result',
     'app_error_shown'
@@ -129,6 +130,7 @@ const PAGE_TITLES = new Map([
     ['epm/scenario', 'EPM / Scenario'],
     ['eng/catch_up', 'ENG / Catch Up'],
     ['eng/board', 'ENG / Board'],
+    ['eng/my_team', 'ENG / My Team'],
     ['eng/planning/table', 'ENG / Planning / Table'],
     ['eng/statistics/teams', 'ENG / Statistics / Teams'],
     ['eng/statistics/priority', 'ENG / Statistics / Priority'],

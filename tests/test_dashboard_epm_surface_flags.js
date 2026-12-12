@@ -258,7 +258,7 @@ test('Jira Export keys come from Scenario before the EPM branch, and EPM Scenari
     const adapters = fs.readFileSync(path.join(root, 'frontend/src/dashboardFreshnessAdapters.js'), 'utf8');
     assert.match(adapters, /if \(input\.selectedView === 'epm'\) return input\.scenarioSurfaceActive \? 'epm_scenario' : 'epm';/);
     assert.doesNotMatch(adapters, /createScenarioFreshnessAdapter|'scenario'/, 'the ENG Scenario adapter and surface key are deleted');
-    assert.match(adapters, /for \(const owner of \[adapter, planning, board, strict, stats, epm\]\)/, 'epm_scenario does not join the sprint-catalog follow-up loop');
+    assert.match(adapters, /for \(const owner of \[adapter, planning, board, strict, stats, epm, myTeam\]\)/, 'epm_scenario does not join the sprint-catalog follow-up loop');
 });
 
 test('the Scenario Team selection is reconciled by a view-independent effect, not the tasksFetched-gated hydration', () => {

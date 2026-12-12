@@ -74,6 +74,11 @@ Reviewed on 2026-11-24 against released `main` commit `19b05ee9`. The operator c
 - [EPM design-system alignment #319](DONE-epm-design-system-alignment-319.md): project status pill and Jira label reuse the ENG epic pill and key text (Option A), deleting two bespoke pill hooks.
 - [EPM fonts alignment #319 follow-up](DONE-epm-fonts-alignment-319.md): project name and update text move from the system sans stack to the app font.
 
+## My Team workspace (issue #311)
+
+- [My Team workspace design #311](SUPPORT-my-team-workspace-design-311.md): written design for the ENG My Team mode: data needs, endpoint contracts, authority boundaries and decisions; the execution plan below carries execution.
+- [My Team workspace #311](DONE-my-team-workspace-311.md): execution plan for the My Team mode (role and roster routes, mode shell, team strip, capacity with People, attention list, in-place Story Points, Join team).
+
 ## Dashboard decomposition
 
 - [Conflict-resistant repository and dashboard architecture](DONE-dashboard-conflict-resistant-architecture.md): Track A removes the shared files that cause most merge conflicts (committed `frontend/dist`, exact budget counts, append-style docs, sync command); Track B reshapes `dashboard.jsx` so a feature edit stays local (handles, then group slices after a spike).

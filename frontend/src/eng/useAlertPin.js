@@ -66,7 +66,7 @@ const ALERT_FLAG_NAMES = [
 export function createAlertPanelProps({
     alerts, alertFlags, buildKeyListLink, dismissAlertItem, getBlockedAlertStatusLabel, getFuturePlanningNeedsStoriesReasonText,
     handleAlertStoryClick, handleStoryRequirementClick, dismissStoryRequirement, isFutureSprintSelected, selectedSprintState,
-    jiraUrl, pinAlert,
+    jiraUrl, pinAlert, issueFieldEdits = null,
 }) {
     const collections = alerts.visibleAlertCollections;
     const flagProps = {};
@@ -107,6 +107,8 @@ export function createAlertPanelProps({
         needsStoriesEpics: collections.needsStoriesEpics,
         needsStoriesTeams: alerts.needsStoriesTeams,
         pinAlert,
+        // #311: the field-edit controller for the in-place Story Points editor of a Missing info row (null without OAuth editing).
+        issueFieldEdits,
         postponedAlertTeams: alerts.postponedAlertTeams,
         postponedEpicTeams: alerts.postponedEpicTeams,
         postponedTasks: collections.postponedTasks,

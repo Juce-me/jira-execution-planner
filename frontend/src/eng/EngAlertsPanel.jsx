@@ -1,6 +1,8 @@
 import * as React from 'react';
 import { ALERT_CATEGORY_STYLE } from './alertPin.js';
 import { isCombinedWorkModel, lowerEntityWord, resolveEntityNames } from './engWorkModel.js';
+import StoryPointsEditor from '../issues/StoryPointsEditor.jsx';
+import { storyPointsLane } from '../issues/storyPointsLane.jsx';
 
 // The summary pills in panel order; `label` is the category name (also the pin note), `one` its singular for a count of 1.
 const alertSummaryConfig = names => [
@@ -54,6 +56,7 @@ export default function EngAlertsPanel({
         handleStoryRequirementClick,
         dismissStoryRequirement,
         isFutureSprintSelected,
+        issueFieldEdits,
         storyReadinessSprintState,
         jiraUrl,
         missingAlertTeams,
@@ -122,6 +125,26 @@ export default function EngAlertsPanel({
     const openAlertStory = (sectionId, key, title, ...args) => {
         pinFor(sectionId, key, title);
         handleAlertStoryClick(key, ...args);
+    };
+
+    // #311: a Missing info row whose Story Points are missing edits them in place (host `catch_up_alert`), instead of
+    // navigating to the card. One issue key has one open editor: the row's editor is open only for its own host, so the
+    // Story's card never edits at the same time. Without OAuth editing the row keeps its "Fix fields" navigation.
+    const renderStoryPointsEditor = (task) => {
+        const active = issueFieldEdits.activeEditor?.issueKey === task.key && issueFieldEdits.activeEditor.host === 'catch_up_alert'
+            && issueFieldEdits.activeEditor.field === 'storyPoints';
+        const lane = storyPointsLane({ fieldEdits: issueFieldEdits, active });
+        return (
+            <StoryPointsEditor
+                issueKey={task.key} currentValue={task.fields?.customfield_10004 ?? null} isOpen={active}
+                metadata={active ? issueFieldEdits.metadata : null} loading={active && issueFieldEdits.status === 'loading'}
+                submitting={active && ['queued', 'saving'].includes(issueFieldEdits.status)} pending={issueFieldEdits.pendingIssueKeys?.has(task.key)}
+                error={lane.error} statusMessage={lane.statusMessage} lane laneActions={lane.actions} holdOnBlur={lane.hold}
+                configurationChanged={active && issueFieldEdits.outcome?.configurationChanged === true}
+                onOpen={() => issueFieldEdits.openEditor({ issueKey: task.key, field: 'storyPoints', host: 'catch_up_alert', issueKind: names.childKind, sourceSurface: 'catch_up' })}
+                onClose={issueFieldEdits.closeEditor} onSubmit={issueFieldEdits.submit} triggerClassName="task-inline-sp"
+            />
+        );
     };
 
     const combined = isCombinedWorkModel(workModel);
@@ -252,7 +275,7 @@ export default function EngAlertsPanel({
                                                                 <div className="alert-stories">
                                                                     {group.items.map(({ task, missingFields }) => {
                                                                         const editStoryPoints = missingFields.includes('Story Points');
-                                                                        const navigateToStory = () => openAlertStory('eng-alert-missing', task.key, task.fields.summary, editStoryPoints);
+                                                                        const navigateToStory = () => openAlertStory('eng-alert-missing', task.key, task.fields.summary, editStoryPoints && !issueFieldEdits);
                                                                         return <div key={task.key} className="alert-story">
                                                                             <div
                                                                                 className="alert-story-main"
@@ -279,7 +302,7 @@ export default function EngAlertsPanel({
                                                                                 </a>
                                                                             </div>
                                                                             <span className="alert-pill status">Missing: {missingFields.join(', ')}</span>
-                                                                            {editStoryPoints ? (
+                                                                            {editStoryPoints && issueFieldEdits ? renderStoryPointsEditor(task) : editStoryPoints ? (
                                                                                 <a className="alert-action" href={`#story-${encodeURIComponent(task.key)}`} onClick={(event) => { event.preventDefault(); navigateToStory(); }}>Fix fields →</a>
                                                                             ) : (
                                                                                 <a className="alert-action" href={jiraUrl ? `${jiraUrl}/browse/${task.key}` : '#'} target="_blank" rel="noopener noreferrer" onClick={() => pinFor('eng-alert-missing', task.key, task.fields.summary)}>Fix fields →</a>

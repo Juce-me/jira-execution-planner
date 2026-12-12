@@ -88,6 +88,12 @@ import { createAlertPanelProps, createAlertPinActions, useAlertPinState } from '
 import { useEngAlerts } from './eng/useEngAlerts.js';
 import { isStatusTransitionSurfaceEnabled, resolveSubtaskParentStoryKeys } from './eng/engStatusTransitionUtils.js';
 import { deriveActiveEngMode, useEngModeState } from './eng/engModeState.js';
+import { myTeamReadinessInputs, useMyTeamScopeState } from './myTeam/myTeamModeState.js';
+import { useMyTeamShell } from './myTeam/useMyTeamShell.js';
+import MyTeamMode from './myTeam/MyTeamMode.jsx';
+import { useHeldReadiness } from './myTeam/useHeldReadiness.js';
+import { catchUpIssueKeysFor, revealInCatchUp } from './myTeam/attentionActions.js';
+import { markMyTeamCohortStale, patchMyTeamCohorts } from './myTeam/cohortPatch.js';
 import StatusTransitionMenu from './issues/StatusTransitionMenu.jsx';
 import { StatusColourProvider } from './issues/StatusColourContext.jsx';
 import PriorityTransitionMenu from './issues/PriorityTransitionMenu.jsx';
@@ -161,6 +167,7 @@ import { createSettingsDraftReadGuard, useSettingsConfigBaselineRevision } from 
 import { useSettingsPermissions } from './settings/useSettingsPermissions.js';
 import { createEmptyEpmConfigDraft } from './settings/epmConfigDraft.js';
 import { createPerformanceGate } from './eng/loadPerformance.js';
+import { normalizeStatus } from './eng/alertRules.js';
 import { useJiraFieldPickers } from './settings/useJiraFieldPickers.js';
 import { readWorkConfigBootstrap, useWorkConfigurationSettings } from './settings/useWorkConfigurationSettings.js';
 import { usePriorityWeightsSettings } from './settings/usePriorityWeightsSettings.js';
@@ -586,11 +593,12 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             const defaultQuarterRef = useRef(quarterFromSprintName(savedPrefsRef.current.sprintName) || calendarQuarter());
             const selectedQuarter = quarterIntent.quarter;
             const activeQuarter = quarterMode ? (selectedQuarter || defaultQuarterRef.current) : null;
+            const myTeamSprintValue = activeQuarter ?? quarterFromSprintName(sprintName); // My Team (#311): null for a legacy name
             const activeConfiguration = quarterMode ? configurationForQuarter(workBootstrap.summaries, activeQuarter) : null;
             const workContextCandidate = quarterMode ? buildConfigurationContext(activeConfiguration, activeQuarter) : null;
             const workContextKey = contextKey(workContextCandidate);
             const workContext = React.useMemo(() => workContextCandidate, [workContextKey]);
-            const siblingQuarterStates = useSiblingQuarterStates({ summaries: workBootstrap.summaries, currentContext: workContext, read: context => requestSprints(BACKEND_URL, { context }) });
+            const { states: siblingQuarterStates, rows: siblingSprints, settled: siblingsSettled } = useSiblingQuarterStates({ summaries: workBootstrap.summaries, currentContext: workContext, read: context => requestSprints(BACKEND_URL, { context }) });
             const resolvePreviousCapacitySprint = usePreviousCapacityCatalogs({ backendUrl: BACKEND_URL, summaries: workBootstrap.summaries, currentContext: workContext, currentSprints: availableSprints, browserContextId: sprintCatalogState.browserContextId });
             // The model comes from the viewed quarter's configuration summary. Unpromoted, flag-off and Legacy-era quarters
             // are `legacy`: every consumer below then behaves exactly as before the quarterly configurations existed.
@@ -895,6 +903,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             const [epmSurface, setEpmSurface] = useState('projects');
             const scenarioSurfaceActive = selectedView === 'epm' && epmSurface === 'scenario';
             const [showBoard, setShowBoard] = useState(savedPrefsRef.current.showBoard ?? false);
+            const [showMyTeam, setShowMyTeam] = useState(savedPrefsRef.current.showMyTeam === true);
+            const myTeamScope = useMyTeamScopeState();
             const [boardAllWorkAvailable, setBoardAllWorkAvailable] = useState(null);
             const [boardBootstrapStatus, setBoardBootstrapStatus] = useState('loading');
             const [boardStrictScope, setBoardStrictScope] = useState('');
@@ -960,8 +970,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 setBurnoutTaskFilter, burnoutCacheRef, cohortCacheRef, excludedCapacityCacheRef, excludedCapacityForceRefreshRef
             } = stats;
             const isStatsSourceOnlyStatsView = showStats && (statsView === 'excludedCapacity' || statsView === 'monoCrossShare' || statsView === 'projectTrack');
-            const isCatchUpMode = selectedView === 'eng' && !showPlanning && !showStats && !showBoard;
-            const isEpicRefreshMode = selectedView === 'eng' && !showStats && !showBoard;
+            const isCatchUpMode = selectedView === 'eng' && !showPlanning && !showStats && !showBoard && !showMyTeam;
+            const isEpicRefreshMode = selectedView === 'eng' && !showStats && !showBoard && !showMyTeam;
             const boardScopeRequested = selectedView === 'eng' && showBoard && ['component', 'allocation', 'all_work'].includes(boardStrictScope)
                 && adminSettingsGate.status !== 'missing';
             useEffect(() => { if (selectedView !== 'eng' || !showBoard) setBoardStrictScope(''); else if ((boardStrictScope === 'component' && combinedWorkModel) || (boardStrictScope === 'allocation' && !combinedWorkModel)) { setBoardStrictScope(''); setSprintError('This Board scope is unavailable for the viewed quarter. Choose a Sprint or the available Board scope.'); } }, [selectedView, showBoard, combinedWorkModel, boardStrictScope]);
@@ -1084,7 +1094,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 currentDashboardView, trackAppError, trackApiResult, trackEpmAction, trackFilterChanged,
                 trackIssueStatusAction, trackIssuePriorityAction, trackIssueProjectTrackAction, trackIssueFieldEditAction, trackEpicRefreshAction, trackPlanningCapacityAction, trackPlanningSelection, trackScenarioAction, trackSearch, trackSelectContent,
                 trackSettingsAction, trackSortChanged, trackStatsAction, trackProductEvent, trackShareViewAction, analyticsReady,
-            } = useDashboardAnalytics(React, { authMode, selectedView, showPlanning, showStats, scenarioSurfaceActive, showBoard, statsView, serverConnectionError });
+            } = useDashboardAnalytics(React, { authMode, selectedView, showPlanning, showStats, scenarioSurfaceActive, showBoard, showMyTeam, statsView, serverConnectionError });
             const epmViewPreference = useEpmViewPreference({ BACKEND_URL, savedViewEnabled: epmCapabilities?.viewEnabled, trackSettingsAction });
             const epmViewPreferenceDirty = epmViewPreference.isDirty;
             const {
@@ -1981,9 +1991,6 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 sprintSearch,
             ]);
 
-            const normalizeStatus = (status) => {
-                return (status || '').toLowerCase().replace(/\s+/g, ' ').trim();
-            };
             const normalizeEpicKey = (value) => {
                 const normalized = String(value || '').trim().toUpperCase();
                 return normalized || 'NO_EPIC';
@@ -2345,7 +2352,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             const onboardingActiveSurface = showGroupManage
                 ? 'settings'
                 : (selectedView === 'eng'
-                    ? deriveActiveEngMode({ showStats, showPlanning, showBoard })
+                    ? deriveActiveEngMode({ showStats, showPlanning, showBoard, showMyTeam })
                     : selectedView);
             const onboardingBootstrapReady = groupsLoading === false
                 && !groupsError
@@ -2373,6 +2380,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     setShowPlanning(false);
                     setShowStats(false);
                     setShowBoard(false);
+                    setShowMyTeam(false);
                 },
                 closeSettings: closeGroupManage,
                 trackSettingsAction,
@@ -2659,7 +2667,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     selectedView,
                     activeGroupId,
                     selectedSprint: selectedSprint === null ? '' : String(selectedSprint),
-                    engMode: showPlanning ? 'planning' : showStats ? 'statistics' : scenarioSurfaceActive ? 'scenario' : showBoard ? 'board' : 'catch-up',
+                    engMode: showPlanning ? 'planning' : showStats ? 'statistics' : scenarioSurfaceActive ? 'scenario' : showBoard ? 'board' : showMyTeam ? 'my-team' : 'catch-up',
                     settingsOpen: showGroupManage,
                     settingsTab: groupManageTab,
                 },
@@ -2758,7 +2766,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     selectedTeams: liveTeamSelection,
                     showPlanning,
                     showStats,
-                    showBoard,
+                    showBoard, showMyTeam,
                     boardView: null,
                     engBoardFilterSelection: {},
                     showDependencies: true,
@@ -2812,7 +2820,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 selectedTeams,
                 showPlanning,
                 showStats,
-                showBoard,
+                showBoard, showMyTeam,
                 boardView,
                 engBoardFilterSelection,
                 showDependencies,
@@ -2868,6 +2876,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 setShowPlanning(nextState.showPlanning ?? false);
                 setShowStats(nextState.showStats ?? false);
                 setShowBoard(nextState.showBoard ?? false);
+                setShowMyTeam(nextState.showMyTeam ?? false);
                 setBoardView(nextState.boardView ?? null);
                 setEngBoardFilterSelection(nextState.engBoardFilterSelection ?? {});
                 setShowDependencies(true);
@@ -2926,7 +2935,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 planningSelectionMode,
                 showPlanning,
                 showStats,
-                showBoard,
+                showBoard, showMyTeam,
                 boardView,
                 engBoardFilterSelection,
                 showDependencies,
@@ -3042,6 +3051,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 setShowStats(nextMode === 'statistics');
                 setEpmSurface(nextView === 'epm' && nextMode === 'scenario' ? 'scenario' : 'projects');
                 setShowBoard(nextMode === 'board');
+                setShowMyTeam(nextMode === 'my-team');
 
                 const settingsTabPermitted = resume.settingsTab === 'connections'
                     || DEPARTMENT_SETTINGS_TAB_IDS.has(resume.settingsTab)
@@ -3311,7 +3321,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     activeGroupId,
                     showPlanning,
                     showStats,
-                    showBoard,
+                    showBoard, showMyTeam,
                     showDependencies,
                     showTech,
                     showProduct,
@@ -3369,7 +3379,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 activeGroupId,
                 showPlanning,
                 showStats,
-                showBoard,
+                showBoard, showMyTeam,
                 showDependencies,
                 showTech,
                 showProduct,
@@ -3570,7 +3580,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
 
             useEffect(() => {
                 const recoveringPlan = Boolean(pendingPlanningAuthResumeRef.current);
-                if (!recoveringPlan && (selectedView !== 'eng' || isStatsSourceOnlyStatsView || boardScopeRequested)) return;
+                if (!recoveringPlan && (selectedView !== 'eng' || isStatsSourceOnlyStatsView || boardScopeRequested || showMyTeam)) return;
                 if (!sprintCatalogReady || sprintsLoading || !selectedSprintInfo) return;
                 // Load tasks when sprint changes (team is filtered client-side)
                 if (selectedSprint === null) {
@@ -3661,7 +3671,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     groupLoadVersionRef.current += 1;
                     abortSprintFetches();
                 };
-            }, [selectedView, isStatsSourceOnlyStatsView, boardScopeRequested, sprintCatalogReady || (sprintCatalogState.selectionPreserved && Boolean(selectedSprintInfo)), sprintsLoading, selectedSprint, selectedSprintInfo?.id, activeGroupId, activeGroupTeamIds.join('|'), activeGroupAllocationSignature, groupsLoading, groupPreferences.onboardingRequired, configRefreshNonce, authResumeStagedRevision, shareViewHold]);
+            }, [selectedView, isStatsSourceOnlyStatsView, boardScopeRequested, showMyTeam, sprintCatalogReady || (sprintCatalogState.selectionPreserved && Boolean(selectedSprintInfo)), sprintsLoading, selectedSprint, selectedSprintInfo?.id, activeGroupId, activeGroupTeamIds.join('|'), activeGroupAllocationSignature, groupsLoading, groupPreferences.onboardingRequired, configRefreshNonce, authResumeStagedRevision, shareViewHold]);
 
             useEffect(() => {
                 if (groupsLoading || !groupPreferences.onboardingRequired) return;
@@ -3818,19 +3828,23 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 && !productTasksLoading
                 && !techTasksLoading
                 && String(lastLoadedSprintRef.current ?? '') === String(selectedSprint ?? '');
+            // My Team (#311 Task 5): the attention gate, its scope-settled primaryReady and the held-key revisions, which every reader of this one hook shares.
+            const [myTeamServerActiveSprint, setMyTeamServerActiveSprint] = React.useState(null);
+            const myTeamReadiness = myTeamReadinessInputs({ serverActiveSprint: myTeamServerActiveSprint, active: selectedView === 'eng' && showMyTeam, structure: combinedWorkModel ? 'delivery' : 'legacy', sprintValue: myTeamSprintValue, sprints: availableSprints, sprintId: selectedSprint, catalogState: selectedSprintInfo?.state, configSettled: sharedConfigReady, authLocked: Boolean(readPendingAuthenticationRequired()), groupId: activeGroup?.id, sprintCatalogReady,
+                authority: { authRevision: authResumeStagedRevision, authMode, jiraUrl, principal: JSON.stringify([authResumePrincipalRef.current, connectionRecoveryPrincipalRef.current]) }, configuration: { configRevision: `${sharedConfigRevision}:${configRefreshNonce}`, groupConfigRevision: groupsConfig?.configRevision, teamIds: activeGroupTeamIds } });
             const storyReadiness = useStoryReadiness({
                 backendUrl: BACKEND_URL,
-                enabled: selectedView === 'eng' && (isCatchUpMode || showPlanning),
-                primaryReady: sprintWorkLoaded,
+                enabled: selectedView === 'eng' && (isCatchUpMode || showPlanning || myTeamReadiness.enabled),
+                primaryReady: showMyTeam ? myTeamReadiness.scopeReady : sprintWorkLoaded,
                 groupId: activeGroupId,
                 sprintId: selectedSprint,
                 sprintName: selectedSprintInfo?.name || '',
                 sprintState: selectedSprintState,
-                authRevision: authResumeStagedRevision,
-                configRevision: `${sharedConfigRevision}:${configRefreshNonce}`,
+                ...myTeamReadiness.revisions,
                 refreshRevision: catchUpAlertRefreshNonce,
                 issueEditState: issueEditStateRef.current,
             });
+            const myTeamHeldReadiness = useHeldReadiness({ readiness: storyReadiness, gateOk: myTeamReadiness.gate.ok, groupResolved: Boolean(activeGroup?.id), authority: myTeamReadiness.authority, configuration: myTeamReadiness.configuration, teamId: myTeamScope.teamId });
             const boardFreshnessRef = useRef({ interaction: false }); const onBoardInteractionChange = React.useCallback(active => { if (boardFreshnessRef.current.interaction === Boolean(active)) return; boardFreshnessRef.current.interaction = Boolean(active); notifyPlanningInteraction(previous => previous + 1); }, []);
             const strictBoard = useStrictEngBoardOwner({ active: strictBoardOwnerActive, backendUrl: BACKEND_URL, departmentId: activeGroupId, sprintId: selectedSprint, groupRevision: acceptedStrictBoardRevision, resolvedFocusColumnId: boardView?.focusedId || null, performanceGate, strictScope: boardStrictScope, freshnessBridge: boardFreshnessRef, trackApiResult, onAuthRequired: () => trackAppError('auth', 'session_recovery', 'reauth'), workContext });
             const strictBoardData = strictBoard.data; const refreshAfterStrictBoardMutation = strictBoard.refresh; const refreshLegacyBoardTasks = () => loadMeasuredGroupTasks({ forceRefresh: true });
@@ -4397,6 +4411,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     setShowStats(false);
                     setShowBoard(false);
                     setSelectedView('eng');
+                    setShowMyTeam(false);
                 }
             }, [epmHomeReadReady, showEpmNavigation, selectedView, epmSurface, epmAccessDecision.action]);
             // A completed Sprint or a missing Sprint takes the EPM surface back to Projects; a hold wins and keeps Scenario.
@@ -4463,14 +4478,14 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             // Catch Up is the all-false fallthrough of the ENG mode booleans, so Board has to opt
             // out here explicitly or the whole task list renders underneath the board.
             const quarterNoticeScope = engWorkspaceConfigured && quarterUnavailable
-                && (selectedView === 'epm' || (selectedView === 'eng' && !showStats && !(showBoard && boardStrictScope)))
+                && (selectedView === 'epm' || (selectedView === 'eng' && !showStats && !showMyTeam && !(showBoard && boardStrictScope)))
                 ? {
                     quarter: quarterAdmission.quarter, status: quarterAdmission.status,
                     configurationName: quarterAdmission.configuration?.name || '',
                     missing: workBootstrap.missingByConfiguration?.[quarterAdmission.configuration?.id] || [],
                     diagnostics: catalogDiagnostics[quarterAdmission.configuration?.id] || null,
                 } : null;
-            const shouldRenderEngTaskList = selectedView === 'eng' && !showBoard && !isStatsSourceOnlyStatsView && engWorkspaceConfigured && !(quarterUnavailable && !showStats);
+            const shouldRenderEngTaskList = selectedView === 'eng' && !showBoard && !showMyTeam && !isStatsSourceOnlyStatsView && engWorkspaceConfigured && !(quarterUnavailable && !showStats);
             const sprintCatalogWarning = sprintError && sprintCatalogState.validatedSnapshot
                 ? sprintError
                 : sprintCatalogState.selectionPreserved && !selectedSprintInfo ? 'Selected Sprint is unavailable. Choose a Sprint or refresh the catalog.' : '';
@@ -4640,15 +4655,17 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 if (selectedView === 'epm') return epmJiraEpicKeys;
                 // Board shows one card per epic, so it exports its own epic set rather than the
                 // epics implied by the Catch Up story list.
+                if (showMyTeam) return [];
                 if (showBoard) return boardJiraEpicKeys;
                 return visibleTaskJiraEpicKeys;
-            }, [selectedView, scenarioSurfaceActive, showBoard, epmJiraEpicKeys, scenarioJiraEpicKeys, boardJiraEpicKeys, visibleTaskJiraEpicKeys]);
+            }, [selectedView, scenarioSurfaceActive, showBoard, showMyTeam, epmJiraEpicKeys, scenarioJiraEpicKeys, boardJiraEpicKeys, visibleTaskJiraEpicKeys]);
             const activeJiraExportStoryKeys = React.useMemo(() => {
                 if (scenarioSurfaceActive) return scenarioJiraStoryKeys;
                 if (selectedView === 'epm') return epmJiraStoryKeys;
+                if (showMyTeam) return [];
                 if (showBoard) return boardJiraStoryKeys;
                 return visibleTaskJiraStoryKeys;
-            }, [selectedView, scenarioSurfaceActive, showBoard, epmJiraStoryKeys, scenarioJiraStoryKeys, boardJiraStoryKeys, visibleTaskJiraStoryKeys]);
+            }, [selectedView, scenarioSurfaceActive, showBoard, showMyTeam, epmJiraStoryKeys, scenarioJiraStoryKeys, boardJiraStoryKeys, visibleTaskJiraStoryKeys]);
             const epmDependencyTasks = React.useMemo(() => {
                 const boards = epmRollupExportBoards;
                 return flattenEpmRollupBoardsForDependencies(boards);
@@ -4959,7 +4976,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             }, [showPlanning, selectedTasksList, excludedEpicSet]);
             const selectedSP = React.useMemo(() => showPlanning ? sumPlanningStoryPoints(selectedTasksList) : 0, [showPlanning, selectedTasksList]);
             const selectedCount = showPlanning ? selectedTasksList.length : 0;
-            const statusTransitionSourceSurface = showPlanning ? 'planning' : showBoard ? 'board' : 'catch_up';
+            const statusTransitionSourceSurface = showPlanning ? 'planning' : showBoard ? 'board' : showMyTeam ? 'my_team' : 'catch_up';
             const statusTransitionEnabled = isStatusTransitionSurfaceEnabled({
                 selectedView, showPlanning, showStats,
             }) && !showGroupManage;
@@ -5010,7 +5027,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 recentEditKeysRef.current.set(issueKey, Date.now());
                 strictBoard.applyIssueField(issueKey, fieldName, fieldValue);
                 storyReadiness.applyIssueField?.(issueKey, fieldName, fieldValue);
-                const patchList = prev => patchEngIssueList(prev, issueKey, fieldName, fieldValue, meta?.expected);
+                const patchList = prev => patchEngIssueList(prev, issueKey, fieldName, fieldValue, meta?.expected, meta?.phase);
                 [setProductTasks, setTechTasks, setLoadedProductTasks, setLoadedTechTasks, setReadyToCloseProductTasks, setReadyToCloseTechTasks,
                     setProductEpicsInScope, setTechEpicsInScope, setReadyToCloseProductEpicsInScope, setReadyToCloseTechEpicsInScope,
                     setMissingPlanningInfoTasks, setMissingInfoEpics, setBacklogProductEpics, setBacklogTechEpics].forEach(setter => setter(patchList));
@@ -5022,10 +5039,12 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 if (meta?.reveal) { if (meta.phase === 'optimistic') noteEditStart(issueKey); else if (meta.phase === 'confirmed') noteConfirmed(issueKey); }
                 if (meta?.phase !== 'optimistic' && meta?.phase !== 'rejected') invalidateEngIssueFieldSources({ field: fieldName });
                 applyLocalSubtaskField(issueKey, fieldName, fieldValue, meta?.expected);
+                if (meta?.cohort !== false) patchMyTeamCohorts(issueKey, fieldName, fieldValue, meta?.expected); // one patch: Catch Up's lists and the My Team cohort
             }, [applyLocalSubtaskField, strictBoard, storyReadiness.applyIssueField, deferReorder, reorderLanesFor, noteEditStart, noteConfirmed]);
             const strictBoardMutationProps = strictEngBoardMutationProps({ active: boardScopeRequested, scopeType: strictBoardData.scope?.type, coordinator: strictBoard.mutationCoordinator, refresh: refreshAfterStrictBoardMutation, sourceSurface: statusTransitionSourceSurface, loadLegacy: refreshLegacyBoardTasks, retrySubtasks: retryStorySubtasks });
             const issueFieldEdits = useEngIssueFieldEdits({ backendUrl: BACKEND_URL, issueEditState: issueEditStateRef.current, getContextKey: () => `${authMode}|${jiraUrl}|${authResumeStagedRevision}|${workContextKey}`,
-                onAuthRecoveryRequired: () => trackAppError('auth', 'session_recovery', 'reauth'), onActiveEditorChange: editor => holdEditor('fields', editor?.issueKey), onAction: (workflowAction, editor, result) => trackIssueFieldEditAction(workflowAction, { fieldName: editor.field === 'deliveryOwner' ? 'delivery_owner' : editor.field === 'storyPoints' ? 'story_points' : editor.field, issueKind: editor.issueKind, sourceSurface: editor.sourceSurface, result }), onConfirm: edit => strictBoardMutationProps.onFieldConfirmed(edit, applyLocalEngIssueField), onOptimistic: edit => edit.field === 'storyPoints' && edit.sourceSurface === 'planning' && (applyLocalEngIssueField(edit.issueKey, 'customfield_10004', edit.value, { phase: 'optimistic' }), true), onRevert: edit => edit.field === 'storyPoints' && edit.sourceSurface === 'planning' && applyLocalEngIssueField(edit.issueKey, 'customfield_10004', edit.value, { phase: 'rejected' }) });
+                onAuthRecoveryRequired: () => trackAppError('auth', 'session_recovery', 'reauth'), onActiveEditorChange: editor => holdEditor('fields', editor?.issueKey), onAction: (workflowAction, editor, result) => trackIssueFieldEditAction(workflowAction, { fieldName: editor.field === 'deliveryOwner' ? 'delivery_owner' : editor.field === 'storyPoints' ? 'story_points' : editor.field, issueKind: editor.issueKind, sourceSurface: editor.sourceSurface, result }), onConfirm: edit => strictBoardMutationProps.onFieldConfirmed(edit, applyLocalEngIssueField), onOptimistic: edit => edit.field === 'storyPoints' && (edit.sourceSurface === 'my_team' ? void patchMyTeamCohorts(edit.issueKey, 'customfield_10004', edit.value) : edit.sourceSurface === 'planning' && (applyLocalEngIssueField(edit.issueKey, 'customfield_10004', edit.value, { phase: 'optimistic' }), true)), onRevert: edit => edit.field === 'storyPoints' && (edit.sourceSurface === 'my_team' ? patchMyTeamCohorts(edit.issueKey, 'customfield_10004', edit.value, edit.expected) : edit.sourceSurface === 'planning' && applyLocalEngIssueField(edit.issueKey, 'customfield_10004', edit.value, { phase: 'rejected' })),
+                getAdmittedScope: () => (selectedView === 'eng' && showMyTeam ? myTeamShell.editScope : null), onScopeStale: (scope, ack) => { if (ack) applyLocalEngIssueField(ack.issueKey, 'customfield_10004', ack.value, { cohort: false }); markMyTeamCohortStale(scope); } }); // #311: the My Team row's admitted scope (real principal), read at dispatch; a late acknowledgement for another fence patches Catch Up by key and marks that cohort stale, never the current row
             const issueFieldEditsEnabled = authMode === 'atlassian_oauth' && statusTransitionEnabled; React.useEffect(() => { issueFieldEdits.contextChanged(); }, [selectedSprint, activeGroupId, statusTransitionSourceSurface, issueFieldEditsEnabled]);
             const engMutationScopeKey = buildMutationScopeKey({ boardScopeType: strictBoardData.scope?.type, boardScopeSprintId: strictBoardData.scope?.sprintId, selectedSprint, activeGroupId, sourceSurface: statusTransitionSourceSurface });
             mutationScopeRef.current = engMutationScopeKey;
@@ -5355,16 +5374,6 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 return `${jiraUrl}/issues/?jql=${jql}`;
             };
 
-            const hasStoryPoints = (task) => {
-                const sp = task.fields.customfield_10004;
-                if (sp === null || sp === undefined || sp === '') {
-                    return false;
-                }
-                const numeric = parseFloat(sp);
-                return !Number.isNaN(numeric) && numeric > 0;
-            };
-
-            const isExcludedStatus = (status) => status === 'killed' || status === 'postponed' || status === 'done';
             const isTaskInSelectedSprint = (task) => {
                 if (!selectedSprint) return false;
                 return issueMatchesSelectedSprint(task, {
@@ -5394,8 +5403,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             };
             const alerts = useEngAlerts({
                 scope, workModel, entityNames,
-                dismissedAlertKeys, visibleTasks, normalizeStatus, isExcludedStatus, getTeamInfo,
-                missingPlanningInfoTasks, isTaskInSelectedSprint, hasStoryPoints, priorityOrder,
+                dismissedAlertKeys, visibleTasks, getTeamInfo,
+                missingPlanningInfoTasks, isTaskInSelectedSprint, priorityOrder,
                 activeGroupTeamLabels, resolveTeamName, tasks, alertScopeTooLarge, epicsInScope,
                 isFutureSprintSelected, backlogProductEpics, backlogTechEpics, selectedSprintState,
                 dismissedStoryRequirementIds, engWorkHierarchy, readyToCloseEpicsInScope, readyToCloseTasks,
@@ -5669,9 +5678,17 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 showPlanning, setShowPlanning,
                 showStats, setShowStats,
                 showBoard, setShowBoard,
+                showMyTeam, setShowMyTeam,
                 trackSelectContent,
                 onEnterCatchUp: () => { if (planningAlertsDirtyRef.current) rearmCatchUpAlerts(); },
             });
+            // My Team (#311): the Sprint value, id and name of a link (the apply already asked the Planning guard) or of a remembered value that fell back to the current Sprint. Outside quarter mode the intent is unused, and flipping `explicit` there resets a null-context catalog that nothing re-reads.
+            const commitMyTeamSprint = ({ sprintValue, sprintId, sprintName: name }) => {
+                if (quarterMode && sprintValue) { quarterIntentRef.current = { quarter: sprintValue, explicit: true }; setQuarterIntentState(quarterIntentRef.current); }
+                setSelectedSprint(sprintId);
+                setSprintName(name);
+            };
+            const commitMyTeamScope = ({ teamId, ...sprint }) => { commitMyTeamSprint(sprint); myTeamScope.selectTeam(teamId, 'link'); };
             const shareViewOptions = {
                 sharedConfigReady, groupsLoading, groupsFailed: Boolean(groupsError || boardGroupsReadFailed), onboardingRequired: groupPreferences.onboardingRequired,
                 adminSettingsGate, sprintCatalogState, epmHomeReadReady, savedViewIsEpm: savedInitialViewRef.current === 'epm', visibleControlGroups,
@@ -5679,11 +5696,12 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 planningReviewBusy: Boolean(planningReview.saving || planningReview.discarding),
                 guardPlanningScopeChange: callback => planningReviewGuardRef.current(callback),
                 activeGroupId, selectedSprint, planningScopeKey, teamSelectionScopeKey, selectedView, selectedTeams, tasksFetched,
-                tasksLoading: productTasksLoading || techTasksLoading, engLoadsTasks: selectedView === 'eng' && !isStatsSourceOnlyStatsView && !boardScopeRequested,
+                tasksLoading: productTasksLoading || techTasksLoading, engLoadsTasks: selectedView === 'eng' && !isStatsSourceOnlyStatsView && !boardScopeRequested && !showMyTeam,
                 activeGroupRef, planningHydratedScopeRef, restoringGroupRef, teamSelectionHydratedScopeRef, lastLoadedSprintRef, loadEpochRef,
                 catchUpAlertLoadRef, catchUpAlertScopeKey, alertCohortRef, engSprintSelectorState, engCatchUpFacetModel,
                 restoredInitialEpmViewRef, setSelectedView, setActiveGroupId, commitSprintSelection, persistTeamSelection,
-                setShowPlanning, setShowStats, setShowBoard, setSearchInput, setSearchQuery, setShowProduct, setShowTech,
+                setShowPlanning, setShowStats, setShowBoard, setShowMyTeam, commitMyTeamScope, siblingSprints, siblingsSettled,
+                myTeamSprintValue, myTeamTeamId: myTeamScope.teamId, myTeamSettled: myTeamScope.settled, setSearchInput, setSearchQuery, setShowProduct, setShowTech,
                 setGroupByInitiativeChoice, setEngEpicSort, setStatsView, setCohortStartQuarter, setCohortEndQuarter,
                 setCohortMode, setCohortClosedStartQuarter, setCohortClosedEndQuarter, setCohortLastN, setCohortProjectFilter, setCohortExcludeAdHoc, setCohortExcludeCapacity, setCohortGroupBy, setCohortStatusToggles, setExcludedCapacityStartSprintId, setExcludedCapacityEndSprintId, setShowAlertsPanel, setBoardStrictScope, setSelectedTeams,
                 setEngStatusFilter, setEngPriorityFilter, setEngProjectTrackFilter, setEngAllocationFilter, setEngBoardFilterSelection, setBoardView, combinedWorkModel,
@@ -5696,6 +5714,17 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 excludedCapacityStartSprintId, excludedCapacityEndSprintId, alertCounts, trackShareViewAction, analyticsReady,
             };
             const shareView = useShareViewApply(shareViewOptions);
+            const myTeamShell = useMyTeamShell({ active: selectedView === 'eng' && showMyTeam, linkApplying: !shareView.applyTerminal, backendUrl: BACKEND_URL, scope: myTeamScope, groupId: activeGroup?.id || null, teamIds: activeGroupTeamIds, catalogNames: teamNameLookup, configSettled: sharedConfigReady,
+                sprintValue: myTeamSprintValue, sprintLabel: sprintName, sprintCatalogState, sprintCatalogReady, selectedSprint, workspaceId: authResumePrincipalRef.current?.workspaceId || '', sessionKey: `${authResumePrincipalRef.current?.workspaceId || ''}|${authResumePrincipalRef.current?.viewConfigId || ''}`,
+                pickerOpen: showTeamDropdown, openPicker: () => applyExclusiveDropdownState('team', false), closePicker: () => setShowTeamDropdown(false), trackFilterChanged,
+                onRefresh: () => refreshActiveViewFromJira({ operator: true }), openSettings: canEditSharedConfiguration ? () => openGroupManage('project') : null, jiraUrl, workContext, departmentComponents: activeGroup?.missingInfoComponents, boardColumns: activeGroup?.board?.columns,
+                siblingSprints, siblingsSettled, sprintsLoading, onFallbackSprint: sprint => commitMyTeamSprint({ sprintValue: sprint.value, sprintId: sprint.id, sprintName: sprint.name }),
+                attention: { gate: myTeamReadiness.gate, held: myTeamHeldReadiness, structure: combinedWorkModel ? 'delivery' : 'legacy', names: entityNames, dismissedIssueKeys: dismissedAlertKeys, dismissedCompositeIds: dismissedStoryRequirementIds,
+                    fieldEdits: issueFieldEditsEnabled ? issueFieldEdits : null, principal: authResumePrincipalRef.current?.viewConfigId || '', site: jiraUrl,
+                    catchUpIssueKeys: catchUpIssueKeysFor({ selectedTeams, teamId: myTeamScope.teamId, loadedKeys: sprintWorkLoaded ? new Set([...productTasks, ...techTasks].map(task => task.key)) : null }), onDismissIssue: key => dismissAlertItem(key, { suppressCelebration: true }), onDismissComposite: id => dismissStoryRequirement({ id }),
+                    onReveal: (issueKey, options) => revealInCatchUp({ issueKey, ...options, facetSetters: { setEngStatusFilter, setEngPriorityFilter, setEngProjectTrackFilter, setEngAllocationFilter, setShowTech, setShowProduct }, openCatchUp: () => applyEngMode('catch-up') }) } });
+            const myTeamServerActive = myTeamShell.teams?.payload?.activeSprint || null;
+            React.useEffect(() => { setMyTeamServerActiveSprint(myTeamServerActive); }, [myTeamServerActive]);
             const renderEngModeControl = () => (
                 <EngModeControl
                     activeMode={activeEngMode}
@@ -5859,6 +5888,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     filteredTeamOptions={filteredTeamOptions}
                     selectedTeamSet={selectedTeamSet}
                     toggleTeamSelection={toggleTeamSelection}
+                    myTeam={selectedView === 'eng' && showMyTeam ? myTeamShell.picker : null}
+                    departmentName={selectedView === 'eng' && showMyTeam && surface === 'compact' ? activeGroup?.name : null}
                 />
             );
 
@@ -5956,7 +5987,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                         scrollTop: Math.max(0, scenarioTimelineRef.current?.scrollTop || 0),
                         scrollLeft: Math.max(0, scenarioTimelineRef.current?.scrollLeft || 0),
                     } : null,
-                    viewMode: showPlanning ? 'planning' : showStats ? 'statistics' : scenarioSurfaceActive ? 'scenario' : showBoard ? 'board' : 'catch-up',
+                    viewMode: showPlanning ? 'planning' : showStats ? 'statistics' : scenarioSurfaceActive ? 'scenario' : showBoard ? 'board' : showMyTeam ? 'my-team' : 'catch-up',
                 });
             };
 
@@ -6010,6 +6041,14 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 if (strictBoardActive) { void recordExplicitRefresh(strictBoard.refresh()); return; }
                 if (boardScopeRequested) {
                     if (selectedScopeReadiness !== 'unsupported') void recordExplicitRefresh(retryBoardScopeConfiguration());
+                    return;
+                }
+                // My Team refreshes the Sprint catalog, then its own reads with refresh=true; never the Catch Up loaders.
+                if (showMyTeam) {
+                    // After the catalog settles, failed or not. Readiness gets refresh=true through its nonce only (never the Catch Up loaders),
+                    // and only when the attention gate reads it here: a closed gate would leave the forced read outstanding for Catch Up.
+                    const readMyTeam = () => { myTeamScope.requestRead({ bypass: true }); if (myTeamReadiness.gate.ok) setCatchUpAlertRefreshNonce(value => value + 1); };
+                    void loadSprints(true, { queueIfBusy: true }).then(readMyTeam, readMyTeam);
                     return;
                 }
                 if (!sprintCatalogReady) {
@@ -6099,7 +6138,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
 
             boardFreshnessRef.current.getViewport = epicRefresh.getViewport;
             boardFreshnessRef.current.pendingKeys = () => new Set([...statusTransitions.pendingIssueKeys, ...priorityTransitions.pendingIssueKeys, ...projectTrackTransitions.pendingProjectTrackIssueKeys, ...issueFieldEdits.pendingIssueKeys]);
-            freshness.ownersRef.current = createDashboardFreshnessOwners(freshness, { selectedView, showPlanning, showStats, scenarioSurfaceActive, showBoard, strictBoardActive: strictBoardOwnerActive, strictBoard, boardFreshnessRef, planningReview, planningInteractionRef, capacityInteractionRef, capacityScopeHoldRef, planningAutomaticReadRef, refreshCapacity, capacityLoading, sourceScope: boardStrictScope, surfaceBusy: strictBoardData.status === 'loading' || (selectedView === 'eng' && !sprintCatalogReady),
+            freshness.ownersRef.current = createDashboardFreshnessOwners(freshness, { selectedView, showPlanning, showStats, scenarioSurfaceActive, showBoard, showMyTeam, myTeamSprintValue, myTeamTeamId: myTeamScope.teamId, myTeamFreshnessRef: myTeamScope.freshnessRef, strictBoardActive: strictBoardOwnerActive, strictBoard, boardFreshnessRef, planningReview, planningInteractionRef, capacityInteractionRef, capacityScopeHoldRef, planningAutomaticReadRef, refreshCapacity, capacityLoading, sourceScope: boardStrictScope, surfaceBusy: strictBoardData.status === 'loading' || (selectedView === 'eng' && !sprintCatalogReady),
                 scenarioHasUnsavedChanges, scenarioEditMode, scenarioDraftMeta, scenarioDragState: scenarioState.scenarioDragState, scenarioDragStateRef: scenarioState.scenarioDragStateRef, scenarioLoading: scenarioState.scenarioLoading,
                 showGroupManage, isGroupDraftDirty, groupSaving, epmConfigSaving, groupVisibilitySaving, workspaceConfigConflict, groupsConfigConflict, onboardingActive: onboarding.run || onboarding.pending,
                 sharedConfigReady, acceptedBoardConfigRef, engWorkspaceConfigured, connectionRecoveryBlocksRefresh, connectionUnavailableRef, terminalAuth: readPendingAuthenticationRequired(),
@@ -6333,7 +6372,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                             storyKeys={activeJiraExportStoryKeys}
                                             workItemKeys={strictBoardActive ? activeJiraExportWorkItemKeys : undefined}
                                             className="jira-export-header"
-                                            sourceSurface={scenarioSurfaceActive ? 'scenario' : selectedView === 'epm' ? 'epm' : (showStats ? 'stats' : showPlanning ? 'planning' : showBoard ? 'board' : 'catch_up')}
+                                            sourceSurface={scenarioSurfaceActive ? 'scenario' : selectedView === 'epm' ? 'epm' : (showStats ? 'stats' : showPlanning ? 'planning' : showBoard ? 'board' : showMyTeam ? 'my_team' : 'catch_up')}
                                         />
                                     )}
                                     <IconButton
@@ -6525,7 +6564,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     )}
 
                     <div id="planning-assignee-capacity-host" />
-                    {selectedView === 'eng' && !showBoard && !isCompletedSprintSelected && engWorkspaceConfigured && (
+                    {selectedView === 'eng' && !showBoard && !showMyTeam && !isCompletedSprintSelected && engWorkspaceConfigured && (
                         <div className={`capacity-panel ${showPlanning ? 'open' : ''}${showPlanning && !teamsEffortExpanded ? ' capacity-panel-collapsed' : ''}`}>
                             {showPlanning ? (
                                 <button type="button" className="capacity-header capacity-header-toggle" aria-expanded={teamsEffortExpanded} onClick={() => setTeamsEffortExpanded(expanded => !expanded)}>
@@ -6951,6 +6990,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     </LazyViewBoundary>
                     )}
 
+                    {selectedView === 'eng' && showMyTeam && engWorkspaceConfigured && <MyTeamMode shell={myTeamShell} />}
                     {selectedView === 'eng' && showBoard && engWorkspaceConfigured && (
                         boardScopeRequested && !strictBoardActive && !((readPendingAuthenticationRequired() || sprintCatalogState.selectionPreserved) && strictBoardOwnerActive) ? renderBlockedBoardScope() : (
                             <EngBoardView
@@ -7034,7 +7074,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                             alertProps={createAlertPanelProps({
                                                 alerts, alertFlags: shareViewOptions.alertFlags, buildKeyListLink, dismissAlertItem, getBlockedAlertStatusLabel, getFuturePlanningNeedsStoriesReasonText,
                                                 handleAlertStoryClick, handleStoryRequirementClick, dismissStoryRequirement, isFutureSprintSelected, selectedSprintState, jiraUrl,
-                                                pinAlert: alertPinState.pinAlert
+                                                pinAlert: alertPinState.pinAlert, issueFieldEdits: issueFieldEditsEnabled ? issueFieldEdits : null
                                             })}
                                         />
                                     ) : null}

@@ -11,14 +11,15 @@ const CAPACITY_WORKFLOW_ACTIONS = new Set([
 const ISSUE_FIELD_EDIT_WORKFLOW_ACTIONS = new Set(['open', 'submit', 'result']);
 const ISSUE_FIELD_EDIT_FIELDS = new Set(['assignee', 'delivery_owner', 'story_points', 'summary', 'team', 'sprint']);
 const ISSUE_FIELD_EDIT_KINDS = new Set(['initiative', 'epic', 'story', 'objective']);
-const ISSUE_FIELD_EDIT_SURFACES = new Set(['catch_up', 'planning', 'board']);
+const ISSUE_FIELD_EDIT_SURFACES = new Set(['catch_up', 'planning', 'board', 'my_team']);
 const ISSUE_FIELD_EDIT_RESULTS = new Set(['success', 'unchanged', 'conflict', 'failure', 'unknown']);
 const BOARD_SMALL_SCREEN_REASONS = new Set(['short', 'narrow', 'touch']);
 const SHARE_VIEW_RESULTS = new Map([
     ['copy_link', new Set(['success', 'failure'])],
     ['apply_link', new Set(['success', 'partial', 'rejected'])],
 ]);
-const SHARE_VIEW_SURFACES = new Set(['catch_up', 'planning', 'board', 'statistics']);
+const SHARE_VIEW_SURFACES = new Set(['catch_up', 'planning', 'board', 'statistics', 'my_team']);
+const MY_TEAM_JOIN_RESULTS = new Set(['success', 'already_watching', 'refused', 'unknown']);
 const STATS_PAGE_SUBVIEWS = new Map([
     ['teams', 'teams'],
     ['priority', 'priority'],
@@ -74,6 +75,7 @@ export function buildIssueFieldEditAnalyticsParams(workflowAction, {
         || !ISSUE_FIELD_EDIT_SURFACES.has(sourceSurface)
         || (['summary', 'team'].includes(fieldName) && sourceSurface !== 'planning')
         || (fieldName === 'sprint' && sourceSurface !== 'board')
+        || (sourceSurface === 'my_team' && !['story_points', 'assignee'].includes(fieldName))
         || (workflowAction === 'result' && !ISSUE_FIELD_EDIT_RESULTS.has(result))) {
         return null;
     }
@@ -139,6 +141,18 @@ export function trackShareViewAction(params) {
     if (payload) safeTrackEvent('share_view_action', payload);
 }
 
+// My Team Join (#311): one event per terminal outcome. The fixed builder carries enum tokens only (no key, name, Team or
+// account id) and returns null, so nothing is sent, for any other result.
+export function buildMyTeamJoinActionParams({ result } = {}) {
+    if (!MY_TEAM_JOIN_RESULTS.has(result)) return null;
+    return { feature_name: 'my_team', workflow_action: 'join', result };
+}
+
+export function trackMyTeamJoinAction(params) {
+    const payload = buildMyTeamJoinActionParams(params);
+    if (payload) safeTrackEvent('my_team_action', payload);
+}
+
 export function planningAnalyticsPayload(nextSelectedTasks, selectionTasks) {
     const selectedKeySet = new Set(Object.keys(nextSelectedTasks || {}).filter(key => nextSelectedTasks[key]));
     let storyPoints = 0;
@@ -164,6 +178,7 @@ export function useDashboardAnalytics(React, {
     showStats,
     scenarioSurfaceActive,
     showBoard,
+    showMyTeam,
     statsView,
     serverConnectionError,
 }) {
@@ -186,7 +201,7 @@ export function useDashboardAnalytics(React, {
 
     useEffect(() => {
         if (!analyticsReady || !authMode) return;
-        const engMode = showStats ? 'statistics' : showPlanning ? 'planning' : showBoard ? 'board' : 'catch_up';
+        const engMode = showStats ? 'statistics' : showPlanning ? 'planning' : showBoard ? 'board' : showMyTeam ? 'my_team' : 'catch_up';
         const subview = engMode === 'statistics' ? STATS_PAGE_SUBVIEWS.get(statsView) || 'teams'
             : engMode === 'planning' ? 'table' : '';
         const pageName = scenarioSurfaceActive ? 'epm/scenario' : selectedView === 'eng' ? `eng/${engMode}${subview ? `/${subview}` : ''}` : 'epm';
@@ -201,7 +216,7 @@ export function useDashboardAnalytics(React, {
         if (analyticsPageviewRef.current === signature) return;
         analyticsPageviewRef.current = signature;
         JepAnalytics.trackPageview(pageName, pageParams);
-    }, [analyticsReady, authMode, selectedView, showPlanning, showStats, scenarioSurfaceActive, showBoard, statsView, currentDashboardView]);
+    }, [analyticsReady, authMode, selectedView, showPlanning, showStats, scenarioSurfaceActive, showBoard, showMyTeam, statsView, currentDashboardView]);
 
     const trackProductEvent = useCallback(safeTrackEvent, []);
     const trackApiResult = useCallback(safeTrackApiResult, []);

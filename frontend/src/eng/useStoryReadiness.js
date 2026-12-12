@@ -152,6 +152,8 @@ export function useStoryReadiness({
     const [state, setState] = React.useState(idleState);
     const [retryRevision, setRetryRevision] = React.useState(0);
     const completedRefreshRevisionRef = React.useRef(0);
+    // The forced refresh a revision was sent under, keyed by (scopeKey, authRevision, configRevision): another triple drops it.
+    const issuedRefreshRef = React.useRef({ revision: 0, triple: '' });
     const scopeRef = React.useRef(scope);
     scopeRef.current = scope;
 
@@ -163,8 +165,14 @@ export function useStoryReadiness({
 
         const controller = new AbortController();
         let current = true;
+        const triple = JSON.stringify([scopeKey, authRevision, configRevision]);
+        const issued = issuedRefreshRef.current;
+        if (issued.revision === refreshRevision && issued.triple !== triple) {
+            completedRefreshRevisionRef.current = refreshRevision;
+        }
         const requestRefresh = Number(refreshRevision) !== 0
             && refreshRevision !== completedRefreshRevisionRef.current;
+        if (requestRefresh) issuedRefreshRef.current = { revision: refreshRevision, triple };
         // The read token is finished exactly once, on commit, failure, abort or an ignored result.
         const readToken = issueEditState?.beginRead();
         const finishRead = () => issueEditState?.finishRead(readToken);
@@ -190,13 +198,17 @@ export function useStoryReadiness({
                 return;
             }
             completedRefreshRevisionRef.current = refreshRevision;
-            setState({ status: STORY_READINESS_STATUS.READY, snapshot: fencedSnapshot(issueEditState, snapshot, readToken), error: null, canRetry: false });
+            // `readUnder` (read-only, #311): the triple this snapshot was read under, so a holder can tell it from an older read.
+            setState({
+                status: STORY_READINESS_STATUS.READY, snapshot: fencedSnapshot(issueEditState, snapshot, readToken), error: null, canRetry: false,
+                readUnder: { scopeKey, authRevision, configRevision },
+            });
         }).catch((error) => {
             if (!current || controller.signal.aborted || error?.name === 'AbortError') return;
             const classified = classifyStoryReadinessError(error);
             if (!classified.canRetry) completedRefreshRevisionRef.current = refreshRevision;
             const { stale, reason, teams, missingFields, ...rest } = classified;
-            setState({ ...rest, snapshot: null, error: { code: classified.code, recoveryUrl: classified.recoveryUrl, reason, teams, missingFields } });
+            setState({ ...rest, snapshot: null, error: { code: classified.code, httpStatus: Number(error?.status) || 0, recoveryUrl: classified.recoveryUrl, reason, teams, missingFields } });
             if (stale) reportWorkContextStale(); // re-read the configuration summaries; the new context re-runs this read
         }).finally(finishRead);
 

@@ -2,9 +2,9 @@ import {
     SHARE_VIEW_PHASES, beginShareViewStage, finishShareView, getShareViewSnapshot,
     markShareViewScopeCommitted, setPendingPlanningRowMode,
 } from './store.js';
-import { SHARE_VIEW_ALERT_KEYS, SHARE_VIEW_KEYS_BY_MODE } from './viewDefaults.js';
+import { SHARE_VIEW_ALERT_KEYS, SHARE_VIEW_KEYS_BY_MODE, SHARE_VIEW_MY_TEAM_MODE } from './viewDefaults.js';
 import {
-    buildShareViewFieldPlan, resolveShareViewFacets, resolveShareViewFocus, resolveShareViewScope, resolveShareViewTeams,
+    buildShareViewFieldPlan, resolveShareViewFacets, resolveShareViewFocus, resolveShareViewMyTeam, resolveShareViewScope, resolveShareViewTeams,
 } from './resolver.js';
 import { revealShareViewFocus } from './focusReveal.js';
 import { createApplyMachine, stepApplyMachine } from './applyMachine.js';
@@ -20,7 +20,7 @@ import { selectedTeamSelectionsEqual } from '../teamSelectionUtils.mjs';
 const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 const has = (object, key) => Object.hasOwn(object, key);
 const unique = values => [...new Set(values)];
-const SURFACE_BY_MODE = new Map([['catch-up', 'catch_up'], ['planning', 'planning'], ['board', 'board'], ['statistics', 'statistics']]);
+const SURFACE_BY_MODE = new Map([['catch-up', 'catch_up'], ['planning', 'planning'], ['board', 'board'], ['statistics', 'statistics'], [SHARE_VIEW_MY_TEAM_MODE, 'my_team']]);
 // The apply event's surface: the link's resolved mode, else the recipient's current ENG mode, else Catch Up.
 const surfaceFor = (mode, currentMode) => SURFACE_BY_MODE.get(mode) ?? SURFACE_BY_MODE.get(currentMode) ?? 'catch_up';
 const ANALYTICS_RESULT = Object.freeze({ done: 'success', partial: 'partial', dropped: 'rejected', cancelled: 'rejected' });
@@ -34,16 +34,27 @@ export function readFacetOptionIds(model) {
     return { status: ids('status'), priority: ids('priority'), track: ids('track') };
 }
 
-// The resolver reads each Sprint's start date to order a Statistics range, so the catalog entries go in as they are.
+// The resolver reads each Sprint's start date to order a Statistics range, so the catalog entries go in as they are. My Team (#311)
+// also searches the sibling configurations' rows; a value no catalog holds opens on the current Sprint.
 const resolverContext = o => ({
     visibleGroups: o.visibleControlGroups || [],
     sprints: o.sprintCatalogState.availableSprints || [],
+    siblingSprints: o.siblingSprints || [], siblingsSettled: Boolean(o.siblingsSettled),
 });
 
 // Re-run before every stage, so a settings save or a refresh that removed the group or Sprint mid-apply stops the link.
 export function resolveApplyPlan(o, state) {
-    const scope = resolveShareViewScope(state, resolverContext(o));
-    if (!scope.ok) return { ok: false, categories: scope.reported };
+    const context = resolverContext(o);
+    const scope = resolveShareViewScope(state, context);
+    if (!scope.ok) return { ok: false, pending: Boolean(scope.pending), categories: scope.reported };
+    if (scope.mode === SHARE_VIEW_MY_TEAM_MODE) {
+        const myTeam = resolveShareViewMyTeam(state, scope.group);
+        return {
+            ok: true, scope, myTeam, teams: { teams: null, reported: [] },
+            reported: [...scope.reported, ...myTeam.reported],
+            plan: { c: { teams: false, facets: false }, d: false },
+        };
+    }
     // The resolved mode, not the link's: a Planning link for a closed Sprint that fell back to Catch Up is applied as Catch Up.
     const teams = resolveShareViewTeams(state, scope.group, scope.mode);
     return {
@@ -52,9 +63,15 @@ export function resolveApplyPlan(o, state) {
     };
 }
 
-function runStageA(o, state, { scope, teams }, scopeChange) {
+function runStageA(o, state, { scope, teams, myTeam }, scopeChange) {
     o.setSelectedView('eng');
     o.restoredInitialEpmViewRef.current = true;
+    // My Team commits the group, Sprint value, admitted id and Team in one batch, before any role default.
+    if (scope.mode === SHARE_VIEW_MY_TEAM_MODE) {
+        o.setActiveGroupId(scope.group.id);
+        o.commitMyTeamScope({ sprintValue: scope.sprint.value, sprintId: scope.sprint.id, sprintName: scope.sprint.name, teamId: myTeam.team });
+        return;
+    }
     if (!scopeChange) return;
     o.setActiveGroupId(scope.group.id);
     o.commitSprintSelection(scope.sprint, {
@@ -110,6 +127,7 @@ function runStageB(o, state, scope) {
     o.setShowPlanning(scope.mode === 'planning');
     o.setShowStats(scope.mode === 'statistics');
     o.setShowBoard(scope.mode === 'board');
+    o.setShowMyTeam(scope.mode === SHARE_VIEW_MY_TEAM_MODE);
     if (has(apply, 'find')) { o.setSearchInput(apply.find); o.setSearchQuery(apply.find); }
     if (has(apply, 'lanes')) { o.setShowProduct(apply.lanes.product); o.setShowTech(apply.lanes.tech); }
     if (has(apply, 'initiatives')) o.setGroupByInitiativeChoice(apply.initiatives);
@@ -194,8 +212,11 @@ export function createApplyController({ readOptions, now = clock }) {
     const buildInput = (o, state) => {
         const preScope = !machine.ran.A;
         resolved = preScope ? resolveApplyPlan(o, state) : resolved;
-        const target = preScope ? (resolved.ok ? { groupId: resolved.scope.group.id, sprintId: String(resolved.scope.sprint.id) } : null) : locked.target;
+        const target = preScope ? (resolved.ok ? targetOf(resolved.scope) : null) : locked.target;
         const mode = preScope ? resolved.scope?.mode : locked.mode;
+        // The link's own mode: a My Team link still waiting for a sibling catalog has no resolved scope yet.
+        const myTeam = (preScope ? state.mode : locked.mode) === SHARE_VIEW_MY_TEAM_MODE;
+        const admittedTeam = preScope ? resolved.myTeam?.team ?? null : locked.team;
         const boardToken = mode === 'board' && ['component', 'allocation', 'all_work'].includes(state.scope) ? state.scope : null;
         const readiness = boardToken === 'allocation' ? o.engSprintSelectorState.allocationReadiness : boardToken === 'component' ? o.engSprintSelectorState.componentReadiness : o.engSprintSelectorState.allWorkReadiness;
         const teamsHydrated = Boolean(o.teamSelectionScopeKey) && o.teamSelectionHydratedScopeRef.current === o.teamSelectionScopeKey;
@@ -209,9 +230,14 @@ export function createApplyController({ readOptions, now = clock }) {
             now: now(), commit, paused: isApplyPaused(o), authLocked: Boolean(readPendingAuthenticationRequired()),
             reviewBusy: Boolean(o.planningReviewBusy), interrupt, reported: [...reported],
             gate: readGate(o),
-            resolution: preScope ? (resolved.ok ? { ok: true, plan: resolved.plan } : { ok: false, categories: resolved.categories }) : null,
-            scope: { equal: Boolean(target) && String(o.activeGroupId) === target.groupId && String(o.selectedSprint) === target.sprintId },
+            resolution: preScope ? (resolved.ok ? { ok: true, plan: resolved.plan } : { ok: false, pending: resolved.pending, categories: resolved.categories }) : null,
+            myTeam,
+            scope: { equal: Boolean(target) && String(o.activeGroupId) === target.groupId && (myTeam
+                ? o.myTeamSprintValue === target.sprintValue && String(o.selectedSprint) === target.sprintId
+                : String(o.selectedSprint) === target.sprintId) },
             b: {
+                // The admitted link Team, or the completed default-Team rule when the link's Team was rejected.
+                myTeamSettled: admittedTeam ? o.myTeamTeamId === admittedTeam : Boolean(o.myTeamSettled),
                 groupApplied: o.activeGroupRef.current === o.activeGroupId,
                 planningHydrated: Boolean(o.planningScopeKey) && o.planningHydratedScopeRef.current === o.planningScopeKey,
                 restoring: Boolean(o.restoringGroupRef.current),
@@ -243,6 +269,9 @@ export function createApplyController({ readOptions, now = clock }) {
         conclude({ result: 'partial', categories: unique([...reported, ...categories]) });
     };
 
+    const targetOf = scope => (scope.mode === SHARE_VIEW_MY_TEAM_MODE
+        ? { groupId: scope.group.id, sprintId: String(scope.sprint.id), sprintValue: scope.sprint.value }
+        : { groupId: scope.group.id, sprintId: String(scope.sprint.id) });
     const scopeKey = o => JSON.stringify([String(o.activeGroupId), String(o.selectedSprint)]);
     const targetKey = resolution => JSON.stringify([String(resolution.scope.group.id), String(resolution.scope.sprint.id)]);
     const currentGuard = guard => {
@@ -277,11 +306,13 @@ export function createApplyController({ readOptions, now = clock }) {
         // rows are seeded once that load is done. The seed comes first: the table remounts when Stage C begins (a key on the table).
         if (action.stage === 'C' && planningRows) { setPendingPlanningRowMode(planningRows); planningRows = null; }
         beginShareViewStage(action.stage);
-        const fresh = action.stage === 'A' ? resolved : resolveApplyPlan(o, state);
+        const replanned = action.stage === 'A' ? resolved : resolveApplyPlan(o, state);
+        // A My Team scope change re-keys the sibling catalogs; while they answer again, the plan locked at Stage A stands.
+        const fresh = replanned.pending ? resolved : replanned;
         if (!fresh.ok) { abort(fresh.categories); return false; }
         addReported(fresh.reported);
         if (action.stage === 'A') {
-            locked = { target: { groupId: fresh.scope.group.id, sprintId: String(fresh.scope.sprint.id) }, mode: fresh.scope.mode };
+            locked = { target: targetOf(fresh.scope), mode: fresh.scope.mode, team: fresh.myTeam?.team ?? null };
             runStageA(o, state, fresh, action.scopeChange);
         } else if (action.stage === 'B') {
             const applied = runStageB(o, state, fresh.scope);

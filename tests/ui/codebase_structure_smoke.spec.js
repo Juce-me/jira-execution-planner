@@ -1446,7 +1446,7 @@ async function readEngModeGeometry(page, selector) {
 
 async function expectEngModeControlSingleRow(page, selector) {
     const geometry = await readEngModeGeometry(page, selector);
-    expect(geometry.labels).toEqual(['Catch Up', 'Planning', 'Board', 'Statistics']);
+    expect(geometry.labels).toEqual(['My Team', 'Catch Up', 'Planning', 'Board', 'Statistics']);
     expect(geometry.flexWrap, `${selector} must stay a single-row segmented control`).toBe('nowrap');
     expect(new Set(geometry.buttonTops).size, `${selector} buttons must stay on one row`).toBe(1);
     expect(geometry.clipped, `${selector} buttons must not clip their labels`).toEqual([]);

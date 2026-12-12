@@ -65,6 +65,11 @@ export function finishShareView(result, categories = []) {
     return true;
 }
 
+// My Team (#311): a remembered Sprint value that no catalog holds opens on the current Sprint with the same notice a link shows.
+export function postShareViewNotice(categories) {
+    commit({ notice: { kind: 'partial', categories: [...new Set(categories)] } });
+}
+
 export function dismissShareViewNotice() {
     if (snapshot.notice) commit({ notice: null });
 }

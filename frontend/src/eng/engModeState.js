@@ -1,21 +1,23 @@
 import * as React from 'react';
 import { analyticsToken } from '../analytics/dashboardAnalytics.js';
 
-// Pure precedence chain for the ENG mode SegmentedControl: statistics beats
-// planning beats board beats the catch-up default. Missing/undefined flags behave like false.
-export function deriveActiveEngMode({ showStats, showPlanning, showBoard } = {}) {
+// Pure precedence chain for the ENG mode SegmentedControl: statistics beats planning beats board beats
+// my-team beats the catch-up default. Missing/undefined flags behave like false.
+export function deriveActiveEngMode({ showStats, showPlanning, showBoard, showMyTeam } = {}) {
     if (showStats) return 'statistics';
     if (showPlanning) return 'planning';
     if (showBoard) return 'board';
+    if (showMyTeam) return 'my-team';
     return 'catch-up';
 }
 
-// Owns the three mutual-exclusion effects between Planning/Stats/Board and derives the
+// Owns the four mutual-exclusion effects between Planning/Stats/Board/My Team and derives the
 // active mode plus an applyEngMode setter usable as the SegmentedControl's onChange prop.
 export function useEngModeState({
     showPlanning, setShowPlanning,
     showStats, setShowStats,
     showBoard, setShowBoard,
+    showMyTeam = false, setShowMyTeam = () => {},
     trackSelectContent,
     onEnterCatchUp,
 }) {
@@ -23,6 +25,7 @@ export function useEngModeState({
         if (showPlanning) {
             setShowStats(false);
             setShowBoard(false);
+            setShowMyTeam(false);
         }
     }, [showPlanning]);
 
@@ -30,6 +33,7 @@ export function useEngModeState({
         if (showStats) {
             setShowPlanning(false);
             setShowBoard(false);
+            setShowMyTeam(false);
         }
     }, [showStats]);
 
@@ -37,10 +41,19 @@ export function useEngModeState({
         if (showBoard) {
             setShowPlanning(false);
             setShowStats(false);
+            setShowMyTeam(false);
         }
     }, [showBoard]);
 
-    const activeEngMode = deriveActiveEngMode({ showStats, showPlanning, showBoard });
+    React.useEffect(() => {
+        if (showMyTeam) {
+            setShowPlanning(false);
+            setShowStats(false);
+            setShowBoard(false);
+        }
+    }, [showMyTeam]);
+
+    const activeEngMode = deriveActiveEngMode({ showStats, showPlanning, showBoard, showMyTeam });
 
     const applyEngMode = React.useCallback((mode) => {
         const nextMode = String(mode || 'catch-up');
@@ -50,7 +63,8 @@ export function useEngModeState({
         setShowPlanning(nextMode === 'planning');
         setShowStats(nextMode === 'statistics');
         setShowBoard(nextMode === 'board');
-    }, [activeEngMode, trackSelectContent, onEnterCatchUp, setShowPlanning, setShowStats, setShowBoard]);
+        setShowMyTeam(nextMode === 'my-team');
+    }, [activeEngMode, trackSelectContent, onEnterCatchUp, setShowPlanning, setShowStats, setShowBoard, setShowMyTeam]);
 
     return { activeEngMode, applyEngMode };
 }

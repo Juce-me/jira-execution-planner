@@ -10,6 +10,9 @@ const CATEGORY_LABELS = new Map([
     ['focus', 'highlighted item'],
 ]);
 
+// My Team (#311): a Sprint value no catalog holds opens on the current Sprint.
+const MY_TEAM_SPRINT_NOT_FOUND_NOTICE = 'The requested Sprint was not found, so the current Sprint is shown.';
+
 function labelList(categories) {
     const labels = [...CATEGORY_LABELS].filter(([category]) => categories.includes(category)).map(([, label]) => label);
     return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}` : (labels[0] || '');
@@ -40,6 +43,7 @@ export function shareViewNoticeMessage(notice) {
         }
         case 'partial': {
             const list = labelList(categories);
+            if (categories.includes('sprintNotFound')) return `${MY_TEAM_SPRINT_NOT_FOUND_NOTICE}${list ? ` Part of this link was not applied: ${list}.` : ''}`;
             return `Part of this link was not applied${list ? `: ${list}` : ''}. Everything else was applied.`;
         }
         default:

@@ -86,13 +86,14 @@ test('exports match the binding interface', () => {
         planning: ['teams', 'status', 'priority', 'track', 'lanes', 'alloc', 'layout', 'rows', 'initiatives', 'sort', 'focus'],
         board: ['scope', 'bpriority', 'bprojects', 'bassignee', 'btrack', 'bcolumn', 'focus'],
         statistics: ['teams', 'stats', 'from', 'to', 'lead', 'n', 'lproject', 'lexclude', 'lstatus', 'lgroupby'],
+        'my-team': ['team'],
     });
     const { find, ...categories } = plain(defaults.SHARE_VIEW_CATEGORY_BY_KEY);
     assert.deepEqual(categories, {
         group: 'group', sprint: 'sprint',
         mode: 'mode', scope: 'mode', layout: 'mode', rows: 'mode', stats: 'mode', from: 'mode', to: 'mode', lead: 'mode', n: 'mode',
         lproject: 'filters', lexclude: 'filters', lstatus: 'filters', lgroupby: 'filters',
-        teams: 'teams',
+        teams: 'teams', team: 'teams',
         status: 'filters', priority: 'filters', track: 'filters', lanes: 'filters', alloc: 'filters', initiatives: 'filters', sort: 'filters',
         bpriority: 'filters', bprojects: 'filters', bassignee: 'filters', btrack: 'filters', bcolumn: 'filters',
         alerts: 'focus', alertTeam: 'focus', epic: 'focus', story: 'focus',
@@ -1036,7 +1037,8 @@ test('source guard: the codec never uses URLSearchParams and imports no DOM or R
     assert.doesNotMatch(source, /URLSearchParams/);
     assert.doesNotMatch(source, /\b(window|document|location|history|navigator)\b/);
     assert.doesNotMatch(source, /from 'react'|from "react"/);
-    assert.match(source, /Object\.hasOwn\(SPEC, name\)/);
+    // My Team (#311) merges its own Sprint and Team parsers into the per-link spec; the own-property check stays.
+    assert.match(source, /Object\.hasOwn\(spec, name\)/);
 });
 
 test('source guard: viewDefaults imports its owner constants and uses them instead of repeating them', () => {
@@ -1369,4 +1371,58 @@ test('Legacy links keep lanes', () => {
     const encoded = encode(withMode({ lanes: { product: false, tech: true } }));
     assert.equal(encoded.query, `${head()}&lanes=tech`);
     assert.deepEqual(decode(`?${encoded.query}`).state.lanes, { product: false, tech: true });
+});
+
+// ---- My Team (#311): `mode=my-team` carries a Sprint value and one Team id ------------------
+
+// The entry is open since Task 2b; each test still reads a fresh codec bundle beside the shared one.
+const openCodec = () => bundle({ stdin: { contents: "export * from './shareView/codec.js';", resolveDir: SRC, loader: 'js' } });
+
+test('My Team: an open entry decodes the Sprint value and one Team id, and encodes them back after the Sprint', () => {
+    const open = openCodec();
+    assert.deepEqual(plain(open.decodeShareView('?v=1&mode=my-team&group=dept%2Fa&sprint=2026Q4&team=t-1')),
+        { kind: 'ok', state: { version: 1, mode: 'my-team', group: 'dept/a', sprint: '2026Q4', team: 't-1' }, reported: [] });
+    const encoded = plain(open.encodeShareView({ version: 1, mode: 'my-team', group: 'dept/a', sprint: '2026Q4', team: 't-1' }));
+    assert.deepEqual(encoded, { ok: true, query: 'v=1&mode=my-team&group=dept%2Fa&sprint=2026Q4&team=t-1', dropped: [] });
+    assert.match(encoded.query, stashPattern(), 'the server stash accepts a My Team link unchanged');
+    // `teams` is not a My Team key: it is neither written nor applied.
+    assert.equal(plain(open.encodeShareView({ version: 1, mode: 'my-team', group: 'g', sprint: '2026Q4', team: 't-1', teams: ['t-2'] })).query,
+        'v=1&mode=my-team&group=g&sprint=2026Q4&team=t-1');
+});
+
+test('My Team: a `teams` pair on a My Team link is ignored on decode, while the four other modes still decode it', () => {
+    const open = openCodec();
+    assert.deepEqual(plain(open.decodeShareView('?v=1&mode=my-team&group=g&sprint=2026Q4&team=t-1&teams=t-2')),
+        plain(open.decodeShareView('?v=1&mode=my-team&group=g&sprint=2026Q4&team=t-1')), 'teams adds nothing and reports nothing');
+    for (const mode of ['catch-up', 'planning', 'board', 'statistics']) {
+        assert.deepEqual(plain(open.decodeShareView(`?${head(mode)}&teams=t-2`)), plain(decodeShareView(`?${head(mode)}&teams=t-2`)), `${mode}: unchanged by the open entry`);
+    }
+    assert.deepEqual(plain(decodeShareView('?v=1&mode=catch-up&group=g&sprint=41&teams=t-2')).state.teams, ['t-2']);
+});
+
+test('My Team: a numeric Sprint id or a Team over 80 characters is invalid on a My Team link', () => {
+    const open = openCodec();
+    assert.deepEqual(plain(open.decodeShareView('?v=1&mode=my-team&group=g&sprint=4182&team=t-1')),
+        { kind: 'ok', state: { version: 1, mode: 'my-team', group: 'g', team: 't-1' }, reported: ['sprint'] });
+    assert.deepEqual(plain(open.decodeShareView(`?v=1&mode=my-team&group=g&sprint=2026Q4&team=${'t'.repeat(81)}`)),
+        { kind: 'ok', state: { version: 1, mode: 'my-team', group: 'g', sprint: '2026Q4' }, reported: ['teams'] });
+    assert.deepEqual(plain(open.encodeShareView({ version: 1, mode: 'my-team', group: 'g', sprint: '4182', team: 't-1' })), { ok: false, reason: 'invalid_state' });
+    // The mode decides the Sprint shape wherever `mode` sits in the query.
+    assert.equal(plain(open.decodeShareView('?v=1&sprint=2026Q4&group=g&mode=my-team')).state.sprint, '2026Q4');
+});
+
+test('test_team_key_stays_rejected_on_catch_up_planning_board_and_statistics_links', () => {
+    const open = openCodec();
+    for (const mode of ['catch-up', 'planning', 'board', 'statistics']) {
+        for (const decodeLink of [decodeShareView, open.decodeShareView]) {
+            const withTeam = plain(decodeLink(`?${head(mode)}&team=t-1`));
+            assert.deepEqual(withTeam, plain(decodeLink(`?${head(mode)}`)), `${mode}: a team pair decodes to the same state`);
+            assert.equal(Object.hasOwn(withTeam.state, 'team'), false, mode);
+        }
+        for (const encodeLink of [encodeShareView, open.encodeShareView]) {
+            const { query } = plain(encodeLink({ ...BASE, mode, team: 't-1' }));
+            assert.equal(query.includes('team='), false, `${mode}: the encoder never writes team`);
+        }
+    }
+    assert.equal(stripShareViewParams('?v=1&mode=my-team&team=t-1&keep=2'), '?keep=2', 'strip removes the team key');
 });

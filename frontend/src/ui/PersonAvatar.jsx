@@ -17,15 +17,20 @@ export function isAllowedAvatarUrl(value) {
     }
 }
 
-export default function PersonAvatar({ avatarUrl, children }) {
+// The larger slots (My Team #311: 20px attention row, 30px stack and People rows, 34px person chip, 48px lead) are opt-in through
+// an explicit `size`; any other value keeps the 14px default.
+const AVATAR_SLOT_SIZES = new Set([20, 30, 34, 48]);
+
+export default function PersonAvatar({ avatarUrl, children, size }) {
     const [, setFailureCount] = useState(0);
     if (!isAllowedAvatarUrl(avatarUrl) || failedAvatarUrls.has(avatarUrl)) return <>{children}</>;
+    const pixels = AVATAR_SLOT_SIZES.has(size) ? String(size) : '14';
     return (
         <img
             src={avatarUrl}
             alt=""
-            width="14"
-            height="14"
+            width={pixels}
+            height={pixels}
             loading="lazy"
             decoding="async"
             referrerPolicy="no-referrer"

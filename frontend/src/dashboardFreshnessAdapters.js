@@ -6,6 +6,7 @@ export function resolveFreshnessSurface(input) {
     if (input.selectedView === 'epm') return input.scenarioSurfaceActive ? 'epm_scenario' : 'epm';
     if (input.showStats) return 'stats';
     if (input.showBoard) return input.strictBoardActive ? 'strict_board' : 'board';
+    if (input.showMyTeam) return 'my_team';
     return input.showPlanning ? 'planning' : 'catch_up';
 }
 
@@ -19,8 +20,9 @@ export function readFreshnessScopeGuards(input) {
     return { blocked: Boolean(scenario || settings || input.statusTransitionActiveKey || input.priorityTransitionActiveKey || input.projectTrackTransitionActiveKey
         || input.issueFieldEdits?.activeEditor || pending.some(keys => keys?.size) || input.issueEditState?.planningEntries().length
         || review?.dirty || review?.saving || review?.conflict || review?.unconfirmed || review?.pendingScopeChange
-        || (input.showPlanning && (input.planningInteractionRef?.current || input.capacityInteractionRef?.current)) || input.isHeld?.() || input.boardFreshnessRef?.current.interaction),
-    epoch: input.loadEpochRef.current, version: input.groupLoadVersionRef.current, scopeKey: `${input.activeGroupId}|${input.selectedSprint}` };
+        || (input.showPlanning && (input.planningInteractionRef?.current || input.capacityInteractionRef?.current)) || input.isHeld?.() || input.boardFreshnessRef?.current.interaction || input.myTeamFreshnessRef?.current.interaction),
+    // My Team (#311) keys on the Sprint value and Team id, so a late Team A result is never adopted after Team B is picked.
+    epoch: input.loadEpochRef.current, version: input.groupLoadVersionRef.current, scopeKey: `${input.activeGroupId}|${input.selectedSprint}${input.showMyTeam ? `|${input.myTeamSprintValue}|${input.myTeamTeamId}` : ''}` };
 }
 
 export function readFreshnessEnvironment(input) {
@@ -34,6 +36,7 @@ export function readFreshnessEnvironment(input) {
         input.jiraUrl, input.authResumeStagedRevision, input.sharedConfigRevision, input.groupsConfig?.configRevision,
         surface, input.activeGroupId, input.selectedSprint, input.activeGroupTeamIds, input.sourceScope,
         ...(surface === 'stats' ? [input.statsView, input.statsQueryScope] : []),
+        ...(surface === 'my_team' ? [input.myTeamSprintValue, input.myTeamTeamId] : []),
         ...(surface === 'epm' ? [input.savedEpmRootGoalKey, input.savedEpmSubGoalKeys, input.runtimeEpmSubGoalKeys, input.epmTab, input.epmSelectedProjectId] : [])]),
     bootstrapReady: Boolean(input.sharedConfigReady && input.acceptedBoardConfigRef.current && input.engWorkspaceConfigured && (input.selectedView !== 'eng' || input.isSprintCatalogValidated?.() !== false)),
     connectionOwned: input.connectionRecoveryBlocksRefresh || input.connectionUnavailableRef.current,
@@ -281,7 +284,21 @@ export function createDashboardFreshnessOwners(freshness, inputs) {
             return [{ source: 'eng_board', status: outcome === 'success' ? 'ok' : outcome === 'ignored' ? 'ignored' : outcome === 'denied' ? 'denied' : 'failed',
                 checkKind: 'forced', coverage: outcome === 'success' ? 'complete' : 'unknown', requestStartedAtMs: started }];
         } };
-    for (const owner of [adapter, planning, board, strict, stats, epm]) {
+    // My Team (#311): an automatic refresh re-runs the mounted `teams` reader without cache bypass and settles with its outcome
+    // ('denied' while context_unsupported is held; a 429 arms the one retry from Retry-After). With no mounted reader the check
+    // stays resumable (`ignored`).
+    const myTeam = { sources: () => ['my_team'], captureAnchor: () => null, refreshAnchor: async () => [], followUp: async () => [],
+        async refreshScope(job) {
+            if (!job.shouldApply()) return [];
+            const read = readCurrent().myTeamFreshnessRef?.current.read;
+            if (!read) return [{ source: 'my_team', status: 'ignored' }];
+            const started = Date.now();
+            const { status, retryAfter } = await read({ bypass: false, signal: job.signal });
+            if (!job.shouldApply()) return [];
+            return [{ source: 'my_team', status, checkKind: 'unknown', coverage: 'unknown', requestStartedAtMs: started,
+                ...(status === 'rate_limited' ? { retryAtMs: parseFreshnessRetryAt(String(retryAfter ?? ''), started) } : {}) }];
+        } };
+    for (const owner of [adapter, planning, board, strict, stats, epm, myTeam]) {
         const followUp = owner.followUp;
         owner.followUp = async job => {
             const result = await followUp(job);
@@ -290,7 +307,7 @@ export function createDashboardFreshnessOwners(freshness, inputs) {
         };
     }
     return { inputs, readEnvironment: () => readFreshnessEnvironment(readCurrent()), resolveFreshnessSurface: () => resolveFreshnessSurface(readCurrent()),
-        readAdapter: surface => ({ catch_up: adapter, planning, board, strict_board: strict, stats, epm, epm_scenario: epmScenario })[surface] || null,
+        readAdapter: surface => ({ catch_up: adapter, planning, board, strict_board: strict, stats, epm, epm_scenario: epmScenario, my_team: myTeam })[surface] || null,
         recordManualEpicRefresh(result) {
             const contextKey = readFreshnessEnvironment(readCurrent()).contextKey;
             void result.then(outcome => {

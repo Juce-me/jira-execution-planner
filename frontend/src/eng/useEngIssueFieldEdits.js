@@ -4,6 +4,8 @@ import { fetchEditableIssueField, searchIssueFieldUsers, updateIssueField } from
 import { enqueueEngIssueMutations } from './engIssueMutationQueue.js';
 import { hasIssueUserSearchThreshold, normalizeIssueUserSuggestions } from './engIssueFieldEditUtils.js';
 import { WORK_WRITE_ERROR_MESSAGES } from '../workStructure/writeErrors.js';
+import { writeStampOf } from '../workStructure/configurationContext.js';
+import { myTeamDraftKey, scopeFenceKey } from './issueFieldDraftKeys.js';
 
 const KNOWN_REJECTION_CODES = new Set([
     'invalid_json', 'invalid_issue_key', 'invalid_field', 'invalid_query', 'invalid_value', 'unsupported_field',
@@ -48,8 +50,32 @@ function normalizedIssueKey(value) {
 }
 
 function unknownSubmissionKey(editor) {
-    return `${normalizedIssueKey(editor?.issueKey)}::${String(editor?.field || '')}`;
+    return editor?.draftKey || `${normalizedIssueKey(editor?.issueKey)}::${String(editor?.field || '')}`;
 }
+
+// #311 (spec section 7). An editor opened with a My Team admitted `scope` is a scoped editor: it freezes that scope, sends
+// the scope's configuration stamp explicitly on every read and write, and owns a draft under the My Team draft key. Every
+// other editor (Catch Up, Planning, Board) is unscoped and keeps the global stamp and its unchanged behavior.
+const scopeText = value => (value === null || value === undefined ? '' : String(value));
+
+export { myTeamDraftKey, scopeFenceKey };
+
+function freezeScope(scope) {
+    if (!scope || typeof scope !== 'object') return null;
+    return Object.freeze({
+        principal: scopeText(scope.principal), site: scopeText(scope.site), workspace: scopeText(scope.workspace),
+        group: scopeText(scope.group), sprintValue: scopeText(scope.sprintValue), sprintId: scopeText(scope.sprintId),
+        teamId: scopeText(scope.teamId), configuration: scope.configuration || null,
+        generation: Number.isFinite(scope.generation) ? scope.generation : 0,
+    });
+}
+
+const baseOf = metadata => Object.freeze({
+    currentValue: metadata?.currentValue ?? null, baseUpdated: metadata?.baseUpdated ?? null, mappingRevision: metadata?.mappingRevision ?? null,
+});
+// Draft states: dirty (typed, not sent), saving (queued or in flight), failed (definite rejection), conflict (stale or
+// mapping changed: Reload, Retry with the confirmed base, or Discard) and unknown (Check Jira). Only dirty and failed submit.
+const DRAFT_SUBMITTABLE = new Set(['dirty', 'failed']);
 
 function mutationValue(field, value) {
     if (field === 'storyPoints' || field === 'summary' || field === 'sprint' || value === null) return value;
@@ -80,8 +106,9 @@ export function createEngIssueFieldEditController(options = {}) {
     const unknownSubmissions = new Map();
     let state = {
         activeEditor: null, status: 'closed', metadata: null, suggestions: [], searchQuery: '', searching: false,
-        pendingIssueKeys: new Set(), outcome: null, errorCode: '', errorMessage: '',
+        pendingIssueKeys: new Set(), outcome: null, errorCode: '', errorMessage: '', draft: null, retryAfterSeconds: null,
     };
+    const drafts = new Map();
 
     const publish = patch => {
         const previousEditor = state.activeEditor;
@@ -91,6 +118,19 @@ export function createEngIssueFieldEditController(options = {}) {
         if (state.activeEditor !== previousEditor) runtimeOptions.onActiveEditorChange?.(state.activeEditor);
     };
     const isCurrentEditor = id => state.activeEditor?.id === id;
+    const draftOf = editor => (editor?.draftKey ? drafts.get(editor.draftKey) || null : null);
+    // Drafts live above every mounted row: closing an editor, leaving My Team, a scope switch or a refresh never drops one.
+    const writeDraft = (key, entry) => {
+        if (entry) drafts.set(key, Object.freeze(entry));
+        else drafts.delete(key);
+        publish({ draft: state.activeEditor?.draftKey === key ? drafts.get(key) || null : state.draft });
+        return drafts.get(key) || null;
+    };
+    const patchDraft = (key, patch) => {
+        const current = key ? drafts.get(key) : null;
+        return current ? writeDraft(key, { ...current, ...patch }) : null;
+    };
+    const fenceHolds = frozen => !frozen.fence || scopeFenceKey(runtimeOptions.getAdmittedScope?.() || null) === frozen.fence;
     const peopleScopeKey = editor => `${getContextKey()}::${String(editor?.field || '')}`;
     const cachedPeople = editor => Array.from(peopleCache.get(peopleScopeKey(editor))?.values() || []);
     const rememberPeople = (editor, people) => {
@@ -137,25 +177,74 @@ export function createEngIssueFieldEditController(options = {}) {
     };
     const canDispatch = frozen => !frozen.controller.signal.aborted
         && !isAuthLocked()
-        && getContextKey() === frozen.contextKey;
+        && getContextKey() === frozen.contextKey
+        && fenceHolds(frozen);
+    // The dispatch boundary: the first byte is about to be sent. A scoped write crosses it inside `updateIssueField`, after
+    // the CSRF await (`shouldSend`); an unscoped write crosses it just before calling the API, as before.
+    const markDispatched = frozen => {
+        frozen.dispatched = true;
+        frozen.mutation = frozen.editState?.beginMutation?.(frozen.editor.issueKey, frozen.editor.field, frozen.base.mappingRevision);
+        if (isCurrentEditor(frozen.editor.id)) publish({ status: 'saving' });
+        return true;
+    };
+    const registerUnknown = frozen => {
+        frozen.keepHold = true; // Check Jira (or an auth change) settles the value and ends the hold
+        frozen.editState?.markUnknown?.(frozen.mutation);
+        unknownSubmissions.set(unknownSubmissionKey(frozen.editor), frozen);
+        runtimeOptions.onUnknown?.({ issueKey: frozen.editor.issueKey, field: frozen.editor.field, frozenContext: frozen.contextKey });
+    };
+    // A scoped draft records its own outcome under its own key, whichever scope is on screen when it arrives.
+    const recordDraftOutcome = (frozen, code, error, unknown) => {
+        if (!frozen.draftKey) return;
+        if (unknown) { patchDraft(frozen.draftKey, { status: 'unknown', errorCode: 'write_outcome_unknown' }); return; }
+        const conflict = code === 'stale_issue' || code === 'field_mapping_changed';
+        const details = code === 'stale_issue' && Object.prototype.hasOwnProperty.call(error, 'currentValue')
+            // Each detail is optional: a missing one keeps the draft's own base value, never a null the server refuses.
+            ? Object.freeze({ currentValue: error.currentValue, baseUpdated: error.baseUpdated ?? frozen.base.baseUpdated, mappingRevision: error.mappingRevision ?? frozen.base.mappingRevision })
+            : null;
+        patchDraft(frozen.draftKey, {
+            status: conflict ? 'conflict' : 'failed', errorCode: code, conflict: details,
+            retryAfterSeconds: code === 'jira_rate_limited' && Number.isFinite(error?.retryAfterSeconds) ? error.retryAfterSeconds : null,
+        });
+    };
+    // A definite rejection hands back its own optimistic patch, on its own issue key, whichever row is on screen.
+    const revertOwn = (frozen, code, error) => runtimeOptions.onRevert?.({
+        ...frozen.editor,
+        value: code === 'stale_issue' && Object.prototype.hasOwnProperty.call(error, 'currentValue') ? error.currentValue : frozen.base.currentValue,
+        expected: frozen.desiredValue,
+    });
+    // An unknown scoped submission belongs to its own frozen scope: Check Jira reads with its stamp after any work-context
+    // change; an unscoped one stays bound to the global context, as before.
+    const unknownStillLive = frozen => (frozen.fence ? !isAuthLocked() : getContextKey() === frozen.contextKey);
+    const backedUnknown = draft => draft?.status === 'unknown' && unknownSubmissions.has(draft.draftKey);
 
-    const loadMetadata = async (editor, { reconciliation = false, recoveryStatus = '' } = {}) => {
+    const loadMetadata = async (editor, { reconciliation = false, recoveryStatus = '', adoptBase = false } = {}) => {
         metadataRequest?.controller.abort();
         const controller = new AbortController();
         const token = ++sequence;
         metadataRequest = { controller, token };
         if (!reconciliation && isCurrentEditor(editor.id)) publish({ status: 'loading', errorCode: '', errorMessage: '' });
         try {
-            const result = await fetchEditableField(runtimeOptions.backendUrl || '', editor.issueKey, editor.field, { signal: controller.signal });
+            const result = await fetchEditableField(runtimeOptions.backendUrl || '', editor.issueKey, editor.field, editor.scope
+                ? { signal: controller.signal, stamp: editor.stamp } : { signal: controller.signal });
             if (metadataRequest?.token !== token || (!reconciliation && !isCurrentEditor(editor.id))) return null;
             if (!reconciliation) {
                 rememberPeople(editor, [result?.me]);
+                // A refresh shows Jira's value but never moves a draft's compare base; only a deliberate Reload adopts it.
+                let draft = draftOf(editor);
+                if (draft && adoptBase && result?.editable && !backedUnknown(draft) && draft.status !== 'saving') {
+                    draft = writeDraft(editor.draftKey, { ...draft, base: baseOf(result), status: 'dirty', errorCode: '', conflict: null, retryAfterSeconds: null });
+                }
+                const held = result?.editable && draft && ['conflict', 'unknown', 'failed'].includes(draft.status) ? draft : null;
+                const heldStatus = held ? { conflict: 'conflict', unknown: 'unknown', failed: 'draft' }[held.status] : '';
                 publish({
                     metadata: result,
                     suggestions: editor.field === 'team' ? (result?.options || []) : normalizeIssueUserSuggestions(result?.me, cachedPeople(editor)),
-                    status: result?.editable ? 'ready' : 'rejected',
-                    errorCode: result?.editable ? '' : result?.reason || 'field_not_editable',
-                    errorMessage: result?.editable ? '' : issueFieldErrorMessage(result?.reason || 'field_not_editable'),
+                    status: heldStatus || (result?.editable ? 'ready' : 'rejected'),
+                    ...(held ? { outcome: { status: held.status === 'failed' ? 'rejected' : held.status } } : {}),
+                    errorCode: held ? held.errorCode : result?.editable ? '' : result?.reason || 'field_not_editable',
+                    errorMessage: held ? issueFieldErrorMessage(held.errorCode) : result?.editable ? '' : issueFieldErrorMessage(result?.reason || 'field_not_editable'),
+                    draft, retryAfterSeconds: held?.retryAfterSeconds ?? null,
                 });
             }
             return result;
@@ -186,17 +275,23 @@ export function createEngIssueFieldEditController(options = {}) {
         submissions.forEach(submission => {
             if (!submission.dispatched) submission.controller.abort();
         });
+        const scope = freezeScope(descriptor?.scope);
+        const issueKey = normalizedIssueKey(descriptor?.issueKey);
         const editor = {
             id: ++sequence,
             issueKey: normalizedIssueKey(descriptor?.issueKey),
             field: descriptor?.field,
             issueKind: descriptor?.issueKind || '',
             sourceSurface: descriptor?.sourceSurface || '',
+            // The host that opened it (one issue key has one open editor; an alert row and a task card never both edit).
+            host: String(descriptor?.host || ''),
+            scope,
+            ...(scope ? { stamp: writeStampOf(scope.configuration), draftKey: myTeamDraftKey(scope, issueKey, descriptor?.field) } : {}),
         };
         runtimeOptions.onAction?.('open', editor);
         publish({
             activeEditor: editor, status: 'loading', metadata: null, suggestions: cachedPeople(editor), searchQuery: '', searching: false,
-            outcome: null, errorCode: '', errorMessage: '',
+            outcome: null, errorCode: '', errorMessage: '', draft: draftOf(editor), retryAfterSeconds: null,
         });
         return loadMetadata(editor);
     };
@@ -213,8 +308,25 @@ export function createEngIssueFieldEditController(options = {}) {
         submissions.forEach(submission => {
             if (!submission.dispatched) submission.controller.abort();
         });
-        publish({ activeEditor: null, status: 'closed', metadata: null, suggestions: [], searchQuery: '', searching: false });
+        publish({ activeEditor: null, status: 'closed', metadata: null, suggestions: [], searchQuery: '', searching: false, draft: null, retryAfterSeconds: null });
     };
+
+    // The host records the typed text of a scoped editor; the draft keeps the compare base observed when it was started.
+    const setDraft = text => {
+        const editor = state.activeEditor;
+        if (!editor?.draftKey || !state.metadata?.editable) return null;
+        const current = drafts.get(editor.draftKey);
+        if (current?.status === 'saving') return current;
+        return writeDraft(editor.draftKey, {
+            draftKey: editor.draftKey, issueKey: editor.issueKey, field: editor.field, host: editor.host, scope: editor.scope,
+            text: String(text ?? ''), submittedValue: current?.submittedValue ?? null, base: current?.base || baseOf(state.metadata),
+            status: current?.status || 'dirty', errorCode: current?.errorCode || '', conflict: current?.conflict || null,
+            retryAfterSeconds: current?.retryAfterSeconds ?? null,
+        });
+    };
+    const getDraft = (scope, issueKey, field) => drafts.get(myTeamDraftKey(scope, issueKey, field)) || null;
+    // With a principal, only that principal's drafts (a host renders from this filtered list).
+    const listDrafts = principal => Array.from(drafts.values()).filter(draft => principal === undefined || draft.scope?.principal === principal);
 
     const search = queryValue => {
         const query = String(queryValue || '').trim();
@@ -272,6 +384,8 @@ export function createEngIssueFieldEditController(options = {}) {
         const metadata = state.metadata;
         if (!editor || !SUBMITTABLE_STATUSES.has(state.status) || !metadata?.editable || !metadata.mappingRevision) return null;
         if (unknownSubmissions.has(unknownSubmissionKey(editor))) return null;
+        const draft = draftOf(editor);
+        if (draft && !DRAFT_SUBMITTABLE.has(draft.status)) return null;
         if (isAuthLocked()) {
             enterAuthRequired();
             return null;
@@ -279,61 +393,90 @@ export function createEngIssueFieldEditController(options = {}) {
         runtimeOptions.onAction?.('submit', editor);
         const token = ++sequence;
         const editState = runtimeOptions.issueEditState;
+        // A scoped draft is sent against the compare base it observed, never one a later refresh read.
+        const base = draft?.base || baseOf(metadata);
         const frozen = {
-            token, editor: { ...editor }, metadata, desiredValue: value, mutation: null,
+            token, editor: { ...editor }, metadata, base, desiredValue: value, mutation: null,
             contextKey: getContextKey(), backendUrl: runtimeOptions.backendUrl || '', editState,
             controller: new AbortController(), dispatched: false,
+            fence: scopeFenceKey(editor.scope), draftKey: editor.draftKey || '',
         };
+        if (frozen.draftKey) {
+            writeDraft(frozen.draftKey, {
+                draftKey: frozen.draftKey, issueKey: editor.issueKey, field: editor.field, host: editor.host, scope: editor.scope,
+                text: draft?.text ?? (value && typeof value === 'object' ? String(value.displayName ?? '') : String(value ?? '')), submittedValue: value, base, status: 'saving', errorCode: '', conflict: null, retryAfterSeconds: null,
+            });
+        }
         submissions.add(frozen);
         addPending(editor.issueKey, token);
         // The shown value moves at once; a definite refusal or a cancel before dispatch hands the base back (`onRevert`).
         // An unknown outcome keeps it until Check Jira settles it, and a scope change drops it with the scope's own reload.
         // While the write is open every read lays the value back on top (`holdPendingValue`); the hold ends when the write settles.
         if (runtimeOptions.onOptimistic?.({ ...editor, value }) === true) frozen.hold = editState?.holdPendingValue?.(editor.issueKey, editor.field, value);
-        const revert = currentValue => runtimeOptions.onRevert?.({ ...editor, value: currentValue });
+        // `expected`: the optimistic value, so a host's rollback applies only where that value still shows.
+        const revert = currentValue => runtimeOptions.onRevert?.({ ...editor, value: currentValue, expected: value });
         const release = () => { if (!frozen.hold) return; editState?.releasePendingValue?.(frozen.hold); frozen.hold = null; };
-        if (isCurrentEditor(editor.id)) publish({ status: 'queued', outcome: null, errorCode: '', errorMessage: '' });
+        if (isCurrentEditor(editor.id)) publish({ status: 'queued', outcome: null, errorCode: '', errorMessage: '', retryAfterSeconds: null });
         try {
             const response = await enqueueMutation([editor.issueKey], async () => {
                 if (!canDispatch(frozen)) throw abortError();
-                frozen.dispatched = true;
-                frozen.mutation = frozen.editState?.beginMutation?.(editor.issueKey, editor.field, metadata.mappingRevision);
-                if (isCurrentEditor(editor.id)) publish({ status: 'saving' });
-                return updateField(frozen.backendUrl, editor.issueKey, {
+                if (!frozen.fence) markDispatched(frozen);
+                const sent = await updateField(frozen.backendUrl, editor.issueKey, {
                     field: editor.field,
                     value: mutationValue(editor.field, value),
-                    baseValue: mutationValue(editor.field, metadata.currentValue),
-                    baseUpdated: metadata.baseUpdated,
-                    mappingRevision: metadata.mappingRevision,
-                });
+                    baseValue: mutationValue(editor.field, base.currentValue),
+                    baseUpdated: base.baseUpdated,
+                    mappingRevision: base.mappingRevision,
+                }, frozen.fence ? { stamp: editor.stamp, shouldSend: () => canDispatch(frozen) && markDispatched(frozen) } : undefined);
+                // The pre-network fence said no: nothing was sent, so this is a cancel before dispatch.
+                if (!frozen.dispatched) throw abortError();
+                return sent;
             }, { signal: frozen.controller.signal, shouldStart: () => canDispatch(frozen) });
-            if (getContextKey() !== frozen.contextKey || isAuthLocked()) return null;
-            frozen.editState?.confirmMutation?.(frozen.mutation, response?.value, { mappingRevision: response?.mappingRevision ?? metadata.mappingRevision });
+            if (getContextKey() !== frozen.contextKey || isAuthLocked() || !fenceHolds(frozen)) {
+                // A late acknowledgement for another fence is discarded; the landed write settles its own draft. Within the same
+                // global context the confirmed value is Jira's: the host may patch that issue by key outside the stale scope.
+                if (frozen.draftKey) writeDraft(frozen.draftKey, null);
+                const sameContext = getContextKey() === frozen.contextKey && !isAuthLocked();
+                if (frozen.fence) runtimeOptions.onScopeStale?.(frozen.editor.scope, sameContext ? { ...editor, value: response?.value, response } : null);
+                return null;
+            }
+            frozen.editState?.confirmMutation?.(frozen.mutation, response?.value, { mappingRevision: response?.mappingRevision ?? base.mappingRevision });
             release();
             unknownSubmissions.delete(unknownSubmissionKey(editor));
+            if (frozen.draftKey) writeDraft(frozen.draftKey, null);
             runtimeOptions.onConfirm?.({ ...editor, value: response?.value, response, frozenContext: frozen.contextKey });
             runtimeOptions.onAction?.('result', editor, response?.result === 'unchanged' ? 'unchanged' : 'success');
             if (isCurrentEditor(editor.id)) publish({ status: 'confirmed', outcome: { status: 'confirmed', response }, errorCode: '', errorMessage: '' });
             return response;
         } catch (error) {
-            if (getContextKey() !== frozen.contextKey) return null;
+            if (getContextKey() !== frozen.contextKey) {
+                if (frozen.draftKey) settleLateError(frozen, error);
+                return null;
+            }
             if (isAuthenticationRequiredError(error)) {
+                // No reconciliation after sign-in: a dispatched write is answered by the reloaded value, so it keeps no draft.
+                if (frozen.draftKey && frozen.dispatched) writeDraft(frozen.draftKey, null);
                 enterAuthRequired();
                 return null;
             }
             if (error?.name === 'AbortError' && !frozen.dispatched) {
-                revert(metadata.currentValue);
+                revert(base.currentValue);
                 if (isAuthLocked()) enterAuthRequired();
                 return null;
             }
             const code = error?.code || (frozen.dispatched ? 'write_outcome_unknown' : 'jira_issue_field_failed');
             const unknown = frozen.dispatched && (code === 'write_outcome_unknown' || !KNOWN_REJECTION_CODES.has(code));
-            if (!unknown) revert(code === 'stale_issue' && Object.prototype.hasOwnProperty.call(error, 'currentValue') ? error.currentValue : metadata.currentValue);
+            recordDraftOutcome(frozen, code, error, unknown);
+            if (!fenceHolds(frozen)) {
+                // A late error for another fence is not shown here and marks that scope stale for its next read.
+                if (unknown) registerUnknown(frozen);
+                else revertOwn(frozen, code, error);
+                runtimeOptions.onScopeStale?.(frozen.editor.scope);
+                return null;
+            }
+            if (!unknown) revert(code === 'stale_issue' && Object.prototype.hasOwnProperty.call(error, 'currentValue') ? error.currentValue : base.currentValue);
             if (unknown) {
-                frozen.keepHold = true; // Check Jira (or an auth change) settles the value and ends the hold
-                frozen.editState?.markUnknown?.(frozen.mutation);
-                unknownSubmissions.set(unknownSubmissionKey(editor), frozen);
-                runtimeOptions.onUnknown?.({ issueKey: editor.issueKey, field: editor.field, frozenContext: frozen.contextKey });
+                registerUnknown(frozen);
                 runtimeOptions.onAction?.('result', editor, 'unknown');
                 if (!state.activeEditor || isCurrentEditor(editor.id)) {
                     publish({ outcome: { status: 'unknown' }, status: 'unknown', errorCode: 'write_outcome_unknown', errorMessage: issueFieldErrorMessage('write_outcome_unknown') });
@@ -348,6 +491,7 @@ export function createEngIssueFieldEditController(options = {}) {
                         ? 'That Sprint is no longer eligible for this issue.'
                         : editor.field === 'team' && code === 'target_unavailable'
                             ? 'That Team is no longer eligible for this issue.' : issueFieldErrorMessage(code),
+                    retryAfterSeconds: code === 'jira_rate_limited' && Number.isFinite(error?.retryAfterSeconds) ? error.retryAfterSeconds : null,
                     ...(code === 'stale_issue' && Object.prototype.hasOwnProperty.call(error, 'currentValue')
                         ? { metadata: { ...metadata, currentValue: error.currentValue, baseUpdated: error.baseUpdated, mappingRevision: error.mappingRevision } }
                         : {}),
@@ -356,32 +500,79 @@ export function createEngIssueFieldEditController(options = {}) {
             return null;
         } finally {
             if (!frozen.keepHold) release();
+            // A write that never crossed the dispatch boundary leaves its draft as it was typed.
+            if (frozen.draftKey && !frozen.dispatched && drafts.get(frozen.draftKey)?.status === 'saving') patchDraft(frozen.draftKey, { status: 'dirty' });
             submissions.delete(frozen);
             removePending(editor.issueKey, token);
         }
     };
 
+    // A scoped write whose global context (auth or configuration) moved on while it was in flight.
+    const settleLateError = (frozen, error) => {
+        if (!frozen.dispatched) return;
+        if (isAuthenticationRequiredError(error)) {
+            // A late 401 still locks the document; a dispatched write keeps no draft (no reconciliation after sign-in).
+            writeDraft(frozen.draftKey, null);
+            enterAuthRequired();
+            return;
+        }
+        const code = error?.code || 'write_outcome_unknown';
+        const unknown = code === 'write_outcome_unknown' || !KNOWN_REJECTION_CODES.has(code);
+        recordDraftOutcome(frozen, code, error, unknown);
+        if (unknown) registerUnknown(frozen);
+        else revertOwn(frozen, code, error);
+        runtimeOptions.onScopeStale?.(frozen.editor.scope);
+    };
+
+    // A deliberate Reload adopts the newly read value as the draft's compare base; the typed value stays.
     const reload = () => state.activeEditor
-        ? loadMetadata(state.activeEditor, { recoveryStatus: state.status === 'conflict' ? 'conflict' : '' })
+        ? loadMetadata(state.activeEditor, { recoveryStatus: state.status === 'conflict' ? 'conflict' : '', adoptBase: true })
         : Promise.resolve(null);
+
+    // Retry a failed or stale draft deliberately: a stale draft is retried against the newly confirmed base the conflict
+    // carried; a bare stale conflict (no current value) needs a Reload first. Nothing here ever retries on its own.
+    // `value` is the host's parse of the current draft text; without it the last submitted value is sent.
+    const retryDraft = value => {
+        const editor = state.activeEditor;
+        const draft = draftOf(editor);
+        const sendValue = value ?? draft?.submittedValue;
+        if (!draft || sendValue === null || sendValue === undefined) return Promise.resolve(null);
+        if (draft.status === 'conflict') {
+            if (!draft.conflict) return Promise.resolve(null);
+            writeDraft(editor.draftKey, { ...draft, base: draft.conflict, conflict: null, status: 'dirty', errorCode: '' });
+            publish({ status: 'ready', outcome: null, errorCode: '', errorMessage: '' });
+        } else if (!DRAFT_SUBMITTABLE.has(draft.status)) return Promise.resolve(null);
+        if (state.status === 'conflict' && !draft.conflict) publish({ status: 'ready', outcome: null, errorCode: '', errorMessage: '' });
+        return submit(sendValue);
+    };
+
+    const discardDraft = () => {
+        const editor = state.activeEditor;
+        const draft = draftOf(editor);
+        // An unknown outcome is settled by Check Jira while its submission is held; one with nothing behind it is discardable.
+        if (!draft || draft.status === 'saving' || backedUnknown(draft)) return false;
+        writeDraft(editor.draftKey, null);
+        publish({ status: state.metadata?.editable ? 'ready' : state.status, outcome: null, errorCode: '', errorMessage: '', retryAfterSeconds: null });
+        return true;
+    };
 
     const checkJira = async () => {
         const activeEditor = state.activeEditor;
         const frozen = activeEditor ? unknownSubmissions.get(unknownSubmissionKey(activeEditor)) : null;
-        if (!frozen || !frozen.metadata.mappingRevision || getContextKey() !== frozen.contextKey) return null;
+        if (!frozen || !frozen.base.mappingRevision || !unknownStillLive(frozen)) return null;
         const editorId = activeEditor.id;
         const submissionKey = unknownSubmissionKey(activeEditor);
         let observed;
         try {
-            observed = await fetchEditableField(frozen.backendUrl, frozen.editor.issueKey, frozen.editor.field);
+            observed = await fetchEditableField(frozen.backendUrl, frozen.editor.issueKey, frozen.editor.field, frozen.fence ? { stamp: frozen.editor.stamp } : undefined);
         } catch (error) {
-            if (getContextKey() !== frozen.contextKey || unknownSubmissions.get(submissionKey) !== frozen || !isCurrentEditor(editorId)) return null;
+            if (!unknownStillLive(frozen) || unknownSubmissions.get(submissionKey) !== frozen || !isCurrentEditor(editorId)) return null;
             if (isAuthenticationRequiredError(error)) enterAuthRequired();
             else publish({ outcome: { status: 'unknown' }, status: 'unknown', errorCode: 'jira_read_failed', errorMessage: issueFieldErrorMessage('jira_read_failed') });
             return null;
         }
-        if (getContextKey() !== frozen.contextKey || unknownSubmissions.get(submissionKey) !== frozen || !isCurrentEditor(editorId)) return null;
-        if (!observed?.mappingRevision || observed.mappingRevision !== frozen.metadata.mappingRevision) {
+        if (!unknownStillLive(frozen) || unknownSubmissions.get(submissionKey) !== frozen || !isCurrentEditor(editorId)) return null;
+        if (!observed?.mappingRevision || observed.mappingRevision !== frozen.base.mappingRevision) {
             publish({ outcome: { status: 'unknown', configurationChanged: true }, status: 'unknown' });
             return observed;
         }
@@ -389,19 +580,34 @@ export function createEngIssueFieldEditController(options = {}) {
         frozen.editState?.releasePendingValue?.(frozen.hold);
         runtimeOptions.onConfirm?.({ ...frozen.editor, value: observed.currentValue, response: { updated: observed.baseUpdated }, observed: true, frozenContext: frozen.contextKey });
         unknownSubmissions.delete(unknownSubmissionKey(frozen.editor));
+        // Jira holding the typed value settles the draft; otherwise the draft stays, now against the observed base.
+        if (frozen.draftKey) {
+            writeDraft(frozen.draftKey, observed.currentValue === frozen.desiredValue ? null
+                : { ...drafts.get(frozen.draftKey), base: baseOf(observed), status: 'dirty', errorCode: '' });
+        }
         publish({ outcome: { status: 'observed', value: observed.currentValue }, status: 'ready', metadata: observed, errorCode: '', errorMessage: '' });
         return observed;
     };
 
-    const contextChanged = ({ authChanged = false } = {}) => {
+    // The hook reports every context-key change as `authChanged` (the key holds the work context too). Unscoped unknown
+    // submissions are dropped on it as before; a scoped one is keyed by its own frozen scope (principal included) and is
+    // dropped only on a real principal change (`principalChanged`, or an admitted scope naming another principal): no
+    // reconciliation after sign-in, and its draft becomes a conflict that Reload or Discard resolves.
+    const contextChanged = ({ authChanged = false, principalChanged = false } = {}) => {
         cancelSearch();
         metadataRequest?.controller.abort();
         submissions.forEach(submission => {
             if (!submission.dispatched) submission.controller.abort();
         });
-        if (authChanged) {
-            unknownSubmissions.forEach(frozen => frozen.editState?.releasePendingValue?.(frozen.hold));
-            unknownSubmissions.clear();
+        if (authChanged || principalChanged) {
+            const principal = runtimeOptions.getAdmittedScope?.()?.principal;
+            unknownSubmissions.forEach((frozen, key) => {
+                const scoped = Boolean(frozen.fence);
+                if (scoped && !principalChanged && !(principal && principal !== frozen.editor.scope?.principal)) return;
+                frozen.editState?.releasePendingValue?.(frozen.hold);
+                unknownSubmissions.delete(key);
+                if (scoped) patchDraft(frozen.draftKey, { status: 'conflict', errorCode: 'write_outcome_unknown', conflict: null });
+            });
             peopleCache.clear();
             peopleSearchCache.clear();
         }
@@ -412,6 +618,8 @@ export function createEngIssueFieldEditController(options = {}) {
         getState: () => state,
         subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
         openEditor, closeEditor, search, submit, reload, checkJira, contextChanged,
+        setDraft, getDraft, listDrafts, retryDraft, discardDraft,
+        getUnknownSubmissionKeys: () => Array.from(unknownSubmissions.keys()),
         configureQueue(next) { enqueueMutation = next; },
         configure(next) { runtimeOptions = { ...runtimeOptions, ...next }; },
     };

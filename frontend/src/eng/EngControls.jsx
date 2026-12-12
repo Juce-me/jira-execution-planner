@@ -388,29 +388,36 @@ export function TeamControl({
     filteredTeamOptions,
     selectedTeamSet,
     toggleTeamSelection,
+    myTeam = null,
+    departmentName = null,
 }) {
-    return (
+    // My Team (#311): a single-Team picker over the Department's Teams, with its own options, width and disabled state.
+    const query = teamDropdownQuery.trim().toLowerCase();
+    const myTeamOptions = myTeam ? myTeam.options.filter(option => !query || (option.label || '').toLowerCase().includes(query)) : null; // placeholders never match
+    const disabled = myTeam ? myTeam.disabled : tasks.length === 0 && loading;
+    const label = myTeam ? myTeam.selectionLabel : selectedTeamsLabel;
+    const teamControl = (
         <ControlField label="Teams">
             <div className="team-dropdown header-filter-dropdown header-filter-dropdown--team" ref={(node) => { teamDropdownRefs.current[surface] = node; }}>
                 <div
-                    className={`team-dropdown-toggle ${showTeamDropdown ? 'open' : ''} ${!isAllTeamsSelected ? 'active-filter applied-filter' : ''}`}
+                    className={`team-dropdown-toggle ${showTeamDropdown ? 'open' : ''} ${!myTeam && !isAllTeamsSelected ? 'active-filter applied-filter' : ''}`}
                     role={showTeamDropdown ? undefined : 'button'}
-                    aria-label={showTeamDropdown ? undefined : 'Filter teams'}
-                    tabIndex={showTeamDropdown ? undefined : (tasks.length === 0 && loading ? -1 : 0)}
+                    aria-label={showTeamDropdown ? undefined : (myTeam ? 'Select team' : 'Filter teams')}
+                    tabIndex={showTeamDropdown ? undefined : (disabled ? -1 : 0)}
                     onClick={() => {
                         if (showTeamDropdown) return;
-                        if (tasks.length === 0 && loading) return;
+                        if (disabled) return;
                         applyExclusiveDropdownState('team', showTeamDropdown);
                     }}
                     onKeyDown={(event) => {
                         if (showTeamDropdown) return;
-                        if (tasks.length === 0 && loading) return;
+                        if (disabled) return;
                         if (event.key === 'Enter' || event.key === ' ') {
                             event.preventDefault();
                             applyExclusiveDropdownState('team', showTeamDropdown);
                         }
                     }}
-                    aria-disabled={tasks.length === 0 && loading}
+                    aria-disabled={disabled}
                     data-onboarding-target="teams"
                     data-onboarding-surface={surface}
                 >
@@ -428,14 +435,14 @@ export function TeamControl({
                                     setShowTeamDropdown(false);
                                 }
                             }}
-                            placeholder={selectedTeamsLabel}
+                            placeholder={label}
                             aria-label="Filter teams"
-                            autoFocus={surface === activeControlSurface}
+                            autoFocus={surface === activeControlSurface && myTeam?.autoFocus !== false}
                         />
                     ) : (
                         <span style={{flex: 1, display: 'grid', textAlign: 'left', minWidth: 0}}>
-                            <span className="team-dropdown-selection-label" style={{gridArea: '1/1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}>{selectedTeamsLabel}</span>
-                            <span className="team-dropdown-width-label" style={{gridArea: '1/1', visibility: 'hidden', pointerEvents: 'none', whiteSpace: 'nowrap'}} aria-hidden="true">{longestTeamOptionLabel}</span>
+                            <span className="team-dropdown-selection-label" style={{gridArea: '1/1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}>{label}</span>
+                            <span className="team-dropdown-width-label" style={{gridArea: '1/1', visibility: 'hidden', pointerEvents: 'none', whiteSpace: 'nowrap'}} aria-hidden="true">{myTeam ? myTeam.widthLabel : longestTeamOptionLabel}</span>
                         </span>
                     )}
                     <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
@@ -444,7 +451,19 @@ export function TeamControl({
                 </div>
                 {showTeamDropdown && surface === activeControlSurface && (
                     <div className="team-dropdown-panel">
-                        {filteredTeamOptions.length === 0 && teamDropdownQuery.trim() ? (
+                        {myTeam ? (myTeamOptions.length === 0 ? (
+                            <div className="dropdown-filter-empty" role="status">No matching teams</div>
+                        ) : myTeamOptions.map(option => (
+                            <label key={option.id} className="team-dropdown-option">
+                                <input
+                                    type="radio"
+                                    name={`my-team-${surface}`}
+                                    checked={option.id === myTeam.selectedId}
+                                    onChange={() => myTeam.onPick(option.id)}
+                                />
+                                {option.label ? <span title={option.label}>{option.label}</span> : <span className="team-dropdown-placeholder">{option.placeholder}</span>}
+                            </label>
+                        ))) : filteredTeamOptions.length === 0 && teamDropdownQuery.trim() ? (
                             <div className="dropdown-filter-empty" role="status">No matching teams</div>
                         ) : filteredTeamOptions.map(team => (
                             <label key={team.id} className="team-dropdown-option">
@@ -460,5 +479,15 @@ export function TeamControl({
                 )}
             </div>
         </ControlField>
+    );
+    if (!departmentName) return teamControl;
+    // The compact header has no Department control: My Team shows the Department name read-only beside Teams.
+    return (
+        <>
+            <ControlField label="Group">
+                <span className="control-readonly-value" aria-label="Department">{departmentName}</span>
+            </ControlField>
+            {teamControl}
+        </>
     );
 }

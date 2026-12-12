@@ -532,6 +532,73 @@ class BackendRouteSourceGuardTests(unittest.TestCase):
             policy_source,
         )
 
+    def test_security_policy_has_exact_my_team_read_endpoint_policies(self):
+        source = BACKEND_SECURITY_POLICY_PATH.read_text(encoding="utf8")
+        self.assertIn(
+            'EndpointPolicy("my-team-teams", "/api/my-team/teams", PUBLIC_METHODS, "authenticated_read"),',
+            source,
+        )
+        self.assertIn(
+            'EndpointPolicy("my-team-roster", "/api/my-team/roster", PUBLIC_METHODS, "authenticated_read"),',
+            source,
+        )
+
+    def test_security_policy_has_exact_my_team_join_write_policy(self):
+        source = BACKEND_SECURITY_POLICY_PATH.read_text(encoding="utf8")
+        self.assertIn(
+            'EndpointPolicy("my-team-join", "/api/my-team/join", frozenset({"POST"}), "user_write"),',
+            source,
+        )
+
+    def test_my_team_modules_have_no_forbidden_credential_transport_or_capacity_route_dependencies(self):
+        forbidden_symbols = {
+            "build_jira_headers", "JIRA_EMAIL", "JIRA_TOKEN", "JIRA_API_TOKEN",
+            "oauth_session_data", "db_oauth_session_data", "save_oauth_session",
+            "oauth_refresh_lock", "OAUTH_TOKEN_STORE", "resolve_user_api_token_connection",
+            "resolve_home_credential", "resolve_home_credentials",
+        }
+        forbidden_module_markers = (
+            "requests", "service_integration", "backend.epm", "backend.auth.user_api_tokens",
+            "backend.auth.home_credentials", "capacity_routes", "home_",
+        )
+        paths = (
+            REPO_ROOT / "backend" / "routes" / "my_team_routes.py",
+            REPO_ROOT / "backend" / "services" / "my_team.py",
+            REPO_ROOT / "backend" / "services" / "my_team_join.py",
+            REPO_ROOT / "backend" / "services" / "my_team_transport.py",
+        )
+        failures = {}
+        for path in paths:
+            source = path.read_text(encoding="utf8")
+            tree = ast.parse(source)
+            imported_modules = []
+            referenced_symbols = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    imported_modules.extend(alias.name for alias in node.names)
+                elif isinstance(node, ast.ImportFrom):
+                    if node.module:
+                        imported_modules.append(node.module)
+                    referenced_symbols.update(alias.name for alias in node.names)
+                elif isinstance(node, ast.Name):
+                    referenced_symbols.add(node.id)
+                elif isinstance(node, ast.Attribute):
+                    referenced_symbols.add(node.attr)
+            blocked_modules = sorted(
+                module for module in imported_modules
+                if any(marker in module for marker in forbidden_module_markers)
+            )
+            blocked_symbols = sorted(forbidden_symbols & referenced_symbols)
+            capacity_route_calls = "/api/capacity" in source
+            if blocked_modules or blocked_symbols or capacity_route_calls:
+                failures[str(path.relative_to(REPO_ROOT))] = {
+                    "modules": blocked_modules,
+                    "symbols": blocked_symbols,
+                    "capacityRouteCall": capacity_route_calls,
+                }
+
+        self.assertEqual(failures, {})
+
 
 if __name__ == "__main__":
     unittest.main()

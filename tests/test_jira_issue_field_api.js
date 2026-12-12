@@ -96,3 +96,83 @@ test('field errors retain only approved typed conflict and retry details', async
             && error.message === 'jira_rate_limited',
     );
 });
+
+// #311 Task 6: a My Team editor sends its frozen stamp explicitly, never the module-global active context, and the save is
+// fenced after the CSRF await and before any request (spec section 7, pre-network fence).
+const FROZEN = Object.freeze({ id: 'cfg-a', revision: 7, quarter: '2026Q4', digest: 'dig-a' });
+
+test('an explicit stamp names the four flat query stamp names on the metadata read', async () => {
+    const h = harness(async () => jsonResponse({ editable: true }));
+    await h.api.fetchEditableIssueField('/root', 'DEMO-1', 'storyPoints', { stamp: FROZEN });
+    const url = new URL(h.calls[0][0], 'http://local.test');
+    assert.equal(url.pathname, '/root/api/issues/DEMO-1/editable-fields');
+    assert.deepEqual(Object.fromEntries(url.searchParams), {
+        field: 'storyPoints', configurationId: 'cfg-a', configurationRevision: '7', quarter: '2026Q4', configurationDigest: 'dig-a',
+    });
+    assert.equal(h.calls[0][1].headers['X-Requested-With'], 'jira-execution-planner');
+    assert.equal(h.calls[0][1].headers['X-CSRF-Token'], undefined, 'the metadata GET carries no CSRF token');
+});
+
+test('an explicit stamp without a digest omits only the digest name, and an explicit null stamp sends none', async () => {
+    const h = harness(async () => jsonResponse({ editable: true }));
+    await h.api.fetchEditableIssueField('/root', 'DEMO-1', 'storyPoints', { stamp: { ...FROZEN, digest: null } });
+    await h.api.fetchEditableIssueField('/root', 'DEMO-1', 'storyPoints', { stamp: null });
+    assert.equal(h.calls[0][0], '/root/api/issues/DEMO-1/editable-fields?field=storyPoints&configurationId=cfg-a&configurationRevision=7&quarter=2026Q4');
+    assert.equal(h.calls[1][0], '/root/api/issues/DEMO-1/editable-fields?field=storyPoints');
+});
+
+test('the save body nests the explicit stamp, digest included, beside exactly the five field keys', async () => {
+    const h = harness(async (url) => url.endsWith('/api/auth/csrf')
+        ? jsonResponse({ csrfToken: 'token-1' })
+        : jsonResponse({ issueKey: 'DEMO-1', field: 'storyPoints', result: 'success', value: 3, updated: 'u-2' }));
+    const response = await h.api.updateIssueField('/root', 'DEMO-1', {
+        field: 'storyPoints', value: 3, baseValue: null, baseUpdated: 'u-1', mappingRevision: 'map-1',
+    }, { stamp: FROZEN, shouldSend: () => true });
+    assert.equal(response.result, 'success');
+    const [url, options] = h.calls[1];
+    assert.equal(url, '/root/api/issues/DEMO-1/field');
+    assert.equal(options.method, 'POST');
+    assert.deepEqual(JSON.parse(options.body), {
+        field: 'storyPoints', value: 3, baseValue: null, baseUpdated: 'u-1', mappingRevision: 'map-1',
+        configuration: { id: 'cfg-a', revision: 7, quarter: '2026Q4', digest: 'dig-a' },
+    });
+    assert.equal(options.headers['X-CSRF-Token'], 'token-1');
+    assert.equal(options.headers['X-Requested-With'], 'jira-execution-planner');
+    const csrf = h.calls[0];
+    assert.equal(csrf[0], '/root/api/auth/csrf');
+    assert.equal(csrf[1].headers['X-Requested-With'], 'jira-execution-planner');
+});
+
+test('a stamp without a digest still sends digest null in the nested body', async () => {
+    const h = harness(async (url) => url.endsWith('/api/auth/csrf') ? jsonResponse({ csrfToken: 't' }) : jsonResponse({ result: 'success' }));
+    await h.api.updateIssueField('/root', 'DEMO-1', { field: 'storyPoints', value: 1, baseValue: 0, baseUpdated: 'u', mappingRevision: 'm' }, { stamp: { ...FROZEN, digest: null } });
+    assert.deepEqual(JSON.parse(h.calls[1][1].body).configuration, { id: 'cfg-a', revision: 7, quarter: '2026Q4', digest: null });
+});
+
+test('shouldSend is evaluated after the CSRF await and a false result sends nothing and resolves not sent', async () => {
+    let releaseCsrf;
+    const csrfGate = new Promise(resolve => { releaseCsrf = resolve; });
+    const h = harness(async (url) => {
+        if (url.endsWith('/api/auth/csrf')) { await csrfGate; return jsonResponse({ csrfToken: 'late' }); }
+        return jsonResponse({ result: 'success' });
+    });
+    let current = 'team-a';
+    const order = [];
+    const saving = h.api.updateIssueField('/root', 'DEMO-1', {
+        field: 'storyPoints', value: 3, baseValue: 1, baseUpdated: 'u', mappingRevision: 'm',
+    }, { stamp: FROZEN, shouldSend: () => { order.push('fence'); return current === 'team-a'; } });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(order, [], 'the fence is not consulted before the CSRF token arrives');
+    current = 'team-b';
+    releaseCsrf();
+    const result = await saving;
+    assert.deepEqual(order, ['fence']);
+    assert.deepEqual(JSON.parse(JSON.stringify(result)), { sent: false, result: 'not_sent' });
+    assert.equal(h.calls.filter(([url]) => url.endsWith('/field')).length, 0, 'zero POSTs');
+});
+
+test('without an explicit stamp the other writers keep the global stamp path unchanged', async () => {
+    const h = harness(async (url) => url.endsWith('/api/auth/csrf') ? jsonResponse({ csrfToken: 't' }) : jsonResponse({ result: 'success' }));
+    await h.api.updateIssueField('/root', 'DEMO-1', { field: 'storyPoints', value: 1, baseValue: 0, baseUpdated: 'u', mappingRevision: 'm' });
+    assert.equal('configuration' in JSON.parse(h.calls[1][1].body), false, 'no active context: the unpromoted body is untouched');
+});

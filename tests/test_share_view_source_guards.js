@@ -117,7 +117,8 @@ test('the alert flag pairs cover the ten alert categories, each with its own val
 
 test('the ENG task-load effect holds for a pending link, with the Planning recovery capsule as the only exception', () => {
     const head = between(dashboard, 'const recoveringPlan = Boolean(pendingPlanningAuthResumeRef.current);', 'const pendingPlanningResume = pendingPlanningAuthResumeRef.current;');
-    assert.ok(head.includes("if (!recoveringPlan && (selectedView !== 'eng' || isStatsSourceOnlyStatsView || boardScopeRequested)) return;"));
+    // My Team (#311) suppresses the ordinary Department task load like the strict Board does.
+    assert.ok(head.includes("if (!recoveringPlan && (selectedView !== 'eng' || isStatsSourceOnlyStatsView || boardScopeRequested || showMyTeam)) return;"));
     assert.ok(head.includes('if (groupPreferences.onboardingRequired) {'));
     assert.ok(head.includes('if (shareViewHold && !pendingPlanningAuthResumeRef.current) {'));
     assert.ok(head.indexOf('if (groupsLoading) {') < head.indexOf('if (shareViewHold'));

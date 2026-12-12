@@ -222,9 +222,9 @@ test('a placeholder row links to Jira\'s create screen with the Team, Sprint and
     expect(parsed.map(item => [item.origin, item.pathname])).toEqual(Array(7).fill(['https://jira.synthetic.invalid', '/secure/CreateIssueDetails!init.jspa']));
     expect(parsed[0].params).toEqual({
         pid: '10100', issuetype: '10200',
-        summary: 'Synthetic parent 300', customfield_10608: 'Synthetic parent 300',
+        summary: '[A] Synthetic parent 300', customfield_10608: '[A] Synthetic parent 300',
         description: 'Part of SYN-300: Synthetic parent 300\nTeam: Team A\nSprint: Synthetic Sprint\nCreated from Planning: this Epic has no Story for this Team in this Sprint.',
-        customfield_30101: 'team-uuid-A', customfield_10101: '77', parent: '300', customfield_30102: '300',
+        customfield_30101: 'team-uuid-A', customfield_10101: '77', parent: 'SYN-300',
     });
     expect(parsed.map(item => item.params.customfield_30101)).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'G'].map(letter => `team-uuid-${letter}`));
     // Still synthetic: no selection, no reading anchor, a normal 32px row, and the link fits the Key column.
@@ -242,7 +242,7 @@ test('a placeholder row links to Jira\'s create screen with the Team, Sprint and
     expect(requests).toHaveLength(2);
 });
 
-test('a failed or unusable id lookup leaves the plain Not created text, asked once, with nothing thrown', async ({ page }) => {
+test('a failed or unusable id lookup leaves the plain Not created text, asked once per mount, with nothing thrown', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const requests = await install(page, { backend: () => ({ status: 500, json: {} }) });
     await trigger(page, 'SYN-300').click();
@@ -253,7 +253,7 @@ test('a failed or unusable id lookup leaves the plain Not created text, asked on
     await page.getByRole('button', { name: 'Show Stories of SYN-300', exact: true }).click();
     await stories(page);
     await expect(page.locator('.planning-review-table tbody tr[data-row-kind="requirement"]')).toHaveCount(7);
-    expect(requests).toHaveLength(2);   // the failure is kept for the session
+    expect(requests).toHaveLength(4);   // a failure is not kept: the remount asks again, once (the same two requests)
 });
 
 test('issue types without ids (the unscoped catalog) or a project that is not found keep Not created', async ({ page }) => {

@@ -434,6 +434,44 @@
             border: 0;
         }
 
+        /* #311 alert-row hosts: the same feedback, visible, as a fixed one-line lane under the row (always present, empty when
+           idle), so an error, its message and its action never move the input or the neighbouring rows. */
+        .story-points-editor-feedback.story-points-editor-feedback--lane {
+            position: static;
+            display: flex;
+            align-items: center;
+            gap: 0.55rem;
+            width: auto;
+            height: 1.35rem;
+            margin: 0;
+            overflow: hidden;
+            clip: auto;
+            font-size: 0.72rem;
+            line-height: 1.35;
+            color: var(--text-secondary);
+        }
+
+        /* Idle rows stay compact: the lane takes a line only while it holds a message or an action. */
+        .story-points-editor-feedback.story-points-editor-feedback--lane:empty {
+            display: none;
+        }
+
+        .story-points-editor-feedback.story-points-editor-feedback--lane[role="alert"] {
+            color: #b42318;
+        }
+
+        /* A long message truncates on its one line; the lane's actions keep their full width (the input title holds the text). */
+        .story-points-editor-feedback--lane > .story-points-editor-feedback-text {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .story-points-editor-feedback--lane > .alert-action {
+            flex: none;
+        }
+
         @media (hover: hover) {
             .issue-person-editor-option.is-active:hover:where(:not(:disabled)):where(:not([aria-disabled="true"])) {
                 box-shadow: none;

@@ -511,3 +511,236 @@ test('presentational components reject direct transport bypasses', () => {
     for (const transport of ['fetch', 'trackedFetch', 'apiFetch']) assert.throws(() => presentationalPolicy('frontend/src/issues/StatusTransitionMenu.jsx', `${transport}('/api/issues/transitions', { method: 'POST' });`), /transport/);
     assert.doesNotThrow(() => presentationalPolicy('frontend/src/issues/StatusTransitionMenu.jsx', '// fetch is forbidden here\nexport const display = 1;'));
 });
+
+
+// #311 Task 4: My Team's stored Team capacity number (application storage, never Jira). One call site reads the Team's number
+// and one saves it, through the plain functions of `assigneeCapacityApi.js`; never Planning's controller, the Jira capacity
+// adapter, its mirror or reconcile, the previous-Sprint prefill or the per-person document read.
+function storedCapacityPolicy(files) {
+    const entry = registry.storedCapacity;
+    assert.ok(entry, 'docs/design-system.md registers the My Team stored-number call site (storedCapacity)');
+    assert.ok(fs.existsSync(path.join(root, entry.path)), entry.path);
+    assert.deepEqual(entry.symbols, ['readPlannedNumbers', 'saveAssigneeCapacity']);
+    for (const [file, source] of files) {
+        if (!file.startsWith('frontend/src/myTeam/')) continue;
+        const code = normalize(source);
+        const imports = [...code.matchAll(/import\s+([\s\S]*?)\s+from\s+["']([^"']+)["'];/g)];
+        for (const [, specifiers, relative] of imports) {
+            const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), relative));
+            assert.doesNotMatch(target, /api\/(?:capacityApi|jiraIssueApi)(?:\.js)?$/, `${file}: My Team never imports a Jira capacity or issue writer`);
+            assert.doesNotMatch(target, /usePlanningAssigneeCapacity|planningAssigneeCapacityController|useEngCapacity|PlanningTeamCapacityCards/, `${file}: Planning's capacity owners are not hosted`);
+            if (!/api\/assigneeCapacityApi(?:\.js)?$/.test(target)) continue;
+            assert.equal(file, entry.path, `${file}: only ${entry.path} calls the stored-number API`);
+            assert.match(specifiers.trim(), /^\{[\s\S]*\}$/, `${file}: named imports only`);
+            const names = specifiers.replace(/[{}]/g, '').split(',').map(value => value.trim()).filter(Boolean);
+            assert.deepEqual(names.sort(), entry.symbols, `${file}: exactly the read and save functions, no aliases`);
+        }
+        assert.doesNotMatch(code, /createAssigneeCapacityController|fetchAssigneeCapacity|updateCapacity|\/api\/capacity\b/, `${file}: no controller, per-person read or Jira capacity route`);
+        // No My Team file reaches the stored-number route by a direct transport, around the pinned API functions.
+        assert.doesNotMatch(code, /assignee-capacity/, `${file}: no direct assignee-capacity URL (only the pinned API functions)`);
+    }
+    const local = compact(normalize(files.get(entry.path)).replace(/import\s+[\s\S]*?\s+from\s+["'][^"']+["'];/g, ''));
+    for (const pin of [entry.readPin, entry.savePin]) assert.equal(local.split(compact(pin)).length - 1, 1, `${entry.path}: exactly one pinned call ${pin}`);
+    for (const symbol of entry.symbols) assert.equal(local.split(symbol).length - 1, 1, `${symbol}: one direct dispatch, never aliased`);
+    const editor = normalize(files.get(entry.editor));
+    assert.doesNotMatch(editor, /from\s+["'][^"']*\/api\//, `${entry.editor}: the editor is presentational and imports no API`);
+    assert.doesNotMatch(editor, /\b(?:fetch|trackedFetch|apiFetch)\s*\(/, `${entry.editor}: no direct transport`);
+}
+
+test('My Team stored-number call site is pinned: one read, one planned-only save, no Jira capacity path', () => {
+    storedCapacityPolicy(sources);
+});
+
+test('adversarial My Team stored-number call sites fail', () => {
+    const entry = registry.storedCapacity;
+    assert.ok(entry, 'registered');
+    const base = new Map(sources);
+    const variants = [
+        [entry.path, read(entry.path) + "\nexport const again = (b, s, t) => saveAssigneeCapacity(b, s, t);"],
+        ['frontend/src/myTeam/Intruder.js', "import { saveAssigneeCapacity } from '../api/assigneeCapacityApi.js'; saveAssigneeCapacity();"],
+        ['frontend/src/myTeam/Intruder.js', "import { updateCapacity } from '../api/capacityApi.js'; updateCapacity();"],
+        ['frontend/src/myTeam/Intruder.js', "import { createAssigneeCapacityController } from '../eng/planningAssigneeCapacityController.js';"],
+        [entry.editor, read(entry.editor) + "\nimport { readPlannedNumbers } from '../api/assigneeCapacityApi.js';"],
+        ['frontend/src/myTeam/Intruder.js', "fetch(`/api/eng/sprints/${id}/assignee-capacity`, { method: 'PATCH' });"],
+        ['frontend/src/myTeam/Intruder.js', "trackedFetch('x', '/api/eng/sprints/41/assignee-capacity/planned/read');"],
+    ];
+    for (const [file, source] of variants) {
+        const files = new Map(base);
+        files.set(file, source);
+        assert.throws(() => storedCapacityPolicy(files), undefined, file);
+    }
+});
+
+
+// #311 Task 6: the two alert-row Story Points hosts (Catch Up's alert row and My Team's attention row) are pinned before any
+// wiring. Each host opens the shared controller for its own row's issue key only, with an explicit host identity, so one issue
+// key has one open editor and an alert row never edits another row's (or a card's) issue. `wired` stays false until the hosting
+// slice renders the editor; then every site must carry exactly one open call and one StoryPointsEditor with the pinned binding.
+function alertRowSitePolicy(source, site, entry) {
+    const code = compact(normalize(source));
+    const opens = code.split('openEditor(').length - 1;
+    const editors = elementProps(source, entry.component);
+    assert.equal(opens, entry.wired ? 1 : 0, `${site.path}: ${entry.wired ? 'exactly one' : 'no'} field editor open`);
+    assert.equal(editors.length, entry.wired ? 1 : 0, `${site.path}: Story Points editor count`);
+    if (!entry.wired) return;
+    assert.ok(code.includes(`openEditor({issueKey:${site.key},field:"storyPoints",host:"${site.host}",`), `${site.path}: the editor opens its own row key with its host identity`);
+    assert.doesNotMatch(editors[0], /\.\.\./, `${site.path}: editor props cannot hide the key`);
+    const props = compact(editors[0]);
+    assert.ok(props.includes(`issueKey:${site.key},`) || props.endsWith(`issueKey:${site.key}}`), `${site.path}: the editor shows its own row key`);
+    assert.ok(props.includes(`triggerClassName:"${entry.triggerClassName}"`), `${site.path}: shared inline Story Points slot`);
+}
+
+function alertRowEditorPolicy(files, entry = registry.alertRowEditors) {
+    assert.ok(entry, 'docs/design-system.md registers the alert-row Story Points hosts (alertRowEditors)');
+    assert.equal(entry.hook, registry.editors.hook);
+    assert.equal(entry.api, registry.editors.api);
+    assert.equal(entry.field, 'storyPoints');
+    assert.equal(entry.component, 'StoryPointsEditor');
+    assert.equal(entry.triggerClassName, 'task-inline-sp');
+    assert.ok(registry.editors.components.includes(entry.component));
+    assert.equal(typeof entry.wired, 'boolean');
+    assert.deepEqual(entry.sites.map(site => site.path).sort(), ['frontend/src/eng/EngAlertsPanel.jsx', 'frontend/src/myTeam/MyTeamAttention.jsx']);
+    assert.equal(new Set(entry.sites.map(site => site.host)).size, entry.sites.length, 'each alert-row host has its own identity');
+    for (const site of entry.sites) {
+        assert.match(site.host, /^[a-z_]+$/);
+        assert.ok(files.has(site.path), site.path);
+        alertRowSitePolicy(files.get(site.path), site, entry);
+    }
+    const controller = compact(normalize(files.get('frontend/src/eng/useEngIssueFieldEdits.js')));
+    assert.ok(controller.includes('host:String(descriptor?.host||"")'), 'the controller keeps the explicit host identity of the open descriptor');
+}
+
+test('alert-row Story Points hosts are pinned with their own key and host identity before wiring', () => {
+    alertRowEditorPolicy(sources);
+});
+
+test('adversarial alert-row Story Points hosts fail', () => {
+    const entry = registry.alertRowEditors;
+    assert.ok(entry, 'registered');
+    const wired = { ...entry, wired: true };
+    const site = entry.sites.find(candidate => candidate.path.endsWith('MyTeamAttention.jsx'));
+    const good = `import StoryPointsEditor from '../issues/StoryPointsEditor.jsx';
+export function Row({ item, items, fieldEdits }) {
+    const onOpen = () => fieldEdits.openEditor({ issueKey: ${site.key}, field: 'storyPoints', host: '${site.host}', sourceSurface: 'my_team' });
+    return <StoryPointsEditor issueKey={${site.key}} onOpen={onOpen} onSubmit={fieldEdits.submit} triggerClassName="task-inline-sp" />;
+}`;
+    assert.doesNotThrow(() => alertRowSitePolicy(good, site, wired));
+    for (const source of [
+        good.replace(`issueKey: ${site.key}, field`, 'issueKey: items[0].key, field'),
+        good.replace(`host: '${site.host}'`, "host: 'catch_up_alert'"),
+        good.replace(`issueKey={${site.key}}`, '{...hidden}'),
+        good.replace('triggerClassName="task-inline-sp"', 'triggerClassName="my-own-sp"'),
+        good.replace('return <', `fieldEdits.openEditor({ issueKey: ${site.key}, field: 'storyPoints', host: '${site.host}' }); return <`),
+    ]) assert.throws(() => alertRowSitePolicy(source, site, wired), undefined, source);
+    // Before the hosting slice flips `wired`, any editor in an alert host is an unregistered write element.
+    assert.throws(() => alertRowSitePolicy(good, site, { ...entry, wired: false }));
+});
+
+
+// #311: an Unassigned ticket in the My Team People list is assigned in place. Exactly two sites open the scoped `assignee` editor,
+// both for one ticket's own key and under the explicit `my_team_people` host: the shared picker (`issue.key`) and a drop of the
+// dragged ticket (`key`, the key the grip started). The person comes from the picker or the dropped row; nothing else is written.
+function myTeamAssignPolicy(files, entry = registry.myTeamAssign) {
+    assert.ok(entry, 'docs/design-system.md registers the My Team assign write (myTeamAssign)');
+    assert.equal(entry.hook, registry.editors.hook);
+    assert.equal(entry.api, registry.editors.api);
+    assert.equal(entry.field, 'assignee');
+    assert.equal(entry.component, 'IssuePersonEditor');
+    assert.equal(entry.host, 'my_team_people');
+    assert.ok(files.has(entry.path), entry.path);
+    const local = compact(normalize(files.get(entry.path)));
+    const opens = local.split('openEditor(').length - 1;
+    assert.equal(opens, entry.pins.length, `${entry.path}: only the pinned openEditor calls`);
+    for (const pin of entry.pins) assert.equal(local.split(compact(pin)).length - 1, 1, `${entry.path}: exactly one ${pin}`);
+    assert.ok(local.includes(`ASSIGN_HOST="${entry.host}"`), `${entry.path}: the host constant`);
+    assert.doesNotMatch(local, /\b(?:fetch|trackedFetch|updateIssueField)\s*\(/, `${entry.path}: writes go through the field-edit controller only`);
+    for (const [file, source] of files) {
+        if (file !== entry.path && file.startsWith('frontend/src/myTeam/')) assert.doesNotMatch(compact(normalize(source)), new RegExp(`host:["']${entry.host}["']`), `${file}: only ${entry.path} hosts ${entry.host}`);
+    }
+}
+
+test('My Team assign hosts are pinned: own ticket key, one host, controller only', () => {
+    myTeamAssignPolicy(sources);
+});
+
+test('adversarial My Team assign hosts fail', () => {
+    const entry = registry.myTeamAssign;
+    assert.ok(entry, 'registered');
+    const source = read(entry.path);
+    for (const [file, text] of [
+        [entry.path, source.replace('issueKey: issue.key, field: \'assignee\'', 'issueKey: issues[0].key, field: \'assignee\'')],
+        [entry.path, source.replace("host: ASSIGN_HOST, issueKind, sourceSurface", "host: 'catch_up_alert', issueKind, sourceSurface")],
+        [entry.path, source + "\nconst extra = (edits) => edits.openEditor({ issueKey: 'X-1', field: 'assignee', host: ASSIGN_HOST });"],
+        ['frontend/src/myTeam/Intruder.jsx', "edits.openEditor({ issueKey: row.key, field: 'assignee', host: 'my_team_people' });"],
+    ]) {
+        const files = new Map(sources);
+        files.set(file, text);
+        if (file === entry.path) assert.notEqual(text, source, 'the variant changes the source');
+        assert.throws(() => myTeamAssignPolicy(files), undefined, text.slice(0, 80));
+    }
+});
+
+// #311 Task 7: the Join team write (`POST /api/my-team/join`) is the signed-in user's own watcher entry on one ticket the server
+// resolves itself. The browser sends exactly `{group, team, sprint}`: never a ticket key or an account id. One call site
+// (`MyTeamJoinButton.jsx`) dispatches `joinMyTeam` once; the API module owns the one POST. Pinned before the button is wired.
+function myTeamJoinPolicy(files) {
+    const entry = registry.myTeamJoin;
+    assert.ok(entry, 'docs/design-system.md registers the My Team Join write (myTeamJoin)');
+    assert.equal(entry.symbol, 'joinMyTeam');
+    assert.deepEqual(entry.body, ['group', 'team', 'sprint']);
+    assert.equal(entry.host, 'my_team_join');
+    assert.equal(entry.featureName, 'my_team_join');
+    assert.ok(files.has(entry.path), entry.path);
+    assert.ok(files.has(entry.api), entry.api);
+    for (const [file, source] of files) {
+        const code = normalize(source);
+        if (file !== entry.api) assert.doesNotMatch(code, /my-team\/join/, `${file}: only ${entry.api} knows the Join route`);
+        for (const match of code.matchAll(/import\s+([\s\S]*?)\s+from\s+["']([^"']+)["'];/g)) {
+            const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), match[2]));
+            if (!/api\/myTeamApi(?:\.js)?$/.test(target)) continue;
+            const names = match[1].replace(/[{}]/g, '').split(',').map(value => value.trim()).filter(Boolean);
+            if (!names.some(name => name.split(/\s+as\s+/)[0] === entry.symbol)) continue;
+            assert.equal(file, entry.path, `${file}: only ${entry.path} imports ${entry.symbol}`);
+            assert.ok(names.every(name => !/\bas\b/.test(name)), `${file}: no alias of ${entry.symbol}`);
+        }
+    }
+    const local = compact(normalize(files.get(entry.path)).replace(/import\s+[\s\S]*?\s+from\s+["'][^"']+["'];/g, ''));
+    assert.equal(local.split(compact(entry.callPin)).length - 1, 1, `${entry.path}: exactly one pinned call ${entry.callPin}`);
+    assert.equal(local.split(entry.symbol).length - 1, 1, `${entry.symbol}: one direct dispatch, never aliased`);
+    assert.doesNotMatch(local, /\b(?:fetch|trackedFetch|apiFetch)\s*\(/, `${entry.path}: the button dispatches through the API module only`);
+    const api = compact(normalize(files.get(entry.api)));
+    const forms = ['exportasyncfunctionjoinMyTeam(', 'exportfunctionjoinMyTeam(', 'exportconstjoinMyTeam='];
+    assert.equal(forms.reduce((total, form) => total + api.split(form).length - 1, 0), 1, `${entry.api}: one Join export`);
+    const start = Math.max(...forms.map(form => api.indexOf(form)));
+    assert.ok(start >= 0, `${entry.api}: joinMyTeam is a plain exported function`);
+    const body = api.slice(start);
+    assert.equal(body.split('method:"POST"').length - 1, 1, `${entry.api}: one POST`);
+    assert.equal(body.split('/api/my-team/join').length - 1, 1, `${entry.api}: one Join route`);
+    assert.ok(body.includes('JSON.stringify({group:groupId,team:teamId,sprint:sprintValue})'), `${entry.api}: the body is exactly group, team and sprint`);
+    assert.ok(body.includes('"X-Requested-With":"jira-execution-planner"') || body.includes("'X-Requested-With':'jira-execution-planner'") || /X-Requested-With/.test(body), `${entry.api}: X-Requested-With`);
+    assert.ok(/X-CSRF-Token/.test(body) && /fetchCsrfToken/.test(api), `${entry.api}: a single-use CSRF token per write`);
+    assert.ok(body.includes(`featureName:"${entry.featureName}"`), `${entry.api}: the pinned feature name`);
+    assert.doesNotMatch(body, /ticket|accountId|issueKey/i, `${entry.api}: no ticket key or account id can ride in the Join request`);
+}
+
+test('My Team Join write is pinned: one call site, exact body, no ticket key or account id', () => {
+    myTeamJoinPolicy(sources);
+});
+
+test('adversarial My Team Join call sites fail', () => {
+    const entry = registry.myTeamJoin;
+    assert.ok(entry, 'registered');
+    const base = new Map(sources);
+    const variants = [
+        [entry.path, read(entry.path) + `\nexport const again = () => ${entry.symbol}('b', { groupId: 'g', teamId: 't', sprintValue: '2026Q4' });`],
+        ['frontend/src/myTeam/Intruder.js', `import { ${entry.symbol} } from '../api/myTeamApi.js'; ${entry.symbol}('b', {});`],
+        ['frontend/src/myTeam/Intruder.js', "fetch('/api/my-team/join', { method: 'POST' });"],
+        [entry.path, read(entry.path).replace(entry.symbol, `fetch('/x'); ${entry.symbol}`)],
+        [entry.api, read(entry.api).replace('JSON.stringify({ group: groupId, team: teamId, sprint: sprintValue })', 'JSON.stringify({ group: groupId, team: teamId, sprint: sprintValue, ticket: ticketKey })')],
+    ];
+    for (const [file, source] of variants) {
+        const files = new Map(base);
+        files.set(file, source);
+        assert.throws(() => myTeamJoinPolicy(files), undefined, file);
+    }
+});

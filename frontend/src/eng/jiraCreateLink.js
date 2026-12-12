@@ -1,11 +1,10 @@
-// Jira field ids of this deployment's classic create screen (`/secure/CreateIssueDetails!init.jspa`): Epic Name, Team, Sprint and
-// Parent Link. Custom field ids are site-specific, so they live here and nowhere else; Team and Sprint match the backend defaults
-// (`TEAM_FIELD_DEFAULT`, `SPRINT_FIELD_DEFAULT`). Parent Link is unconfirmed on a real site: the create form was not seen to show it.
+// Jira field ids of this deployment's classic create screen (`/secure/CreateIssueDetails!init.jspa`): Epic Name, Team and Sprint.
+// Custom field ids are site-specific, so they live here and nowhere else; Team and Sprint match the backend defaults
+// (`TEAM_FIELD_DEFAULT`, `SPRINT_FIELD_DEFAULT`).
 export const JIRA_CREATE_FIELDS = Object.freeze({
     epicName: 'customfield_10608',
     team: 'customfield_30101',
     sprint: 'customfield_10101',
-    parentLink: 'customfield_30102',
 });
 
 const CREATE_PATH = '/secure/CreateIssueDetails!init.jspa';
@@ -13,6 +12,20 @@ const SUMMARY_MAX = 255;
 const URL_MAX = 1800;
 const text = value => String(value ?? '').trim();
 const bounded = (value, max) => value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value;
+
+// The Team's mnemonic for the title prefix: an acronym word (BSW, UI, AAEW) stays whole, any other word gives its first letter,
+// "R&D", "Team" and "v-team" are dropped: Data Science -> DS, BSW UI -> BSWUI, Distribution -> D. '' when nothing is left.
+export function teamMnemonic(name) {
+    const words = text(name).replace(/\bR&D\b/gi, ' ').replace(/\bv-?team\b/gi, ' ').replace(/\bteams?\b/gi, ' ').split(/[^A-Za-z0-9]+/).filter(Boolean);
+    return words.map(word => (/^[A-Z0-9]{2,}$/.test(word) ? word : word[0].toUpperCase())).join('').slice(0, 8);
+}
+
+// The new item's title and Epic Name: the parent's title without a leading "Request:", behind the Team's mnemonic in brackets.
+function titleFor(parentSummary, teamName) {
+    const mnemonic = teamMnemonic(teamName);
+    const base = text(parentSummary).replace(/^request\s*[:\-–]\s*/i, '');
+    return mnemonic && !base.startsWith(`[${mnemonic}]`) ? `[${mnemonic}] ${base}`.trim() : base;
+}
 
 // The plain-text description: where the new item belongs, so the user can check or pick the parent when Jira did not prefill it.
 function describe({ parent, team, sprint, names }) {
@@ -27,13 +40,12 @@ function describe({ parent, team, sprint, names }) {
 
 // A link to Jira's own create screen with the Team, Sprint, parent and a title filled in. The user confirms in Jira; nothing is
 // written from here. Returns '' when the site, project id or issue type id is unknown. Params with no value are left out; the
-// description is shortened first when the URL would pass a safe length. `parent` and the Parent Link field are sent only when the
-// parent's issue id is known (the key and summary stay in the description either way).
-export function buildJiraCreateEpicUrl({ jiraUrl, projectId, issueTypeId, parent, team, sprint, names, fields = JIRA_CREATE_FIELDS } = {}) {
+// description is shortened first when the URL would pass a safe length. `parent` (the system Parent select, the old Parent Link field is retired) takes the parent's key, else its issue id. The reporter (the signed-in account) and the Department's component ids are sent when known (the key and summary stay in the description either way).
+export function buildJiraCreateEpicUrl({ jiraUrl, projectId, issueTypeId, parent, team, sprint, names, reporterAccountId = '', componentIds = [], fields = JIRA_CREATE_FIELDS } = {}) {
     const base = text(jiraUrl).replace(/\/+$/, '');
     const pid = text(projectId), type = text(issueTypeId);
     if (!base || !pid || !type) return '';
-    const summary = bounded(text(parent?.summary), SUMMARY_MAX);
+    const summary = bounded(titleFor(parent?.summary, team?.name), SUMMARY_MAX);
     const parentId = text(parent?.id);
     const sprintId = /^\d+$/.test(text(sprint?.id)) ? text(sprint.id) : '';
     const build = description => {
@@ -46,8 +58,9 @@ export function buildJiraCreateEpicUrl({ jiraUrl, projectId, issueTypeId, parent
         add('description', description);
         add(fields.team, text(team?.id));
         add(fields.sprint, sprintId);
-        add('parent', parentId);
-        add(fields.parentLink, parentId);
+        add('parent', text(parent?.key) || parentId);
+        add('reporter', text(reporterAccountId));
+        for (const id of componentIds || []) if (/^\d+$/.test(text(id))) params.append('components', text(id));
         return `${base}${CREATE_PATH}?${params.toString()}`;
     };
     let description = describe({ parent, team, sprint, names });

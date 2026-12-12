@@ -591,3 +591,56 @@ test('reached focus survives running and overall deadline boundaries without hid
     partial.step({ focusReached: true }, 100);
     assert.deepEqual(partial.step({ focusReached: true }, 19900), [{ type: 'cancelReveal' }, { type: 'finish', result: 'partial', categories: ['teams', 'filters'] }]);
 });
+
+// ---- My Team (#311): the Sprint value path ----------------------------------------------------
+
+const MY_TEAM_PLAN = { c: { teams: false, facets: false }, d: false };
+const myTeamInput = (over = {}) => ({
+    myTeam: true, resolution: { ok: true, plan: MY_TEAM_PLAN },
+    ...over,
+    gate: { catalog: 'validated', ...(over.gate || {}) },
+    b: { planningHydrated: false, myTeamSettled: false, ...(over.b || {}) },
+});
+
+test('My Team: the catalog gate is the ordinary one: a validated catalog passes Stage A; an empty or failed catalog drops the link', () => {
+    assert.deepEqual(simulate().step(myTeamInput()), [{ type: 'run', stage: 'A', scopeChange: true }]);
+    // A failed or validated-empty catalog is `failed` for every mode (no current Sprint can be chosen): the link is dropped, as in Catch Up.
+    assert.deepEqual(simulate().step(myTeamInput({ gate: { catalog: 'failed' } })), [{ type: 'finish', result: 'dropped', categories: [] }]);
+});
+
+test('My Team: an unmatched Sprint value applies on the current Sprint and finishes partial with the sprintNotFound category', () => {
+    const sim = simulate();
+    const fellBack = { reported: ['sprintNotFound'] };
+    assert.deepEqual(sim.step(myTeamInput(fellBack)), [{ type: 'run', stage: 'A', scopeChange: true }]);
+    assert.deepEqual(sim.step(myTeamInput({ ...fellBack, commit: 2, scope: { equal: true }, b: { myTeamSettled: true } })), [{ type: 'run', stage: 'B' }]);
+    assert.deepEqual(sim.step(myTeamInput({ ...fellBack, commit: 3, scope: { equal: true }, b: { myTeamSettled: true } })), [{ type: 'releaseHold' }]);
+    assert.deepEqual(sim.step(myTeamInput({ ...fellBack, commit: 3, scope: { equal: true }, b: { myTeamSettled: true } })),
+        [{ type: 'finish', result: 'partial', categories: ['sprintNotFound'] }]);
+});
+
+test('My Team: a pending catalog waits; a value held by a sibling still pending waits inside the Stage A budget, then applies', () => {
+    const sim = simulate();
+    assert.deepEqual(sim.step(myTeamInput({ gate: { catalog: 'pending' } }), 1000), []);
+    assert.deepEqual(sim.step(myTeamInput({ resolution: { ok: false, pending: true, categories: [] } }), 1000), []);
+    assert.deepEqual(sim.step(myTeamInput({ resolution: { ok: false, pending: true, categories: [] } }), APPLY_STAGE_BUDGET_MS.A - 1), []);
+    assert.deepEqual(sim.step(myTeamInput(), 0), [{ type: 'run', stage: 'A', scopeChange: true }]);
+});
+
+test('My Team: a sibling that never answers drops the link at the Stage A budget', () => {
+    const sim = simulate();
+    const pending = myTeamInput({ resolution: { ok: false, pending: true, categories: [] } });
+    assert.deepEqual(sim.step(pending), []);
+    assert.deepEqual(sim.step(pending, APPLY_STAGE_BUDGET_MS.A), [{ type: 'finish', result: 'dropped', categories: [] }]);
+});
+
+test('My Team: Stage B settles without Planning hydration once the Team is settled; a rejected link Team waits for the default rule, then terminates', () => {
+    const sim = simulate();
+    const rejected = { reported: ['teams'] };
+    assert.deepEqual(sim.step(myTeamInput(rejected)), [{ type: 'run', stage: 'A', scopeChange: true }]);
+    assert.deepEqual(sim.step(myTeamInput({ ...rejected, commit: 2, scope: { equal: true } }), 100), [], 'the default-rule Team is not chosen yet');
+    assert.deepEqual(sim.step(myTeamInput({ ...rejected, commit: 3, scope: { equal: true }, b: { myTeamSettled: true } }), 100), [{ type: 'run', stage: 'B' }]);
+    assert.deepEqual(sim.step(myTeamInput({ ...rejected, commit: 4, scope: { equal: true }, b: { myTeamSettled: true } })), [{ type: 'releaseHold' }]);
+    assert.deepEqual(sim.step(myTeamInput({ ...rejected, commit: 4, scope: { equal: true }, b: { myTeamSettled: true } })),
+        [{ type: 'finish', result: 'partial', categories: ['teams'] }]);
+    assert.equal(sim.state.finished, true);
+});

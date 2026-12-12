@@ -1,0 +1,658 @@
+        /* My Team (#311 Task 3): the Team strip, in the approved mock's composition (tmp/my-team-mock 02-team-strip).
+           Declared new kinds registered in docs/design-system.md ("My Team Team strip"). Every size, radius and font family
+           is an existing baselined value. Passive: no hover rule here; the ticket link keeps the alert-action hover and the
+           duplicate selector keeps the sprint-dropdown hover. */
+        .my-team-strip {
+            display: flex;
+            flex-direction: column;
+            gap: 0.7rem;
+        }
+
+        /* The ticket link and Sprint close the strip's one row at its right end (operator, 2026-12-11): they never shrink or
+           wrap, so long names ellipsize in their chips instead of pushing this slot off the row. */
+        .my-team-strip-head {
+            display: flex;
+            align-items: center;
+            flex-shrink: 0;
+            gap: 0.9rem;
+            margin-left: auto;
+            white-space: nowrap;
+        }
+
+        .my-team-strip-period,
+        .my-team-strip-note {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+        }
+
+        .my-team-strip-note {
+            font-size: 0.75rem;
+        }
+
+        /* Join team (#311 Task 7, approved mock 07-join): the shared alerts-panel-toggle button closes the strip's one row. Its lane
+           (the sentence, the pending note or the error) hangs under it in reserved strip padding, out of the row's width, so the
+           eligible, pending and refused states never move the people, the ticket link or the blocks below. */
+        .my-team-strip:has(.my-team-join) {
+            padding-bottom: 2.6rem;
+        }
+
+        .my-team-join {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            min-height: 2rem;
+            white-space: normal;
+        }
+
+        .my-team-join .alerts-panel-toggle {
+            display: inline-grid;
+            justify-items: center;
+            min-height: 2rem;
+            padding: 0.3rem 0.8rem;
+            font-size: 0.85rem;
+        }
+
+        .my-team-join .alerts-panel-toggle-label {
+            grid-area: 1 / 1;
+        }
+
+        .my-team-join .alerts-panel-toggle-label[aria-hidden="true"] {
+            visibility: hidden;
+        }
+
+        .my-team-join .alerts-panel-toggle:disabled {
+            opacity: 0.55;
+        }
+
+        .my-team-join-lane {
+            position: absolute;
+            top: calc(100% + 0.25rem);
+            right: 0;
+            width: 26rem;
+            font-size: 0.78rem;
+            line-height: 1.3;
+            text-align: right;
+            color: var(--text-secondary);
+        }
+
+        .my-team-join-lane.is-error {
+            color: #d4380d;
+        }
+
+        .my-team-strip-people {
+            display: flex;
+            align-items: center;
+            gap: 1.3rem;
+            min-width: 0;
+        }
+
+        .my-team-person {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.55rem;
+            min-width: 0;
+        }
+
+        .my-team-strip-others {
+            display: inline-flex;
+            align-items: center;
+            flex-shrink: 0;
+            gap: 0.55rem;
+            min-width: 0;
+        }
+
+        .my-team-person-text {
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+            line-height: 1.2;
+        }
+
+        .my-team-person-name {
+            max-width: 16rem;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .my-team-person-name.is-unset {
+            color: var(--muted);
+        }
+
+        .my-team-role-label {
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+            white-space: nowrap;
+        }
+
+        .my-team-avatar {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            box-sizing: border-box;
+            width: 34px;
+            height: 34px;
+            overflow: hidden;
+            border: 2px solid var(--bg-secondary);
+            border-radius: 50%;
+            background: #d9e6f7;
+            color: #1a1a1a;
+            font-family: 'IBM Plex Mono', monospace;
+            font-size: 0.7rem;
+        }
+
+        .my-team-avatar img {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .my-team-avatar[data-tint="1"] { background: #f3ddd2; }
+        .my-team-avatar[data-tint="2"] { background: #dcecd6; }
+        .my-team-avatar[data-tint="3"] { background: #ece0f3; }
+        .my-team-avatar[data-tint="4"] { background: #f1ecd2; }
+
+        .my-team-person--lead > .my-team-avatar {
+            width: 48px;
+            height: 48px;
+            font-size: 0.85rem;
+        }
+
+        .my-team-avatar.is-unset {
+            border: 1px dashed var(--muted);
+            background: var(--bg-secondary);
+            color: var(--text-secondary);
+        }
+
+        .my-team-strip-separator {
+            flex-shrink: 0;
+            width: 1px;
+            height: 28px;
+            background: var(--border);
+        }
+
+        .my-team-avatar-stack {
+            display: inline-flex;
+        }
+
+        .my-team-avatar-stack .my-team-avatar {
+            width: 30px;
+            height: 30px;
+            font-size: 0.62rem;
+        }
+
+        /* A member avatar is a native button that scrolls to and highlights that person's People row. */
+        .my-team-avatar-jump {
+            position: relative;
+            display: inline-flex;
+            margin: 0 0 0 -9px;
+            padding: 0;
+            border: 0;
+            border-radius: 50%;
+            background: transparent;
+            cursor: pointer;
+        }
+
+        .my-team-avatar-jump:first-child {
+            margin-left: 0;
+        }
+
+        @media (hover: hover) {
+            .my-team-avatar-jump:hover:where(:not(:disabled)):where(:not([aria-disabled="true"])) {
+                z-index: 1;
+                box-shadow: var(--hover-ring);
+            }
+        }
+
+        .my-team-strip-members {
+            font-weight: 600;
+            color: var(--text-primary);
+            white-space: nowrap;
+        }
+
+        .my-team-strip-members.is-unset {
+            color: var(--muted);
+        }
+
+        .my-team-duplicate-select {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.8rem;
+            font-size: 0.9rem;
+        }
+
+        .my-team-strip-loading > div {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .my-team-strip-loading span {
+            display: block;
+            width: 9rem;
+            height: 0.7rem;
+            border-radius: 999px;
+            background: var(--border);
+        }
+
+        .my-team-strip-loading span:first-child {
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+        }
+
+        /* My Team Capacity and People (#311 Task 4), in the approved mock's composition (tmp/my-team-mock 03-capacity-people).
+           Declared new kinds registered in docs/design-system.md ("My Team Capacity and People"). Every size, radius and font
+           family is an existing baselined value; no suffix (pill, chip, badge, button) class is added. The bar is the Board's
+           `story-subtasks-progress`: the track fills its cell, the in-progress segment is flat blue (the shimmer is disabled
+           across the rows), and Left is the new grey modifier with a 1px white seam. Spacing lives on My Team wrappers. */
+        .my-team-capacity {
+            /* One People grid for the column header and every row (avatar, name, bar, number). */
+            --my-team-people-columns: 30px 12rem minmax(0, 36rem) 5.5rem;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            overflow: hidden;
+        }
+
+        .my-team-capacity-head {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            min-height: 2.1rem;
+            padding: 0.55rem 0.9rem 0.1rem;
+        }
+
+        .my-team-capacity-label {
+            font-family: "IBM Plex Mono", monospace;
+            font-size: 0.72rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-secondary);
+        }
+
+        .my-team-capacity-note,
+        .my-team-capacity-editor-context {
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+        }
+
+        .my-team-people-sort {
+            margin-left: auto;
+        }
+
+        .my-team-capacity-editor {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            padding: 0.2rem 0.9rem 0.3rem;
+        }
+
+        .my-team-capacity-editor .team-capacity-input {
+            width: 5.2rem;
+            max-width: 5.2rem;
+            flex: 0 0 auto;
+        }
+
+        .my-team-capacity-error {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.6rem;
+            padding: 0 0.9rem 0.4rem;
+            font-size: 0.8rem;
+            color: #d4380d;
+        }
+
+        .my-team-capacity-error.is-quiet {
+            color: var(--text-secondary);
+        }
+
+        .my-team-capacity-notice {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            padding: 0.35rem 0.9rem;
+            border-top: 1px solid #efece6;
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+        }
+
+        /* Inside the panel the state line keeps its text and actions but not its own frame (the panel clips). */
+        .my-team-capacity .my-team-message {
+            border: 0;
+            border-radius: 0;
+            background: transparent;
+        }
+
+        .my-team-capacity-loading {
+            padding: 0.6rem 0.9rem;
+        }
+
+        .my-team-people-header {
+            display: grid;
+            grid-template-columns: var(--my-team-people-columns);
+            justify-content: start;
+            gap: 0.9rem;
+            padding: 0.35rem 0.9rem 0;
+            text-align: right;
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+        }
+
+        .my-team-people-header > span {
+            grid-column: 4;
+        }
+
+        .my-team-people-row {
+            position: relative;
+            display: grid;
+            grid-template-columns: var(--my-team-people-columns);
+            justify-content: start;
+            align-items: center;
+            gap: 0.9rem;
+            padding: 0.4rem 0.9rem;
+            border-top: 1px solid #efece6;
+            cursor: pointer;
+        }
+
+        .my-team-people-row.is-highlighted {
+            box-shadow: var(--hover-ring-inset);
+        }
+
+        .my-team-people-row:first-of-type {
+            border-top: 0;
+        }
+
+        .my-team-people-row--team {
+            padding: 0.5rem 0.9rem 0.8rem;
+            border-top: 0;
+            cursor: default;
+        }
+
+        .my-team-people-team-label {
+            grid-column: 1 / span 2;
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+        }
+
+        .my-team-people-name {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            color: var(--text-primary);
+        }
+
+        .my-team-people-name .my-team-role-label {
+            margin-left: 0.35rem;
+            font-size: 0.75rem;
+        }
+
+        .my-team-people-row.is-unassigned .my-team-people-name {
+            color: var(--text-secondary);
+        }
+
+        .my-team-people-row .team-stat-value {
+            text-align: right;
+            white-space: nowrap;
+        }
+
+        .my-team-people-row .team-stat-value.is-zero {
+            color: var(--muted);
+        }
+
+        .my-team-capacity-total {
+            line-height: 1.2;
+        }
+
+        .my-team-capacity-total small {
+            display: block;
+            font-size: 0.8rem;
+            font-weight: 400;
+            color: var(--text-primary);
+        }
+
+        .my-team-capacity-total.is-over,
+        .my-team-capacity-total.is-over small {
+            color: #d4380d;
+        }
+
+        .my-team-capacity-bar {
+            display: flex;
+            width: 100%;
+        }
+
+        .my-team-capacity-bar .story-subtasks-progress-track {
+            position: relative;
+            width: 100%;
+            height: 0.5rem;
+            overflow: hidden;
+            border-radius: 999px;
+            background: transparent;
+        }
+
+        .my-team-capacity-bar--team .story-subtasks-progress-track {
+            height: 1rem;
+            background: #e8edf7;
+        }
+
+        .my-team-capacity-bar .story-subtasks-progress-segment {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            white-space: nowrap;
+            font-family: "IBM Plex Mono", monospace;
+            font-size: 0.62rem;
+            font-weight: 600;
+            line-height: 1;
+        }
+
+        /* The separator sits on the left of every later segment, so the last segment ends in the track's rounded cap. */
+        .my-team-capacity-bar .story-subtasks-progress-segment + .story-subtasks-progress-segment {
+            border-left: 1px solid #fff;
+        }
+
+        /* Person bars fill only a share of the track, so the track's clip never reaches the last segment: round its own right end
+           (the marker, when present, is the track's last child, hence "of .segment"). */
+        .my-team-capacity-bar .story-subtasks-progress-segment:nth-last-child(1 of .story-subtasks-progress-segment) {
+            border-top-right-radius: 999px;
+            border-bottom-right-radius: 999px;
+        }
+
+        .my-team-capacity-bar .story-subtasks-progress-done {
+            color: #17330a;
+        }
+
+        .my-team-capacity-bar .story-subtasks-progress-in-progress {
+            background: #2f80ed;
+            animation: none;
+            color: #fff;
+        }
+
+        .story-subtasks-progress-left {
+            background: #aab4c8;
+            color: #1a1a1a;
+        }
+
+        /* A completed Sprint's outcomes: Incomplete is the Incomplete card's amber, Killed the Killed card's grey (issues.css). */
+        .my-team-capacity-bar .story-subtasks-progress-incomplete {
+            background: #fa8c16;
+            color: #fff;
+        }
+
+        .my-team-capacity-bar .story-subtasks-progress-killed {
+            background: #8c8c8c;
+            color: #fff;
+        }
+
+        .my-team-capacity-bar .microbar-marker {
+            z-index: 1;
+        }
+
+        .my-team-person-issues {
+            padding: 0.2rem 0.9rem 0.5rem 3.8rem;
+            background: #fbfaf7;
+        }
+
+        .my-team-person-issue {
+            display: flex;
+            align-items: center;
+            gap: 0.7rem;
+            padding: 0.22rem 0;
+            border-top: 1px solid #efece6;
+            font-size: 0.9rem;
+        }
+
+        .my-team-person-issue:first-child {
+            border-top: 0;
+        }
+
+        .my-team-person-issue.is-empty {
+            color: var(--text-secondary);
+        }
+
+        .my-team-person-issue-summary {
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .my-team-drag-grip {
+            flex: none;
+            width: 0.9rem;
+            margin-left: -1.1rem;
+            color: var(--text-secondary);
+            text-align: center;
+            letter-spacing: -0.2em;
+            cursor: grab;
+            user-select: none;
+        }
+
+        .my-team-people-row.is-drop-target {
+            box-shadow: var(--hover-ring-inset);
+        }
+
+        .my-team-assign-note {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            padding: 0.15rem 0 0.3rem;
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+        }
+
+        .my-team-assign-note[role="alert"] {
+            color: #cf1322;
+        }
+
+        .my-team-person-issue b {
+            min-width: 3.2rem;
+            text-align: right;
+            font-family: "IBM Plex Mono", monospace;
+            font-size: 0.85rem;
+        }
+
+        .my-team-readout {
+            pointer-events: none;
+            z-index: 30;
+        }
+
+        /* My Team "Needs your attention" (#311 Task 5, approved mock 04-attention): the existing alert frame, rows and toggle
+           reused exactly as they are (AGENTS.md MRT021: no local rule changes a shared class). Only the My Team hooks below are
+           styled; every size, radius and font family is an existing baselined value. Hover stays with the reused classes
+           (`alert-story-link` and `alert-action` underline, `alert-remove` overlay and ring; the Show N more toggle is the shared `sprint-dropdown-toggle`). */
+        /* A mild warning look for the attention block: the existing warning palette (export.css `#fff7e6` fill, `#ffd591` border) on the
+           frame's border and toolbar fill only, colour only, so the shared alert layout and row classes stay untouched. */
+        .alerts-panel-shell.my-team-attention:has(> .alerts-panel-toolbar) {
+            border-color: #ffd591;
+        }
+
+        .alerts-panel-shell.my-team-attention > .alerts-panel-toolbar {
+            background: #fff7e6;
+        }
+
+        .alerts-panel-shell.my-team-attention > .alerts-panel-toolbar + .alert-panels {
+            border-top-color: #ffd591;
+        }
+
+        /* The list's inset inside the shared frame (the shared `alert-panels` itself is left as it is). */
+        .my-team-attention-body {
+            padding: 0.15rem 0.9rem 0.3rem;
+        }
+
+        /* The title link ellipsizes inside the shared `alert-story-main` block; the assignee's 20px avatar follows it. */
+        .my-team-attention-heading {
+            display: flex;
+            align-items: center;
+            min-width: 0;
+        }
+
+        .my-team-attention-heading .my-team-avatar {
+            width: 20px;
+            height: 20px;
+            margin-left: 0.45rem;
+            border-width: 1px;
+            font-size: 0.58rem;
+        }
+
+        /* Each category is its own block: an accent bar on the left, a gap above and a darker heading (colour only on the shared title). */
+        .my-team-attention-section {
+            margin-top: 0.6rem;
+            padding-left: 0.65rem;
+            border-left: 3px solid #ffd591;
+        }
+
+        .my-team-attention-section:first-child {
+            margin-top: 0.2rem;
+        }
+
+        .my-team-attention-section .alert-section-title {
+            color: var(--text-primary);
+        }
+
+        /* The in-place Story Points editor reads at the size of the row's other actions, not the row title's. */
+        .my-team-attention .story-points-editor-wrap {
+            font-size: 0.85rem;
+        }
+
+        .my-team-attention-title {
+            font-weight: 600;
+            font-size: 0.9rem;
+        }
+
+        .my-team-attention-held {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin-left: auto;
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+        }
+
+        .my-team-attention-note {
+            padding: 0.3rem 0;
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+        }
+
+        .my-team-attention-note b {
+            color: var(--text-primary);
+        }
+
+        .my-team-attention-more {
+            padding: 0.5rem 0.9rem 0.7rem;
+        }
+
+        .my-team-attention-loading {
+            padding: 0.6rem 0.9rem;
+        }

@@ -17,6 +17,11 @@ export const SHARE_VIEW_VERSION = 1;
 // ENG modes a link can carry. Scenario and EPM are out of v1 (design: Non-goals).
 export const SHARE_VIEW_MODES = Object.freeze(['catch-up', 'planning', 'board', 'statistics']);
 
+// My Team (#311) carries the Sprint value (`YYYYQn`) in `sprint` and one catalog Team id in `team`.
+export const SHARE_VIEW_MY_TEAM_MODE = 'my-team';
+export const SHARE_VIEW_MAX_TEAM_ID = 80;
+export const isShareViewMode = (mode) => SHARE_VIEW_MODES.includes(mode) || mode === SHARE_VIEW_MY_TEAM_MODE;
+
 // Board scope tokens; the empty string is the ordinary sprint scope (dashboard.jsx boardStrictScope).
 export const SHARE_VIEW_BOARD_SCOPES = Object.freeze(['component', 'allocation', 'all_work']);
 
@@ -124,6 +129,7 @@ export const SHARE_VIEW_KEYS_BY_MODE = Object.freeze({
     planning: Object.freeze(['teams', 'find', 'status', 'priority', 'track', 'lanes', 'alloc', 'layout', 'rows', 'initiatives', 'sort', 'focus']),
     board: Object.freeze(['scope', 'find', 'bpriority', 'bprojects', 'bassignee', 'btrack', 'bcolumn', 'focus']),
     statistics: Object.freeze(['teams', 'stats', 'from', 'to', 'lead', 'n', 'lproject', 'lexclude', 'lstatus', 'lgroupby']),
+    [SHARE_VIEW_MY_TEAM_MODE]: Object.freeze(['team']),
 });
 export const SHARE_VIEW_PLANNING_KEYS_BY_LAYOUT = Object.freeze({
     table: Object.freeze(['rows']),
@@ -148,6 +154,7 @@ export const SHARE_VIEW_CATEGORY_BY_KEY = Object.freeze({
     lstatus: 'filters',
     lgroupby: 'filters',
     teams: 'teams',
+    team: 'teams',
     find: 'filters',
     status: 'filters',
     priority: 'filters',

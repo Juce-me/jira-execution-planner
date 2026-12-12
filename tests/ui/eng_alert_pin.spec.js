@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
+const { modeHeaderFrame } = require('./my_team_fixture');
 const {
     CATEGORIES, addReadyEpic, apiIdle, deferred, longSummary, openPinDashboard, otherSprint, settle,
 } = require('./eng_alert_pin_fixture');
@@ -189,11 +190,14 @@ test.describe('action links pin the alert and still open', () => {
         });
     }
 
-    test('Missing info local "Fix fields →" pins and opens the Story Points editor', async ({ page }) => {
+    test('Missing info rows edit Story Points in place: no "Fix fields →" link; the title pins without opening the card editor', async ({ page }) => {
         await openPinDashboard(page);
-        await alertRow(page, 'eng-alert-missing', 'PIN-1').locator('.alert-action', { hasText: 'Fix fields →' }).click();
+        // #311 Task 6: the row hosts its own Story Points editor, so the old hand-off link to the card editor is gone.
+        await expect(alertRow(page, 'eng-alert-missing', 'PIN-1').locator('.alert-action', { hasText: 'Fix fields →' })).toHaveCount(0);
+        await expect(alertRow(page, 'eng-alert-missing', 'PIN-1').getByRole('textbox', { name: 'Story Points' })).toBeVisible();
+        await clickPrimary(page, 'eng-alert-missing', 'PIN-1');
         await expectPinned(page, { key: 'PIN-1', note: 'Missing info' });
-        await expect(page.locator('.task-item[data-issue-key="PIN-1"]').getByRole('textbox', { name: 'Story Points' })).toBeFocused();
+        await expect(page.locator('.task-item[data-issue-key="PIN-1"]').getByRole('textbox', { name: 'Story Points' })).not.toBeFocused();
     });
 
     for (const sprintState of ['active', 'future']) {
@@ -227,6 +231,26 @@ test('a second click replaces the pin and exactly one pinned row ever exists', a
     await clickPrimary(page, 'eng-alert-needs-stories', 'PIN-R2');
     await expectPinned(page, { key: 'PIN-R2', note: 'Stories required' });
     expect(await page.evaluate(() => window.__maxPins)).toBe(1);
+});
+
+// #311 header stability matrix: pinning an alert under the compact header leaves the five ENG mode segments where they were.
+test('alert pinning keeps the compact ENG mode segments in place, unclipped and hittable', async ({ page }) => {
+    await openPinDashboard(page);
+    await page.evaluate(() => window.scrollTo(0, 900));
+    await expect(page.locator('.compact-sticky-header.is-visible')).toBeVisible();
+    await settle(page);
+    const before = await modeHeaderFrame(page, '.compact-sticky-header');
+    await clickPrimary(page, 'eng-alert-blocked', 'PIN-3');
+    await expectPinned(page, { key: 'PIN-3', note: 'Blocked' });
+    await settle(page);
+    await expect(page.locator('.compact-sticky-header.is-visible')).toBeVisible();
+    const pinned = await modeHeaderFrame(page, '.compact-sticky-header');
+    expect(pinned.segments.map(segment => segment.name)).toEqual(['My Team', 'Catch Up', 'Planning', 'Board', 'Statistics']);
+    expect(pinned.segments.filter(segment => segment.clipped)).toEqual([]);
+    expect(pinned.oneRow).toBe(true);
+    expect(pinned.myTeamHit).toBe(true);
+    expect(pinned.control, 'pinning moves no mode segment').toEqual(before.control);
+    expect(pinned.sprint, 'pinning moves no Sprint trigger').toEqual(before.sprint);
 });
 
 test.describe('Back to alerts', () => {
@@ -388,8 +412,10 @@ test('resolved by a real Story Points edit: the pin stays, × records no dismiss
     const { state, calls } = await openPinDashboard(page);
     await dismissFromList(page, 'eng-alert-missing', 'PIN-2');
     await clickPrimary(page, 'eng-alert-missing', 'PIN-1');
+    // The title reveals the Story without opening its card editor (#311 Task 6); the card's own inline editor still edits it.
     const input = page.locator('.task-item[data-issue-key="PIN-1"]').getByRole('textbox', { name: 'Story Points' });
-    await expect(input).toBeFocused();
+    await input.click();
+    await expect(input).toBeEditable();
     await input.fill('5');
     await input.press('Enter');
     await expect.poll(() => calls.filter(call => call.pathname === '/api/issues/PIN-1/field' && call.method === 'POST').length).toBe(1);

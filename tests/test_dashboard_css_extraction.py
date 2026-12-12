@@ -110,6 +110,7 @@ class TestDashboardCssFileContract(unittest.TestCase):
             'base.css',
             'settings.css',
             'eng.css',
+            'eng/my-team.css',
             'stats-summary.css',
             'scenario.css',
             'stats.css',

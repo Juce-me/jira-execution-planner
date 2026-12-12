@@ -23,8 +23,10 @@ function normalizedStorageField(field) {
 
 function patchMissingFields(items, issueKey, field, value) {
     if (!Array.isArray(items) || value === null || value === undefined) return items;
-    const missingName = field === 'storyPoints' ? 'Story Points' : field === 'assignee' ? 'Assignee' : '';
-    if (!missingName) return items;
+    const storyPoints = normalizedStorageField(field) === 'customfield_10004';
+    const missingName = storyPoints ? 'Story Points' : field === 'assignee' ? 'Assignee' : '';
+    // A saved 0 is still missing Story Points (the `hasStoryPoints` rule): only a positive value clears the reason.
+    if (!missingName || (storyPoints && !(Number(value) > 0))) return items;
     let changed = false;
     const result = items.map(item => {
         if (normalizedKey(item?.key) !== normalizedKey(issueKey)) return item;
@@ -42,11 +44,11 @@ function patchMissingFields(items, issueKey, field, value) {
     return changed ? result : items;
 }
 
-export function patchEngIssueList(items, issueKey, field, value, expected) {
-    return patchMissingFields(
-        applyLocalIssueFieldUpdate(items, issueKey, normalizedStorageField(field), value, expected),
-        issueKey, field, value,
-    );
+// `phase` (#311): an optimistic or provisional value is not yet Jira's, so it never clears a missing-field reason; the
+// confirmed value does (no phase means confirmed), and a rollback has nothing to restore.
+export function patchEngIssueList(items, issueKey, field, value, expected, phase) {
+    const patched = applyLocalIssueFieldUpdate(items, issueKey, normalizedStorageField(field), value, expected);
+    return phase === 'optimistic' || phase === 'provisional' ? patched : patchMissingFields(patched, issueKey, field, value);
 }
 
 function patchSnapshot(snapshot, issueKey, field, value, expected) {

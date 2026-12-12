@@ -2,6 +2,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const esbuild = require('./fixture_bundles');
 const { test, expect } = require('@playwright/test');
+const { stubStaleThenRejected, expectSharedHostStoryPoints } = require('./story_points_shared_host_fixture');
+const { modeHeaderFrame } = require('./my_team_fixture');
 const { installDashboardShell } = require('./epm_view_fixture');
 const { hoverEvidence } = require('./design_system_hover_helpers');
 const { createPlanningReviewMock } = require('./planning_review_mock');
@@ -824,6 +826,18 @@ for (const passive of [true, false]) test(`table status chips retain shared pres
         await expect(chip).toHaveCSS('background-color','rgb(105, 192, 255)');
         await expect(chip).toHaveCSS('transform','none');
     }
+});
+
+test('Planning Story Points keep the shared behaviour: a stale reload re-seeds and blur after an error closes', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await installPlanningFixture(page, { authMode: 'atlassian_oauth' });
+    await page.route(/\/api\/eng\/sprints\/[^/?]+\/review(?:\?.*)?$/, route => json(route, { schemaRevision: 0, columns: [], capabilities: { canRead: false, canSave: false } }));
+    const state = await stubStaleThenRejected(page, 'PLAN-1', { before: 1, after: 7 });
+    await openPlanning(page, { expectStories: false });
+    await page.getByRole('radio', { name: 'Stories', exact: true }).click();
+    const story = page.locator('.planning-review-table tbody tr[data-issue-key="PLAN-1"]');
+    await story.scrollIntoViewIfNeeded();
+    await expectSharedHostStoryPoints(story.getByRole('textbox', { name: 'Story Points', exact: true }), state, { after: 7 });
 });
 
 for (const width of [1280]) test(`Story rows match compact Epic row height with the real Jira editor at ${width}px`, async ({ page }, testInfo) => {
@@ -1683,6 +1697,7 @@ for (const width of [1280]) test(`the docked table header stays below the sticky
     await page.getByRole('radio', { name: 'Stories', exact: true }).click();
     const scroll = page.locator('.planning-review-scroll'), stack = page.locator('.planning-review-sticky-stack'), heading = page.locator('.planning-review-docked-header');
     const gap = async () => { const h = await heading.boundingBox(), s = await stack.boundingBox(); return Math.abs(h.y - s.y - s.height); };
+    const headers = {}; // #311 header stability matrix: the five ENG segments, hint shown and dismissed
     for (const state of ['shown', 'dismissed']) {
         await page.evaluate(() => scrollTo(0, 0));
         if (state === 'shown') await expect(hintLine(page)).toHaveCount(1);
@@ -1693,7 +1708,15 @@ for (const width of [1280]) test(`the docked table header stays below the sticky
         await expect(heading).toBeVisible();
         await expect.poll(gap, state).toBeLessThan(2);
         await page.screenshot({ path: `tmp/267-ui/dashboard-docked-hint-${state}-${width}.png`, fullPage: false, animations: 'disabled' });
+        await expect(page.locator('.compact-sticky-header.is-visible')).toBeVisible();
+        headers[state] = await modeHeaderFrame(page, '.compact-sticky-header');
+        expect(headers[state].segments.map(segment => segment.name), state).toEqual(['My Team', 'Catch Up', 'Planning', 'Board', 'Statistics']);
+        expect(headers[state].segments.filter(segment => segment.clipped), `${state}: no mode segment is clipped`).toEqual([]);
+        expect(headers[state].oneRow, `${state}: one row of segments`).toBe(true);
+        expect(headers[state].myTeamHit, `${state}: My Team is hittable at its centre`).toBe(true);
     }
+    expect(headers.dismissed.control, 'the compact mode control keeps its box when the hint is dismissed').toEqual(headers.shown.control);
+    expect(headers.dismissed.sprint, 'the compact Sprint trigger keeps its box when the hint is dismissed').toEqual(headers.shown.sprint);
 });
 
 test('a header group change while the review is dirty prompts: Stay keeps the draft and reports nothing, Discard and Save proceed', async ({ page }) => {

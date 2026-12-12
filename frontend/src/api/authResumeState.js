@@ -1,3 +1,4 @@
+
 export const AUTH_RESUME_STORAGE_KEY = 'jira_dashboard_auth_resume_v1';
 export const AUTH_RESUME_VERSION = 2;
 export const AUTH_RESUME_TTL_MS = 30 * 60 * 1000;
@@ -10,7 +11,9 @@ export function getAuthResumeStorage(win = globalThis.window) {
 }
 
 const VIEW_IDS = new Set(['eng', 'epm']);
-const ENG_MODES = new Set(['catch-up', 'planning', 'statistics', 'scenario', 'board']);
+const ENG_MODES = new Set(['catch-up', 'planning', 'statistics', 'scenario', 'board', 'my-team']);
+// My Team (#311) is a capsule mode; the capsule carries no Team or Sprint value.
+const isEngMode = mode => ENG_MODES.has(mode);
 const SETTINGS_TABS = new Set([
     'scope', 'source', 'mapping', 'capacity', 'priorityWeights', 'access',
     'teams', 'labels', 'boards', 'epm', 'connections',
@@ -69,7 +72,7 @@ function normalizeLegacySnapshot(value, capturedAt, strict = false) {
     const scopeKey = cleanString(value?.planning?.scopeKey, 512);
     if (
         !VIEW_IDS.has(selectedView)
-        || !ENG_MODES.has(engMode)
+        || !isEngMode(engMode)
         || !SETTINGS_TABS.has(settingsTab)
         || !SELECTION_MODES.has(selectionMode)
         || typeof value?.view?.settingsOpen !== 'boolean'
@@ -195,7 +198,7 @@ function normalizeSharedSnapshot(value, capturedAt, strict) {
         || !boundedId(value.principal.workspaceId) || !boundedId(value.principal.viewConfigId)
         || !hasExactKeys(value.view, ['selectedView', 'activeGroupId', 'selectedSprint', 'engMode', 'settingsOpen', 'settingsTab'])) return null;
     const view = value.view;
-    if (!VIEW_IDS.has(view.selectedView) || !ENG_MODES.has(view.engMode) || !SETTINGS_TABS.has(view.settingsTab)
+    if (!VIEW_IDS.has(view.selectedView) || !isEngMode(view.engMode) || !SETTINGS_TABS.has(view.settingsTab)
         || typeof view.settingsOpen !== 'boolean'
         || !(view.activeGroupId === '' || groupIdentity(view.activeGroupId))
         || !(view.selectedSprint === '' || boundedId(view.selectedSprint))) return null;

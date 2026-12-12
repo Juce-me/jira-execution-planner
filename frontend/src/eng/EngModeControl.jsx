@@ -15,6 +15,7 @@ export default function EngModeControl({
             onChange={onChange}
             containerProps={{ 'data-onboarding-target': 'eng-mode-control' }}
             options={[
+                { value: 'my-team', label: 'My Team', title: 'Show one Team of the Department' },
                 { value: 'catch-up', label: 'Catch Up', title: 'Return to default state' },
                 {
                     value: 'planning',

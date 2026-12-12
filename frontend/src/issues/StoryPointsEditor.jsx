@@ -25,6 +25,16 @@ export default function StoryPointsEditor({
     triggerClassName = '',
     showUnit = true,
     formatValue,
+    // #311 alert-row hosts only (every other host keeps the behaviour below unchanged): `retainedDraft` is the controller-owned
+    // draft text (it outlives this element; while it exists a metadata change never re-seeds the input), `onDraftChange`
+    // records typing into it, `lane` renders the feedback as a visible fixed lane after the editor (always present, empty
+    // when idle) holding the host's `laneActions`, and `holdOnBlur` (a failed, stale or unknown write) keeps a lane editor
+    // open on blur so the typed value is not discarded.
+    retainedDraft = null,
+    onDraftChange,
+    lane = false,
+    laneActions = null,
+    holdOnBlur = false,
 }) {
     const inputRef = React.useRef(null);
     const submittedRef = React.useRef(false);
@@ -38,11 +48,11 @@ export default function StoryPointsEditor({
         if (isOpen) return;
         submittedRef.current = false;
         setValidationError('');
-        setDraft(displayStoryPoints(currentValue));
-    }, [currentValue, isOpen]);
+        setDraft(retainedDraft ?? displayStoryPoints(currentValue));
+    }, [currentValue, isOpen, retainedDraft]);
 
     React.useEffect(() => {
-        if (!isOpen || !metadata?.mappingRevision) return;
+        if (!isOpen || !metadata?.mappingRevision || retainedDraft !== null) return;
         submittedRef.current = false;
         setValidationError('');
         setDraft(displayStoryPoints(metadata.currentValue));
@@ -98,10 +108,14 @@ export default function StoryPointsEditor({
         ? 'Jira field configuration changed. Review the issue in Jira before trying again.'
         : error || statusMessage || (pending || submitting ? 'Saving Story Points.' : ''));
 
-    return (
+    const feedbackRole = validationError || error ? 'alert' : 'status';
+    // The lane has its own id: an alert row and the Story's card can both show feedback for one key (a pending write).
+    const feedbackId = `story-points-${lane ? 'lane' : 'feedback'}-${issueKey}`;
+    const editor = (
         <span
             className={`story-points-editor-wrap ${triggerClassName}${pending ? ' is-pending' : ''}`.trim()}
-            data-issue-key={String(issueKey || '')}
+            // An alert row's editor leaves `data-issue-key` to the Story's card, which reveals and highlight find by it.
+            data-issue-key={lane ? undefined : String(issueKey || '')}
         >
             <input
                 ref={inputRef}
@@ -110,7 +124,7 @@ export default function StoryPointsEditor({
                 inputMode="decimal"
                 aria-label="Story Points"
                 aria-invalid={!!(validationError || error)}
-                aria-describedby={feedback ? `story-points-feedback-${issueKey}` : undefined}
+                aria-describedby={feedback ? feedbackId : undefined}
                 aria-busy={pending || loading || submitting}
                 title={feedback || 'Story Points'}
                 value={inputValue}
@@ -124,10 +138,12 @@ export default function StoryPointsEditor({
                 onChange={event => {
                     setDraft(event.target.value);
                     setValidationError('');
+                    onDraftChange?.(event.target.value);
                 }}
                 onBlur={() => {
                     if (submittedRef.current) return;
-                    if (isOpen) resetAndClose('outside');
+                    // A lane editor with a failed, stale or unknown write keeps its typed value: blur never discards it.
+                    if (isOpen && !(lane && (holdOnBlur || validationError))) resetAndClose('outside');
                 }}
                 onKeyDown={event => {
                     event.stopPropagation();
@@ -146,12 +162,22 @@ export default function StoryPointsEditor({
                 onClick={event => event.stopPropagation()}
                 onDragStart={event => { event.preventDefault(); event.stopPropagation(); }}
             />
-            {showUnit && <span className="story-points-editor-unit" aria-hidden="true">SP</span>}
-            {feedback && (
-                <span id={`story-points-feedback-${issueKey}`} className="story-points-editor-feedback" role={validationError || error ? 'alert' : 'status'}>
+            {showUnit && <span className="story-points-editor-unit" aria-hidden="true" onClick={() => inputRef.current?.focus()}>SP</span>}
+            {!lane && feedback && (
+                <span id={`story-points-feedback-${issueKey}`} className="story-points-editor-feedback" role={feedbackRole}>
                     {feedback}
                 </span>
             )}
         </span>
+    );
+    if (!lane) return editor;
+    return (
+        <>
+            {editor}
+            <span id={feedbackId} className="story-points-editor-feedback story-points-editor-feedback--lane" role={feedback ? feedbackRole : undefined}>
+                {feedback && <span className="story-points-editor-feedback-text">{feedback}</span>}
+                {laneActions}
+            </span>
+        </>
     );
 }

@@ -266,3 +266,179 @@ test('recheckEpicAlerts releases the retained read after a scope change and afte
     assert.equal(missing.state.releases, 1, 'a missing merge callback still finishes the read');
     missing.mounted.unmount();
 });
+
+// Outstanding manual refresh (`refreshRevision`): the behavior of the shared hook that stays when My Team adds its own refresh
+// ownership. A request carries `refresh: true` only while the latest revision is non-zero and not yet consumed.
+const refreshFlags = calls => calls.story.map(call => call.options.refresh);
+const OTHER_SPRINT = { sprintId: '3002', sprintName: 'Sprint 43' };
+const otherSnapshot = (...epics) => ({ schemaVersion: 1, complete: true, scope: { ...SCOPE, ...OTHER_SPRINT }, epics });
+
+test('a successful read consumes the outstanding refresh: a later read of the same revision sends no refresh, a new revision does', async () => {
+    const { calls, mounted } = readinessHarness(null);
+    mounted.render({ refreshRevision: 1 });
+    assert.deepEqual(refreshFlags(calls), [true]);
+    calls.story[0].resolve(snapshotOf(readinessEpic('EPIC-1')));
+    await flush();
+    assert.equal(mounted.render({ refreshRevision: 1 }).status, 'ready');
+
+    mounted.render({ refreshRevision: 1, ...OTHER_SPRINT });
+    assert.deepEqual(refreshFlags(calls), [true, false], 'the consumed revision is not sent again for the next read');
+    calls.story[1].resolve(otherSnapshot(readinessEpic('EPIC-2')));
+    await flush();
+    mounted.render({ refreshRevision: 2, ...OTHER_SPRINT });
+    assert.deepEqual(refreshFlags(calls), [true, false, true], 'a new revision is forced once');
+    mounted.unmount();
+});
+
+test('a non-retryable error consumes the outstanding refresh', async () => {
+    const { calls, mounted } = readinessHarness(null);
+    mounted.render({ refreshRevision: 1 });
+    assert.deepEqual(refreshFlags(calls), [true]);
+    calls.story[0].reject(Object.assign(new Error('forbidden'), { status: 403, code: 'missing_project_access' }));
+    await flush();
+    const failed = mounted.render({ refreshRevision: 1 });
+    assert.equal(failed.status, 'access_denied');
+    assert.equal(failed.canRetry, false);
+
+    mounted.render({ refreshRevision: 1, ...OTHER_SPRINT });
+    assert.deepEqual(refreshFlags(calls), [true, false], 'the failed forced read is not forced again');
+    mounted.unmount();
+});
+
+test('retry() after a retryable failure re-sends the forced refresh for the same scope', async () => {
+    const { calls, mounted } = readinessHarness(null);
+    mounted.render({ refreshRevision: 1 });
+    calls.story[0].reject(Object.assign(new Error('bad gateway'), { status: 502 }));
+    await flush();
+    const failed = mounted.render({ refreshRevision: 1 });
+    assert.equal(failed.status, 'unavailable');
+    assert.equal(failed.canRetry, true);
+
+    failed.retry();
+    mounted.render({ refreshRevision: 1 });
+    assert.deepEqual(refreshFlags(calls), [true, true], 'the same-scope retry is still forced');
+    calls.story[1].resolve(snapshotOf(readinessEpic('EPIC-1')));
+    await flush();
+    assert.equal(mounted.render({ refreshRevision: 1 }).status, 'ready');
+
+    mounted.render({ refreshRevision: 1, ...OTHER_SPRINT });
+    assert.deepEqual(refreshFlags(calls), [true, true, false], 'the retry success consumed the refresh');
+    mounted.unmount();
+});
+
+test('an invalid-scope answer consumes the outstanding refresh and a revision of zero never forces', async () => {
+    const { calls, mounted } = readinessHarness(null);
+    mounted.render({ refreshRevision: 0 });
+    assert.deepEqual(refreshFlags(calls), [false]);
+    calls.story[0].resolve({ ...snapshotOf(readinessEpic('EPIC-1')), scope: { ...SCOPE, sprintId: '9' } });
+    await flush();
+    assert.equal(mounted.render({ refreshRevision: 0 }).status, 'invalid_scope');
+    mounted.render({ refreshRevision: 1 });
+    assert.deepEqual(refreshFlags(calls), [false, true]);
+    calls.story[1].resolve({ ...snapshotOf(readinessEpic('EPIC-1')), scope: { ...SCOPE, sprintId: '9' } });
+    await flush();
+    assert.equal(mounted.render({ refreshRevision: 1 }).status, 'invalid_scope');
+    mounted.render({ refreshRevision: 1, ...OTHER_SPRINT });
+    assert.deepEqual(refreshFlags(calls), [false, true, false]);
+    mounted.unmount();
+});
+
+// Refresh ownership and httpStatus (#311): the outstanding manual refresh belongs to the (scopeKey, authRevision, configRevision) it
+// was issued under; a read under another triple drops it. The Catch Up sprint switch after a failed forced refresh is therefore no
+// longer forced: the deliberate shared-hook change.
+test('store error carries http status, zero without a response', async () => {
+    const { calls, mounted } = readinessHarness(null);
+    mounted.render();
+    calls.story[0].reject(Object.assign(new Error('bad gateway'), { status: 502 }));
+    await flush();
+    assert.equal(mounted.render().error.httpStatus, 502);
+    mounted.render({ ...OTHER_SPRINT });
+    calls.story[1].reject(new Error('network down'));
+    await flush();
+    const failed = mounted.render({ ...OTHER_SPRINT });
+    assert.equal(failed.status, 'unavailable');
+    assert.equal(failed.error.httpStatus, 0);
+    mounted.unmount();
+});
+
+test('a forced refresh failing 502 then a scope change sends no refresh for the new scope', async () => {
+    const { calls, mounted } = readinessHarness(null);
+    mounted.render({ refreshRevision: 1 });
+    calls.story[0].reject(Object.assign(new Error('bad gateway'), { status: 502 }));
+    await flush();
+    assert.equal(mounted.render({ refreshRevision: 1 }).canRetry, true);
+    mounted.render({ refreshRevision: 1, ...OTHER_SPRINT });
+    assert.deepEqual(refreshFlags(calls), [true, false]);
+    mounted.unmount();
+});
+
+test('a forced refresh failing 502 then an auth or config change sends no refresh', async () => {
+    for (const change of [{ authRevision: 'auth-2' }, { configRevision: 'config-2' }]) {
+        const { calls, mounted } = readinessHarness(null, { authRevision: 'auth-1', configRevision: 'config-1' });
+        mounted.render({ refreshRevision: 1 });
+        calls.story[0].reject(Object.assign(new Error('bad gateway'), { status: 502 }));
+        await flush();
+        mounted.render({ refreshRevision: 1 });
+        mounted.render({ refreshRevision: 1, ...change });
+        assert.deepEqual(refreshFlags(calls), [true, false], JSON.stringify(change));
+        mounted.unmount();
+    }
+});
+
+test('retry in the same triple keeps the forced refresh across repeated failures', async () => {
+    const { calls, mounted } = readinessHarness(null);
+    mounted.render({ refreshRevision: 1 });
+    calls.story[0].reject(Object.assign(new Error('bad gateway'), { status: 502 }));
+    await flush();
+    mounted.render({ refreshRevision: 1 }).retry();
+    mounted.render({ refreshRevision: 1 });
+    calls.story[1].reject(Object.assign(new Error('bad gateway'), { status: 502 }));
+    await flush();
+    mounted.render({ refreshRevision: 1 }).retry();
+    mounted.render({ refreshRevision: 1 });
+    assert.deepEqual(refreshFlags(calls), [true, true, true]);
+    mounted.unmount();
+});
+
+test('a new refresh revision after a failed forced refresh is forced under the new scope', async () => {
+    const { calls, mounted } = readinessHarness(null);
+    mounted.render({ refreshRevision: 1 });
+    calls.story[0].reject(Object.assign(new Error('bad gateway'), { status: 502 }));
+    await flush();
+    mounted.render({ refreshRevision: 1 });
+    mounted.render({ refreshRevision: 2, ...OTHER_SPRINT });
+    assert.deepEqual(refreshFlags(calls), [true, true]);
+    mounted.unmount();
+});
+
+test('catch up sprint switch after a failed forced refresh is not forced', async () => {
+    const { calls, mounted } = readinessHarness(null);
+    mounted.render({ refreshRevision: 1 });
+    calls.story[0].reject(Object.assign(new Error('bad gateway'), { status: 502 }));
+    await flush();
+    mounted.render({ refreshRevision: 1 });
+    mounted.render({ refreshRevision: 1, ...OTHER_SPRINT });
+    assert.equal(refreshFlags(calls)[1], false);
+    mounted.unmount();
+});
+
+test('a READY read records the (scopeKey, authRevision, configRevision) it was read under, read-only and with no extra request', async () => {
+    const state = await newEditState();
+    const { calls, mounted } = readinessHarness(state, { authRevision: 'auth-1', configRevision: 'cfg-1' });
+    let result = mounted.render();
+    assert.equal(result.readUnder ?? null, null, 'nothing recorded while loading');
+    calls.story[0].resolve(snapshotOf(readinessEpic('EPIC-1')));
+    await flush();
+    result = mounted.render();
+    assert.equal(result.status, 'ready');
+    assert.deepEqual(result.readUnder, { scopeKey: result.scopeKey, authRevision: 'auth-1', configRevision: 'cfg-1' });
+    // A revision change re-reads (the existing behavior) and the old record is gone with the old snapshot.
+    result = mounted.render({ configRevision: 'cfg-2' });
+    assert.equal(calls.story.length, 2);
+    assert.equal(mounted.render({ configRevision: 'cfg-2' }).readUnder ?? null, null);
+    calls.story[1].reject(Object.assign(new Error('boom'), { status: 502 }));
+    await flush();
+    assert.equal(mounted.render({ configRevision: 'cfg-2' }).readUnder ?? null, null, 'a failure records nothing');
+    assert.equal(calls.story.length, 2, 'no extra request');
+    mounted.unmount();
+});

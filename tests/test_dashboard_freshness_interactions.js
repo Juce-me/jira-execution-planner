@@ -100,7 +100,7 @@ test('current catalog authority fences queued ENG acquisition without changing i
 });
 
 function normalEngLoadEffect({ cached = true, overrides = {} } = {}) {
-    const guard = source.indexOf("if (!recoveringPlan && (selectedView !== 'eng' || isStatsSourceOnlyStatsView || boardScopeRequested)) return;");
+    const guard = source.indexOf("if (!recoveringPlan && (selectedView !== 'eng' || isStatsSourceOnlyStatsView || boardScopeRequested || showMyTeam)) return;");
     const start = source.lastIndexOf('useEffect(() => {', guard);
     const end = source.indexOf('\n\n            useEffect(() => {', guard);
     assert.ok(guard >= 0 && start >= 0 && end > guard, 'exercise the actual normal ENG load effect and dependencies');
@@ -108,7 +108,7 @@ function normalEngLoadEffect({ cached = true, overrides = {} } = {}) {
     const scopeKey = 'planning::sample-sprint::sample-group';
     const outcomes = { APPLIED: 'applied', IGNORED: 'ignored', AUTH_REQUIRED: 'auth_required', NON_AUTH_FAILURE: 'non_auth_failure' };
     const inputs = {
-        selectedView: 'eng', isStatsSourceOnlyStatsView: false, boardScopeRequested: false,
+        selectedView: 'eng', isStatsSourceOnlyStatsView: false, boardScopeRequested: false, showMyTeam: false,
         sprintCatalogReady: true, sprintCatalogState: { selectionPreserved: false }, sprintsLoading: false,
         selectedSprint: 'sample-sprint', selectedSprintInfo: { id: 'sample-sprint' },
         activeGroupAllocationSignature: '[]', loadedAllocationSignatureRef: { current: '[]' },

@@ -1285,7 +1285,18 @@ test('issue field edit analytics builder emits only the fixed bounded contract',
         fieldName: 'story_points', issueKind: 'story', sourceSurface: 'planning', result: 'failure',
     })).length, 5);
 
+    // #311: the My Team attention row edits Story Points in place (surface `my_team`); nothing else is edited there.
+    assert.deepEqual(buildIssueFieldEditAnalyticsParams('result', {
+        fieldName: 'story_points', issueKind: 'epic', sourceSurface: 'my_team', result: 'success', issueKey: 'DEMO-1', teamName: 'Private Team', storyPoints: 5,
+    }), {
+        feature_name: 'eng_issue_field_edits', workflow_action: 'result', field_name: 'story_points', issue_kind: 'epic', source_surface: 'my_team', result: 'success',
+    });
+    // The Unassigned People ticket is assigned in place (surface `my_team`, field assignee); no other field is edited there.
+    assert.deepEqual(buildIssueFieldEditAnalyticsParams('open', { fieldName: 'assignee', issueKind: 'epic', sourceSurface: 'my_team', issueKey: 'DEMO-1' }), {
+        feature_name: 'eng_issue_field_edits', workflow_action: 'open', field_name: 'assignee', issue_kind: 'epic', source_surface: 'my_team',
+    });
     for (const invalid of [
+        ['open', { fieldName: 'team', issueKind: 'epic', sourceSurface: 'my_team' }],
         ['cancel', { fieldName: 'assignee', issueKind: 'story', sourceSurface: 'catch_up' }],
         ['open', { fieldName: 'raw_field', issueKind: 'story', sourceSurface: 'catch_up' }],
         ['open', { fieldName: 'assignee', issueKind: 'subtask', sourceSurface: 'catch_up' }],
@@ -1987,4 +1998,57 @@ test('virtual page metadata strips real URL context and rejects unapproved value
         assert.ok(Object.hasOwn(next, key));
         assert.equal(next[key], undefined, `${key} must clear the previous pageview DLV`);
     }
+});
+
+test('My Team (#311): an api_result for each My Team read is pushed with its feature_name and the standard reliability params only', async () => {
+    const { initAnalytics, trackApiResult } = await loadAnalytics();
+    resetDom();
+    const pushed = [];
+    global.window.dataLayer = capturingDataLayer(pushed);
+    await initAnalytics({ fetchContext: async () => ({ enabled: true, gtmContainerId: 'GTM-NZJW2CFN' }) });
+    for (const [featureName, method] of [['my_team_teams', 'GET'], ['my_team_roster', 'GET'], ['my_team_join', 'POST']]) {
+        trackApiResult('my_team', { featureName, method, status: 200, durationMs: 400 });
+    }
+    assert.deepEqual(pushed, [['my_team_teams', 'GET'], ['my_team_roster', 'GET'], ['my_team_join', 'POST']].map(([featureName, method]) => ({
+        event: 'userevent', trigger: 'userevent', event_type: 'event', event_name: 'api_result',
+        feature_name: featureName, api_surface: 'my_team', method, status_bucket: '2xx', result: 'success',
+        duration_bucket: 'under_1s', duration_ms: 400, cache_state: 'unknown',
+    })), 'no Team, group, Sprint or ticket value travels');
+});
+
+test('My Team (#311): the eng/my_team pageview is named for a My Team view', async () => {
+    const { createRuntime } = require('./react_hook_harness');
+    const { useDashboardAnalytics } = await loadDashboardAnalytics();
+    resetDom();
+    const pushed = [];
+    global.window.dataLayer = capturingDataLayer(pushed);
+    global.fetch = async () => ({ ok: true, json: async () => ({ enabled: true }) });
+    const runtime = createRuntime();
+    let props = { authMode: 'basic', selectedView: 'eng', showPlanning: false, showStats: false, showBoard: false, showMyTeam: true, statsView: 'teams', serverConnectionError: '' };
+    const render = (changes = {}) => { props = { ...props, ...changes }; runtime.begin(); useDashboardAnalytics(runtime.react, props); runtime.commit(); };
+    try {
+        render();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        render();
+        render({ showMyTeam: false });
+        const views = pushed.filter(entry => entry.event === 'pageview');
+        assert.deepEqual(views.map(entry => [entry.page_name, entry.eng_mode, entry.page_title]),
+            [['eng/my_team', 'my_team', 'ENG / My Team'], ['eng/catch_up', 'catch_up', 'ENG / Catch Up']]);
+    } finally {
+        runtime.unmount();
+        delete global.fetch;
+    }
+});
+
+test('My Team Join (#311): the my_team_action builder carries enum tokens only and nothing else is sent', async () => {
+    const { buildMyTeamJoinActionParams } = await loadDashboardAnalytics();
+    for (const result of ['success', 'already_watching', 'refused', 'unknown']) {
+        assert.deepEqual(buildMyTeamJoinActionParams({ result, ticketKey: 'DEMO-1', accountId: 'acc', teamId: '7', groupId: 'g', teamName: 'Private Team' }),
+            { feature_name: 'my_team', workflow_action: 'join', result }, `${result}: no key, name or id travels`);
+    }
+    for (const invalid of [{ result: 'pending' }, { result: 'DEMO-1' }, { result: '' }, {}, undefined]) {
+        assert.equal(buildMyTeamJoinActionParams(invalid), null, JSON.stringify(invalid));
+    }
+    const events = fs.readFileSync(path.join(__dirname, '..', 'frontend/src/analytics/events.js'), 'utf8');
+    assert.match(events, /'my_team_action'/);
 });

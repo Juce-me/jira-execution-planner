@@ -12,7 +12,7 @@ const THIS_QUARTER = `${NOW.getFullYear()}Q${Math.floor(NOW.getMonth() / 3) + 1}
 // DOM reveal is a double. One bundle serves every rig; each rig evaluates it afresh, so each rig owns its store.
 const BUNDLE = esbuild.buildSync({
     stdin: {
-        contents: "export * from './applyController.js'; export * as store from './store.js'; export { encodeShareView } from './codec.js'; export { resolveEngSprintSelectorState } from '../eng/engSprintSelectorState.js';",
+        contents: "export * from './applyController.js'; export * as store from './store.js'; export { encodeShareView } from './codec.js'; export { resolveEngSprintSelectorState } from '../eng/engSprintSelectorState.js'; export { shareViewNoticeMessage } from './noticeCopy.js';",
         resolveDir: SHARE_VIEW, sourcefile: 'apply-controller-test-entry.js',
     },
     bundle: true, write: false, format: 'cjs', platform: 'browser', external: ['./focusReveal.js'],
@@ -81,7 +81,8 @@ function createRig({ link, search, options = {} } = {}) {
         restoredInitialEpmViewRef: { current: false },
         setSelectedView: spy('setSelectedView'), setActiveGroupId: spy('setActiveGroupId'),
         commitSprintSelection: spy('commitSprintSelection'), persistTeamSelection: spy('persistTeamSelection'),
-        setShowPlanning: spy('setShowPlanning'), setShowStats: spy('setShowStats'), setShowBoard: spy('setShowBoard'),
+        setShowPlanning: spy('setShowPlanning'), setShowStats: spy('setShowStats'), setShowBoard: spy('setShowBoard'), setShowMyTeam: spy('setShowMyTeam'),
+        commitMyTeamScope: spy('commitMyTeamScope'), siblingSprints: [], siblingsSettled: true, myTeamSprintValue: null, myTeamTeamId: null, myTeamSettled: false,
         setSearchInput: spy('setSearchInput'), setSearchQuery: spy('setSearchQuery'), setShowProduct: spy('setShowProduct'), setShowTech: spy('setShowTech'),
         setGroupByInitiativeChoice: spy('setGroupByInitiativeChoice'), setEngEpicSort: spy('setEngEpicSort'),
         setStatsView: spy('setStatsView'), setCohortStartQuarter: spy('setCohortStartQuarter'), setCohortEndQuarter: spy('setCohortEndQuarter'),
@@ -155,7 +156,7 @@ test('a scope-changing Catch Up link applies scope, fields, Teams and facets in 
     commitScope(rig);
     rig.tick();
     assert.deepEqual(rig.take(), [
-        ['setShowPlanning', false], ['setShowStats', false], ['setShowBoard', false],
+        ['setShowPlanning', false], ['setShowStats', false], ['setShowBoard', false], ['setShowMyTeam', false],
         ['setSearchInput', 'login'], ['setSearchQuery', 'login'], ['setShowProduct', false], ['setShowTech', true],
         ['setGroupByInitiativeChoice', true], ['setEngEpicSort', 'status'],
         ['setShowAlertsPanel', true],
@@ -235,13 +236,13 @@ test('a recipient whose saved view is EPM waits for the EPM Home read readiness,
     assert.equal(rig.o.restoredInitialEpmViewRef.current, true);
 });
 
-test('the link applies exactly the three mode booleans and has no Scenario setter', () => {
+test('the link applies exactly the four mode booleans and has no Scenario setter', () => {
     const rig = createRig({ link: { ...LINK, mode: 'planning', group: 'grp-a', sprint: '41', layout: 'table', rows: 'story' } });
     rig.tick();
     rig.take();
     rig.tick();
     const names = rig.take().filter(([name]) => name.startsWith('setShow') && !name.startsWith('setShowAlerts') && name !== 'setShowProduct' && name !== 'setShowTech');
-    assert.deepEqual(names, [['setShowPlanning', true], ['setShowStats', false], ['setShowBoard', false]]);
+    assert.deepEqual(names, [['setShowPlanning', true], ['setShowStats', false], ['setShowBoard', false], ['setShowMyTeam', false]]);
 });
 
 test('the Planning rows are seeded once, when Stage C begins after the scope has loaded: the first load unmounts the table', () => {
@@ -866,4 +867,135 @@ test('real Board readiness holds wrong-era links until catalog and configuration
             assert.deepEqual(rig.store.log.at(-1), ['finish', 'partial', ['mode']]);
         }
     }
+});
+
+// ---- My Team (#311) -------------------------------------------------------------------------
+
+const MY_TEAM_LINK = { version: 1, mode: 'my-team', group: 'grp-b', sprint: '2026Q4', team: 't3' };
+const VALUE_SPRINTS = [{ id: 51, name: '2026Q4', state: 'active' }, { id: 50, name: '2026Q3', state: 'closed' }];
+
+// What React would have committed after the My Team scope callback.
+function commitMyTeam(rig, { group = 'grp-b', sprint = 51, value = '2026Q4', team = 't3', settled = true } = {}) {
+    const { o } = rig;
+    o.activeGroupId = group;
+    o.selectedSprint = sprint;
+    o.activeGroupRef.current = group;
+    o.myTeamSprintValue = value;
+    o.myTeamTeamId = team;
+    o.myTeamSettled = settled;
+    o.activeEngMode = 'my-team';
+}
+
+test('My Team: an admitted Sprint value commits group, value, id and Team in one callback, then sets the mode without Planning hydration', () => {
+    const rig = createRig({ link: MY_TEAM_LINK, options: { sprintCatalogState: { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: VALUE_SPRINTS } } });
+    rig.tick();
+    assert.deepEqual(rig.take(), [
+        ['setSelectedView', 'eng'], ['setActiveGroupId', 'grp-b'],
+        ['commitMyTeamScope', { sprintValue: '2026Q4', sprintId: 51, sprintName: '2026Q4', teamId: 't3' }],
+    ]);
+    commitMyTeam(rig);
+    rig.o.planningHydratedScopeRef.current = 'never';
+    rig.tick();
+    assert.deepEqual(rig.take(), [['setShowPlanning', false], ['setShowStats', false], ['setShowBoard', false], ['setShowMyTeam', true]]);
+    rig.tick();
+    rig.tick();
+    assert.deepEqual(rig.store.log.at(-1), ['finish', 'done', []]);
+    rig.flush();
+    assert.equal(rig.tracked[0].sourceSurface, 'my_team');
+});
+
+test('My Team: an unmatched Sprint value (a settled sibling miss too) commits the current active Sprint and finishes partial with the not-found notice', () => {
+    const sprintCatalogState = { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: [{ id: 60, name: '2027Q1', state: 'active' }, { id: 50, name: '2026Q3', state: 'closed' }] };
+    const rig = createRig({ link: MY_TEAM_LINK, options: { sprintCatalogState } });
+    rig.tick();
+    assert.deepEqual(rig.take().at(-1), ['commitMyTeamScope', { sprintValue: '2027Q1', sprintId: 60, sprintName: '2027Q1', teamId: 't3' }]);
+    commitMyTeam(rig, { sprint: 60, value: '2027Q1' });
+    rig.tick();
+    rig.tick();
+    rig.tick();
+    assert.deepEqual(rig.store.log.at(-1), ['finish', 'partial', ['sprintNotFound']]);
+    const { shareViewNoticeMessage } = (() => { const loaded = { exports: {} }; new Function('module', 'exports', 'require', BUNDLE)(loaded, loaded.exports, () => ({})); return loaded.exports; })();
+    assert.equal(shareViewNoticeMessage({ kind: 'partial', categories: ['sprintNotFound'] }), 'The requested Sprint was not found, so the current Sprint is shown.');
+    assert.equal(shareViewNoticeMessage({ kind: 'partial', categories: ['sprintNotFound', 'teams'] }), 'The requested Sprint was not found, so the current Sprint is shown. Part of this link was not applied: Teams.');
+});
+
+test('My Team: a validated-empty catalog drops the link (no current Sprint to open on), as in every other ENG mode', () => {
+    const rig = createRig({ link: MY_TEAM_LINK, options: { sprintCatalogState: { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: [] } } });
+    rig.tick();
+    assert.equal(rig.log.some(([name]) => name === 'commitMyTeamScope'), false);
+    assert.equal(rig.store.snapshot().phase, 'dropped');
+});
+
+test('My Team: a value held only by a sibling waits for the sibling, then maps to its id', () => {
+    const rig = createRig({ link: MY_TEAM_LINK, options: { sprintCatalogState: { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: [{ id: 50, name: '2026Q3', state: 'active' }] }, siblingsSettled: false } });
+    rig.tick();
+    assert.deepEqual(rig.take(), [], 'a sibling is still unanswered');
+    rig.o.siblingSprints = [{ id: 77, name: '2026Q4', state: 'active', configurationId: 'legacy' }];
+    rig.o.siblingsSettled = true;
+    rig.tick(100);
+    assert.deepEqual(rig.take().at(-1), ['commitMyTeamScope', { sprintValue: '2026Q4', sprintId: 77, sprintName: '2026Q4', teamId: 't3' }]);
+});
+
+test('My Team: a failed catalog drops the link and commits no scope', () => {
+    const rig = createRig({ link: MY_TEAM_LINK, options: { sprintCatalogState: { authority: 'unknown', status: 'error', validatedSnapshot: null, availableSprints: VALUE_SPRINTS } } });
+    rig.tick();
+    assert.equal(rig.log.some(([name]) => name === 'commitMyTeamScope'), false);
+    assert.equal(rig.store.snapshot().phase, 'dropped');
+});
+
+test('My Team: a rejected link Team is never requested; Stage B settles on the default-rule Team and the apply terminates', () => {
+    const rig = createRig({ link: { ...MY_TEAM_LINK, team: 'foreign' }, options: { sprintCatalogState: { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: VALUE_SPRINTS } } });
+    rig.tick();
+    assert.deepEqual(rig.take().at(-1), ['commitMyTeamScope', { sprintValue: '2026Q4', sprintId: 51, sprintName: '2026Q4', teamId: null }]);
+    commitMyTeam(rig, { team: null, settled: false });
+    rig.tick(100);
+    assert.deepEqual(rig.take(), [], 'Stage B waits for the default-Team rule');
+    commitMyTeam(rig, { team: 't4', settled: true });
+    rig.tick(100);
+    assert.deepEqual(rig.take().at(-1), ['setShowMyTeam', true]);
+    rig.tick();
+    rig.tick();
+    assert.deepEqual(rig.store.log.at(-1), ['finish', 'partial', ['teams']]);
+});
+
+// ---- My Team (#311) Task 2b carry-overs: signed-out return, dirty Planning guard, explicit link Team over a late default ----
+
+test('My Team: a signed-out return holds the link until the auth capsule is consumed, then resumes the same apply', () => {
+    const rig = createRig({ link: MY_TEAM_LINK, options: { sprintCatalogState: { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: VALUE_SPRINTS }, pendingShellAuthResumeRef: { current: { scopeKey: 'x' } } } });
+    rig.tick();
+    rig.tick(2000);
+    assert.deepEqual(rig.take(), [], 'nothing applies while the capsule is pending');
+    rig.o.pendingShellAuthResumeRef.current = null;
+    rig.tick();
+    assert.deepEqual(rig.take().at(-1), ['commitMyTeamScope', { sprintValue: '2026Q4', sprintId: 51, sprintName: '2026Q4', teamId: 't3' }]);
+    commitMyTeam(rig);
+    rig.tick(); rig.tick(); rig.tick();
+    assert.deepEqual(rig.store.log.at(-1), ['finish', 'done', []]);
+});
+
+test('My Team: a dirty Planning review cancels the link and a refused Planning guard commits no My Team scope', async () => {
+    const busy = createRig({ link: MY_TEAM_LINK, options: { planningReviewBusy: true } });
+    busy.tick();
+    assert.deepEqual(busy.store.log, [['finish', 'cancelled', []]]);
+    assert.equal(busy.log.some(([name]) => name === 'commitMyTeamScope'), false);
+    const guard = deferredPlanningGuard();
+    const refused = createRig({ link: MY_TEAM_LINK, options: { guardPlanningScopeChange: guard.guard, sprintCatalogState: { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: VALUE_SPRINTS } } });
+    refused.tick();
+    guard.requests[0].respond(false);
+    await settlePlanningGuard();
+    refused.tick();
+    assert.equal(refused.log.some(([name]) => name === 'commitMyTeamScope' || name === 'setShowMyTeam'), false);
+    assert.equal(refused.store.snapshot().phase, 'cancelled');
+});
+
+test('My Team: an explicit link Team wins over a late default; Stage B never settles on the default Team', () => {
+    const rig = createRig({ link: MY_TEAM_LINK, options: { sprintCatalogState: { authority: 'validated', status: 'ready', validatedSnapshot: {}, availableSprints: VALUE_SPRINTS } } });
+    rig.tick();
+    rig.take();
+    commitMyTeam(rig, { team: 't4', settled: true });
+    rig.tick(100);
+    assert.deepEqual(rig.take(), [], 'a late default Team t4 does not settle the link Team t3');
+    commitMyTeam(rig, { team: 't3', settled: true });
+    rig.tick(100);
+    assert.deepEqual(rig.take().at(-1), ['setShowMyTeam', true]);
 });

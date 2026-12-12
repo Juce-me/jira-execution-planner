@@ -6,6 +6,7 @@ import { buildStoryReadinessAlertModel } from './useEngWorkHierarchy.js';
 import { getEpicTeamInfo } from './engTaskUtils.js';
 import { useEngAlertFilters } from './useEngAlertFilters.js';
 import { isCombinedWorkModel, resolveEntityNames } from './engWorkModel.js';
+import { normalizeStatus, hasStoryPoints, isBlockedStatus, isBlockedAlertStatus, isMissingLabelsInitiative, isMissingLabelsLegacyEpic } from './alertRules.js';
 
 // Empty, waiting and ready-to-close Initiatives are derived from their Epic children, so they need authoritative complete child data:
 // a parent the server marked incomplete is never read as empty or closable. The server (`mark_child_data_completeness` in
@@ -15,8 +16,8 @@ const hasCompleteChildData = epic => epic?.childDataComplete !== false;
 
 export function useEngAlerts({
     scope, workModel, entityNames,
-    dismissedAlertKeys, visibleTasks, normalizeStatus, isExcludedStatus, getTeamInfo,
-    missingPlanningInfoTasks, isTaskInSelectedSprint, hasStoryPoints, priorityOrder,
+    dismissedAlertKeys, visibleTasks, getTeamInfo,
+    missingPlanningInfoTasks, isTaskInSelectedSprint, priorityOrder,
     activeGroupTeamLabels, resolveTeamName, tasks, alertScopeTooLarge, epicsInScope,
     isFutureSprintSelected, backlogProductEpics, backlogTechEpics, selectedSprintState,
     dismissedStoryRequirementIds, engWorkHierarchy, readyToCloseEpicsInScope, readyToCloseTasks,
@@ -33,10 +34,8 @@ export function useEngAlerts({
 
     const blockedTasks = visibleTasks.filter(task => {
         const status = normalizeStatus(task.fields.status?.name);
-        if (!status) return false;
-        if (isExcludedStatus(status)) return false;
-        if (dismissedAlertSet.has(task.key)) return false;
-        return status.includes('blocked');
+        if (!isBlockedAlertStatus(status)) return false;
+        return !dismissedAlertSet.has(task.key);
     });
 
     const consolidatedMissingStories = React.useMemo(() => {
@@ -222,17 +221,18 @@ export function useEngAlerts({
             if (!departmentComponentSet.size && !departmentAllocationSet.size) return [];
             return planningCandidateEpics.filter((epic) => {
                 if (backlogEpicKeySet.has(epic.key) || !epicMatchesPlanningSprintValue(epic)) return false;
-                const hasComponent = (epic.components || []).some(name => departmentComponentSet.has(String(name || '').trim().toLowerCase()));
-                const hasAllocation = departmentAllocationSet.has(String(epic.allocation ?? '').trim());
-                return !hasComponent && !hasAllocation;
+                return isMissingLabelsInitiative(epic, { departmentComponentSet, departmentAllocationSet });
             });
         }
         return planningCandidateEpics.filter((epic) => {
             if (backlogEpicKeySet.has(epic.key) || missingTeamEpicKeySet.has(epic.key)) return false;
             if (!epicMatchesPlanningSprintValue(epic)) return false;
-            return !epicHasPlanningSprintLabel(epic) || !epicHasFuturePlanningTeamLabel(epic, {
-                selectedTeamSet,
-                teamLabels: normalizedActiveGroupTeamLabels
+            return isMissingLabelsLegacyEpic({
+                hasSprintLabel: epicHasPlanningSprintLabel(epic),
+                hasTeamLabel: epicHasFuturePlanningTeamLabel(epic, {
+                    selectedTeamSet,
+                    teamLabels: normalizedActiveGroupTeamLabels
+                })
             });
         });
     }, [isFutureSprintSelected, planningCandidateEpics, backlogEpicKeySet, missingTeamEpicKeySet, selectedTeamSet, normalizedActiveGroupTeamLabels, epicMatchesPlanningSprintValue, epicHasPlanningSprintLabel, combinedLane, departmentComponentSet, departmentAllocationSet]);
@@ -408,7 +408,7 @@ export function useEngAlerts({
             if (!epicKey) return;
             const status = normalizeStatus(task.fields.status?.name);
             if (!status) return;
-            if (status.includes('blocked')) return;
+            if (isBlockedStatus(status)) return;
             if (status === 'killed' || status === 'done' || status === 'incomplete') return;
             const list = storiesByEpic.get(epicKey) || [];
             list.push(task);

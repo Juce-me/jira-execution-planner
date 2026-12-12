@@ -328,3 +328,66 @@ test('Department Teams stay one list: a DELIVERY quarter never greys out Teams i
     await expect(result).toBeEnabled();
     await expect(result).not.toHaveAttribute('title', /.+/);
 });
+
+// #311 Task 2b (spec section 4, mounted): a My Team link whose Sprint value only a sibling configuration holds. The resolver
+// waits for the sibling catalog, maps the value to that sibling's id, and a failed sibling read counts as not holding it, so the
+// link opens on the current Sprint with the not-found notice (2026-12-11: no value-only state). Every value is synthetic.
+async function myTeamSiblingRun(page, { delivery }) {
+    const state = await mockApp(page, { deliverySprints: [{ id: 90, name: '2027Q1', state: 'future' }] });
+    Object.assign(state, delivery);
+    const teams = [];
+    const html = fs.readFileSync(path.join(__dirname, '..', '..', 'jira-dashboard.html'), 'utf8');
+    await page.route(/https?:\/\/[^/]+\/\?v=[^#]*$/, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: html }));
+    await page.route('**/api/my-team/teams**', (route) => {
+        teams.push(Object.fromEntries(new URL(route.request().url()).searchParams));
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+            status: 'ok', enabled: true, capacityProjectVisible: true, sprintState: 'future', sprintStateReason: null, capacityState: 'ok', rolesComplete: true, rolesReason: null,
+            teams: [{ catalogTeamId: 'team-platform', teamName: 'Platform Team', nameResolved: true, role: null, state: 'ok', joinEligible: false, joinRefusal: null }],
+        }) });
+    });
+    await page.goto(`${baseUrl}/?v=1&mode=my-team&group=platform&sprint=2027Q1`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('.view-selector .eng-mode-control').getByRole('radio', { name: 'My Team' })).toHaveAttribute('aria-checked', 'true', { timeout: 15000 });
+    await expect(page.locator('.view-selector .team-dropdown-selection-label')).toHaveText('Platform Team', { timeout: 15000 });
+    await quiesce(page, state);
+    return { state, teams, view: page.getByRole('region', { name: 'My Team' }) };
+}
+
+for (const [title, delivery] of [['answers at once', {}], ['is still pending, then answers', { sprintDelay: { delivery: 1500 } }]]) {
+    test(`My Team link: a Sprint value held only by a sibling configuration that ${title} maps to that sibling's id`, async ({ page }) => {
+        const { state, teams, view } = await myTeamSiblingRun(page, { delivery });
+        expect(teams.map(({ group, sprint }) => ({ group, sprint })), 'one teams read, keyed by the value').toEqual([{ group: 'platform', sprint: '2027Q1' }]);
+        await expect(view.getByRole('link', { name: 'Open in Planning' })).toHaveAttribute('href', /sprint=90(&|$)/);
+        expect(work(state).filter(call => call.params.sprint).map(({ params }) => [params.sprint, params.sprintName, params.teamIds]), 'the My Team cohort is the only Sprint-bound ENG work read').toEqual([['90', '2027Q1', 'team-platform']]);
+    });
+}
+
+test('My Team link: a sibling catalog read that failed counts as not holding the value, so the link opens on the current Sprint with the not-found notice', async ({ page }) => {
+    const { state, teams, view } = await myTeamSiblingRun(page, { delivery: { catalogFail: { delivery: true } } });
+    await expect(page.getByText('The requested Sprint was not found, so the current Sprint is shown.')).toBeVisible();
+    expect(teams.map(({ group }) => group), 'one teams read, for the current Sprint').toEqual(['platform']);
+    expect(teams[0].sprint, 'the current Sprint\'s value, not the linked 2027Q1').not.toBe('2027Q1');
+    await expect(view.getByRole('link', { name: 'Open in Planning' })).toHaveCount(1);
+    expect(work(state).filter(call => call.params.sprint).map(({ params }) => [params.sprint, params.teamIds]), 'only the My Team cohort, on the current Sprint').toEqual([['7', 'team-platform']]);
+});
+
+// 2026-12-11: a remembered quarter no catalog holds (the restored explicit 2027Q1 below) opens My Team on the viewed catalog's
+// current Sprint with the not-found notice, the same rule a link follows.
+test('My Team: a remembered quarter no catalog holds opens on the current Sprint with the not-found notice', async ({ page }) => {
+    const state = await mockApp(page, {
+        deliverySprints: [{ id: 90, name: '2027Q2', state: 'active' }],
+        prefs: { selectedView: 'eng', showMyTeam: true, selectedSprint: 7, sprintName: '2026Q4', selectedQuarter: '2027Q1' },
+    });
+    const teams = [];
+    await page.route('**/api/my-team/teams**', (route) => {
+        teams.push(Object.fromEntries(new URL(route.request().url()).searchParams));
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+            status: 'ok', enabled: true, capacityProjectVisible: true, sprintState: 'current', sprintStateReason: null, capacityState: 'ok', rolesComplete: true, rolesReason: null,
+            teams: [{ catalogTeamId: 'team-platform', teamName: 'Platform Team', nameResolved: true, role: null, state: 'ok', joinEligible: false, joinRefusal: null }],
+        }) });
+    });
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('The requested Sprint was not found, so the current Sprint is shown.')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('.view-selector .team-dropdown-selection-label')).toHaveText('Platform Team', { timeout: 15000 });
+    await quiesce(page, state);
+    expect(teams.map(({ group, sprint }) => ({ group, sprint })), 'one teams read, for the current Sprint').toEqual([{ group: 'platform', sprint: '2027Q2' }]);
+});

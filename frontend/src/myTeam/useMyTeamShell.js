@@ -131,7 +131,7 @@ export function useMyTeamShell({
     if (editScope) fieldEdits?.pendingIssueKeys?.forEach((issueKey) => savedRef.current.keys.add(issueKey));
     // An editor frozen under another fence (a Team or Sprint switch, A to B to A) closes: an undispatched write is abandoned,
     // a dispatched one finishes under its own fence, and the draft stays for its own scope.
-    const openFence = fieldEdits?.activeEditor?.host === 'my_team_attention' ? scopeFenceKey(fieldEdits.activeEditor.scope) : '';
+    const openFence = String(fieldEdits?.activeEditor?.host || '').startsWith('my_team_') ? scopeFenceKey(fieldEdits.activeEditor.scope) : '';
     const currentFence = scopeFenceKey(editScope);
     React.useEffect(() => {
         if (openFence && openFence !== currentFence) fieldEdits?.closeEditor();
@@ -215,6 +215,8 @@ export function useMyTeamShell({
             pencil: pencilState({ sprintId: context.sprintId, capabilities: stored.doc?.capabilities || null }),
             bars: computeBars({ buckets: aggregate.team, people: rows, unassigned, capacity: capacity.value, phase }),
             completeness: cohortCompleteness(cohort.payload?.meta, issues.length),
+            // The People rows link each ticket to Jira; an Unassigned ticket can be assigned in place (null without OAuth editing).
+            jiraUrl, assign: fieldEdits && editScope ? { fieldEdits, scope: editScope, issueKind: attention?.names?.childKind || 'epic' } : null,
             editorInputRef, sort: peopleSort, onSort: setPeopleSort, viewerAccountId: rosterPayload?.viewerAccountId || null,
             catchUpHref: links.find((link) => link.ariaLabel === 'Open in Catch Up')?.href || '',
             // The candidate set of the rendered Sprint, complete only when the Department's ticket search completed and the Team's row is ok.

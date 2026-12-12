@@ -386,8 +386,9 @@ test('the in-place edit sends issue_field_edit_action on the my_team surface wit
     await edit(page, 'ALP-13', '5', jira);
     await input(page, 'ALP-13').press('Enter');
     await expect(input(page, 'ALP-13')).toHaveValue('5');
-    const events = await page.evaluate(() => (window.dataLayer || []).filter((entry) => entry?.event_name === 'issue_field_edit_action'));
-    expect(events.map((entry) => entry.workflow_action)).toEqual(['open', 'submit', 'result']);
+    const readEvents = () => page.evaluate(() => (window.dataLayer || []).filter((entry) => entry?.event_name === 'issue_field_edit_action'));
+    await expect.poll(async () => (await readEvents()).map((entry) => entry.workflow_action)).toEqual(['open', 'submit', 'result']);
+    const events = await readEvents();
     for (const entry of events) {
         expect(entry).toMatchObject({ source_surface: 'my_team', field_name: 'story_points', feature_name: 'eng_issue_field_edits' });
         expect(JSON.stringify(entry)).not.toMatch(/ALP-|team-a|Team Alpha|"5"|:5[,}]/);

@@ -527,6 +527,34 @@
             white-space: nowrap;
         }
 
+        .my-team-drag-grip {
+            flex: none;
+            width: 0.9rem;
+            margin-left: -1.1rem;
+            color: var(--text-secondary);
+            text-align: center;
+            letter-spacing: -0.2em;
+            cursor: grab;
+            user-select: none;
+        }
+
+        .my-team-people-row.is-drop-target {
+            box-shadow: var(--hover-ring-inset);
+        }
+
+        .my-team-assign-note {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            padding: 0.15rem 0 0.3rem;
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+        }
+
+        .my-team-assign-note[role="alert"] {
+            color: #cf1322;
+        }
+
         .my-team-person-issue b {
             min-width: 3.2rem;
             text-align: right;

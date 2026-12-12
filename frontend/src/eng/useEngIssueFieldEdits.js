@@ -404,7 +404,7 @@ export function createEngIssueFieldEditController(options = {}) {
         if (frozen.draftKey) {
             writeDraft(frozen.draftKey, {
                 draftKey: frozen.draftKey, issueKey: editor.issueKey, field: editor.field, host: editor.host, scope: editor.scope,
-                text: draft?.text ?? String(value ?? ''), submittedValue: value, base, status: 'saving', errorCode: '', conflict: null, retryAfterSeconds: null,
+                text: draft?.text ?? (value && typeof value === 'object' ? String(value.displayName ?? '') : String(value ?? '')), submittedValue: value, base, status: 'saving', errorCode: '', conflict: null, retryAfterSeconds: null,
             });
         }
         submissions.add(frozen);

@@ -75,7 +75,7 @@ export function buildIssueFieldEditAnalyticsParams(workflowAction, {
         || !ISSUE_FIELD_EDIT_SURFACES.has(sourceSurface)
         || (['summary', 'team'].includes(fieldName) && sourceSurface !== 'planning')
         || (fieldName === 'sprint' && sourceSurface !== 'board')
-        || (sourceSurface === 'my_team' && fieldName !== 'story_points')
+        || (sourceSurface === 'my_team' && !['story_points', 'assignee'].includes(fieldName))
         || (workflowAction === 'result' && !ISSUE_FIELD_EDIT_RESULTS.has(result))) {
         return null;
     }

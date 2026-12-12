@@ -117,7 +117,7 @@ export default function MyTeamCapacityPanel({ model, highlightAccountId = null }
                     </div>
                 )}
                 {hasWork
-                    ? <MyTeamPeople key={model.scopeKey} rows={rows} bars={bars} phase={phase} sort={sort} viewerAccountId={model.viewerAccountId} highlightAccountId={highlightAccountId} />
+                    ? <MyTeamPeople key={model.scopeKey} rows={rows} bars={bars} phase={phase} sort={sort} viewerAccountId={model.viewerAccountId} highlightAccountId={highlightAccountId} jiraUrl={model.jiraUrl} assign={model.assign} />
                     : <div className="my-team-message">No work assigned in {sprintValue}</div>}
             </>
         );

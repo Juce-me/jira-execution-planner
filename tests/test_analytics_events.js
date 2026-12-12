@@ -1291,8 +1291,12 @@ test('issue field edit analytics builder emits only the fixed bounded contract',
     }), {
         feature_name: 'eng_issue_field_edits', workflow_action: 'result', field_name: 'story_points', issue_kind: 'epic', source_surface: 'my_team', result: 'success',
     });
+    // The Unassigned People ticket is assigned in place (surface `my_team`, field assignee); no other field is edited there.
+    assert.deepEqual(buildIssueFieldEditAnalyticsParams('open', { fieldName: 'assignee', issueKind: 'epic', sourceSurface: 'my_team', issueKey: 'DEMO-1' }), {
+        feature_name: 'eng_issue_field_edits', workflow_action: 'open', field_name: 'assignee', issue_kind: 'epic', source_surface: 'my_team',
+    });
     for (const invalid of [
-        ['open', { fieldName: 'assignee', issueKind: 'epic', sourceSurface: 'my_team' }],
+        ['open', { fieldName: 'team', issueKind: 'epic', sourceSurface: 'my_team' }],
         ['cancel', { fieldName: 'assignee', issueKind: 'story', sourceSurface: 'catch_up' }],
         ['open', { fieldName: 'raw_field', issueKind: 'story', sourceSurface: 'catch_up' }],
         ['open', { fieldName: 'assignee', issueKind: 'subtask', sourceSurface: 'catch_up' }],

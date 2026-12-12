@@ -637,6 +637,49 @@ export function Row({ item, items, fieldEdits }) {
 });
 
 
+// #311: an Unassigned ticket in the My Team People list is assigned in place. Exactly two sites open the scoped `assignee` editor,
+// both for one ticket's own key and under the explicit `my_team_people` host: the shared picker (`issue.key`) and a drop of the
+// dragged ticket (`key`, the key the grip started). The person comes from the picker or the dropped row; nothing else is written.
+function myTeamAssignPolicy(files, entry = registry.myTeamAssign) {
+    assert.ok(entry, 'docs/design-system.md registers the My Team assign write (myTeamAssign)');
+    assert.equal(entry.hook, registry.editors.hook);
+    assert.equal(entry.api, registry.editors.api);
+    assert.equal(entry.field, 'assignee');
+    assert.equal(entry.component, 'IssuePersonEditor');
+    assert.equal(entry.host, 'my_team_people');
+    assert.ok(files.has(entry.path), entry.path);
+    const local = compact(normalize(files.get(entry.path)));
+    const opens = local.split('openEditor(').length - 1;
+    assert.equal(opens, entry.pins.length, `${entry.path}: only the pinned openEditor calls`);
+    for (const pin of entry.pins) assert.equal(local.split(compact(pin)).length - 1, 1, `${entry.path}: exactly one ${pin}`);
+    assert.ok(local.includes(`ASSIGN_HOST="${entry.host}"`), `${entry.path}: the host constant`);
+    assert.doesNotMatch(local, /\b(?:fetch|trackedFetch|updateIssueField)\s*\(/, `${entry.path}: writes go through the field-edit controller only`);
+    for (const [file, source] of files) {
+        if (file !== entry.path && file.startsWith('frontend/src/myTeam/')) assert.doesNotMatch(compact(normalize(source)), new RegExp(`host:["']${entry.host}["']`), `${file}: only ${entry.path} hosts ${entry.host}`);
+    }
+}
+
+test('My Team assign hosts are pinned: own ticket key, one host, controller only', () => {
+    myTeamAssignPolicy(sources);
+});
+
+test('adversarial My Team assign hosts fail', () => {
+    const entry = registry.myTeamAssign;
+    assert.ok(entry, 'registered');
+    const source = read(entry.path);
+    for (const [file, text] of [
+        [entry.path, source.replace('issueKey: issue.key, field: \'assignee\'', 'issueKey: issues[0].key, field: \'assignee\'')],
+        [entry.path, source.replace("host: ASSIGN_HOST, issueKind, sourceSurface", "host: 'catch_up_alert', issueKind, sourceSurface")],
+        [entry.path, source + "\nconst extra = (edits) => edits.openEditor({ issueKey: 'X-1', field: 'assignee', host: ASSIGN_HOST });"],
+        ['frontend/src/myTeam/Intruder.jsx', "edits.openEditor({ issueKey: row.key, field: 'assignee', host: 'my_team_people' });"],
+    ]) {
+        const files = new Map(sources);
+        files.set(file, text);
+        if (file === entry.path) assert.notEqual(text, source, 'the variant changes the source');
+        assert.throws(() => myTeamAssignPolicy(files), undefined, text.slice(0, 80));
+    }
+});
+
 // #311 Task 7: the Join team write (`POST /api/my-team/join`) is the signed-in user's own watcher entry on one ticket the server
 // resolves itself. The browser sends exactly `{group, team, sprint}`: never a ticket key or an account id. One call site
 // (`MyTeamJoinButton.jsx`) dispatches `joinMyTeam` once; the API module owns the one POST. Pinned before the button is wired.

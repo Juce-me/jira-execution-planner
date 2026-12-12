@@ -50,7 +50,7 @@ export default function PlanningOverviewPanel({ panelRef, compact, isStuck, onTo
             aria-disabled={capacityLoading || undefined} title="Check and update capacity from the Jira capacity tickets, if they exist"
             onClick={requestRefresh}><RefreshGlyph width="14" height="14" /></button>}
         <button type="button" className="planning-action-button planning-panel-collapse" aria-expanded={!compact} aria-controls="planning-panel-details"
-            aria-label={compact ? 'Show capacity details' : 'Hide capacity details'} onClick={onToggleDetails}>{compact ? 'Details' : 'Hide details'}</button>
+            aria-label={compact ? 'Show capacity details' : 'Hide capacity details'} onClick={onToggleDetails}>{compact ? 'Details' : 'Hide'}</button>
     </>;
     return <div ref={panelRef} className={`planning-panel open${isStuck ? ' stuck' : ''}${compact ? ' planning-panel-compact' : ''}`} data-onboarding-target={onboardingTarget} tabIndex={-1}>
         {/* The summary and note sit in the action row's flexible gap. */}

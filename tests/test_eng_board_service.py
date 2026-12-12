@@ -1129,3 +1129,51 @@ class AllocationIndexStepTimingTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class AllocationInitiativeFirstScanTests(unittest.TestCase):
+    """The DELIVERY Allocation scan matches Initiatives by their own Allocation; Epic Allocation never gates."""
+
+    def _run(self, leaves_by_parent):
+        initiatives = []
+        for key in leaves_by_parent:
+            row = issue(key, project_key='PLAN', issue_type='Initiative')
+            row['fields']['customfield_40001'] = {'value': 'Platform'}
+            initiatives.append(row)
+        calls = []
+
+        def search(payload):
+            calls.append(payload['jql'])
+            if 'cf[40001] in' in payload['jql']:
+                return {'issues': initiatives, 'isLast': True}
+            keys = re.findall(r'"(PLAN-I\d+)"', payload['jql'])
+            rows = []
+            for key in keys:
+                for leaf in leaves_by_parent[key]:
+                    row = issue(leaf, project_key='PLAN', parent=key, issue_type='Epic')
+                    # Epic-level Allocation values must be irrelevant to admission.
+                    row['fields']['customfield_40001'] = {'value': 'Other'} if leaf.endswith('X') else None
+                    rows.append(row)
+            return {'issues': rows, 'isLast': True}
+        cohort = eng_board.LeafCohort()
+        final = None
+        for final in eng_board.iter_allocation_cohort_batches(
+                search, projects=(('PLAN', 'other'),), planning_type_ids=('10002',), components=('Platform',),
+                allocation_field_id='customfield_40001', parent_clause='issuetype = 10001',
+                parent_fields=eng_board.EPIC_FIELDS + ('customfield_40001',), terminal_statuses=(),
+                cohort=cohort):
+            pass
+        return calls, cohort, final
+
+    def test_initiative_shows_with_epics_lacking_or_differing_allocation(self):
+        calls, cohort, final = self._run({'PLAN-I1': ['PLAN-E1A', 'PLAN-E1X']})
+        self.assertEqual(['PLAN-I1'], [row['key'] for row in final[0]])
+        self.assertEqual({'PLAN-E1A': 'PLAN-I1', 'PLAN-E1X': 'PLAN-I1'}, cohort.leaf_parent)
+        child_jql = [jql for jql in calls if 'parent in' in jql]
+        self.assertEqual(1, len(child_jql))
+        self.assertNotIn('cf[40001]', child_jql[0])
+
+    def test_matching_initiative_without_epics_still_shows(self):
+        _calls, cohort, final = self._run({'PLAN-I2': []})
+        self.assertEqual(['PLAN-I2'], [row['key'] for row in final[0]])
+        self.assertEqual({}, cohort.leaf_parent)

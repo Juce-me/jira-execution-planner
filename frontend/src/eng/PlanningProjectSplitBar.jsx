@@ -91,7 +91,7 @@ export default function PlanningProjectSplitBar({
                         {showNone && (
                         <div
                             className="project-bar-fill none"
-                            style={{ left: `${productPct + techPct}%`, width: `${nonePct}%` }}
+                            style={{ left: `${productPct + techPct}%`, width: `${nonePct}%`, ...(nonePct > 0 ? {} : { padding: 0 }) }}
                             data-tooltip={`No Allocation: ${noneSP.toFixed(1)} SP (${nonePct.toFixed(0)}% of selected).${noneAdHocSP > 0 ? ` Incl. Ad Hoc: ${noneAdHocSP.toFixed(1)} SP.` : ''}${excludedNone > 0 ? ` Excluded: ${excludedNone.toFixed(1)} SP.` : ''}`}
                         >
                             {noneAdHocSP > 0 && (

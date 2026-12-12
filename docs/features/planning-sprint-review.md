@@ -9,7 +9,7 @@ including multiple Teams, starts with the sticky Planning overview compact: one
 desktop row with Select All, Clear Selection, Undo, Status ▾ (accessible name "Include
 by status"), an icon-only Open in Jira (accessible name "Open planned stories in Jira"),
 the short summary in the flexible gap and Details (accessible name "Show capacity
-details"; "Hide details" when expanded) right-aligned. The Table summary reads
+details"; "Hide" when expanded) right-aligned. The Table summary reads
 `209 stories · 220.0 SP · Cap 183.4 SP`, followed by `· N unestimated` and `· N hidden`
 (planned stories the filters hide) only when they are above zero, and `Cap unavailable`
 when capacity is unavailable; it uses the configured child word. Its values never

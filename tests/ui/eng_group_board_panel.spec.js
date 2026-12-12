@@ -338,7 +338,8 @@ function descriptionCalls(calls, key) {
 async function rowTemplates(locator) {
     return locator.evaluateAll((rows) => rows.map((row) => {
         const cells = getComputedStyle(row).gridTemplateColumns.split(' ').filter(Boolean);
-        return { cells: cells.length, template: cells.join(' ') };
+        // A subgrid row reports "subgrid" plus one empty line-name list per grid line, so it spans lines - 1 tracks.
+        return { cells: cells[0] === 'subgrid' ? cells.length - 2 : cells.length, template: cells.join(' ') };
     }));
 }
 
@@ -762,7 +763,7 @@ test('the Board panel row computes seven grid cells and Catch Up\'s computes fou
     templates.forEach((row) => expect(row.cells).toBe(7));
     // Column-aligned: every row computes the identical template.
     expect(new Set(templates.map((row) => row.template)).size).toBe(1);
-    // Catch Up's shared intrinsic track must never leak into the Board table.
+    // The status track is intrinsic and shared through a subgrid, so every row's cells start at the same x.
     const starts = await rows.evaluateAll(nodes => nodes.map(node => [...node.children].map(cell => cell.getBoundingClientRect().left)));
     starts.forEach(row => row.forEach((left, index) => expect(Math.abs(left - starts[0][index])).toBeLessThan(1)));
 

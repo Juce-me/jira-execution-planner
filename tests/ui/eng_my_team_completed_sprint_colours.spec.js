@@ -1,4 +1,4 @@
-// #311: a completed Sprint's Capacity bars colour their segments by outcome (Done green, Incomplete amber, Killed grey);
+// #311: a completed or current Sprint's Capacity bars colour their segments by outcome (Done green, Incomplete amber, Killed grey);
 // current and future Sprints keep their colours. Synthetic data only; every request is stubbed by the shared My Team fixture.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -62,13 +62,12 @@ test('a completed Sprint colours a person bar by outcome and the readout names e
     await panel(page).screenshot({ path: path.join(SHOTS, 'completed.png'), animations: 'disabled' });
 });
 
-test('current and future Sprints keep their colours and draw no outcome segments', async ({ page }) => {
+test('the current Sprint colours the team bar by outcome like a completed one', async ({ page }) => {
     await open(page, '2026Q4');
-    let team = panel(page).locator('.my-team-people-row--team .story-subtasks-progress-segment');
-    expect(await classes(team)).toEqual(['story-subtasks-progress-done', 'story-subtasks-progress-in-progress', 'story-subtasks-progress-left']);
-    expect(await colours(team)).toEqual([RGB.done, RGB.inProgress, RGB.left]);
-    await expect(team).toHaveText(['8', '2', '']);
-    await expect(panel(page).locator('.story-subtasks-progress-incomplete, .story-subtasks-progress-killed')).toHaveCount(0);
+    const team = panel(page).locator('.my-team-people-row--team .story-subtasks-progress-segment');
+    await expect(team).toHaveText(['5', '3', '2', '', '4']);
+    expect(await colours(team)).toEqual([RGB.done, RGB.incomplete, RGB.inProgress, RGB.left, RGB.killed]);
+    await expect(panel(page).locator('.my-team-people-row--team .my-team-capacity-total')).toHaveText(/^11 \/ 20\s*9 SP free$/);
 });
 
 test('a future Sprint keeps the taken and rest colours', async ({ page }) => {

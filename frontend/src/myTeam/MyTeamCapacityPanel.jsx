@@ -4,7 +4,7 @@ import LoadingRows from '../ui/LoadingRows.jsx';
 import MyTeamPeople, { SegmentBar, SortDropdown, trackPeopleSort, useBarReadout } from './MyTeamPeople.jsx';
 import StoredCapacityEditor, { PencilIcon } from './StoredCapacityEditor.jsx';
 import { FIRST_SAVE_NOTE } from './myTeamCapacity.js';
-import { formatPoints } from './capacityBars.js';
+import { formatPoints, showsOutcomes } from './capacityBars.js';
 
 // The My Team Capacity and People block (#311 Task 4, spec sections 6, 8 and 12; approved mock 03-capacity-people). It owns
 // its loading, held-data and retry states independently of the strip: a failed block shows Retry beside a healthy strip.
@@ -38,7 +38,7 @@ function teamReadoutLines(bars, phase) {
     const parts = phase === 'future'
         ? `Taken ${formatPoints(byKey.taken || 0)} · Rest ${formatPoints(byKey.left || 0)}`
         : `Done ${formatPoints(byKey.done || 0)} · In progress ${formatPoints(byKey.inProgress || 0)} · Left ${formatPoints(byKey.left || 0)}`;
-    const outcomes = phase === 'previous' && (byKey.incomplete || byKey.killed) ? [`Incomplete ${formatPoints(byKey.incomplete || 0)} · Killed ${formatPoints(byKey.killed || 0)}`] : [];
+    const outcomes = showsOutcomes(phase) && (byKey.incomplete || byKey.killed) ? [`Incomplete ${formatPoints(byKey.incomplete || 0)} · Killed ${formatPoints(byKey.killed || 0)}`] : [];
     const delta = bars.delta?.kind === 'free' ? `Free ${formatPoints(bars.delta.sp)}` : bars.delta?.kind === 'over' ? `Over by ${formatPoints(bars.delta.sp)}` : null;
     return ['Team', parts, ...outcomes, ...(delta ? [delta] : [])];
 }

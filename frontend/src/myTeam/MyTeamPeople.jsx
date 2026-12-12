@@ -6,7 +6,7 @@ import { resolveFloatingHoverPosition } from '../ui/hoverBubblePosition.js';
 import { trackEvent } from '../analytics/analytics.js';
 import { buildSortChangedParams } from '../analytics/dashboardAnalytics.js';
 import { initialsOf, orderPeople, roleLabels, showsPersonRow, tintOf } from './myTeamPeople.js';
-import { formatPoints, sortColumn } from './capacityBars.js';
+import { formatPoints, showsOutcomes, sortColumn } from './capacityBars.js';
 
 // My Team People rows (#311 Task 4, spec sections 6 and 8; approved mock cap-*): avatar, name and role line, one bar scaled to
 // the largest named person and one number under the active sort's header. A click expands the person's issues read-only
@@ -54,7 +54,7 @@ export function SegmentBar({ segments, team = false, markerAt = null, readoutHan
 
 function personSegments(row, width, phase) {
     const parts = phase === 'future' ? [['taken', row.done + row.inProgress], ['left', row.left]]
-        : phase === 'previous' ? [['done', row.done], ['incomplete', row.incomplete || 0], ['inProgress', row.inProgress], ['left', row.left], ['killed', row.killed || 0]]
+        : showsOutcomes(phase) ? [['done', row.done], ['incomplete', row.incomplete || 0], ['inProgress', row.inProgress], ['left', row.left], ['killed', row.killed || 0]]
             : [['done', row.done], ['inProgress', row.inProgress], ['left', row.left]];
     return parts.filter(([, sp]) => sp > 0).map(([key, sp]) => ({ key, sp, width: width(sp) }));
 }
@@ -140,7 +140,7 @@ export default function MyTeamPeople({ rows, bars, phase, sort, viewerAccountId,
                 const open = expanded.has(id);
                 const segments = personSegments(row, bars.personWidth, phase);
                 const readoutLines = [name, `Total ${formatPoints(row.total)} · Done ${formatPoints(row.done)}`, `In progress ${formatPoints(row.inProgress)} · Left ${formatPoints(row.left)}`,
-                    ...(phase === 'previous' && (row.incomplete || row.killed) ? [`Incomplete ${formatPoints(row.incomplete || 0)} · Killed ${formatPoints(row.killed || 0)}`] : [])];
+                    ...(showsOutcomes(phase) && (row.incomplete || row.killed) ? [`Incomplete ${formatPoints(row.incomplete || 0)} · Killed ${formatPoints(row.killed || 0)}`] : [])];
                 return (
                     <React.Fragment key={id}>
                         <div className={`my-team-people-row${row.unassigned ? ' is-unassigned' : ''}${highlightAccountId && row.accountId === highlightAccountId ? ' is-highlighted' : ''}`} role="button" tabIndex={0} aria-expanded={open}

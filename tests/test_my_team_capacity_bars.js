@@ -194,7 +194,7 @@ test('a pending roster labels no row: neither "from work" nor "Not in current ro
     assert.ok(row && !row.fromWork && !row.notInRoster);
 });
 
-// Completed Sprint outcomes: Incomplete and Killed are split out for `phase === 'previous'` only.
+// Completed and current Sprint outcomes: Incomplete and Killed are split out for those phases only (a future Sprint has neither).
 test('a completed Sprint splits Incomplete out of Done and counts Killed apart from the total', async () => {
     const { aggregateCohort, computeBars } = await load();
     const issues = [
@@ -223,10 +223,19 @@ test('a completed Sprint splits Incomplete out of Done and counts Killed apart f
     assert.deepEqual(bars.delta, { kind: 'free', sp: 7 });
 });
 
-test('current and future Sprints ignore the outcome split', async () => {
+test('the current Sprint splits the outcomes like a completed one', async () => {
+    const { aggregateCohort, computeBars } = await load();
+    const issues = [issue('K-1', 'Done', 5), issue('K-2', 'Incomplete', 3), issue('K-3', 'Killed', 2), issue('K-4', 'In Progress', 4)];
+    const cohort = aggregateCohort(issues, { phase: 'current' });
+    assert.deepEqual([cohort.team.done, cohort.team.incomplete, cohort.team.killed, cohort.team.total], [5, 3, 2, 12]);
+    const bars = computeBars({ buckets: cohort.team, people: [], capacity: null, phase: 'current' });
+    assert.deepEqual(bars.segments.map((segment) => segment.key), ['done', 'incomplete', 'inProgress', 'killed']);
+});
+
+test('future Sprints and an unknown phase ignore the outcome split', async () => {
     const { aggregateCohort, computeBars } = await load();
     const issues = [issue('K-1', 'Done', 5), issue('K-2', 'Incomplete', 3), issue('K-3', 'Killed', 2)];
-    for (const phase of ['current', 'future', null]) {
+    for (const phase of ['future', null]) {
         const cohort = aggregateCohort(issues, { phase });
         assert.deepEqual([cohort.team.done, cohort.team.incomplete, cohort.team.killed, cohort.team.total], [8, undefined, undefined, 8]);
         const bars = computeBars({ buckets: { ...cohort.team, incomplete: 0, killed: 0 }, people: [], capacity: null, phase });

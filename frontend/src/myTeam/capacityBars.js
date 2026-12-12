@@ -38,16 +38,18 @@ function statusBucketer(boardColumns, issues) {
 }
 
 const emptyLoad = (outcomes = false) => ({ done: 0, inProgress: 0, left: 0, total: 0, ...(outcomes ? { incomplete: 0, killed: 0 } : {}) });
+// Incomplete and Killed get their own bar segments in a completed and in the current Sprint (a future Sprint has neither).
+export const showsOutcomes = (phase) => phase === 'previous' || phase === 'current';
 const isKilledStatus = (status) => status.toLowerCase() === 'killed';
 
 const outcomesOf = (load) => (load.killed === undefined ? {} : { incomplete: load.incomplete, killed: load.killed });
 
 // One pass over the cohort: Team buckets, per-assignee loads with their issues (exact account id), Unassigned.
-// A completed Sprint (`phase === 'previous'`) splits two outcomes out for the bar: `incomplete` (the Incomplete status, taken
+// A completed or current Sprint (`showsOutcomes`) splits two outcomes out for the bar: `incomplete` (the Incomplete status, taken
 // out of whatever bucket the board gave it, so `total` is unchanged) and `killed` (Killed work, never part of `total`).
-// Every other phase drops Killed and keeps Incomplete in its board bucket, exactly as before.
+// A future Sprint drops Killed and keeps Incomplete in its board bucket, exactly as before.
 export function aggregateCohort(issues = [], { boardColumns = [], phase = null } = {}) {
-    const outcomes = phase === 'previous';
+    const outcomes = showsOutcomes(phase);
     const counted = (issues || []).filter((issue) => !isKilledStatus(statusOf(issue)));
     const bucketOf = statusBucketer(boardColumns, counted);
     const team = emptyLoad(outcomes);
@@ -111,7 +113,7 @@ export function buildPeopleRows({ roster, cohort, rosterPending = false }) {
 }
 
 // The two scales and the team bar (spec section 6). `phase === 'future'` draws taken (Done + In progress) and the rest;
-// `phase === 'previous'` also draws Incomplete and Killed (zero outside a completed Sprint). Killed is drawn but never part of
+// a completed or current Sprint (`showsOutcomes`) also draws Incomplete and Killed. Killed is drawn but never part of
 // `total` (the capacity comparison), so it only widens the scale.
 export function computeBars({ buckets, people = [], unassigned = null, capacity = null, phase = null }) {
     const done = buckets?.done || 0;
@@ -123,7 +125,7 @@ export function computeBars({ buckets, people = [], unassigned = null, capacity 
     const hasCapacity = typeof capacity === 'number' && Number.isFinite(capacity);
     const teamScale = Math.max(total + killed, hasCapacity ? capacity : 0);
     const parts = phase === 'future' ? [['taken', done + inProgress], ['left', left]]
-        : phase === 'previous' ? [['done', done], ['incomplete', incomplete], ['inProgress', inProgress], ['left', left], ['killed', killed]]
+        : showsOutcomes(phase) ? [['done', done], ['incomplete', incomplete], ['inProgress', inProgress], ['left', left], ['killed', killed]]
             : [['done', done], ['inProgress', inProgress], ['left', left]];
     const segments = parts.filter(([, sp]) => sp > 0).map(([key, sp]) => {
         const width = teamScale > 0 ? (sp / teamScale) * 100 : 0;

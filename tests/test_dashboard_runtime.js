@@ -481,6 +481,31 @@ test('BFCache catalog invalidation holds selection for display without retaining
     controller.dispose();
 });
 
+test('a changed catalog source re-reads a catalog that was already read, with no read in flight (#311 config-save freeze)', async () => {
+    const reads = [];
+    const controller = createSprintCatalogController({ read: async () => { reads.push(controller.getState().identity); return validatedEnvelope({ source: reads.length > 1 ? SOURCE_B : SOURCE_A }); } });
+    controller.acceptSource(SOURCE_A);
+    await controller.readCurrent();
+    assert.equal(controller.getState().authority, 'validated');
+    controller.acceptSource(SOURCE_B);
+    assert.equal(controller.getState().authority, 'invalid');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(reads.length, 2, 'the held catalog was dropped with its source and read again');
+    assert.equal(controller.getState().authority, 'validated');
+    assert.equal(controller.getState().identity, SOURCE_B.identity);
+    controller.dispose();
+});
+
+test('a changed catalog source leaves a catalog nobody has read unread', async () => {
+    let calls = 0;
+    const controller = createSprintCatalogController({ read: async () => { calls += 1; return validatedEnvelope(); } });
+    controller.acceptSource(SOURCE_A);
+    controller.acceptSource(SOURCE_B);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(calls, 0);
+    controller.dispose();
+});
+
 test('BFCache restore with no selection yet falls back to the normal selection instead of leaving the selector empty', async () => {
     const controller = createSprintCatalogController({ read: async () => validatedEnvelope({ sprints: [{ id: 99, name: 'Next', state: 'active' }] }) });
     controller.invalidate('pageshow', { preserveSelection: true });

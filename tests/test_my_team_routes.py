@@ -789,13 +789,18 @@ class MyTeamRosterRouteTests(MyTeamRouteCase):
         self.assertEqual(self.roster(refresh='true').status_code, 200)
         self.assertTrue(allowed)
         self.assertEqual({verb for verb, _path in allowed}, {'GET'})
+        from backend.services import my_team_join
         source_text = (service.__file__ and open(service.__file__, encoding='utf8').read())
+        join_text = open(my_team_join.__file__, encoding='utf8').read()
         routes_text = open(my_team_routes.__file__, encoding='utf8').read()
-        for text in (source_text, routes_text):
-            self.assertNotIn('current_jira_request', text)
+        for text in (source_text, join_text, routes_text):
             self.assertNotIn('capacity_routes', text)
             self.assertNotIn('/api/capacity', text)
             self.assertNotIn('ensure_workspace_group_config', text)
+        # The generic write dispatcher is named once, by the Join route (Task 7); no read module or service names it.
+        for text in (source_text, join_text):
+            self.assertNotIn('current_jira_request', text)
+        self.assertEqual(routes_text.count('current_jira_request'), 1)
 
     def test_inherited_cohort_and_readiness_reads_with_a_missing_group_row_bootstrap_one_empty_row_then_404(self):
         from backend.routes import bind_server_globals, eng_routes

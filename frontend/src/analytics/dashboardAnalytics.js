@@ -19,6 +19,7 @@ const SHARE_VIEW_RESULTS = new Map([
     ['apply_link', new Set(['success', 'partial', 'rejected'])],
 ]);
 const SHARE_VIEW_SURFACES = new Set(['catch_up', 'planning', 'board', 'statistics', 'my_team']);
+const MY_TEAM_JOIN_RESULTS = new Set(['success', 'already_watching', 'refused', 'unknown']);
 const STATS_PAGE_SUBVIEWS = new Map([
     ['teams', 'teams'],
     ['priority', 'priority'],
@@ -138,6 +139,18 @@ export function buildShareViewActionParams({ workflowAction, result, sourceSurfa
 export function trackShareViewAction(params) {
     const payload = buildShareViewActionParams(params);
     if (payload) safeTrackEvent('share_view_action', payload);
+}
+
+// My Team Join (#311): one event per terminal outcome. The fixed builder carries enum tokens only (no key, name, Team or
+// account id) and returns null, so nothing is sent, for any other result.
+export function buildMyTeamJoinActionParams({ result } = {}) {
+    if (!MY_TEAM_JOIN_RESULTS.has(result)) return null;
+    return { feature_name: 'my_team', workflow_action: 'join', result };
+}
+
+export function trackMyTeamJoinAction(params) {
+    const payload = buildMyTeamJoinActionParams(params);
+    if (payload) safeTrackEvent('my_team_action', payload);
 }
 
 export function planningAnalyticsPayload(nextSelectedTasks, selectionTasks) {

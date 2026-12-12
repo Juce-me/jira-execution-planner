@@ -19,6 +19,7 @@ const EVENT_NAMES = new Set([
     'epic_refresh_action',
     'board_action',
     'share_view_action',
+    'my_team_action',
     'external_link_opened',
     'api_result',
     'app_error_shown'

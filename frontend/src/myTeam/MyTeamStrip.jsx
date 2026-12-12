@@ -3,6 +3,7 @@ import PersonAvatar from '../ui/PersonAvatar.jsx';
 import LoadingRows from '../ui/LoadingRows.jsx';
 import TrackedExternalLink from '../components/TrackedExternalLink.jsx';
 import { buildJiraBrowseLinkAnalytics } from '../analytics/externalLinks.js';
+import MyTeamJoinButton from './MyTeamJoinButton.jsx';
 import { buildStripModel, initialsOf, tintOf } from './myTeamPeople.js';
 
 // The My Team Team strip (#311 Task 3, spec sections 5, 6 and 12; approved mock 02-team-strip): one row of the lead (48px
@@ -103,7 +104,7 @@ function failure(error) {
 }
 
 // `teamsRetry` is the `teams` re-read, passed only when no page state above already shows its Retry.
-export default function MyTeamStrip({ roster, jiraUrl, sprintValue, teamName, teamsRetry = null, onPersonClick = null }) {
+export default function MyTeamStrip({ roster, jiraUrl, sprintValue, teamName, join = null, teamsRetry = null, onPersonClick = null }) {
     if (roster.status === 'idle' && roster.skipped === 'incomplete') {
         return teamsRetry
             ? <div className="my-team-strip"><Message title="Capacity ticket search incomplete" text="Retry to search again." action={{ label: 'Retry', onClick: teamsRetry }} /></div>
@@ -145,6 +146,7 @@ export default function MyTeamStrip({ roster, jiraUrl, sprintValue, teamName, te
                 </TrackedExternalLink>
             )}
             <span className="my-team-strip-period">{linked ? `· ${sprintValue}` : sprintValue}</span>
+            {join && <MyTeamJoinButton {...join} eligible={payload.joinEligible === true} rosterPayload={payload} />}
             {roster.stale && roster.updatedAt && <span className="my-team-strip-note">Last updated {clock(roster.updatedAt)}</span>}
             {roster.stale && <button type="button" className="alert-action" onClick={roster.retry}>Retry</button>}
         </div>

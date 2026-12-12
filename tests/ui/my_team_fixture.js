@@ -34,14 +34,14 @@ const GROUPS = [
 const CATALOG = { 'team-a1': { id: 'team-a1', name: 'Team Beta' }, 'team-a2': { id: 'team-a2', name: 'Team Alpha' }, 'team-b1': { id: 'team-b1', name: 'Team Gamma' } };
 
 // A complete `teams` body for a group: every Team resolved by name except the ids in `unresolved`.
-function teamsBody({ teamIds, names = {}, roles = {}, unresolved = [], ...over }) {
+function teamsBody({ teamIds, names = {}, roles = {}, unresolved = [], joinEligibleIds = [], scenarioUncounted = [], ...over }) {
     return {
         status: 'ok', enabled: true, capacityProjectVisible: true, sprintState: 'current', sprintStateReason: null, capacityState: 'ok',
         capacityConfigReason: null, activeSprint: '2026Q4', rolesComplete: true, rolesReason: null, ticketsComplete: true, truncated: false,
         teams: teamIds.map((id) => ({
             catalogTeamId: id, teamName: unresolved.includes(id) ? null : (names[id] || CATALOG[id]?.name || 'Team Omega'),
-            nameResolved: !unresolved.includes(id), role: roles[id] || null, state: 'ok', joinEligible: false, joinRefusal: null,
-            scenarioSizeCounted: true, candidates: [],
+            nameResolved: !unresolved.includes(id), role: roles[id] || null, state: 'ok', joinEligible: joinEligibleIds.includes(id), joinRefusal: null,
+            scenarioSizeCounted: !scenarioUncounted.includes(id), candidates: [],
         })),
         ...over,
     };
@@ -54,7 +54,7 @@ const ROSTER_LEAD = rosterPerson('a', 'Person A');
 const ROSTER_OWNER = rosterPerson('b', 'Person B');
 const rosterMembers = (count) => Array.from({ length: count }, (_, index) => rosterPerson(String.fromCharCode(99 + index), `Person ${String.fromCharCode(67 + index)}`));
 function rosterBody({ rosterStatus = 'ok', lead = ROSTER_LEAD, deliveryOwner = ROSTER_OWNER, watchers = rosterMembers(3), watcherCount, ticketKey = 'TKT-101',
-    candidates, sprint = '2026Q4', viewerAccountId = 'acc-viewer', candidatesReason = null, capacity = 10 } = {}) {
+    candidates, sprint = '2026Q4', viewerAccountId = 'acc-viewer', candidatesReason = null, capacity = 10, joinEligible = false } = {}) {
     const people = new Map();
     const add = (person, role) => {
         if (!person) return;
@@ -68,7 +68,7 @@ function rosterBody({ rosterStatus = 'ok', lead = ROSTER_LEAD, deliveryOwner = R
     const unavailable = rosterStatus === 'unavailable' || rosterStatus === 'candidates_unavailable';
     const hasTicket = !['candidates_unavailable', 'missing_ticket', 'duplicate'].includes(rosterStatus);
     return {
-        status: unavailable ? 'unavailable' : 'ok', rosterStatus, candidatesReason, joinEligible: false, joinRefusal: null,
+        status: unavailable ? 'unavailable' : 'ok', rosterStatus, candidatesReason, joinEligible, joinRefusal: null,
         ticketKey: hasTicket ? ticketKey : null, candidates: candidates || (hasTicket ? [{ ticketKey, capacity }] : []), sprint,
         capacity: hasTicket ? capacity : null, lead: hasTicket ? lead : null, deliveryOwner: hasTicket ? deliveryOwner : null,
         people: hasTicket ? [...people.values()].sort((a, b) => (a.displayName || '').toLowerCase().localeCompare((b.displayName || '').toLowerCase()) || a.accountId.localeCompare(b.accountId)) : [],
@@ -107,6 +107,8 @@ async function installMyTeamFixture(page, {
     prefs = {}, capsule = null, remembered = null, groups = GROUPS, sprints = SPRINTS, sprintsStatus = 200, catalog = CATALOG,
     teams = (url) => ({ status: 200, body: teamsBody({ teamIds: (groups.find((group) => group.id === url.searchParams.get('group'))?.teamIds) || [] }) }),
     roster = (url) => ({ status: 200, body: rosterBody({ sprint: url.searchParams.get('sprint') }) }),
+    // Task 7: the Join team write (recorded in `calls` with its body); the default answers a confirmed join.
+    join = () => ({ status: 200, body: { status: 'joined', role: 'member' } }),
     // Task 4: the Team cohort, the stored-number read and its planned-only save (bodies recorded in `calls[i].body`).
     tasks = () => ({ status: 200, body: tasksBody() }),
     planned = (sprintId, body) => ({ status: 200, body: plannedReadBody(sprintId, body.teamIds) }),
@@ -146,6 +148,11 @@ async function installMyTeamFixture(page, {
         }
         if (url.pathname === '/api/my-team/roster') {
             const answer = await roster(url, calls);
+            return json(route, answer.body, answer.status, answer.headers || {});
+        }
+        if (url.pathname === '/api/my-team/join') {
+            const answer = await join(url, calls);
+            if (answer.abort) return route.abort('failed');
             return json(route, answer.body, answer.status, answer.headers || {});
         }
         if (url.pathname.startsWith('/api/my-team/')) return json(route, { error: 'not_stubbed' }, 500);

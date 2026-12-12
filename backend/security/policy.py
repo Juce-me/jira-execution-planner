@@ -178,6 +178,7 @@ ENDPOINT_POLICIES = (
     EndpointPolicy("capacity-read", "/api/capacity", PUBLIC_METHODS, "authenticated_read"),
     EndpointPolicy("my-team-teams", "/api/my-team/teams", PUBLIC_METHODS, "authenticated_read"),
     EndpointPolicy("my-team-roster", "/api/my-team/roster", PUBLIC_METHODS, "authenticated_read"),
+    EndpointPolicy("my-team-join", "/api/my-team/join", frozenset({"POST"}), "user_write"),
     EndpointPolicy("planned-capacity-read", "/api/planned-capacity", PUBLIC_METHODS, "authenticated_read"),
     EndpointPolicy("test-connection", "/api/test", PUBLIC_METHODS, "authenticated_read"),
     EndpointPolicy("eng-review-operation-read", "/api/eng/sprints/<sprint_id>/review/operations/<operation_id>", PUBLIC_METHODS, "authenticated_read", "dynamic"),

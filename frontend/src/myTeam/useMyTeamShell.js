@@ -278,7 +278,13 @@ export function useMyTeamShell({
 
     return {
         teams, teamId, settled, guard, readBlocked, catalogBlocked, onRefresh, openSettings, capacity: capacityModel, attention: attentionModel, attentionGate: gate ? (gate.reason || 'ok') : 'none', editScope,
-        strip: { roster, jiraUrl, sprintValue, teamName: teamId ? names[teamId] || null : null },
+        strip: {
+            roster, jiraUrl, sprintValue, teamName: teamId ? names[teamId] || null : null,
+            join: {
+                backendUrl, groupId, teamId, sprintValue, onSettled: teams.recheck,
+                scenarioSizeCounted: Boolean((teams.payload?.teams || []).find((row) => String(row?.catalogTeamId ?? '') === String(teamId ?? ''))?.scenarioSizeCounted),
+            },
+        },
         handoff: { links },
         // The picker that opens by itself for "Choose a Team" keeps the focus where the user has it.
         picker: { options, selectedId: teamId, selectionLabel, widthLabel, disabled: guard, autoFocus: !choosing, onPick },

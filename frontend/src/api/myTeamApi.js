@@ -1,3 +1,4 @@
+import { fetchCsrfToken } from './authApi.js';
 import { trackedFetch } from './http.js';
 
 function myTeamParams({ groupId, sprintValue, teamId, ticket, refresh }) {
@@ -22,4 +23,21 @@ export function fetchMyTeamRoster(backendUrl, { groupId, sprintValue, teamId, ti
         cache: 'no-cache',
         signal,
     }, { featureName: 'my_team_roster' });
+}
+
+// Join team (#311 Task 7): the signed-in user's own watcher entry on the one ticket the server resolves. The body is exactly
+// group, team and sprint, never a ticket key or an account id; every write fetches its own single-use CSRF token.
+export async function joinMyTeam(backendUrl, { groupId, teamId, sprintValue }, { signal } = {}) {
+    const { csrfToken } = await fetchCsrfToken(backendUrl);
+    return trackedFetch('my_team', `${backendUrl}/api/my-team/join`, {
+        method: 'POST',
+        signal,
+        cache: 'no-cache',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'jira-execution-planner',
+            'X-CSRF-Token': csrfToken,
+        },
+        body: JSON.stringify({ group: groupId, team: teamId, sprint: sprintValue }),
+    }, { featureName: 'my_team_join' });
 }

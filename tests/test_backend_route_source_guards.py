@@ -543,6 +543,13 @@ class BackendRouteSourceGuardTests(unittest.TestCase):
             source,
         )
 
+    def test_security_policy_has_exact_my_team_join_write_policy(self):
+        source = BACKEND_SECURITY_POLICY_PATH.read_text(encoding="utf8")
+        self.assertIn(
+            'EndpointPolicy("my-team-join", "/api/my-team/join", frozenset({"POST"}), "user_write"),',
+            source,
+        )
+
     def test_my_team_modules_have_no_forbidden_credential_transport_or_capacity_route_dependencies(self):
         forbidden_symbols = {
             "build_jira_headers", "JIRA_EMAIL", "JIRA_TOKEN", "JIRA_API_TOKEN",
@@ -557,6 +564,7 @@ class BackendRouteSourceGuardTests(unittest.TestCase):
         paths = (
             REPO_ROOT / "backend" / "routes" / "my_team_routes.py",
             REPO_ROOT / "backend" / "services" / "my_team.py",
+            REPO_ROOT / "backend" / "services" / "my_team_join.py",
             REPO_ROOT / "backend" / "services" / "my_team_transport.py",
         )
         failures = {}

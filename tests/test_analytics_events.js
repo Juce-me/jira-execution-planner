@@ -2002,12 +2002,12 @@ test('My Team (#311): an api_result for each My Team read is pushed with its fea
     const pushed = [];
     global.window.dataLayer = capturingDataLayer(pushed);
     await initAnalytics({ fetchContext: async () => ({ enabled: true, gtmContainerId: 'GTM-NZJW2CFN' }) });
-    for (const featureName of ['my_team_teams', 'my_team_roster']) {
-        trackApiResult('my_team', { featureName, method: 'GET', status: 200, durationMs: 400 });
+    for (const [featureName, method] of [['my_team_teams', 'GET'], ['my_team_roster', 'GET'], ['my_team_join', 'POST']]) {
+        trackApiResult('my_team', { featureName, method, status: 200, durationMs: 400 });
     }
-    assert.deepEqual(pushed, ['my_team_teams', 'my_team_roster'].map(featureName => ({
+    assert.deepEqual(pushed, [['my_team_teams', 'GET'], ['my_team_roster', 'GET'], ['my_team_join', 'POST']].map(([featureName, method]) => ({
         event: 'userevent', trigger: 'userevent', event_type: 'event', event_name: 'api_result',
-        feature_name: featureName, api_surface: 'my_team', method: 'GET', status_bucket: '2xx', result: 'success',
+        feature_name: featureName, api_surface: 'my_team', method, status_bucket: '2xx', result: 'success',
         duration_bucket: 'under_1s', duration_ms: 400, cache_state: 'unknown',
     })), 'no Team, group, Sprint or ticket value travels');
 });
@@ -2034,4 +2034,17 @@ test('My Team (#311): the eng/my_team pageview is named for a My Team view', asy
         runtime.unmount();
         delete global.fetch;
     }
+});
+
+test('My Team Join (#311): the my_team_action builder carries enum tokens only and nothing else is sent', async () => {
+    const { buildMyTeamJoinActionParams } = await loadDashboardAnalytics();
+    for (const result of ['success', 'already_watching', 'refused', 'unknown']) {
+        assert.deepEqual(buildMyTeamJoinActionParams({ result, ticketKey: 'DEMO-1', accountId: 'acc', teamId: '7', groupId: 'g', teamName: 'Private Team' }),
+            { feature_name: 'my_team', workflow_action: 'join', result }, `${result}: no key, name or id travels`);
+    }
+    for (const invalid of [{ result: 'pending' }, { result: 'DEMO-1' }, { result: '' }, {}, undefined]) {
+        assert.equal(buildMyTeamJoinActionParams(invalid), null, JSON.stringify(invalid));
+    }
+    const events = fs.readFileSync(path.join(__dirname, '..', 'frontend/src/analytics/events.js'), 'utf8');
+    assert.match(events, /'my_team_action'/);
 });

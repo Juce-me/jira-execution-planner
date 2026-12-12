@@ -635,3 +635,69 @@ export function Row({ item, items, fieldEdits }) {
     // Before the hosting slice flips `wired`, any editor in an alert host is an unregistered write element.
     assert.throws(() => alertRowSitePolicy(good, site, { ...entry, wired: false }));
 });
+
+
+// #311 Task 7: the Join team write (`POST /api/my-team/join`) is the signed-in user's own watcher entry on one ticket the server
+// resolves itself. The browser sends exactly `{group, team, sprint}`: never a ticket key or an account id. One call site
+// (`MyTeamJoinButton.jsx`) dispatches `joinMyTeam` once; the API module owns the one POST. Pinned before the button is wired.
+function myTeamJoinPolicy(files) {
+    const entry = registry.myTeamJoin;
+    assert.ok(entry, 'docs/design-system.md registers the My Team Join write (myTeamJoin)');
+    assert.equal(entry.symbol, 'joinMyTeam');
+    assert.deepEqual(entry.body, ['group', 'team', 'sprint']);
+    assert.equal(entry.host, 'my_team_join');
+    assert.equal(entry.featureName, 'my_team_join');
+    assert.ok(files.has(entry.path), entry.path);
+    assert.ok(files.has(entry.api), entry.api);
+    for (const [file, source] of files) {
+        const code = normalize(source);
+        if (file !== entry.api) assert.doesNotMatch(code, /my-team\/join/, `${file}: only ${entry.api} knows the Join route`);
+        for (const match of code.matchAll(/import\s+([\s\S]*?)\s+from\s+["']([^"']+)["'];/g)) {
+            const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), match[2]));
+            if (!/api\/myTeamApi(?:\.js)?$/.test(target)) continue;
+            const names = match[1].replace(/[{}]/g, '').split(',').map(value => value.trim()).filter(Boolean);
+            if (!names.some(name => name.split(/\s+as\s+/)[0] === entry.symbol)) continue;
+            assert.equal(file, entry.path, `${file}: only ${entry.path} imports ${entry.symbol}`);
+            assert.ok(names.every(name => !/\bas\b/.test(name)), `${file}: no alias of ${entry.symbol}`);
+        }
+    }
+    const local = compact(normalize(files.get(entry.path)).replace(/import\s+[\s\S]*?\s+from\s+["'][^"']+["'];/g, ''));
+    assert.equal(local.split(compact(entry.callPin)).length - 1, 1, `${entry.path}: exactly one pinned call ${entry.callPin}`);
+    assert.equal(local.split(entry.symbol).length - 1, 1, `${entry.symbol}: one direct dispatch, never aliased`);
+    assert.doesNotMatch(local, /\b(?:fetch|trackedFetch|apiFetch)\s*\(/, `${entry.path}: the button dispatches through the API module only`);
+    const api = compact(normalize(files.get(entry.api)));
+    const forms = ['exportasyncfunctionjoinMyTeam(', 'exportfunctionjoinMyTeam(', 'exportconstjoinMyTeam='];
+    assert.equal(forms.reduce((total, form) => total + api.split(form).length - 1, 0), 1, `${entry.api}: one Join export`);
+    const start = Math.max(...forms.map(form => api.indexOf(form)));
+    assert.ok(start >= 0, `${entry.api}: joinMyTeam is a plain exported function`);
+    const body = api.slice(start);
+    assert.equal(body.split('method:"POST"').length - 1, 1, `${entry.api}: one POST`);
+    assert.equal(body.split('/api/my-team/join').length - 1, 1, `${entry.api}: one Join route`);
+    assert.ok(body.includes('JSON.stringify({group:groupId,team:teamId,sprint:sprintValue})'), `${entry.api}: the body is exactly group, team and sprint`);
+    assert.ok(body.includes('"X-Requested-With":"jira-execution-planner"') || body.includes("'X-Requested-With':'jira-execution-planner'") || /X-Requested-With/.test(body), `${entry.api}: X-Requested-With`);
+    assert.ok(/X-CSRF-Token/.test(body) && /fetchCsrfToken/.test(api), `${entry.api}: a single-use CSRF token per write`);
+    assert.ok(body.includes(`featureName:"${entry.featureName}"`), `${entry.api}: the pinned feature name`);
+    assert.doesNotMatch(body, /ticket|accountId|issueKey/i, `${entry.api}: no ticket key or account id can ride in the Join request`);
+}
+
+test('My Team Join write is pinned: one call site, exact body, no ticket key or account id', () => {
+    myTeamJoinPolicy(sources);
+});
+
+test('adversarial My Team Join call sites fail', () => {
+    const entry = registry.myTeamJoin;
+    assert.ok(entry, 'registered');
+    const base = new Map(sources);
+    const variants = [
+        [entry.path, read(entry.path) + `\nexport const again = () => ${entry.symbol}('b', { groupId: 'g', teamId: 't', sprintValue: '2026Q4' });`],
+        ['frontend/src/myTeam/Intruder.js', `import { ${entry.symbol} } from '../api/myTeamApi.js'; ${entry.symbol}('b', {});`],
+        ['frontend/src/myTeam/Intruder.js', "fetch('/api/my-team/join', { method: 'POST' });"],
+        [entry.path, read(entry.path).replace(entry.symbol, `fetch('/x'); ${entry.symbol}`)],
+        [entry.api, read(entry.api).replace('JSON.stringify({ group: groupId, team: teamId, sprint: sprintValue })', 'JSON.stringify({ group: groupId, team: teamId, sprint: sprintValue, ticket: ticketKey })')],
+    ];
+    for (const [file, source] of variants) {
+        const files = new Map(base);
+        files.set(file, source);
+        assert.throws(() => myTeamJoinPolicy(files), undefined, file);
+    }
+});

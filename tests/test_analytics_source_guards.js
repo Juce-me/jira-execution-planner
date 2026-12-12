@@ -826,11 +826,26 @@ test('assignee capacity modules import no analytics emitter; the API module repo
     for (const relativePath of modules.slice(0, -1)) assert.doesNotMatch(read(relativePath), /trackedFetch|api\/http\.js/, relativePath);
 });
 
-test('My Team (#311) API analytics use the my_team surface with the two pinned feature names at their own call sites', () => {
+test('My Team (#311) API analytics use the my_team surface with the three pinned feature names at their own call sites', () => {
     assert.ok(jsSetValues(read('frontend/src/analytics/analytics.js'), 'API_SURFACES').has('my_team'));
     const source = read('frontend/src/api/myTeamApi.js');
     const calls = [...source.matchAll(/trackedFetch\(([^,]+),[\s\S]*?\}, (\{[^}]*\})\);/g)].map(([, surface, analytics]) => [surface.trim(), analytics]);
-    assert.deepEqual(calls, [["'my_team'", "{ featureName: 'my_team_teams' }"], ["'my_team'", "{ featureName: 'my_team_roster' }"]]);
+    assert.deepEqual(calls, [["'my_team'", "{ featureName: 'my_team_teams' }"], ["'my_team'", "{ featureName: 'my_team_roster' }"], ["'my_team'", "{ featureName: 'my_team_join' }"]]);
     assert.doesNotMatch(source, /trackedFetch\('api'|featureName: 'my_team'[^_]/, 'never the default api surface or an aggregate name');
-    assert.equal((source.match(/trackedFetch\(/g) || []).length, 2);
+    assert.equal((source.match(/trackedFetch\(/g) || []).length, 3);
+});
+
+test('My Team Join (#311) reports only the fixed my_team_action builder, never a raw event or a value from the request', () => {
+    const source = read('frontend/src/myTeam/MyTeamJoinButton.jsx');
+    assert.ok(jsSetValues(read('frontend/src/analytics/events.js'), 'EVENT_NAMES').has('my_team_action'));
+    assert.match(source, /trackMyTeamJoinAction\(\{ result \}\)/);
+    assert.doesNotMatch(source, /trackEvent|trackProductEvent|dataLayer|trackApiResult/);
+    assert.equal((source.match(/trackMyTeamJoinAction\(/g) || []).length, 1, 'one emit site, fed only a result token');
+    const builder = read('frontend/src/analytics/dashboardAnalytics.js');
+    const start = builder.indexOf('export function buildMyTeamJoinActionParams');
+    const end = builder.indexOf('\n}', start) + 2;
+    assert.ok(start >= 0 && end > start);
+    for (const forbidden of ['ticket', 'accountId', 'teamId', 'groupId', 'teamName', 'sprint', 'event_group', 'ga4_event_name', 'has_']) {
+        assert.equal(builder.slice(start, end).includes(forbidden), false, `Builder must omit ${forbidden}`);
+    }
 });

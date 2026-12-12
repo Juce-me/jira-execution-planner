@@ -83,6 +83,8 @@ export function useMyTeamTeams({ backendUrl, enabled, groupId, sprintValue, sess
     }, [freshnessRef, run]);
 
     const retry = React.useCallback(() => { run({ bypass: false }).catch(() => {}); }, [run]);
+    // Task 7: Join's Recheck and its post-write re-read send `teams?refresh=true`; the roster then re-reads with `refresh=true`.
+    const recheck = React.useCallback(() => run({ bypass: true }), [run]);
     // Task 3: a `roster` 503 `my_team_context_unsupported` holds the same page state as a `teams` one (spec section 12): no
     // further My Team read for this Department, Sprint value and session; an in-flight `teams` reply is discarded.
     const hold = React.useCallback(() => {
@@ -127,7 +129,8 @@ export function useMyTeamTeams({ backendUrl, enabled, groupId, sprintValue, sess
             joinVerdicts,
             error: status === 'error' ? (view?.error || null) : null,
             retry,
+            recheck,
             hold,
         };
-    }, [status, payload, view, retry, hold]);
+    }, [status, payload, view, retry, recheck, hold]);
 }

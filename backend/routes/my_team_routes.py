@@ -20,6 +20,7 @@ from backend.config.repository import ConfigStorageError
 from backend.db import engine as db_engine
 from backend.db.engine import DatabaseConfigurationError
 from backend.services import my_team as service
+from backend.services import my_team_join as join_service
 from backend.services import shared_group_config
 from backend.services.epic_refresh import EpicRefreshLimiter
 from backend.services.my_team_transport import MyTeamBudget, my_team_call
@@ -34,6 +35,8 @@ REFRESH_INTERVAL_SECONDS = 8.0
 BUSY_RETRY_AFTER_SECONDS = 2
 TEAMS_LIMITER = EpicRefreshLimiter(REFRESH_INTERVAL_SECONDS)
 ROSTER_LIMITER = EpicRefreshLimiter(REFRESH_INTERVAL_SECONDS)
+# A double-click throttle per (workspace, user, Department); it carries no uniqueness guarantee (spec section 5).
+JOIN_LIMITER = EpicRefreshLimiter(join_service.JOIN_COOLDOWN_SECONDS)
 COLD_BUILDS = threading.BoundedSemaphore(8)
 MAX_GROUP_ID_LENGTH = 128
 MAX_TEAM_ID_LENGTH = 80
@@ -70,7 +73,9 @@ def _error(code, status, message, *, retry_after=None, **extra):
 
 
 def _service_error(error):
-    return _error(error.code, error.status, error.message, **error.extra)
+    extra = dict(error.extra)
+    retry_after = extra.pop('retry_after', None)
+    return _error(error.code, error.status, error.message, retry_after=retry_after, **extra)
 
 
 def _auth_error(error):
@@ -139,12 +144,17 @@ def snapshot_loader(context, config):
     return service.default_snapshot_loader(context, config)
 
 
-def _admit(names, required):
-    """Validate input, resolve the context and the scope; ``(state, None)`` or ``(None, response)``."""
-    try:
-        args = _args(names, required)
-    except service.MyTeamError as error:
-        return None, _service_error(error)
+def _admit(names, required, *, args=None, before_scope=None):
+    """Validate input, resolve the context and the scope; ``(state, None)`` or ``(None, response)``.
+
+    ``args`` are already-validated values (the Join body); ``before_scope(context)`` may refuse after the
+    context is admitted and before any group, catalog or Jira read (the Join cooldown).
+    """
+    if args is None:
+        try:
+            args = _args(names, required)
+        except service.MyTeamError as error:
+            return None, _service_error(error)
     server, bound = _server()
     try:
         context = server.current_request_auth_context()
@@ -152,6 +162,10 @@ def _admit(names, required):
         return None, _auth_error(error)
     if not jira_home_partitioned_process_cache_enabled(context):
         return None, _error('my_team_context_unsupported', 503, 'My Team is not available for this sign-in.')
+    if before_scope is not None:
+        refused = before_scope(context)
+        if refused is not None:
+            return None, refused
     try:
         inputs = load_inputs(context)
         scope = service.resolve_scope(
@@ -397,3 +411,80 @@ def my_team_roster():
             roster_key, {'payload': payload}, epoch=roster_epoch, partition=state['partition'],
             generation=state['generation'], epoch_keys=((key, candidate_epoch),))
     return _respond(payload)
+
+
+def _join_limited(context, group_id):
+    wait_seconds = JOIN_LIMITER.retry_after(f'{context.workspace_id}|{context.user_id}', f'join:{group_id}')
+    if wait_seconds:
+        return _error('join_rate_limited', 429, 'Join was just requested; try again shortly.', retry_after=wait_seconds)
+    return None
+
+
+@bp.route('/api/my-team/join', methods=['POST'])
+def my_team_join():
+    """Add the signed-in user as a watcher of the selected Team's one capacity ticket (spec section 8).
+
+    The body is exactly ``{group, team, sprint}``. The ticket key and the account id are resolved here; the
+    candidate set and the role search are rebuilt live (the cache is neither read nor written), and the
+    write is a single attempt through the signed-in user's OAuth Jira REST context.
+    """
+    try:
+        group_id, team_id, sprint_value = join_service.parse_body(request.get_json(silent=True))
+    except service.MyTeamError as error:
+        return _service_error(error)
+    args = {'group': group_id, 'sprint': sprint_value, 'team': team_id, 'refresh': False, 'ticket': ''}
+    state, failure = _admit((), (), args=args, before_scope=lambda context: _join_limited(context, group_id))
+    if failure is not None:
+        return failure
+    scope, context = state['scope'], state['context']
+    team = scope.team(team_id)
+    if team is None:
+        return _service_error(service.invalid_input('The Team is not one of this Department.'))
+    lock = join_service.JOIN_LOCKS.lock(context, scope.group_id)
+    if not lock.acquire(timeout=join_service.LOCK_WAIT_SECONDS):
+        return _error('jira_my_team_failed', 502, 'Jira could not complete the request.', reason='deadline')
+    try:
+        return _join_locked(state, team)
+    except service.MyTeamError as error:
+        return _service_error(error)
+    except service.MyTeamRateLimited as error:
+        return _rate_limited(error)
+    except AuthError as error:
+        return _auth_error(error)
+    except Exception as error:
+        service.log_failure('join', error)
+        return _upstream_failed()
+    finally:
+        lock.release()
+
+
+def _join_locked(state, team):
+    scope, context, server, inputs = state['scope'], state['context'], state['server'], state['inputs']
+    if scope.sprint_state == 'unavailable':
+        raise join_service.refusal('sprint_state_unavailable')
+    if scope.sprint_state != 'current':
+        raise join_service.refusal('not_current_sprint')
+    if not join_service.catalog_authorizes_write(context, inputs.sources, snapshot_loader):
+        raise join_service.refusal('sprint_state_unavailable')
+    budget = MyTeamBudget('join', base_session=server.HTTP_SESSION)
+    jira_search, jira_get, _verify = _jira_callables(state, budget)
+
+    def verify_watching(ticket_key):  # the evidence read is one of the pre-write attempts
+        return service.is_watching(my_team_call(
+            budget, server.current_jira_get, f'/rest/api/3/issue/{ticket_key}', params={'fields': 'watches'},
+            context=context))
+
+    def confirm_watching(ticket_key):  # the readback draws on the reserved attempts
+        return my_team_call(budget, server.current_jira_get, f'/rest/api/3/issue/{ticket_key}',
+                            params={'fields': 'watches'}, context=context, use_reserve=True)
+
+    def jira_write(ticket_key, account_id, timeout):
+        return server.current_jira_request('POST', f'/rest/api/3/issue/{ticket_key}/watchers', json_body=account_id,
+                                           timeout=timeout, context=context)
+
+    ticket_key = join_service.check_eligibility(
+        context, scope, team, jira_search=jira_search, jira_get=jira_get, verify_watching=verify_watching,
+        capacity_config=inputs.capacity_config, budget=budget, evidence_store=service.JOIN_EVIDENCE)
+    return _respond(join_service.write_and_confirm(
+        context, scope, team, ticket_key, jira_write=jira_write, confirm_watching=confirm_watching, budget=budget,
+        evidence_store=service.JOIN_EVIDENCE, invalidate=service.invalidate_my_team))

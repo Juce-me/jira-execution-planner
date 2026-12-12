@@ -10,6 +10,7 @@ import re
 import threading
 import unittest
 import uuid
+from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
@@ -135,6 +136,7 @@ class FakeJira:
             return FakeResponse(200, {'watchCount': count, 'isWatching': self.viewer in item['watchers'],
                                       'watchers': [person(acc.replace('acc-', '')) for acc in item['watchers']]})
         return FakeResponse(200, {'key': item['key'], 'fields': {
+            'project': {'key': item['key'].split('-')[0]}, 'summary': item['summary'],
             'reporter': item['reporter'], 'assignee': item['assignee'], FIELD: item['capacity'],
             'watches': {'watchCount': count, 'isWatching': self.viewer in item['watchers']}}})
 
@@ -190,8 +192,10 @@ def source(identity='board:1', **overrides):
                            from_quarter=None, through_quarter=None, **overrides)
 
 
-def snapshot(rows, version='v1'):
-    return SimpleNamespace(payload=rows, catalog_version=version)
+def snapshot(rows, version='v1', **state):
+    # A completed, fresh catalog by default (the Join write needs one; the reads ignore the extra fields).
+    fresh = {'refresh_status': 'completed', 'next_refresh_at': datetime.now(timezone.utc) + timedelta(hours=12)}
+    return SimpleNamespace(payload=rows, catalog_version=version, **{**fresh, **state})
 
 
 ACTIVE_ROWS = [{'id': 11, 'name': '2026Q3', 'state': 'closed'}, {'id': 12, 'name': SPRINT, 'state': 'active'},

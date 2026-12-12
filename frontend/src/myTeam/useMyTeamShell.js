@@ -124,6 +124,11 @@ export function useMyTeamShell({
         const open = fieldEdits.activeEditor;
         if (open?.host === 'my_team_attention' && open.draftKey === myTeamDraftKey(editScope, open.issueKey, 'storyPoints')) heldKeys.add(open.issueKey);
     }
+    // Rows whose Story Points were written in this scope stay listed with the new value (a confirmed save must not make the row
+    // vanish under the user); a Team, Sprint or configuration change starts a new scope and clears them.
+    const savedRef = React.useRef({ key: '', keys: new Set() });
+    if (savedRef.current.key !== editPartsKey) savedRef.current = { key: editPartsKey, keys: new Set() };
+    if (editScope) fieldEdits?.pendingIssueKeys?.forEach((issueKey) => savedRef.current.keys.add(issueKey));
     // An editor frozen under another fence (a Team or Sprint switch, A to B to A) closes: an undispatched write is abandoned,
     // a dispatched one finishes under its own fence, and the draft stays for its own scope.
     const openFence = fieldEdits?.activeEditor?.host === 'my_team_attention' ? scopeFenceKey(fieldEdits.activeEditor.scope) : '';
@@ -241,7 +246,7 @@ export function useMyTeamShell({
             cohort: cohort.payload, readiness: gate.epicsRequiredAvailable ? held.snapshot : null, candidates: capacityModel.candidates, capacity: capacityModel.capacity,
             sprintKind: gate.sprintKind, structure: attention.structure, scope: scopeOfItems, dismissedIssueKeys: attention.dismissedIssueKeys,
             dismissedCompositeIds: attention.dismissedCompositeIds, jiraUrl, createTargetFor, names: attention.names,
-            catchUpIssueKeys: attention.catchUpIssueKeys, holdKeys: heldKeys,
+            catchUpIssueKeys: attention.catchUpIssueKeys, holdKeys: heldKeys, savedKeys: savedRef.current.keys,
         });
         // Avatars: the leaf's assignee from the cohort, the Initiative's from the readiness snapshot.
         const people = new Map();

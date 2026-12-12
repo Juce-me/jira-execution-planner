@@ -451,6 +451,11 @@
             color: var(--text-secondary);
         }
 
+        /* Idle rows stay compact: the lane takes a line only while it holds a message or an action. */
+        .story-points-editor-feedback.story-points-editor-feedback--lane:empty {
+            display: none;
+        }
+
         .story-points-editor-feedback.story-points-editor-feedback--lane[role="alert"] {
             color: #b42318;
         }

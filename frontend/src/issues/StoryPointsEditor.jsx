@@ -162,7 +162,7 @@ export default function StoryPointsEditor({
                 onClick={event => event.stopPropagation()}
                 onDragStart={event => { event.preventDefault(); event.stopPropagation(); }}
             />
-            {showUnit && <span className="story-points-editor-unit" aria-hidden="true">SP</span>}
+            {showUnit && <span className="story-points-editor-unit" aria-hidden="true" onClick={() => inputRef.current?.focus()}>SP</span>}
             {!lane && feedback && (
                 <span id={`story-points-feedback-${issueKey}`} className="story-points-editor-feedback" role={feedbackRole}>
                     {feedback}

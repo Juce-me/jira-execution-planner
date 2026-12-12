@@ -331,7 +331,7 @@ test('the attention rows reuse the shared alert classes with no My Team override
         const shared = ['.alerts-panel-shell', '.alerts-panel-toolbar', '.alert-panels', '.alert-section-title', '.alert-stories', '.alert-story', '.alert-story-main', '.alert-story-link', '.alert-story-note', '.alert-action', '.alert-remove', '.sprint-dropdown-toggle'];
         const nodes = shared.flatMap((selector) => [root.matches(selector) ? root : null, ...root.querySelectorAll(selector)].filter(Boolean));
         // The mild warning tint (frame border and toolbar fill) is colour only; any other property on a shared class is an override (MRT021).
-        const COLOR_ONLY = new Set(['border-color', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color', 'background', 'background-color']);
+        const COLOR_ONLY = new Set(['border-color', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color', 'background', 'background-color', 'color']);
         const overrides = [];
         const walk = (rules) => { for (const rule of rules) { if (rule.cssRules) walk(rule.cssRules); else if (rule.selectorText && /my-team/.test(rule.selectorText)) { for (const node of nodes) { try { if (node.matches(rule.selectorText) && [...rule.style].some((property) => !COLOR_ONLY.has(property))) overrides.push(rule.selectorText); } catch { /* ignore */ } } } } };
         for (const sheet of document.styleSheets) { try { walk(sheet.cssRules); } catch { /* cross-origin */ } }

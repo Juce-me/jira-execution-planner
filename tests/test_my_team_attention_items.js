@@ -197,6 +197,13 @@ test('test_held_edit_keeps_its_missing_story_points_row_until_settled', async ()
     assert.deepEqual(buildAttentionItems(input({ cohort, holdKeys: new Set(['ENG-99']) })).map(item => item.key), ['ENG-52']);
 });
 
+test('test_saved_story_points_row_stays_listed_unless_dismissed', async () => {
+    const { buildAttentionItems } = await load();
+    const cohort = cohortOf(issue('ENG-50', { sp: 5 }), issue('ENG-51', { sp: 3 }), issue('ENG-52', { sp: null }));
+    assert.deepEqual(buildAttentionItems(input({ cohort, savedKeys: new Set(['ENG-50']) })).map(item => item.key), ['ENG-50', 'ENG-52']);
+    assert.deepEqual(buildAttentionItems(input({ cohort, savedKeys: new Set(['ENG-50']), dismissedIssueKeys: ['ENG-50'] })).map(item => item.key), ['ENG-52']);
+});
+
 test('test_held_edit_keeps_its_editor_row_when_a_refresh_would_remove_it', async () => {
     const { buildAttentionItems } = await load();
     // #311 Task 6 review I4: an item a refresh removes keeps its editor until settled: a held key that became Blocked, an

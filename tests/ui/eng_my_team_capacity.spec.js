@@ -180,10 +180,12 @@ test('a member avatar in the strip scrolls to the person row in People below the
     await settle(page);
     const jump = page.locator('.my-team-strip .my-team-avatar-jump').filter({ has: page.locator(`[aria-label="${C.displayName}"]`) });
     await expect(jump).toHaveCount(1);
-    await page.evaluate(() => { document.querySelector('.my-team-capacity').style.marginTop = '1200px'; document.body.style.paddingBottom = '1500px'; window.__scrollSeen = []; window.addEventListener('scroll', () => window.__scrollSeen.push(window.scrollY)); });
+    await page.evaluate(() => { const style = document.createElement('style'); style.textContent = '.my-team-capacity { margin-top: 1200px !important; } body { padding-bottom: 1500px; }'; document.head.appendChild(style); window.__scrollSeen = []; window.addEventListener('scroll', () => window.__scrollSeen.push(window.scrollY)); });
     await jump.click();
     const row = page.locator(`.my-team-people-row[data-account-id="${C.accountId}"]`);
     await expect(row).toHaveClass(/is-highlighted/);
+    // The eased move runs for a few hundred ms: wait for it to land before measuring.
+    await expect.poll(() => row.evaluate((node) => node.getBoundingClientRect().top), { timeout: 5000 }).toBeLessThan(400);
     await settle(page);
     const top = await row.evaluate((node) => node.getBoundingClientRect().top);
     const seen = await page.evaluate(() => window.__scrollSeen);

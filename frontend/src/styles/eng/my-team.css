@@ -516,6 +516,26 @@
             font-size: 0.58rem;
         }
 
+        /* Each category is its own block: an accent bar on the left, a gap above and a darker heading (colour only on the shared title). */
+        .my-team-attention-section {
+            margin-top: 0.6rem;
+            padding-left: 0.65rem;
+            border-left: 3px solid #ffd591;
+        }
+
+        .my-team-attention-section:first-child {
+            margin-top: 0.2rem;
+        }
+
+        .my-team-attention-section .alert-section-title {
+            color: var(--text-primary);
+        }
+
+        /* The in-place Story Points editor reads at the size of the row's other actions, not the row title's. */
+        .my-team-attention .story-points-editor-wrap {
+            font-size: 0.85rem;
+        }
+
         .my-team-attention-title {
             font-weight: 600;
             font-size: 0.9rem;

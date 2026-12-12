@@ -87,7 +87,7 @@ function setTeamCapacityItem({ cohort, candidates, capacity, scope, dismissed })
     }];
 }
 
-function leafItems({ cohort, scope, jiraUrl, catchUpIssueKeys, dismissedKeys, holdKeys }) {
+function leafItems({ cohort, scope, jiraUrl, catchUpIssueKeys, dismissedKeys, holdKeys, savedKeys }) {
     if (!Array.isArray(cohort?.issues)) return { blocked: [], missing: [] };
     const blocked = [];
     const missing = [];
@@ -96,13 +96,16 @@ function leafItems({ cohort, scope, jiraUrl, catchUpIssueKeys, dismissedKeys, ho
         // A row holding an in-place Story Points draft, write or open editor keeps that editor until it settles (#311 Task 6,
         // spec section 7): an optimistic value, a refresh that shows Story Points, an excluded or Blocked status, or a dismissal
         // from Catch Up's shared namespace does not remove it while it is held in this Team and Sprint.
-        const held = holdKeys.has(key);
+        // A row whose Story Points were just saved here stays listed (showing the new value) until the Team or Sprint changes, unless dismissed.
+        const editing = holdKeys.has(key);
+        const saved = savedKeys.has(key) && !dismissedKeys.has(key);
+        const held = editing || saved;
         if (!key || (dismissedKeys.has(key) && !held) || !issue.fields) return;
         if (!teamIdOf(issue) || teamIdOf(issue) !== text(scope.teamId) || !inSprint(issue, scope)) return;
         const status = normalizeStatus(issue.fields.status?.name);
         if (isExcludedStatus(status) && !held) return;
-        const isBlocked = isBlockedAlertStatus(status) && !held;
-        const missingPoints = !hasStoryPoints(issue) || held;
+        const isBlocked = isBlockedAlertStatus(status) && !editing;
+        const missingPoints = !hasStoryPoints(issue) || editing || (saved && !isBlockedAlertStatus(status));
         if (!isBlocked && !missingPoints) return;
         const row = { key, identity: key, summary: text(issue.fields.summary), assigneeAccountId: issue.fields.assignee?.accountId || undefined };
         const url = browseUrl(jiraUrl, key);
@@ -131,13 +134,13 @@ function leafItems({ cohort, scope, jiraUrl, catchUpIssueKeys, dismissedKeys, ho
 export function buildAttentionItems({
     cohort = null, readiness = null, candidates = null, capacity = null, sprintKind = null, structure = null,
     scope = {}, dismissedIssueKeys = [], dismissedCompositeIds = [], jiraUrl = '', createTargetFor = null,
-    names = DELIVERY_NAMES, catchUpIssueKeys = null, holdKeys = null,
+    names = DELIVERY_NAMES, catchUpIssueKeys = null, holdKeys = null, savedKeys = null,
 } = {}) {
     if (structure !== 'delivery' || (sprintKind !== 'current' && sprintKind !== 'future') || !text(scope.teamId)) return [];
     const dismissedKeys = new Set((dismissedIssueKeys || []).map(text));
     const dismissed = new Set((dismissedCompositeIds || []).map(String));
     const sortRows = rows => rows.sort((a, b) => byKey(a.key, b.key));
-    const { blocked, missing } = leafItems({ cohort, scope, jiraUrl, catchUpIssueKeys, dismissedKeys, holdKeys: holdKeys instanceof Set ? holdKeys : new Set() });
+    const { blocked, missing } = leafItems({ cohort, scope, jiraUrl, catchUpIssueKeys, dismissedKeys, holdKeys: holdKeys instanceof Set ? holdKeys : new Set(), savedKeys: savedKeys instanceof Set ? savedKeys : new Set() });
     return [
         ...sortRows(epicsRequiredItems({ readiness, scope, names, jiraUrl, createTargetFor, dismissed })),
         ...setTeamCapacityItem({ cohort, candidates, capacity, scope, dismissed }),

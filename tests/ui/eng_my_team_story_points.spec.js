@@ -102,11 +102,10 @@ async function edit(page, key, value, jira) {
 test('an in-place save sends exactly one own-key POST with the frozen configuration, CSRF and X-Requested-With; a confirmed positive leaves both views', async ({ page }) => {
     const { jira } = await open(page);
     await expect(lane(page, 'ALP-13')).toHaveText('');
-    // Idle row height (the always-present lane, spec section 7) against the shared 32px alert row minimum.
+    // Idle rows are compact: the empty lane takes no line, so the row keeps the shared 32px alert row height.
     const idle = await row(page, 'ALP-13').evaluate((node) => ({ row: node.getBoundingClientRect().height, lane: node.querySelector('.story-points-editor-feedback--lane').getBoundingClientRect().height }));
-    // Measured 2026-12-11 at 1280px: row 53.97px, lane 21.59px (operator to confirm against the 32px row; see the 6b report).
-    expect(idle.lane).toBeGreaterThan(20);
-    expect(idle.row).toBeLessThanOrEqual(56);
+    expect(idle.lane).toBe(0);
+    expect(idle.row).toBeLessThanOrEqual(36);
     await shot(page, 'idle');
     await edit(page, 'ALP-13', '5', jira);
     expect(jira.gets.at(-1).params).toMatchObject({ field: 'storyPoints', configurationId: 'delivery', configurationRevision: '2', quarter: '2026Q4' });
@@ -118,7 +117,10 @@ test('an in-place save sends exactly one own-key POST with the frozen configurat
     expect(post.body).toEqual({ field: 'storyPoints', value: 5, baseValue: null, baseUpdated: '2026-11-01T00:00:00.000+0000', mappingRevision: 'rev-1', configuration: STAMP });
     expect(post.headers['x-csrf-token']).toBe('csrf-token');
     expect(post.headers['x-requested-with']).toBe('jira-execution-planner');
-    await expect(row(page, 'ALP-13'), 'the confirmed positive removes the My Team item').toHaveCount(0);
+    await expect(row(page, 'ALP-13'), 'a saved row stays listed with the new value until the user dismisses it').toBeVisible();
+    await expect(input(page, 'ALP-13')).toHaveValue('5');
+    await row(page, 'ALP-13').getByRole('button', { name: 'Dismiss ALP-13' }).click();
+    await expect(row(page, 'ALP-13')).toHaveCount(0);
     await expect(row(page, 'ALP-14')).toBeVisible();
     await engMode(page, 'Catch Up').click();
     const missing = page.locator('#eng-alert-missing .alert-story');
@@ -154,9 +156,11 @@ test('a definite rejection keeps the editor and the typed value with a visible i
     await settle(page);
     const after = await geometry();
     expect(after.input).toEqual(before.input);
-    expect(after.lane).toEqual(before.lane);
-    expect(after.next).toEqual(before.next);
-    expect(after.nextInput).toEqual(before.nextInput);
+    // The lane takes its line only while it holds the message: the rows below move down by exactly that line, nothing else moves.
+    expect(before.lane.height).toBe(0);
+    expect(after.lane.height).toBeGreaterThan(15);
+    expect(Math.abs(after.next.top - before.next.top - after.lane.height)).toBeLessThanOrEqual(1);
+    expect(Math.abs(after.nextInput.top - before.nextInput.top - after.lane.height)).toBeLessThanOrEqual(1);
     expect(after.toolbar).toEqual(before.toolbar);
     // The dismiss control stays on the row's first line, level with the editor, above the lane.
     const dismissBox = await box(row(page, 'ALP-13').getByRole('button', { name: 'Dismiss ALP-13' }));
@@ -186,7 +190,16 @@ test('a stale conflict keeps the draft and says what Jira holds; Retry sends aga
     await lane(page, 'ALP-13').getByRole('button', { name: 'Retry' }).click();
     await expect.poll(() => jira.posts.length).toBe(2);
     expect(jira.posts[1].body).toMatchObject({ value: 5, baseValue: 2, baseUpdated: '2026-11-03T00:00:00.000+0000', mappingRevision: 'rev-1', configuration: STAMP });
-    await expect(row(page, 'ALP-13')).toHaveCount(0);
+    await expect(row(page, 'ALP-13')).toBeVisible();
+});
+
+test('clicking the SP text opens the same editor as clicking the number', async ({ page }) => {
+    const { jira } = await open(page);
+    const before = jira.gets.length;
+    await row(page, 'ALP-13').locator('.story-points-editor-unit').click();
+    await expect.poll(() => jira.gets.length).toBe(before + 1);
+    await expect(input(page, 'ALP-13')).toBeEditable();
+    await expect(input(page, 'ALP-13')).toBeFocused();
 });
 
 test('an uncertain outcome offers Check Jira and never retries; Check Jira settles it with a frozen-stamp read', async ({ page }) => {
@@ -220,7 +233,7 @@ test('429 names the wait and retries only on a deliberate click', async ({ page 
     await lane(page, 'ALP-13').getByRole('button', { name: 'Retry' }).click();
     await expect.poll(() => jira.posts.length).toBe(2);
     expect(jira.posts[1].body).toMatchObject({ value: 4, baseValue: null });
-    await expect(row(page, 'ALP-13')).toHaveCount(0);
+    await expect(row(page, 'ALP-13')).toBeVisible();
 });
 
 test('a saved 0 keeps the row; Escape cancels and Enter saves with a 23px minimum, inherited-typography input', async ({ page }) => {
@@ -372,7 +385,7 @@ test('the in-place edit sends issue_field_edit_action on the my_team surface wit
     const { jira } = await open(page, { analytics: true });
     await edit(page, 'ALP-13', '5', jira);
     await input(page, 'ALP-13').press('Enter');
-    await expect(row(page, 'ALP-13')).toHaveCount(0);
+    await expect(input(page, 'ALP-13')).toHaveValue('5');
     const events = await page.evaluate(() => (window.dataLayer || []).filter((entry) => entry?.event_name === 'issue_field_edit_action'));
     expect(events.map((entry) => entry.workflow_action)).toEqual(['open', 'submit', 'result']);
     for (const entry of events) {

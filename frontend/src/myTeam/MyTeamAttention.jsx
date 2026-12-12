@@ -135,10 +135,10 @@ function Note({ title, text, action }) {
 
 function Sections({ sections, model }) {
     return sections.map((section) => (
-        <React.Fragment key={`${section.heading}|${section.items[0].identity}`}>
+        <div className="my-team-attention-section" key={`${section.heading}|${section.items[0].identity}`}>
             <div className="alert-section-title">{section.heading}</div>
             <div className="alert-stories">{section.items.map((item) => <Row key={item.identity} item={item} model={model} />)}</div>
-        </React.Fragment>
+        </div>
     ));
 }
 
@@ -200,8 +200,7 @@ export default function MyTeamAttention({ model }) {
             <div className="my-team-attention-body"><div className="alert-panels">
                 {cohortProblem && <Note title={cohortProblem.title} text={cohortProblem.text} action={cohortProblem.retry ? retry(cohort.retry, 'Retry the Team’s work') : null} />}
                 {/* A note replaces the Epics Required rows (none are served while it shows), under the category's own heading. */}
-                {erNote && <div className="alert-section-title">{epicsHeading}</div>}
-                {epicsNote}
+                {erNote ? <div className="my-team-attention-section"><div className="alert-section-title">{epicsHeading}</div>{epicsNote}</div> : epicsNote}
                 <Sections sections={view.before} model={model} />
             </div></div>
             {view.hiddenCount > 0 && (

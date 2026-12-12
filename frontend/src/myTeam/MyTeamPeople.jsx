@@ -15,7 +15,7 @@ import { formatPoints, sortColumn } from './capacityBars.js';
 
 export const SORT_OPTIONS = [['name', 'Name'], ['total', 'Total'], ['done', 'Done'], ['inProgress', 'In progress'], ['left', 'Left']];
 const READOUT_WIDTH = 220;
-const READOUT_HEIGHT = 64;
+const READOUT_LINE_HEIGHT = 16; // 64px for the usual three lines
 
 const safeTrack = (eventName, params) => { try { trackEvent(eventName, params); } catch { /* analytics is best-effort */ } };
 export const trackPeopleSort = (sort) => safeTrack('sort_changed', buildSortChangedParams('my_team_people', sort, { feature_name: 'my_team', source_surface: 'my_team' }));
@@ -25,7 +25,7 @@ const trackRowExpand = () => safeTrack('select_content', { content_type: 'my_tea
 export function useBarReadout() {
     const [readout, setReadout] = React.useState(null);
     const handlers = (lines) => {
-        const place = (event) => setReadout({ lines, ...resolveFloatingHoverPosition({ x: event.clientX, y: event.clientY, bubbleWidth: READOUT_WIDTH, bubbleHeight: READOUT_HEIGHT }) });
+        const place = (event) => setReadout({ lines, ...resolveFloatingHoverPosition({ x: event.clientX, y: event.clientY, bubbleWidth: READOUT_WIDTH, bubbleHeight: 16 + READOUT_LINE_HEIGHT * lines.length }) });
         return { onMouseEnter: place, onMouseMove: place, onMouseLeave: () => setReadout(null) };
     };
     const node = readout ? (
@@ -53,7 +53,9 @@ export function SegmentBar({ segments, team = false, markerAt = null, readoutHan
 }
 
 function personSegments(row, width, phase) {
-    const parts = phase === 'future' ? [['taken', row.done + row.inProgress], ['left', row.left]] : [['done', row.done], ['inProgress', row.inProgress], ['left', row.left]];
+    const parts = phase === 'future' ? [['taken', row.done + row.inProgress], ['left', row.left]]
+        : phase === 'previous' ? [['done', row.done], ['incomplete', row.incomplete || 0], ['inProgress', row.inProgress], ['left', row.left], ['killed', row.killed || 0]]
+            : [['done', row.done], ['inProgress', row.inProgress], ['left', row.left]];
     return parts.filter(([, sp]) => sp > 0).map(([key, sp]) => ({ key, sp, width: width(sp) }));
 }
 
@@ -137,7 +139,8 @@ export default function MyTeamPeople({ rows, bars, phase, sort, viewerAccountId,
                 const name = row.displayName || 'Unnamed';
                 const open = expanded.has(id);
                 const segments = personSegments(row, bars.personWidth, phase);
-                const readoutLines = [name, `Total ${formatPoints(row.total)} · Done ${formatPoints(row.done)}`, `In progress ${formatPoints(row.inProgress)} · Left ${formatPoints(row.left)}`];
+                const readoutLines = [name, `Total ${formatPoints(row.total)} · Done ${formatPoints(row.done)}`, `In progress ${formatPoints(row.inProgress)} · Left ${formatPoints(row.left)}`,
+                    ...(phase === 'previous' && (row.incomplete || row.killed) ? [`Incomplete ${formatPoints(row.incomplete || 0)} · Killed ${formatPoints(row.killed || 0)}`] : [])];
                 return (
                     <React.Fragment key={id}>
                         <div className={`my-team-people-row${row.unassigned ? ' is-unassigned' : ''}${highlightAccountId && row.accountId === highlightAccountId ? ' is-highlighted' : ''}`} role="button" tabIndex={0} aria-expanded={open}
@@ -147,7 +150,7 @@ export default function MyTeamPeople({ rows, bars, phase, sort, viewerAccountId,
                                 ? <span className="my-team-avatar is-unset" aria-hidden="true">?</span>
                                 : <span className="my-team-avatar" data-tint={tintOf(row.accountId)} aria-label={[name, ...roleLabels(row.roles)].join(', ')}><PersonAvatar avatarUrl={row.avatarUrl} size={30}>{initialsOf(name)}</PersonAvatar></span>}
                             <span className="my-team-people-name">{name}{roleLine(row) && <span className="my-team-role-label">{roleLine(row)}</span>}</span>
-                            {row.total === 0 ? <span /> : <SegmentBar segments={segments} readoutHandlers={readout.handlers(readoutLines)} />}
+                            {row.total + (row.killed || 0) === 0 ? <span /> : <SegmentBar segments={segments} readoutHandlers={readout.handlers(readoutLines)} />}
                             <b className={`team-stat-value${value === 0 ? ' is-zero' : ''}`}>{formatPoints(value)}</b>
                         </div>
                         {open && <PersonIssues issues={row.issues || []} />}

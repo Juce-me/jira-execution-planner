@@ -37,34 +37,42 @@ function statusBucketer(boardColumns, issues) {
     return (status) => bucketById[owner(status)] || 'left';
 }
 
-const emptyLoad = () => ({ done: 0, inProgress: 0, left: 0, total: 0 });
+const emptyLoad = (outcomes = false) => ({ done: 0, inProgress: 0, left: 0, total: 0, ...(outcomes ? { incomplete: 0, killed: 0 } : {}) });
+const isKilledStatus = (status) => status.toLowerCase() === 'killed';
+
+const outcomesOf = (load) => (load.killed === undefined ? {} : { incomplete: load.incomplete, killed: load.killed });
 
 // One pass over the cohort: Team buckets, per-assignee loads with their issues (exact account id), Unassigned.
-export function aggregateCohort(issues = [], { boardColumns = [] } = {}) {
-    const counted = (issues || []).filter((issue) => statusOf(issue).toLowerCase() !== 'killed');
+// A completed Sprint (`phase === 'previous'`) splits two outcomes out for the bar: `incomplete` (the Incomplete status, taken
+// out of whatever bucket the board gave it, so `total` is unchanged) and `killed` (Killed work, never part of `total`).
+// Every other phase drops Killed and keeps Incomplete in its board bucket, exactly as before.
+export function aggregateCohort(issues = [], { boardColumns = [], phase = null } = {}) {
+    const outcomes = phase === 'previous';
+    const counted = (issues || []).filter((issue) => !isKilledStatus(statusOf(issue)));
     const bucketOf = statusBucketer(boardColumns, counted);
-    const team = emptyLoad();
+    const team = emptyLoad(outcomes);
     const people = new Map();
-    const unassigned = { ...emptyLoad(), issues: [] };
+    const unassigned = { ...emptyLoad(outcomes), issues: [] };
     let missingStoryPoints = 0;
-    counted.forEach((issue) => {
+    (outcomes ? issues || [] : counted).forEach((issue) => {
+        const killed = outcomes && isKilledStatus(statusOf(issue));
         const sp = storyPointsOf(issue);
-        if (sp === null) missingStoryPoints += 1;
+        if (sp === null && !killed) missingStoryPoints += 1;
         const points = sp || 0;
-        const bucket = bucketOf(statusOf(issue));
+        const bucket = killed ? 'killed' : outcomes && statusOf(issue).toLowerCase() === 'incomplete' ? 'incomplete' : bucketOf(statusOf(issue));
         const assignee = issue?.fields?.assignee;
         let load = unassigned;
         if (assignee?.accountId) {
             if (!people.has(assignee.accountId)) {
-                people.set(assignee.accountId, { accountId: assignee.accountId, displayName: assignee.displayName || null, avatarUrl: assignee.avatarUrl || null, ...emptyLoad(), issues: [] });
+                people.set(assignee.accountId, { accountId: assignee.accountId, displayName: assignee.displayName || null, avatarUrl: assignee.avatarUrl || null, ...emptyLoad(outcomes), issues: [] });
             }
             load = people.get(assignee.accountId);
         }
         load[bucket] += points;
-        load.total += points;
+        if (!killed) load.total += points;
         load.issues.push({ key: issue.key, summary: issue?.fields?.summary || '', status: statusOf(issue), storyPoints: sp });
         team[bucket] += points;
-        team.total += points;
+        if (!killed) team.total += points;
     });
     return { team, people: [...people.values()], unassigned, count: (issues || []).length, missingStoryPoints };
 }
@@ -90,7 +98,7 @@ export function buildPeopleRows({ roster, cohort, rosterPending = false }) {
         if (!person?.accountId || seen.has(person.accountId)) return;
         seen.add(person.accountId);
         const load = loads.get(person.accountId);
-        rows.push({ ...person, roles: person.roles || [], ...(load ? { done: load.done, inProgress: load.inProgress, left: load.left, total: load.total, issues: load.issues } : { ...emptyLoad(), issues: [] }) });
+        rows.push({ ...person, roles: person.roles || [], ...(load ? { done: load.done, inProgress: load.inProgress, left: load.left, total: load.total, ...outcomesOf(load), issues: load.issues } : { ...emptyLoad(), issues: [] }) });
     });
     (cohort?.people || []).forEach((load) => {
         if (seen.has(load.accountId)) return;
@@ -98,19 +106,25 @@ export function buildPeopleRows({ roster, cohort, rosterPending = false }) {
         rows.push({ ...load, roles: [], ...(rosterPending ? {} : readable ? { notInRoster: true } : { fromWork: true }) });
     });
     const unassigned = cohort?.unassigned || { ...emptyLoad(), issues: [] };
-    rows.push({ accountId: null, displayName: 'Unassigned', unassigned: true, roles: [], done: unassigned.done, inProgress: unassigned.inProgress, left: unassigned.left, total: unassigned.total, issues: unassigned.issues || [] });
+    rows.push({ accountId: null, displayName: 'Unassigned', unassigned: true, roles: [], done: unassigned.done, inProgress: unassigned.inProgress, left: unassigned.left, total: unassigned.total, ...outcomesOf(unassigned), issues: unassigned.issues || [] });
     return rows;
 }
 
-// The two scales and the team bar (spec section 6). `phase === 'future'` draws taken (Done + In progress) and the rest.
+// The two scales and the team bar (spec section 6). `phase === 'future'` draws taken (Done + In progress) and the rest;
+// `phase === 'previous'` also draws Incomplete and Killed (zero outside a completed Sprint). Killed is drawn but never part of
+// `total` (the capacity comparison), so it only widens the scale.
 export function computeBars({ buckets, people = [], unassigned = null, capacity = null, phase = null }) {
     const done = buckets?.done || 0;
     const inProgress = buckets?.inProgress || 0;
     const left = buckets?.left || 0;
-    const total = done + inProgress + left;
+    const incomplete = buckets?.incomplete || 0;
+    const killed = buckets?.killed || 0;
+    const total = done + inProgress + left + incomplete;
     const hasCapacity = typeof capacity === 'number' && Number.isFinite(capacity);
-    const teamScale = Math.max(total, hasCapacity ? capacity : 0);
-    const parts = phase === 'future' ? [['taken', done + inProgress], ['left', left]] : [['done', done], ['inProgress', inProgress], ['left', left]];
+    const teamScale = Math.max(total + killed, hasCapacity ? capacity : 0);
+    const parts = phase === 'future' ? [['taken', done + inProgress], ['left', left]]
+        : phase === 'previous' ? [['done', done], ['incomplete', incomplete], ['inProgress', inProgress], ['left', left], ['killed', killed]]
+            : [['done', done], ['inProgress', inProgress], ['left', left]];
     const segments = parts.filter(([, sp]) => sp > 0).map(([key, sp]) => {
         const width = teamScale > 0 ? (sp / teamScale) * 100 : 0;
         return { key, sp, width, showValue: width >= MIN_VALUE_WIDTH };
@@ -123,10 +137,10 @@ export function computeBars({ buckets, people = [], unassigned = null, capacity 
         else if (total === capacity) delta = { kind: 'equal', sp: 0 };
         else delta = { kind: 'over', sp: total - capacity };
     }
-    const namedMax = (people || []).filter((row) => !row?.unassigned).reduce((max, row) => Math.max(max, row?.total || 0), 0);
-    const personScale = namedMax > 0 ? namedMax : (unassigned?.total || 0);
+    const namedMax = (people || []).filter((row) => !row?.unassigned).reduce((max, row) => Math.max(max, (row?.total || 0) + (row?.killed || 0)), 0);
+    const personScale = namedMax > 0 ? namedMax : ((unassigned?.total || 0) + (unassigned?.killed || 0));
     const personWidth = (value) => (personScale > 0 && value > 0 ? Math.min(100, (value / personScale) * 100) : 0);
-    return { total, teamScale, personScale, segments, markerAt, delta, personWidth };
+    return { total, killed, teamScale, personScale, segments, markerAt, delta, personWidth };
 }
 
 // Partial when the cap stopped the read or no terminal page was confirmed; the two notes never mix (spec section 7).

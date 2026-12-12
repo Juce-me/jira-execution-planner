@@ -432,6 +432,17 @@
             color: #1a1a1a;
         }
 
+        /* A completed Sprint's outcomes: Incomplete is the Incomplete card's amber, Killed the Killed card's grey (issues.css). */
+        .my-team-capacity-bar .story-subtasks-progress-incomplete {
+            background: #fa8c16;
+            color: #fff;
+        }
+
+        .my-team-capacity-bar .story-subtasks-progress-killed {
+            background: #8c8c8c;
+            color: #fff;
+        }
+
         .my-team-capacity-bar .microbar-marker {
             z-index: 1;
         }

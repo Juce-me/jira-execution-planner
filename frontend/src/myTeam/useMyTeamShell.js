@@ -206,7 +206,7 @@ export function useMyTeamShell({
         });
         const phase = sprintPhase(sprintValue, teams.payload?.activeSprint) || 'current';
         const issues = cohort.payload?.issues || [];
-        const aggregate = aggregateCohort(issues, { boardColumns });
+        const aggregate = aggregateCohort(issues, { boardColumns, phase });
         const rows = buildPeopleRows({ roster: rosterPayload, cohort: aggregate, rosterPending: !rosterPayload && roster.status !== 'error' });
         const unassigned = rows.find((row) => row.unassigned) || null;
         const state = cohort.status === 'error' && !cohort.payload ? 'error' : cohort.payload ? 'ready' : 'loading';

@@ -193,3 +193,50 @@ test('a pending roster labels no row: neither "from work" nor "Not in current ro
     const row = rows.find((entry) => entry.accountId === 'acc-a');
     assert.ok(row && !row.fromWork && !row.notInRoster);
 });
+
+// Completed Sprint outcomes: Incomplete and Killed are split out for `phase === 'previous'` only.
+test('a completed Sprint splits Incomplete out of Done and counts Killed apart from the total', async () => {
+    const { aggregateCohort, computeBars } = await load();
+    const issues = [
+        issue('K-1', 'Done', 5, person('a', 'A')), issue('K-2', 'Incomplete', 3, person('a', 'A')), issue('K-3', 'Killed', 2, person('a', 'A')),
+        issue('K-4', 'In Progress', 4, person('b', 'B')), issue('K-5', 'To Do', 1, null), issue('K-6', 'Killed', 6, null),
+    ];
+    const completed = aggregateCohort(issues, { phase: 'previous' });
+    assert.deepEqual({ done: completed.team.done, incomplete: completed.team.incomplete, inProgress: completed.team.inProgress, left: completed.team.left, killed: completed.team.killed, total: completed.team.total },
+        { done: 5, incomplete: 3, inProgress: 4, left: 1, killed: 8, total: 13 });
+    const a = completed.people.find((entry) => entry.accountId === 'acc-a');
+    assert.deepEqual({ done: a.done, incomplete: a.incomplete, killed: a.killed, total: a.total, issues: a.issues.length }, { done: 5, incomplete: 3, killed: 2, total: 8, issues: 3 });
+    assert.equal(completed.unassigned.killed, 6);
+    assert.equal(completed.missingStoryPoints, 0);
+    // Totals match the unsplit cohort: only Done lost the Incomplete points.
+    const plain = aggregateCohort(issues, {});
+    assert.equal(plain.team.total, completed.team.total);
+    assert.equal(plain.team.done, 8);
+    assert.equal(plain.team.incomplete, undefined);
+    assert.equal(plain.team.killed, undefined);
+    const bars = computeBars({ buckets: completed.team, people: [], capacity: 20, phase: 'previous' });
+    assert.deepEqual(bars.segments.map((segment) => [segment.key, segment.sp]), [['done', 5], ['incomplete', 3], ['inProgress', 4], ['left', 1], ['killed', 8]]);
+    assert.equal(bars.total, 13);
+    assert.equal(bars.killed, 8);
+    assert.equal(bars.teamScale, 21);
+    assert.equal(bars.markerAt, null);
+    assert.deepEqual(bars.delta, { kind: 'free', sp: 7 });
+});
+
+test('current and future Sprints ignore the outcome split', async () => {
+    const { aggregateCohort, computeBars } = await load();
+    const issues = [issue('K-1', 'Done', 5), issue('K-2', 'Incomplete', 3), issue('K-3', 'Killed', 2)];
+    for (const phase of ['current', 'future', null]) {
+        const cohort = aggregateCohort(issues, { phase });
+        assert.deepEqual([cohort.team.done, cohort.team.incomplete, cohort.team.killed, cohort.team.total], [8, undefined, undefined, 8]);
+        const bars = computeBars({ buckets: { ...cohort.team, incomplete: 0, killed: 0 }, people: [], capacity: null, phase });
+        assert.ok(!bars.segments.some((segment) => segment.key === 'incomplete' || segment.key === 'killed'));
+    }
+});
+
+test('person bars scale on work plus Killed in a completed Sprint', async () => {
+    const { computeBars } = await load();
+    const bars = computeBars({ buckets: { done: 4, inProgress: 0, left: 0 }, people: [{ total: 4, killed: 4 }, { total: 2, killed: 0 }], capacity: null, phase: 'previous' });
+    assert.equal(bars.personScale, 8);
+    assert.equal(bars.personWidth(4), 50);
+});

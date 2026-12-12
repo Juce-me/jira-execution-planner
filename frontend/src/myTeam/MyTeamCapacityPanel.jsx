@@ -38,8 +38,9 @@ function teamReadoutLines(bars, phase) {
     const parts = phase === 'future'
         ? `Taken ${formatPoints(byKey.taken || 0)} · Rest ${formatPoints(byKey.left || 0)}`
         : `Done ${formatPoints(byKey.done || 0)} · In progress ${formatPoints(byKey.inProgress || 0)} · Left ${formatPoints(byKey.left || 0)}`;
+    const outcomes = phase === 'previous' && (byKey.incomplete || byKey.killed) ? [`Incomplete ${formatPoints(byKey.incomplete || 0)} · Killed ${formatPoints(byKey.killed || 0)}`] : [];
     const delta = bars.delta?.kind === 'free' ? `Free ${formatPoints(bars.delta.sp)}` : bars.delta?.kind === 'over' ? `Over by ${formatPoints(bars.delta.sp)}` : null;
-    return ['Team', parts, ...(delta ? [delta] : [])];
+    return ['Team', parts, ...outcomes, ...(delta ? [delta] : [])];
 }
 
 function TeamRow({ model }) {
@@ -92,7 +93,7 @@ export default function MyTeamCapacityPanel({ model, highlightAccountId = null }
         );
     } else {
         const noCapacity = capacity.value === null && capacity.unavailableReason === null;
-        const hasWork = bars.total > 0;
+        const hasWork = bars.total + bars.killed > 0;
         body = (
             <>
                 {cohort.stale && (

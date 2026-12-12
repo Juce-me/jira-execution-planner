@@ -6,7 +6,7 @@ import { buildJiraBrowseLinkAnalytics } from '../analytics/externalLinks.js';
 import { buildStripModel, initialsOf, tintOf } from './myTeamPeople.js';
 
 // The My Team Team strip (#311 Task 3, spec sections 5, 6 and 12; approved mock 02-team-strip): one row of the lead (48px
-// avatar), the delivery owner and the member stack with "+N" and "N other members", closed at its right end by the
+// avatar), the delivery owner and every member avatar (a click shows that person in People) and "N Team Members", closed at its right end by the
 // capacity-ticket link and the Sprint. The header Teams picker is the only Team control (no strip switcher). A previous
 // Sprint's roster is shown as Jira lists it (no history label).
 const TICKET_LINK_ANALYTICS = buildJiraBrowseLinkAnalytics({ issueKind: 'unknown', sourceSurface: 'my_team' });
@@ -103,7 +103,7 @@ function failure(error) {
 }
 
 // `teamsRetry` is the `teams` re-read, passed only when no page state above already shows its Retry.
-export default function MyTeamStrip({ roster, jiraUrl, sprintValue, teamName, teamsRetry = null }) {
+export default function MyTeamStrip({ roster, jiraUrl, sprintValue, teamName, teamsRetry = null, onPersonClick = null }) {
     if (roster.status === 'idle' && roster.skipped === 'incomplete') {
         return teamsRetry
             ? <div className="my-team-strip"><Message title="Capacity ticket search incomplete" text="Retry to search again." action={{ label: 'Retry', onClick: teamsRetry }} /></div>
@@ -175,8 +175,11 @@ export default function MyTeamStrip({ roster, jiraUrl, sprintValue, teamName, te
                 <div className="my-team-strip-others">
                     {model.stack.length > 0 && (
                         <span className="my-team-avatar-stack">
-                            {model.stack.map((person) => <Avatar key={person.accountId} person={person} size={30} />)}
-                            {model.more && <span className="my-team-avatar my-team-more-chip" title={model.more.title}>+{model.more.count}</span>}
+                            {model.stack.map((person) => (
+                                <button key={person.accountId} type="button" className="my-team-avatar-jump" onClick={() => onPersonClick?.(person.accountId)} aria-label={`Show ${person.displayName || 'Unnamed'} in People`}>
+                                    <Avatar person={person} size={30} />
+                                </button>
+                            ))}
                         </span>
                     )}
                     <span className={`my-team-strip-members${unsetMembers ? ' is-unset' : ''}`}>{model.membersText}</span>

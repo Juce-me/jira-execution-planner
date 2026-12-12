@@ -2,6 +2,7 @@ import * as React from 'react';
 import LoadingState from '../ui/LoadingState.jsx';
 import { publishAuthenticationRequired } from '../api/authRequired.js';
 import MyTeamStrip from './MyTeamStrip.jsx';
+import { measureStickyBottom } from '../eng/alertEpicNavigation.js';
 import MyTeamCapacityPanel from './MyTeamCapacityPanel.jsx';
 import MyTeamAttention from './MyTeamAttention.jsx';
 
@@ -70,6 +71,18 @@ function rateLimitText(error) {
 
 export default function MyTeamMode({ shell }) {
     const { teams, guard, readBlocked, catalogBlocked, handoff } = shell;
+    // A strip avatar scrolls to that person's People row (below the sticky stack) and highlights it for a moment.
+    const [highlightId, setHighlightId] = React.useState(null);
+    const highlightTimer = React.useRef(null);
+    React.useEffect(() => () => window.clearTimeout(highlightTimer.current), []);
+    const showPerson = (accountId) => {
+        const row = document.querySelector(`.my-team-people-row[data-account-id="${window.CSS.escape(String(accountId))}"]`);
+        if (!row) return;
+        window.scrollTo({ top: Math.max(0, row.getBoundingClientRect().top + window.scrollY - measureStickyBottom() - 12) });
+        setHighlightId(String(accountId));
+        window.clearTimeout(highlightTimer.current);
+        highlightTimer.current = window.setTimeout(() => setHighlightId(null), 2000);
+    };
     const retry = { label: 'Retry', onClick: teams.retry };
     let content = null;
     if (guard) {
@@ -104,9 +117,9 @@ export default function MyTeamMode({ shell }) {
         content = (
             <>
                 {lines}
-                {shell.teamId && <MyTeamStrip {...shell.strip} teamsRetry={retryShown ? null : teams.retry} />}
+                {shell.teamId && <MyTeamStrip {...shell.strip} teamsRetry={retryShown ? null : teams.retry} onPersonClick={showPerson} />}
                 {shell.attention && <MyTeamAttention key={shell.attention.key} model={shell.attention} />}
-                {shell.capacity && <MyTeamCapacityPanel model={shell.capacity} />}
+                {shell.capacity && <MyTeamCapacityPanel model={shell.capacity} highlightAccountId={highlightId} />}
                 {handoff.links.length > 0 && (
                     <div className="my-team-handoff">
                         <span>Open in</span>

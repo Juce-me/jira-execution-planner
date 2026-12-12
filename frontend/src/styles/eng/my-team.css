@@ -129,21 +129,33 @@
             display: inline-flex;
         }
 
-        .my-team-avatar-stack > .my-team-avatar {
+        .my-team-avatar-stack .my-team-avatar {
             width: 30px;
             height: 30px;
-            margin-left: -9px;
             font-size: 0.62rem;
         }
 
-        .my-team-avatar-stack > .my-team-avatar:first-child {
+        /* A member avatar is a native button that scrolls to and highlights that person's People row. */
+        .my-team-avatar-jump {
+            position: relative;
+            display: inline-flex;
+            margin: 0 0 0 -9px;
+            padding: 0;
+            border: 0;
+            border-radius: 50%;
+            background: transparent;
+            cursor: pointer;
+        }
+
+        .my-team-avatar-jump:first-child {
             margin-left: 0;
         }
 
-        .my-team-avatar.my-team-more-chip {
-            border: 1px solid var(--border);
-            background: var(--bg-secondary);
-            color: var(--text-secondary);
+        @media (hover: hover) {
+            .my-team-avatar-jump:hover:where(:not(:disabled)):where(:not([aria-disabled="true"])) {
+                z-index: 1;
+                box-shadow: var(--hover-ring);
+            }
         }
 
         .my-team-strip-members {
@@ -298,6 +310,10 @@
             padding: 0.4rem 0.9rem;
             border-top: 1px solid #efece6;
             cursor: pointer;
+        }
+
+        .my-team-people-row.is-highlighted {
+            box-shadow: var(--hover-ring-inset);
         }
 
         .my-team-people-row:first-of-type {

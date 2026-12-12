@@ -60,7 +60,7 @@ function TeamRow({ model }) {
     );
 }
 
-export default function MyTeamCapacityPanel({ model }) {
+export default function MyTeamCapacityPanel({ model, highlightAccountId = null }) {
     const { sprintValue, state, cohort, stored, capacity, pencil, sort, onSort, phase, rows, bars, completeness, catchUpHref, teamName } = model;
     const draft = stored.draft;
     // Pre-filled with the shown number: the stored one, else the ticket's value when it is the only number (mock cap-editor-open).
@@ -116,7 +116,7 @@ export default function MyTeamCapacityPanel({ model }) {
                     </div>
                 )}
                 {hasWork
-                    ? <MyTeamPeople key={model.scopeKey} rows={rows} bars={bars} phase={phase} sort={sort} viewerAccountId={model.viewerAccountId} />
+                    ? <MyTeamPeople key={model.scopeKey} rows={rows} bars={bars} phase={phase} sort={sort} viewerAccountId={model.viewerAccountId} highlightAccountId={highlightAccountId} />
                     : <div className="my-team-message">No work assigned in {sprintValue}</div>}
             </>
         );

@@ -107,6 +107,23 @@ test('an over-capacity team bar ends in the track\'s rounded cap: segments are s
     await shot(page, 'over');
 });
 
+test('a member avatar in the strip scrolls to the person row in People below the sticky stack and highlights it', async ({ page }) => {
+    await open(page, { roster: (url) => ({ status: 200, body: rosterBody({ sprint: url.searchParams.get('sprint'), capacity: 60, watchers: [C, D] }) }) });
+    await expect(panel(page)).toContainText('Capacity · 2026Q4');
+    await settle(page);
+    const jump = page.locator('.my-team-strip .my-team-avatar-jump').filter({ has: page.locator(`[aria-label="${C.displayName}"]`) });
+    await expect(jump).toHaveCount(1);
+    await jump.click();
+    const row = page.locator(`.my-team-people-row[data-account-id="${C.accountId}"]`);
+    await expect(row).toHaveClass(/is-highlighted/);
+    await settle(page);
+    const top = await row.evaluate((node) => node.getBoundingClientRect().top);
+    expect(top, 'the row is in the viewport').toBeGreaterThanOrEqual(0);
+    expect(await row.evaluate((node) => node.getBoundingClientRect().bottom)).toBeLessThanOrEqual(await page.evaluate(() => window.innerHeight));
+    expect(await row.evaluate((node) => getComputedStyle(node).boxShadow)).not.toBe('none');
+    await expect(row).not.toHaveClass(/is-highlighted/, { timeout: 4000 });
+});
+
 test('the sort dropdown reuses sprint-dropdown and orders by the key with the header naming it; viewer first, Unassigned last', async ({ page }) => {
     await open(page, { roster: (url) => ({ status: 200, body: rosterBody({ sprint: url.searchParams.get('sprint'), capacity: 60, watchers: [C, D], viewerAccountId: C.accountId }) }) });
     const rows = panel(page).locator('.my-team-people-row:not(.my-team-people-row--team) .my-team-people-name');

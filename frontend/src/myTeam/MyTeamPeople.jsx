@@ -115,7 +115,7 @@ function PersonIssues({ issues }) {
     );
 }
 
-export default function MyTeamPeople({ rows, bars, phase, sort, viewerAccountId }) {
+export default function MyTeamPeople({ rows, bars, phase, sort, viewerAccountId, highlightAccountId = null }) {
     const [expanded, setExpanded] = React.useState(() => new Set());
     const readout = useBarReadout();
     const column = sortColumn(sort);
@@ -140,7 +140,7 @@ export default function MyTeamPeople({ rows, bars, phase, sort, viewerAccountId 
                 const readoutLines = [name, `Total ${formatPoints(row.total)} · Done ${formatPoints(row.done)}`, `In progress ${formatPoints(row.inProgress)} · Left ${formatPoints(row.left)}`];
                 return (
                     <React.Fragment key={id}>
-                        <div className={`my-team-people-row${row.unassigned ? ' is-unassigned' : ''}`} role="button" tabIndex={0} aria-expanded={open}
+                        <div className={`my-team-people-row${row.unassigned ? ' is-unassigned' : ''}${highlightAccountId && row.accountId === highlightAccountId ? ' is-highlighted' : ''}`} role="button" tabIndex={0} aria-expanded={open}
                             data-account-id={row.accountId || ''} data-total={row.total}
                             onClick={() => toggle(id)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(id); } }}>
                             {row.unassigned

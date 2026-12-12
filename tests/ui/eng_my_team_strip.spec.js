@@ -44,7 +44,7 @@ const stripFrame = (page) => page.evaluate(() => {
             name: box(node.querySelector('.my-team-person-name')), nameText: node.querySelector('.my-team-person-name')?.textContent, nameClipped: clipped(node.querySelector('.my-team-person-name')),
             role: box(node.querySelector('.my-team-role-label')), roleText: node.querySelector('.my-team-role-label')?.textContent, roleClipped: clipped(node.querySelector('.my-team-role-label')),
         })),
-        stack: [...document.querySelectorAll('.my-team-strip .my-team-avatar-stack > *')].map((node) => ({ ...box(node), title: node.getAttribute('title'), text: node.textContent, more: node.classList.contains('my-team-more-chip') })),
+        stack: [...document.querySelectorAll('.my-team-strip .my-team-avatar-stack .my-team-avatar')].map((node) => ({ ...box(node), title: node.getAttribute('title'), text: node.textContent })),
         members: box(document.querySelector('.my-team-strip-members')), membersClipped: clipped(document.querySelector('.my-team-strip-members')),
         rowOverflow: row ? row.scrollWidth > row.clientWidth + 1 : null,
         row: box(row),
@@ -71,11 +71,11 @@ function expectPeopleAligned(frame) {
     expect(frame.rowOverflow, 'the strip row does not overflow').toBe(false);
 }
 
-test('strip: the lead avatar is 48px against the 34px delivery owner, a stack of five plus "+N", "N other members", the ticket link and the Sprint', async ({ page }) => {
+test('strip: the lead avatar is 48px against the 34px delivery owner, every member avatar, "N Team Members", the ticket link and the Sprint', async ({ page }) => {
     const watchers = rosterMembers(13);
     const calls = await openMyTeam(page, { roster: () => ok({ watchers, watcherCount: 13 }) });
     await expect(selectionLabel(page)).toHaveText('Team Alpha');
-    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('13 other members');
+    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('13 Team Members');
     const link = strip(page).locator('.my-team-ticket-link');
     await expect(link).toHaveText('Ticket ↗');
     await expect(link).toHaveAttribute('href', 'https://jira.example/browse/TKT-101');
@@ -89,10 +89,10 @@ test('strip: the lead avatar is 48px against the 34px delivery owner, a stack of
     expect([frame.people[1].avatar.width, frame.people[1].avatar.height]).toEqual([34, 34]);
     expect(frame.people.every((person) => !person.nameClipped)).toBe(true);
     expectPeopleAligned(frame);
-    // Five 30px member avatars with the member's name as the hover title, then the "+8" chip naming the rest.
-    expect(frame.stack.map((item) => item.title)).toEqual(['Person C', 'Person D', 'Person E', 'Person F', 'Person G', 'Person H, Person I, Person J, Person K, Person L, Person M, Person N, Person O']);
-    expect(frame.stack.map((item) => [item.width, item.height])).toEqual(Array(6).fill([30, 30]));
-    expect(frame.stack.at(-1)).toMatchObject({ more: true, text: '+8' });
+    // Every member shows as a 30px avatar with the member's name as the hover title: no cap, no "+N" chip.
+    expect(frame.stack.map((item) => item.title)).toEqual('CDEFGHIJKLMNO'.split('').map((letter) => `Person ${letter}`));
+    expect(frame.stack.map((item) => [item.width, item.height])).toEqual(Array(13).fill([30, 30]));
+    await expect(strip(page).locator('.my-team-more-chip')).toHaveCount(0);
     for (let index = 1; index < frame.stack.length; index += 1) expect(frame.stack[index].left, 'the stack overlaps left to right').toBeLessThan(frame.stack[index - 1].right);
     expect(frame.membersClipped).toBe(false);
     expect(frame.members.left).toBeGreaterThan(frame.stack.at(-1).right);
@@ -109,12 +109,12 @@ test('strip: the lead avatar is 48px against the 34px delivery owner, a stack of
 test('strip: the viewer is listed first in the stack', async ({ page }) => {
     const watchers = [...rosterMembers(4), rosterPerson('viewer', 'Zara Viewer')];
     await openMyTeam(page, { roster: () => ok({ watchers }) });
-    await expect(strip(page).locator('.my-team-avatar-stack > *').first()).toHaveAttribute('title', 'Zara Viewer');
-    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('5 other members');
+    await expect(strip(page).locator('.my-team-avatar-stack .my-team-avatar').first()).toHaveAttribute('title', 'Zara Viewer');
+    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('5 Team Members');
     await expect(strip(page).locator('.my-team-more-chip')).toHaveCount(0);
 });
 
-test('strip: settled hover underlines the ticket link; the "+N" chip and the avatars stay passive and carry name titles', async ({ page }) => {
+test('strip: settled hover underlines the ticket link; the lead avatar stays passive and a member avatar is a pointer button with a hover ring', async ({ page }) => {
     await openMyTeam(page, { roster: () => ok({ watchers: rosterMembers(9) }) });
     const link = strip(page).locator('.my-team-ticket-link');
     await expect(link).toBeVisible();
@@ -126,7 +126,7 @@ test('strip: settled hover underlines the ticket link; the "+N" chip and the ava
     const after = await look(link);
     expect(after.decoration).toBe('underline');
     expect([after.width, after.height]).toEqual([before.width, before.height]);
-    for (const locator of [strip(page).locator('.my-team-more-chip'), strip(page).locator('.my-team-avatar-stack > .my-team-avatar').first(), strip(page).locator('.my-team-person--lead .my-team-avatar')]) {
+    for (const locator of [strip(page).locator('.my-team-person--lead .my-team-avatar')]) {
         const rest = await look(locator);
         await locator.hover();
         await settle(page);
@@ -134,14 +134,21 @@ test('strip: settled hover underlines the ticket link; the "+N" chip and the ava
         expect(rest.cursor).not.toBe('pointer');
         expect(await locator.getAttribute('title')).toBeTruthy();
     }
-    await expect(strip(page).locator('.my-team-more-chip')).toHaveAttribute('title', 'Person H, Person I, Person J, Person K');
+    const jump = strip(page).locator('.my-team-avatar-jump').first();
+    const rest = await look(jump);
+    expect(rest.cursor).toBe('pointer');
+    await jump.hover();
+    await settle(page);
+    const hovered = await look(jump);
+    expect(hovered.shadow, 'a settled hover ring').not.toBe(rest.shadow);
+    expect([hovered.width, hovered.height], 'no geometry change on hover').toEqual([rest.width, rest.height]);
 });
 
 test('strip: long names ellipsize inside their chip with the full name as the title, and labels stay aligned at laptop width', async ({ page }) => {
     const lead = rosterPerson('a', 'Person A with a remarkably long display name for the platform services Team');
     const owner = rosterPerson('b', 'Person B with another very long display name across regions');
     await openMyTeam(page, { viewport: { width: 1060, height: 900 }, roster: () => ok({ lead, deliveryOwner: owner, watchers: rosterMembers(7) }) });
-    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('7 other members');
+    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('7 Team Members');
     await settle(page);
     const frame = await stripFrame(page);
     expectPeopleAligned(frame);
@@ -184,7 +191,7 @@ function expectHeadAtRowEnd(frame) {
 
 test('strip: the ticket link and Sprint close the people row at its right edge, unclipped, with the settled link hover', async ({ page }) => {
     await openMyTeam(page, { roster: () => ok({ watchers: rosterMembers(13), watcherCount: 13 }) });
-    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('13 other members');
+    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('13 Team Members');
     await settle(page);
     const frame = await headFrame(page);
     expect(frame.parts).toEqual(['Ticket ↗', '· 2026Q4']);
@@ -223,7 +230,7 @@ test('strip: the strip height and the capacity block top hold across loading, se
     await expect(capacity).toBeVisible();
     const loading = await measure();
     gate.release();
-    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 other members');
+    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 Team Members');
     const settled = await measure();
     const settledHead = await headFrame(page);
     expectHeadAtRowEnd(settledHead);
@@ -277,8 +284,8 @@ test('strip: a restricted watcher list says "Roster unavailable" and keeps the l
 test('strip: a partial roster says "Showing N of M members" and never reads as complete', async ({ page }) => {
     await openMyTeam(page, { roster: () => ok({ rosterStatus: 'partial', watchers: rosterMembers(3), watcherCount: 8 }) });
     await expect(strip(page).locator('.my-team-strip-members')).toHaveText('Showing 3 of 8 members');
-    await expect(strip(page).locator('.my-team-avatar-stack > .my-team-avatar')).toHaveCount(3);
-    await expect(strip(page)).not.toContainText('other members');
+    await expect(strip(page).locator('.my-team-avatar-stack .my-team-avatar')).toHaveCount(3);
+    await expect(strip(page)).not.toContainText('Team Members');
 });
 
 test('strip: candidates_unavailable re-reads teams once and then roster; a second one shows Retry, which reads both again', async ({ page }) => {
@@ -298,7 +305,7 @@ test('strip: candidates_unavailable re-reads teams once and then roster; a secon
     await settle(page);
     await strip(page).screenshot({ path: path.join(shotDir, 'strip-candidates-unavailable.png') });
     await retry.click();
-    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 other members');
+    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 Team Members');
     expect(myTeamCalls(calls, 'teams')).toHaveLength(3);
     expect(myTeamCalls(calls, 'roster')).toHaveLength(3);
 });
@@ -306,7 +313,7 @@ test('strip: candidates_unavailable re-reads teams once and then roster; a secon
 test('strip: "Roles may be incomplete" shows with Retry above a rendered strip', async ({ page }) => {
     await openMyTeam(page, { teams: () => ({ status: 200, body: teamsBody({ teamIds: GROUPS[0].teamIds, status: 'partial', rolesComplete: false, rolesReason: 'incomplete' }) }) });
     await expect(view(page)).toContainText('Roles may be incomplete');
-    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 other members');
+    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 Team Members');
     await expect(view(page).getByRole('button', { name: 'Retry' })).toHaveCount(1);
     // Task 4's capacity block below the strip reuses `my-team-message` for its own states; this is the roles line.
     const message = await view(page).locator('.my-team-message').filter({ hasText: 'Roles may be incomplete' }).boundingBox();
@@ -320,7 +327,7 @@ test('strip: a Sprint change keeps the selected Team and shows the previous Spri
     await pickSprint(page, '2026Q3');
     await expect(strip(page).locator('.my-team-strip-period')).toHaveText('· 2026Q3');
     await expect(selectionLabel(page)).toHaveText('Team Alpha');
-    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 other members');
+    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 Team Members');
     await expect(strip(page)).not.toContainText(/history|as of|previous|past|was/i);
     const roster = myTeamCalls(calls, 'roster');
     expect(roster.at(-1).params).toEqual({ group: 'grp-a', sprint: '2026Q3', team: 'team-a2' });
@@ -381,7 +388,7 @@ test('strip: the duplicate state lists the server\'s candidates; the pick is sen
     await page.screenshot({ path: path.join(shotDir, 'strip-duplicate.png'), clip: { x: stripBox.x, y: stripBox.y, width: stripBox.width, height: Math.max(stripBox.height, panel.y + panel.height - stripBox.y + 8) } });
     await options.filter({ hasText: 'TKT-187' }).click();
     await expect(strip(page).locator('.my-team-ticket-link')).toHaveAttribute('href', 'https://jira.example/browse/TKT-187');
-    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('2 other members');
+    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('2 Team Members');
     await expect(toggle).toHaveText('TKT-187');
     expect(myTeamCalls(calls, 'roster').at(-1).params).toEqual({ group: 'grp-a', sprint: '2026Q4', team: 'team-a2', ticket: 'TKT-187' });
     // Session-only: leaving My Team and coming back sends the same pick.
@@ -429,14 +436,14 @@ test('block states: the strip loads independently of the page states and hand-of
     await settle(page);
     await view(page).screenshot({ path: path.join(shotDir, 'strip-loading.png') });
     gate.release();
-    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 other members');
+    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 Team Members');
     await expect(view(page).getByLabel('Loading Team')).toHaveCount(0);
 });
 
 test('block states: a failed roster refresh keeps the held strip with "Last updated" and a Retry that re-reads only roster', async ({ page }) => {
     let fail = false;
     const calls = await openMyTeam(page, { roster: () => (fail ? { status: 502, body: { error: 'jira_my_team_failed', status: 'error' } } : ok()) });
-    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 other members');
+    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 Team Members');
     fail = true;
     await refreshButton(page).click();
     await expect(strip(page).locator('.my-team-strip-note')).toHaveText(/^Last updated \d{2}:\d{2}$/);
@@ -462,12 +469,12 @@ test('block states: a roster 429 names the wait and offers Retry; a failure with
     await expect(strip(page)).toContainText('The Team roster could not be read.');
     answer = ok();
     await strip(page).getByRole('button', { name: 'Retry' }).click();
-    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 other members');
+    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 Team Members');
 });
 
 test('block states: a same-scope Refresh keeps the scroll position and the focus and never flashes loading', async ({ page }) => {
     const calls = await openMyTeam(page);
-    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 other members');
+    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 Team Members');
     await page.evaluate(() => {
         document.querySelector('.compact-sticky-header').parentElement.style.minHeight = '3000px';
         window.__stripLoadingSeen = false;
@@ -491,7 +498,7 @@ test('block states: a same-scope Refresh keeps the scroll position and the focus
 test('strip: with the Sprint state unavailable the banner comes first and the strip still renders from the Sprint value', async ({ page }) => {
     await openMyTeam(page, { teams: () => ({ status: 200, body: teamsBody({ teamIds: GROUPS[0].teamIds, sprintState: 'unavailable', sprintStateReason: 'catalog_pending', rolesComplete: false, status: 'partial' }) }) });
     await expect(view(page)).toContainText('Sprint state unavailable');
-    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 other members');
+    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 Team Members');
     await settle(page);
     await view(page).screenshot({ path: path.join(shotDir, 'strip-sprint-state-unavailable.png') });
 });
@@ -590,12 +597,12 @@ test('strip: a failed read for a new duplicate pick never shows the previous tic
     await toggle.click();
     await duplicate.locator('.sprint-dropdown-option', { hasText: 'TKT-187' }).click();
     await expect(strip(page).locator('.my-team-ticket-link')).toHaveAttribute('href', 'https://jira.example/browse/TKT-187');
-    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('2 other members');
+    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('2 Team Members');
 });
 
 test('strip: with no Jira URL configured the ticket is not a link (no href="#" new tab)', async ({ page }) => {
     await openMyTeam(page, { jiraUrl: '' });
-    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 other members');
+    await expect(strip(page).locator('.my-team-strip-members')).toHaveText('3 Team Members');
     await expect(strip(page).locator('a')).toHaveCount(0);
     await expect(strip(page).locator('.my-team-strip-period')).toHaveText('2026Q4');
 });
@@ -624,20 +631,14 @@ async function paintOf(page, locator) {
 }
 const rgbOf = (css) => css.match(/\d+/g).slice(0, 3).map(Number);
 
-test('strip: painted — a stack avatar fills with its tint and paints its initials; the "+N" chip paints its count', async ({ page }) => {
+test('strip: painted — a stack avatar fills with its tint and paints its initials; the lead avatar too', async ({ page }) => {
     await openMyTeam(page, { roster: () => ok({ watchers: rosterMembers(13), watcherCount: 13 }) });
-    await expect(strip(page).locator('.my-team-more-chip')).toHaveText('+8');
     await settle(page);
-    for (const locator of [strip(page).locator('.my-team-avatar-stack > .my-team-avatar').first(), strip(page).locator('.my-team-person--lead > .my-team-avatar')]) {
+    for (const locator of [strip(page).locator('.my-team-avatar-stack .my-team-avatar').first(), strip(page).locator('.my-team-person--lead > .my-team-avatar')]) {
         const expected = rgbOf(await locator.evaluate((node) => getComputedStyle(node).backgroundColor));
         expect(expected, 'a tinted fill, not the page background').not.toEqual(rgbOf(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)));
         const paint = await paintOf(page, locator);
         paint.fill.forEach((value, index) => expect(Math.abs(value - expected[index]), 'painted tint matches the avatar background').toBeLessThanOrEqual(3));
         expect(paint.ink, 'initials ink painted').toBeGreaterThan(8);
     }
-    const chip = strip(page).locator('.my-team-more-chip');
-    const chipFill = rgbOf(await chip.evaluate((node) => getComputedStyle(node).backgroundColor));
-    const chipPaint = await paintOf(page, chip);
-    chipPaint.fill.forEach((value, index) => expect(Math.abs(value - chipFill[index])).toBeLessThanOrEqual(3));
-    expect(chipPaint.ink, '"+8" ink painted').toBeGreaterThan(8);
 });

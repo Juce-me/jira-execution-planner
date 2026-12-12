@@ -4,7 +4,6 @@
 // Unassigned row carries `unassigned: true`.
 
 const ROLE_ORDER = [['team_lead', 'Lead'], ['delivery_owner', 'Delivery owner'], ['member', 'Member']];
-const STACK_SIZE = 5;
 const NUMERIC_SORTS = new Set(['total', 'done', 'inProgress', 'left']);
 
 export function roleLabels(roles = []) {
@@ -54,7 +53,7 @@ export function countOtherMembers(roster) {
 }
 
 // The strip model: the lead and delivery owner chips ("Not set" when missing; one chip with both labels when one person holds
-// both), the other members in display order (viewer first), the first five for the stack, the "+N" rest, and the members line.
+// both), the other members in display order (viewer first), every one of them in the stack, and the members line.
 export function buildStripModel(roster, viewerAccountId = roster?.viewerAccountId ?? null) {
     const status = roster?.rosterStatus || 'unavailable';
     const people = roster?.people || [];
@@ -70,23 +69,21 @@ export function buildStripModel(roster, viewerAccountId = roster?.viewerAccountI
     const named = status === 'ok' || status === 'partial';
     const others = named ? orderPeople(people.filter(isOther), viewerAccountId) : [];
     const otherCount = others.length;
-    const rest = others.slice(STACK_SIZE);
     let membersText;
     if (status === 'empty') membersText = 'Members not set yet';
     else if (status === 'restricted') membersText = 'Roster unavailable';
     else if (status === 'partial') {
         const namedWatchers = people.filter((person) => hasRole(person, 'member')).length;
         membersText = `Showing ${namedWatchers} of ${roster?.watcherCount ?? namedWatchers} members`;
-    } else if (otherCount === 0) membersText = 'No other members';
-    else membersText = `${otherCount} other ${otherCount === 1 ? 'member' : 'members'}`;
+    } else if (otherCount === 0) membersText = 'No Team Members';
+    else membersText = `${otherCount} Team ${otherCount === 1 ? 'Member' : 'Members'}`;
     return {
         status,
         complete: status === 'ok' || status === 'empty',
         leads,
         others,
         otherCount,
-        stack: others.slice(0, STACK_SIZE),
-        more: rest.length ? { count: rest.length, title: rest.map((person) => person.displayName || 'Unnamed').join(', ') } : null,
+        stack: others,
         membersText,
     };
 }

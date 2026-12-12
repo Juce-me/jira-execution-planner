@@ -68,18 +68,17 @@ test('test_lead_and_delivery_owner_deduplicated_with_role_labels', async () => {
     assert.deepEqual(unset.leads.map((entry) => [entry.person, entry.labels]), [[null, ['Lead']], [null, ['Delivery owner']]], 'a missing role shows "Not set"');
 });
 
-test('stack: five avatars, a "+N" chip naming the rest, the viewer first, "N other members"', async () => {
+test('stack: every member avatar, the viewer first, "N Team Members"', async () => {
     const { buildStripModel } = await load();
     const members = 'CDEFGHIJKLMN'.split('').map((letter) => person(`acc-${letter}`, `Person ${letter}`));
     const model = buildStripModel(roster({ people: [LEAD, OWNER, ...members, person('acc-viewer', 'Zz Viewer')], watcherCount: 15 }));
     assert.equal(model.otherCount, 13);
-    assert.equal(model.membersText, '13 other members');
-    assert.deepEqual(model.stack.map((entry) => entry.displayName), ['Zz Viewer', 'Person C', 'Person D', 'Person E', 'Person F']);
-    assert.equal(model.more.count, 8);
-    assert.equal(model.more.title, 'Person G, Person H, Person I, Person J, Person K, Person L, Person M, Person N');
-    const few = buildStripModel(roster());
-    assert.equal(few.more, null, 'no "+N" chip at five or fewer');
-    assert.equal(buildStripModel(roster({ people: [LEAD, OWNER, person('acc-c', 'C')] })).membersText, '1 other member');
+    assert.equal(model.membersText, '13 Team Members');
+    assert.equal(model.stack.length, 13, 'no cap and no "+N" chip: every member shows');
+    assert.deepEqual(model.stack.slice(0, 3).map((entry) => entry.displayName), ['Zz Viewer', 'Person C', 'Person D']);
+    assert.equal('more' in model, false);
+    assert.equal(buildStripModel(roster({ people: [LEAD, OWNER, person('acc-c', 'C')] })).membersText, '1 Team Member');
+    assert.equal(buildStripModel(roster({ people: [LEAD, OWNER] })).membersText, 'No Team Members');
 });
 
 test('test_readable_empty_roster_keeps_lead_and_owner_rows', async () => {

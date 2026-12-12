@@ -15,7 +15,7 @@ import { parseStoryPointsDraft } from '../eng/engIssueFieldEditUtils.js';
 // existing alert frame (`alerts-panel-shell`, toolbar with the `alerts-panel-summary-pill total` count) under plain category
 // headings that carry the verb once (`alert-section-title`); each row is the plain `alert-story` composition (title link, the
 // one action as `alert-action`, dismiss as `task-remove alert-remove`) with no verb pill and no secondary action. Four rows,
-// then the `alerts-panel-toggle` "Show N more", which stays after row four when expanded. Categories fail independently:
+// then the `sprint-dropdown-toggle` "Show N more", which stays after row four when expanded. Categories fail independently:
 // a failed or held Epics Required read keeps the cohort rows, and a failed cohort keeps the Epics Required rows.
 
 const BROWSE_EPIC = buildJiraBrowseLinkAnalytics({ issueKind: 'epic', sourceSurface: 'my_team' });
@@ -206,10 +206,14 @@ export default function MyTeamAttention({ model }) {
             </div></div>
             {view.hiddenCount > 0 && (
                 <div className="my-team-attention-more">
-                    <button type="button" className="alerts-panel-toggle" aria-expanded={expanded} onClick={toggle} aria-disabled={collapseBlocked || undefined}
-                        title={collapseBlocked ? 'Save or discard the Story Points draft first' : undefined}>
-                        {expanded ? 'Show less ▴' : `Show ${view.hiddenCount} more ▾`}
-                    </button>
+                    <div className="sprint-dropdown sprint-dropdown-compact">
+                        <div className={`sprint-dropdown-toggle${expanded ? ' open' : ''}`} role="button" tabIndex={0} aria-expanded={expanded} onClick={toggle} aria-disabled={collapseBlocked || undefined}
+                            onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(); } }}
+                            title={collapseBlocked ? 'Save or discard the Story Points draft first' : undefined}>
+                            <span>{expanded ? 'Show less' : `Show ${view.hiddenCount} more`}</span>
+                            <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M6 9L1 4h10z" /></svg>
+                        </div>
+                    </div>
                 </div>
             )}
             {view.after.length > 0 && (

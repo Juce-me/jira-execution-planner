@@ -458,7 +458,21 @@
         /* My Team "Needs your attention" (#311 Task 5, approved mock 04-attention): the existing alert frame, rows and toggle
            reused exactly as they are (AGENTS.md MRT021: no local rule changes a shared class). Only the My Team hooks below are
            styled; every size, radius and font family is an existing baselined value. Hover stays with the reused classes
-           (`alert-story-link` and `alert-action` underline, `alert-remove` and `alerts-panel-toggle` overlay and ring). */
+           (`alert-story-link` and `alert-action` underline, `alert-remove` overlay and ring; the Show N more toggle is the shared `sprint-dropdown-toggle`). */
+        /* A mild warning look for the attention block: the existing warning palette (export.css `#fff7e6` fill, `#ffd591` border) on the
+           frame's border and toolbar fill only, colour only, so the shared alert layout and row classes stay untouched. */
+        .alerts-panel-shell.my-team-attention:has(> .alerts-panel-toolbar) {
+            border-color: #ffd591;
+        }
+
+        .alerts-panel-shell.my-team-attention > .alerts-panel-toolbar {
+            background: #fff7e6;
+        }
+
+        .alerts-panel-shell.my-team-attention > .alerts-panel-toolbar + .alert-panels {
+            border-top-color: #ffd591;
+        }
+
         /* The list's inset inside the shared frame (the shared `alert-panels` itself is left as it is). */
         .my-team-attention-body {
             padding: 0.15rem 0.9rem 0.3rem;

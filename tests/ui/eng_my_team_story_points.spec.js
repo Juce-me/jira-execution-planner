@@ -16,7 +16,7 @@ const rows = (page) => block(page).locator('.alert-story');
 const row = (page, key) => rows(page).filter({ has: page.locator('.epic-key', { hasText: new RegExp(`^${key}$`) }) });
 const input = (page, key) => row(page, key).getByRole('textbox', { name: 'Story Points' });
 const lane = (page, key) => row(page, key).locator('.story-points-editor-feedback--lane');
-const toggle = (page) => block(page).locator('.my-team-attention-more .alerts-panel-toggle');
+const toggle = (page) => block(page).locator('.my-team-attention-more .sprint-dropdown-toggle');
 const refresh = (page) => page.getByRole('button', { name: 'Refresh tasks and sprints from Jira' });
 const shot = async (page, name) => { await settle(page); await block(page).screenshot({ path: path.join(SHOTS, `sp-${name}.png`), animations: 'disabled' }); };
 const box = (locator) => locator.evaluate((node) => { const r = node.getBoundingClientRect(); return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }; });

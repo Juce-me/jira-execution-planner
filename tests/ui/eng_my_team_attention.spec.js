@@ -13,7 +13,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
 const view = (page) => page.getByRole('region', { name: 'My Team' });
 const block = (page) => page.locator('.my-team-attention');
 const rows = (page) => block(page).locator('.alert-story');
-const toggle = (page) => block(page).locator('.my-team-attention-more .alerts-panel-toggle');
+const toggle = (page) => block(page).locator('.my-team-attention-more .sprint-dropdown-toggle');
 const refresh = (page) => page.getByRole('button', { name: 'Refresh tasks and sprints from Jira' });
 const readinessCalls = (calls) => calls.filter((call) => call.path === '/api/eng/story-readiness');
 const shot = async (page, name) => { await settle(page); await block(page).screenshot({ path: path.join(SHOTS, `att-${name}.png`), animations: 'disabled' }); };
@@ -78,11 +78,14 @@ test('the list leads with role headings, names the Sprint, shows four rows and a
     // Headings carry the verb; rows carry none (no "Fix", "Decide" or "Coordinate" inside a row title).
     for (const title of await rows(page).locator('.alert-story-link').allTextContents()) expect(title).not.toMatch(/^(Decide|Coordinate|Fill info|Fix)\b/);
     await expect(rows(page).nth(3).locator('.alert-story-note')).toHaveText('Also missing Story Points');
-    await expect(toggle(page)).toHaveText('Show 2 more ▾');
+    await expect(toggle(page)).toHaveText('Show 2 more');
     await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
+    // The toggle is the shared compact dropdown toggle (the Sort People control's look): 30px tall, never the large alert-panel button.
+    await expect(block(page).locator('.my-team-attention-more .sprint-dropdown.sprint-dropdown-compact > .sprint-dropdown-toggle')).toHaveCount(1);
+    expect((await toggle(page).boundingBox()).height).toBe(30);
     await shot(page, 'collapsed');
     await toggle(page).click();
-    await expect(toggle(page)).toHaveText('Show less ▴');
+    await expect(toggle(page)).toHaveText('Show less');
     await expect(rows(page)).toHaveCount(6);
     await expect(block(page).locator('.alert-section-title')).toHaveText(['Decide · Epics required', 'Coordinate · Blocked', 'Fill info · Missing Story Points']);
     await shot(page, 'expanded');
@@ -109,7 +112,7 @@ test('a lead reads "items need your attention"; the expansion is kept while a Re
     expect(readinessCalls(calls).at(-1).params.refresh).toBe('true');
     await expect(block(page).locator('.my-team-attention-held'), 'the held copy names its time while the re-read is pending').toContainText(/Last updated \d{2}:\d{2}/);
     await expect(rows(page), 'the held rows and the expansion stay while readiness re-reads').toHaveCount(6);
-    await expect(toggle(page)).toHaveText('Show less ▴');
+    await expect(toggle(page)).toHaveText('Show less');
     release();
     await expect(rows(page)).toHaveCount(6);
 });
@@ -325,10 +328,12 @@ test('the attention rows reuse the shared alert classes with no My Team override
     await open(page);
     await expect(rows(page)).toHaveCount(4);
     const report = await block(page).evaluate((root) => {
-        const shared = ['.alerts-panel-shell', '.alerts-panel-toolbar', '.alert-panels', '.alert-section-title', '.alert-stories', '.alert-story', '.alert-story-main', '.alert-story-link', '.alert-story-note', '.alert-action', '.alert-remove', '.alerts-panel-toggle'];
+        const shared = ['.alerts-panel-shell', '.alerts-panel-toolbar', '.alert-panels', '.alert-section-title', '.alert-stories', '.alert-story', '.alert-story-main', '.alert-story-link', '.alert-story-note', '.alert-action', '.alert-remove', '.sprint-dropdown-toggle'];
         const nodes = shared.flatMap((selector) => [root.matches(selector) ? root : null, ...root.querySelectorAll(selector)].filter(Boolean));
+        // The mild warning tint (frame border and toolbar fill) is colour only; any other property on a shared class is an override (MRT021).
+        const COLOR_ONLY = new Set(['border-color', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color', 'background', 'background-color']);
         const overrides = [];
-        const walk = (rules) => { for (const rule of rules) { if (rule.cssRules) walk(rule.cssRules); else if (rule.selectorText && /my-team/.test(rule.selectorText)) { for (const node of nodes) { try { if (node.matches(rule.selectorText)) overrides.push(rule.selectorText); } catch { /* ignore */ } } } } };
+        const walk = (rules) => { for (const rule of rules) { if (rule.cssRules) walk(rule.cssRules); else if (rule.selectorText && /my-team/.test(rule.selectorText)) { for (const node of nodes) { try { if (node.matches(rule.selectorText) && [...rule.style].some((property) => !COLOR_ONLY.has(property))) overrides.push(rule.selectorText); } catch { /* ignore */ } } } } };
         for (const sheet of document.styleSheets) { try { walk(sheet.cssRules); } catch { /* cross-origin */ } }
         const main = root.querySelector('.alert-story-main');
         const rowsHeights = [...root.querySelectorAll('.alert-story')].map((row) => Math.round(row.getBoundingClientRect().height));

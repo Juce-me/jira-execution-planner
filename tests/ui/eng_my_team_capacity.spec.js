@@ -107,6 +107,73 @@ test('an over-capacity team bar ends in the track\'s rounded cap: segments are s
     await shot(page, 'over');
 });
 
+// The painted right cap of every bar's last visible segment is round (computed radii and a corner pixel that differs from the
+// segment's own colour), the left cap stays the track's pill, and the 1px white separator sits on the left of later segments.
+async function expectRoundedCaps(page, scope, label) {
+    const bars = scope.locator('.my-team-capacity-bar');
+    const count = await bars.count();
+    expect(count, `${label}: at least one bar`).toBeGreaterThan(0);
+    for (let index = 0; index < count; index += 1) {
+        const bar = bars.nth(index);
+        await bar.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+        await settle(page);
+        const info = await bar.evaluate((node) => {
+            const track = node.querySelector('.story-subtasks-progress-track');
+            const segments = [...track.querySelectorAll('.story-subtasks-progress-segment')].filter((segment) => segment.getBoundingClientRect().width > 0);
+            const last = segments[segments.length - 1];
+            const box = last.getBoundingClientRect();
+            const lastStyle = getComputedStyle(last);
+            return {
+                count: segments.length,
+                topRight: parseFloat(lastStyle.borderTopRightRadius), bottomRight: parseFloat(lastStyle.borderBottomRightRadius),
+                topLeft: parseFloat(lastStyle.borderTopLeftRadius), height: box.height, width: box.width,
+                trackLeft: parseFloat(getComputedStyle(track).borderTopLeftRadius),
+                lefts: segments.map((segment) => getComputedStyle(segment).borderLeftWidth),
+            };
+        });
+        const where = `${label} bar ${index}`;
+        expect(info.topRight, `${where}: top-right cap rounded`).toBeGreaterThanOrEqual(info.height / 2 - 0.6);
+        expect(info.bottomRight, `${where}: bottom-right cap rounded`).toBeGreaterThanOrEqual(info.height / 2 - 0.6);
+        expect(info.topLeft, `${where}: the segment keeps no left rounding of its own`).toBe(0);
+        expect(info.trackLeft, `${where}: the track keeps the left pill cap`).toBeGreaterThan(0);
+        expect(info.lefts[0], `${where}: first segment has no separator`).toBe('0px');
+        expect(info.lefts.slice(1).every((width) => width === '1px'), `${where}: separators unchanged`).toBe(true);
+        if (info.width < info.height) continue;
+        const png = await bar.locator('.story-subtasks-progress-segment').filter({ visible: true }).last().screenshot({ animations: 'disabled' });
+        const pixels = await page.evaluate(async (base64) => {
+            const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+            const canvas = document.createElement('canvas');
+            canvas.width = image.width; canvas.height = image.height;
+            const context = canvas.getContext('2d');
+            context.drawImage(image, 0, 0);
+            const at = (x, y) => [...context.getImageData(x, y, 1, 1).data];
+            return { corner: at(image.width - 1, 0), edge: at(image.width - 1, Math.floor(image.height / 2)), inner: at(image.width - 3, Math.floor(image.height / 2)), bottom: at(image.width - 1, image.height - 1) };
+        }, png.toString('base64'));
+        const differs = (a, b) => a.some((value, i) => Math.abs(value - b[i]) > 12);
+        expect(differs(pixels.corner, pixels.inner), `${where}: top-right corner pixel is not the segment colour (round cap)`).toBe(true);
+        expect(differs(pixels.bottom, pixels.inner), `${where}: bottom-right corner pixel is not the segment colour (round cap)`).toBe(true);
+    }
+}
+
+test('every person bar and the team bar end in a rounded right cap in the current Sprint (partial fills, one segment, full width)', async ({ page }) => {
+    await open(page);
+    await expect(panel(page).locator('.my-team-people-row--team')).toBeVisible();
+    await expectRoundedCaps(page, panel(page), 'current');
+    await shot(page, 'caps-current');
+});
+
+test('person and team bars end in a rounded right cap when over capacity', async ({ page }) => {
+    await open(page, { roster: (url) => ({ status: 200, body: rosterBody({ sprint: url.searchParams.get('sprint'), capacity: 40, watchers: [C, D] }) }) });
+    await expect(panel(page).locator('.my-team-capacity-total').first()).toContainText('over');
+    await expectRoundedCaps(page, panel(page), 'over');
+});
+
+test('person and team bars end in a rounded right cap in a future Sprint (taken, then left)', async ({ page }) => {
+    await open(page, { teams: (url) => ({ status: 200, body: teamsBody({ teamIds: ['team-a1', 'team-a2', 'team-a3'], activeSprint: '2026Q3' }) }) });
+    await expect(panel(page).locator('.my-team-people-row--team .story-subtasks-progress-segment')).toHaveText(['34', '22']);
+    await expectRoundedCaps(page, panel(page), 'future');
+});
+
 test('a member avatar in the strip scrolls to the person row in People below the sticky stack and highlights it', async ({ page }) => {
     await open(page, { roster: (url) => ({ status: 200, body: rosterBody({ sprint: url.searchParams.get('sprint'), capacity: 60, watchers: [C, D] }) }) });
     await expect(panel(page)).toContainText('Capacity · 2026Q4');

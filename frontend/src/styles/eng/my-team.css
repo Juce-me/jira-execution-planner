@@ -410,6 +410,13 @@
             border-left: 1px solid #fff;
         }
 
+        /* Person bars fill only a share of the track, so the track's clip never reaches the last segment: round its own right end
+           (the marker, when present, is the track's last child, hence "of .segment"). */
+        .my-team-capacity-bar .story-subtasks-progress-segment:nth-last-child(1 of .story-subtasks-progress-segment) {
+            border-top-right-radius: 999px;
+            border-bottom-right-radius: 999px;
+        }
+
         .my-team-capacity-bar .story-subtasks-progress-done {
             color: #17330a;
         }

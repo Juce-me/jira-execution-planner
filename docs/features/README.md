@@ -2,6 +2,7 @@
 
 User-facing behavior guides for the main dashboard modules.
 
+- [My Team](my-team.md)
 - [Alerts](alerts.md)
 - [ENG Workflows](eng-workflows.md)
 - [Shareable View Links](shareable-view-links.md)

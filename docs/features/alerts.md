@@ -58,6 +58,8 @@ Typical cases:
 
 Done, killed, and postponed stories are excluded.
 
+With OAuth editing, a row whose Story Points are missing edits them in place: click the "SP" text or number to open the input, Enter saves and Escape cancels (no Save or Cancel buttons). The same editor is used in the My Team attention list ([My Team](my-team.md)); one issue has one open editor at a time, so a row and the Story's card never edit together. The write is the existing own-key Story Points write. A fixed error lane under the row shows a failure, a stale conflict ("Changed in Jira to N") or an unconfirmed result and keeps your draft. A confirmed positive value clears the row's Story Points reason in both views; in My Team the saved row stays listed with its new value until you dismiss it or the Team or Sprint changes. Without OAuth editing the row keeps its "Fix fields" link to the card.
+
 ### Blocked
 
 Shows stories whose current status looks blocked.

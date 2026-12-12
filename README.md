@@ -26,14 +26,16 @@ Simple local dashboard to display Jira sprint tasks sorted by priority with Pyth
 - ✅ **Planning spreadsheet** - Compact Epic/Story table with shared Department group custom review drafts; see [Planning Sprint review](docs/features/planning-sprint-review.md)
 - ✅ **Compact sticky controls** - Sticky Sprint/Group/Teams controls keep the same dropdown behavior while using a smaller compact layout
 - ✅ **Scenario planner** - [Feature guide](docs/features/scenario-planner.md)
+- ✅ **My Team** - One Team for one Sprint: Team strip, a "Needs your attention" list, capacity bars with a stored-number editor, People, Story Points edited in place, and Join team ([Feature guide](docs/features/my-team.md))
 - ✅ **Alerts** - [Feature guide](docs/features/alerts.md)
-- ✅ **Shareable view links** - Share the current Catch Up, Planning, Board or Statistics view as one link; the recipient signs in and lands in the same view with their own access ([Feature guide](docs/features/shareable-view-links.md))
+- ✅ **Shareable view links** - Share the current My Team, Catch Up, Planning, Board or Statistics view as one link; the recipient signs in and lands in the same view with their own access ([Feature guide](docs/features/shareable-view-links.md))
 - ✅ **Sprint statistics** - [Feature guide](docs/features/statistics.md)
 - ✅ **EPM view** - [Feature guide](docs/features/epm-view.md)
 
 ## 📚 Feature Guides
 
 - [Feature docs index](docs/features/README.md)
+- [My Team](docs/features/my-team.md)
 - [Alerts](docs/features/alerts.md)
 - [Shareable View Links](docs/features/shareable-view-links.md)
 - [Statistics](docs/features/statistics.md)

@@ -316,7 +316,7 @@ test('readiness: the Legacy structure reads none and shows no attention block', 
     expect(readinessCalls(calls)).toEqual([]);
 });
 
-test('readiness: an unresolved active Sprint (no active row) reads none', async ({ page }) => {
+test('readiness: a catalog row that is not active or future reads no readiness (the server names the Sprint current); the cohort block stays', async ({ page }) => {
     const sprints = DELIVERY_SPRINTS.map((sprint) => (sprint.id === 41 ? { ...sprint, state: 'closed' } : sprint));
     const calls = await installMyTeamFixture(page, { prefs: MY_TEAM_PREFS, delivery: true, sprints });
     await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
@@ -324,7 +324,9 @@ test('readiness: an unresolved active Sprint (no active row) reads none', async 
     await expect.poll(() => plannedCalls(calls).length).toBe(1);
     await page.waitForTimeout(600);
     expect(readinessCalls(calls)).toEqual([]);
-    await expect(attention(page), 'Sprint state unavailable: no attention block (spec section 12)').toHaveCount(0);
+    // Spec section 7: a catalog state that is neither active nor future makes Epics Required alone unavailable; the server's active
+    // Sprint (the teams payload) decides current vs previous, so the cohort categories keep their block.
+    await expect(attention(page)).toHaveCount(1);
 });
 
 for (const delivery of [false, true]) {

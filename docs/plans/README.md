@@ -77,7 +77,7 @@ Reviewed on 2026-11-24 against released `main` commit `19b05ee9`. The operator c
 ## My Team workspace (issue #311)
 
 - [My Team workspace design #311](SUPPORT-my-team-workspace-design-311.md): written design for the ENG My Team mode: data needs, endpoint contracts, authority boundaries and decisions; the execution plan below carries execution.
-- [My Team workspace #311](EXEC-my-team-workspace-311.md): execution plan for the My Team mode (role and roster routes, mode shell, team strip, capacity with People, attention list, in-place Story Points, Join team).
+- [My Team workspace #311](DONE-my-team-workspace-311.md): execution plan for the My Team mode (role and roster routes, mode shell, team strip, capacity with People, attention list, in-place Story Points, Join team).
 
 ## Dashboard decomposition
 

@@ -119,7 +119,7 @@ test('test_epics_required_create_link_decoded_and_fallback_to_open_initiative', 
     assert.equal(params.summary, '[A] Initiative INIT-12', 'the Team mnemonic starts the title');
     assert.equal(params.reporter, 'acc-viewer', 'the signed-in account is the reporter');
     assert.equal(new URL(item.action.url).searchParams.get('components'), '50772', 'the Department component');
-    assert.deepEqual([params.parent, params.parentIssueId, params.customfield_30102], ['912', '912', 'INIT-12'], 'the parent Initiative: ids for the parent fields, its key for Parent Link');
+    assert.deepEqual([params.parent, params.parentIssueId, params.customfield_30102], ['INIT-12', undefined, undefined], 'the parent Initiative by key in the system Parent field');
     assert.equal(params.customfield_30101, 't-a', 'Team prefilled');
     assert.equal(params.customfield_10101, '7001', 'Sprint prefilled by its admitted id');
     assert.match(params.description, /^Part of INIT-12: Initiative INIT-12\nTeam: Alpha\nSprint: 2026Q4/, 'the parent key travels in the description');

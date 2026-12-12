@@ -1,11 +1,10 @@
-// Jira field ids of this deployment's classic create screen (`/secure/CreateIssueDetails!init.jspa`): Epic Name, Team, Sprint and
-// Parent Link. Custom field ids are site-specific, so they live here and nowhere else; Team and Sprint match the backend defaults
-// (`TEAM_FIELD_DEFAULT`, `SPRINT_FIELD_DEFAULT`). Parent Link is unconfirmed on a real site: the create form was not seen to show it.
+// Jira field ids of this deployment's classic create screen (`/secure/CreateIssueDetails!init.jspa`): Epic Name, Team and Sprint.
+// Custom field ids are site-specific, so they live here and nowhere else; Team and Sprint match the backend defaults
+// (`TEAM_FIELD_DEFAULT`, `SPRINT_FIELD_DEFAULT`).
 export const JIRA_CREATE_FIELDS = Object.freeze({
     epicName: 'customfield_10608',
     team: 'customfield_30101',
     sprint: 'customfield_10101',
-    parentLink: 'customfield_30102',
 });
 
 const CREATE_PATH = '/secure/CreateIssueDetails!init.jspa';
@@ -41,8 +40,7 @@ function describe({ parent, team, sprint, names }) {
 
 // A link to Jira's own create screen with the Team, Sprint, parent and a title filled in. The user confirms in Jira; nothing is
 // written from here. Returns '' when the site, project id or issue type id is unknown. Params with no value are left out; the
-// description is shortened first when the URL would pass a safe length. `parent` and the Parent Link field are sent only when the
-// parent's issue id is known; Parent Link takes the parent's key. The reporter (the signed-in account) and the Department's component ids are sent when known (the key and summary stay in the description either way).
+// description is shortened first when the URL would pass a safe length. `parent` (the system Parent select, the old Parent Link field is retired) takes the parent's key, else its issue id. The reporter (the signed-in account) and the Department's component ids are sent when known (the key and summary stay in the description either way).
 export function buildJiraCreateEpicUrl({ jiraUrl, projectId, issueTypeId, parent, team, sprint, names, reporterAccountId = '', componentIds = [], fields = JIRA_CREATE_FIELDS } = {}) {
     const base = text(jiraUrl).replace(/\/+$/, '');
     const pid = text(projectId), type = text(issueTypeId);
@@ -60,9 +58,7 @@ export function buildJiraCreateEpicUrl({ jiraUrl, projectId, issueTypeId, parent
         add('description', description);
         add(fields.team, text(team?.id));
         add(fields.sprint, sprintId);
-        add('parent', parentId);
-        add('parentIssueId', parentId);
-        add(fields.parentLink, text(parent?.key) || parentId);
+        add('parent', text(parent?.key) || parentId);
         add('reporter', text(reporterAccountId));
         for (const id of componentIds || []) if (/^\d+$/.test(text(id))) params.append('components', text(id));
         return `${base}${CREATE_PATH}?${params.toString()}`;

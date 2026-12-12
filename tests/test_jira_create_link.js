@@ -20,9 +20,9 @@ test('the create link carries the verified prefill params on the classic create 
         summary: '[A] Parent summary & more', [JIRA_CREATE_FIELDS.epicName]: '[A] Parent summary & more',
         description: 'Part of DEMO-10: Parent summary & more\nTeam: Team Alpha\nSprint: 2027Q1 Sprint\nCreated from Planning: this Initiative has no Epic for this Team in this Sprint.',
         [JIRA_CREATE_FIELDS.team]: 'team-uuid-1', [JIRA_CREATE_FIELDS.sprint]: '42',
-        parent: '555', parentIssueId: '555', [JIRA_CREATE_FIELDS.parentLink]: 'DEMO-10',
+        parent: 'DEMO-10',
     });
-    assert.deepEqual([JIRA_CREATE_FIELDS.epicName, JIRA_CREATE_FIELDS.team, JIRA_CREATE_FIELDS.sprint, JIRA_CREATE_FIELDS.parentLink], ['customfield_10608', 'customfield_30101', 'customfield_10101', 'customfield_30102']);
+    assert.deepEqual([JIRA_CREATE_FIELDS.epicName, JIRA_CREATE_FIELDS.team, JIRA_CREATE_FIELDS.sprint], ['customfield_10608', 'customfield_30101', 'customfield_10101']);
     assert.equal(url.searchParams.has('labels'), false);
     assert.match(url.search, /summary=%5BA%5D\+Parent\+summary\+%26\+more/);   // encoded, so '&' cannot split a param
 });
@@ -33,15 +33,16 @@ test('the create link is empty without the site, project id or issue type id', a
     assert.equal(buildJiraCreateEpicUrl(), '');
 });
 
-test('params without a value are left out; the parent id params need the parent issue id, Parent Link takes the key', async () => {
+test('params without a value are left out; parent takes the key, else the id', async () => {
     const { buildJiraCreateEpicUrl, JIRA_CREATE_FIELDS } = await link();
     const noParentId = Object.fromEntries(parse(buildJiraCreateEpicUrl({ ...base, parent: { key: 'DEMO-10', summary: 'S' } })).searchParams);
-    assert.equal('parent' in noParentId, false);
+    assert.equal(noParentId.parent, 'DEMO-10', 'the key is enough');
     assert.equal('parentIssueId' in noParentId, false);
-    assert.equal(noParentId[JIRA_CREATE_FIELDS.parentLink], 'DEMO-10');
+    const idOnly = Object.fromEntries(parse(buildJiraCreateEpicUrl({ ...base, parent: { id: '555', summary: 'S' } })).searchParams);
+    assert.equal(idOnly.parent, '555', 'the id when there is no key');
     assert.match(noParentId.description, /^Part of DEMO-10: S/);   // the key stays in the description so the user can pick it
     const bare = Object.fromEntries(parse(buildJiraCreateEpicUrl({ jiraUrl: base.jiraUrl, projectId: '1', issueTypeId: '2', parent: { key: 'DEMO-1' }, sprint: { id: 'not-numeric', name: 'S' } })).searchParams);
-    assert.deepEqual(Object.keys(bare).sort(), [JIRA_CREATE_FIELDS.parentLink, 'description', 'issuetype', 'pid'].sort());
+    assert.deepEqual(Object.keys(bare).sort(), ['parent', 'description', 'issuetype', 'pid'].sort());
     assert.equal(bare.description, 'Part of DEMO-1\nSprint: S');
 });
 

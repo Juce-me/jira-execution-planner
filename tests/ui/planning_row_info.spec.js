@@ -224,7 +224,7 @@ test('a placeholder row links to Jira\'s create screen with the Team, Sprint and
         pid: '10100', issuetype: '10200',
         summary: '[A] Synthetic parent 300', customfield_10608: '[A] Synthetic parent 300',
         description: 'Part of SYN-300: Synthetic parent 300\nTeam: Team A\nSprint: Synthetic Sprint\nCreated from Planning: this Epic has no Story for this Team in this Sprint.',
-        customfield_30101: 'team-uuid-A', customfield_10101: '77', parent: '300', parentIssueId: '300', customfield_30102: 'SYN-300',
+        customfield_30101: 'team-uuid-A', customfield_10101: '77', parent: 'SYN-300',
     });
     expect(parsed.map(item => item.params.customfield_30101)).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'G'].map(letter => `team-uuid-${letter}`));
     // Still synthetic: no selection, no reading anchor, a normal 32px row, and the link fits the Key column.

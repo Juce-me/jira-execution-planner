@@ -109,9 +109,10 @@ export function myTeamActiveSprintValue(sprints = []) {
 // My Team enables the read, and the composite revisions, so every held-key change is also a hook revision change.
 export function myTeamReadinessInputs({
     active = false, structure, sprintValue, sprints, sprintId, catalogState, configSettled, authLocked, groupId, sprintCatalogReady,
-    authority = {}, configuration = {},
+    authority = {}, configuration = {}, serverActiveSprint = null,
 } = {}) {
-    const gate = myTeamReadinessGate({ structure, sprintValue, activeSprintValue: myTeamActiveSprintValue(sprints), sprintId, catalogState });
+    // The server's active Sprint (the one the strip's phase uses) wins: the Delivery catalog can hold future quarters only.
+    const gate = myTeamReadinessGate({ structure, sprintValue, activeSprintValue: serverActiveSprint || myTeamActiveSprintValue(sprints), sprintId, catalogState });
     const scopeReady = myTeamReadGate({ configSettled, authLocked, groupId, sprintValue, sprintCatalogReady });
     return { gate, scopeReady, enabled: Boolean(active && gate.ok), revisions: readinessRevisionsFor({ authority, configuration }), authority, configuration };
 }

@@ -19,10 +19,10 @@
   },
   "dashboard": {
     "path": "frontend/src/dashboard.jsx",
-    "lineCeiling": 7624,
+    "lineCeiling": 7627,
     "hookCeilings": {
-      "useState": 117,
-      "useEffect": 76,
+      "useState": 118,
+      "useEffect": 77,
       "useRef": 87,
       "useMemo": 71,
       "useCallback": 25,

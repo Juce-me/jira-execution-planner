@@ -3829,7 +3829,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 && !techTasksLoading
                 && String(lastLoadedSprintRef.current ?? '') === String(selectedSprint ?? '');
             // My Team (#311 Task 5): the attention gate, its scope-settled primaryReady and the held-key revisions, which every reader of this one hook shares.
-            const myTeamReadiness = myTeamReadinessInputs({ active: selectedView === 'eng' && showMyTeam, structure: combinedWorkModel ? 'delivery' : 'legacy', sprintValue: myTeamSprintValue, sprints: availableSprints, sprintId: selectedSprint, catalogState: selectedSprintInfo?.state, configSettled: sharedConfigReady, authLocked: Boolean(readPendingAuthenticationRequired()), groupId: activeGroup?.id, sprintCatalogReady,
+            const [myTeamServerActiveSprint, setMyTeamServerActiveSprint] = React.useState(null);
+            const myTeamReadiness = myTeamReadinessInputs({ serverActiveSprint: myTeamServerActiveSprint, active: selectedView === 'eng' && showMyTeam, structure: combinedWorkModel ? 'delivery' : 'legacy', sprintValue: myTeamSprintValue, sprints: availableSprints, sprintId: selectedSprint, catalogState: selectedSprintInfo?.state, configSettled: sharedConfigReady, authLocked: Boolean(readPendingAuthenticationRequired()), groupId: activeGroup?.id, sprintCatalogReady,
                 authority: { authRevision: authResumeStagedRevision, authMode, jiraUrl, principal: JSON.stringify([authResumePrincipalRef.current, connectionRecoveryPrincipalRef.current]) }, configuration: { configRevision: `${sharedConfigRevision}:${configRefreshNonce}`, groupConfigRevision: groupsConfig?.configRevision, teamIds: activeGroupTeamIds } });
             const storyReadiness = useStoryReadiness({
                 backendUrl: BACKEND_URL,
@@ -5722,6 +5723,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     fieldEdits: issueFieldEditsEnabled ? issueFieldEdits : null, principal: authResumePrincipalRef.current?.viewConfigId || '', site: jiraUrl,
                     catchUpIssueKeys: catchUpIssueKeysFor({ selectedTeams, teamId: myTeamScope.teamId, loadedKeys: sprintWorkLoaded ? new Set([...productTasks, ...techTasks].map(task => task.key)) : null }), onDismissIssue: key => dismissAlertItem(key, { suppressCelebration: true }), onDismissComposite: id => dismissStoryRequirement({ id }),
                     onReveal: (issueKey, options) => revealInCatchUp({ issueKey, ...options, facetSetters: { setEngStatusFilter, setEngPriorityFilter, setEngProjectTrackFilter, setEngAllocationFilter, setShowTech, setShowProduct }, openCatchUp: () => applyEngMode('catch-up') }) } });
+            const myTeamServerActive = myTeamShell.teams?.payload?.activeSprint || null;
+            React.useEffect(() => { setMyTeamServerActiveSprint(myTeamServerActive); }, [myTeamServerActive]);
             const renderEngModeControl = () => (
                 <EngModeControl
                     activeMode={activeEngMode}

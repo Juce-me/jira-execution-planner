@@ -91,6 +91,18 @@ test('test_heading_wording_by_role_and_scope_label_names_the_sprint', async () =
     assert.equal(attentionCheckedAt({ cohort: COHORT, held: { state: 'idle', lastUpdated: null } }), 2000);
 });
 
+test('test_gate_uses_the_server_active_sprint_when_the_catalog_has_no_active_row', async () => {
+    // The Delivery catalog holds future quarters only; the active quarter lives in another catalog the server also reads.
+    const { myTeamReadinessInputs } = await loadMode();
+    const base = { active: true, structure: 'delivery', sprintValue: '2027Q1', sprintId: '53447', catalogState: 'future', sprints: [{ name: '2027Q1', state: 'future' }, { name: '2027Q2', state: 'future' }] };
+    assert.equal(myTeamReadinessInputs(base).gate.reason, 'sprint_unresolved', 'before the server answers');
+    const withServer = myTeamReadinessInputs({ ...base, serverActiveSprint: '2026Q4' });
+    assert.equal(withServer.gate.ok, true);
+    assert.equal(withServer.gate.sprintKind, 'future');
+    assert.equal(withServer.enabled, true);
+    assert.equal(myTeamReadinessInputs({ ...base, serverActiveSprint: '2027Q2' }).gate.reason, 'previous_sprint', 'the server value decides the phase');
+});
+
 test('test_active_sprint_value_mirrors_the_server_rule', async () => {
     const { myTeamActiveSprintValue } = await loadMode();
     assert.equal(myTeamActiveSprintValue([{ name: '2026Q4', state: 'active' }, { name: '2026Q3', state: 'closed' }]), '2026Q4');

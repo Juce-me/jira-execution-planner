@@ -122,7 +122,7 @@ export default function MyTeamMode({ shell }) {
         );
     }
     return (
-        <section className="my-team-view" aria-label="My Team" aria-live="polite">
+        <section className="my-team-view" aria-label="My Team" aria-live="polite" data-attention-gate={shell.attentionGate}>
             {content}
         </section>
     );

@@ -271,7 +271,7 @@ export function useMyTeamShell({
     })();
 
     return {
-        teams, teamId, settled, guard, readBlocked, catalogBlocked, onRefresh, openSettings, capacity: capacityModel, attention: attentionModel, editScope,
+        teams, teamId, settled, guard, readBlocked, catalogBlocked, onRefresh, openSettings, capacity: capacityModel, attention: attentionModel, attentionGate: gate ? (gate.reason || 'ok') : 'none', editScope,
         strip: { roster, jiraUrl, sprintValue, teamName: teamId ? names[teamId] || null : null },
         handoff: { links },
         // The picker that opens by itself for "Choose a Team" keeps the focus where the user has it.

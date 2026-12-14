@@ -521,13 +521,15 @@ function storedCapacityPolicy(files) {
     assert.ok(entry, 'docs/design-system.md registers the My Team stored-number call site (storedCapacity)');
     assert.ok(fs.existsSync(path.join(root, entry.path)), entry.path);
     assert.deepEqual(entry.symbols, ['readPlannedNumbers', 'saveAssigneeCapacity']);
+    const capacityWriter = registry.myTeamCapacityWrite?.path;
     for (const [file, source] of files) {
         if (!file.startsWith('frontend/src/myTeam/')) continue;
         const code = normalize(source);
         const imports = [...code.matchAll(/import\s+([\s\S]*?)\s+from\s+["']([^"']+)["'];/g)];
         for (const [, specifiers, relative] of imports) {
             const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), relative));
-            assert.doesNotMatch(target, /api\/(?:capacityApi|jiraIssueApi)(?:\.js)?$/, `${file}: My Team never imports a Jira capacity or issue writer`);
+            // The one registered capacity adapter may import capacityApi (checked by myTeamCapacityWritePolicy); nothing may import jiraIssueApi.
+            assert.doesNotMatch(target, file === capacityWriter ? /api\/jiraIssueApi(?:\.js)?$/ : /api\/(?:capacityApi|jiraIssueApi)(?:\.js)?$/, `${file}: My Team never imports a Jira capacity or issue writer outside the registered capacity adapter`);
             assert.doesNotMatch(target, /usePlanningAssigneeCapacity|planningAssigneeCapacityController|useEngCapacity|PlanningTeamCapacityCards/, `${file}: Planning's capacity owners are not hosted`);
             if (!/api\/assigneeCapacityApi(?:\.js)?$/.test(target)) continue;
             assert.equal(file, entry.path, `${file}: only ${entry.path} calls the stored-number API`);
@@ -535,7 +537,7 @@ function storedCapacityPolicy(files) {
             const names = specifiers.replace(/[{}]/g, '').split(',').map(value => value.trim()).filter(Boolean);
             assert.deepEqual(names.sort(), entry.symbols, `${file}: exactly the read and save functions, no aliases`);
         }
-        assert.doesNotMatch(code, /createAssigneeCapacityController|fetchAssigneeCapacity|updateCapacity|\/api\/capacity\b/, `${file}: no controller, per-person read or Jira capacity route`);
+        assert.doesNotMatch(code, file === capacityWriter ? /createAssigneeCapacityController|fetchAssigneeCapacity|\/api\/capacity\b/ : /createAssigneeCapacityController|fetchAssigneeCapacity|updateCapacity|\/api\/capacity\b/, `${file}: no controller, per-person read or Jira capacity route`);
         // No My Team file reaches the stored-number route by a direct transport, around the pinned API functions.
         assert.doesNotMatch(code, /assignee-capacity/, `${file}: no direct assignee-capacity URL (only the pinned API functions)`);
     }
@@ -650,8 +652,10 @@ function myTeamAssignPolicy(files, entry = registry.myTeamAssign) {
     assert.ok(files.has(entry.path), entry.path);
     const local = compact(normalize(files.get(entry.path)));
     const opens = local.split('openEditor(').length - 1;
-    assert.equal(opens, entry.pins.length, `${entry.path}: only the pinned openEditor calls`);
-    for (const pin of entry.pins) assert.equal(local.split(compact(pin)).length - 1, 1, `${entry.path}: exactly one ${pin}`);
+    // Every openEditor call in the People host is one registered pin: the assignee pins and the person-row Story Points pins.
+    const pins = [...entry.pins, ...(registry.myTeamPersonStoryPoints?.pins || [])];
+    assert.equal(opens, pins.length, `${entry.path}: only the pinned openEditor calls`);
+    for (const pin of pins) assert.equal(local.split(compact(pin)).length - 1, 1, `${entry.path}: exactly one ${pin}`);
     assert.ok(local.includes(`ASSIGN_HOST="${entry.host}"`), `${entry.path}: the host constant`);
     assert.doesNotMatch(local, /\b(?:fetch|trackedFetch|updateIssueField)\s*\(/, `${entry.path}: writes go through the field-edit controller only`);
     for (const [file, source] of files) {
@@ -677,6 +681,89 @@ test('adversarial My Team assign hosts fail', () => {
         files.set(file, text);
         if (file === entry.path) assert.notEqual(text, source, 'the variant changes the source');
         assert.throws(() => myTeamAssignPolicy(files), undefined, text.slice(0, 80));
+    }
+});
+
+// EXEC-my-team-edit-actions Task 0: the My Team capacity write and the person-row Story Points editor are registered before they
+// are wired. `useMyTeamCapacityWrite.js` is the one My Team file that may import `updateCapacity` (named, no alias), dispatched once,
+// directly, for the frozen ticket key, with no transport of its own; the file may be absent until it is wired.
+function myTeamCapacityWritePolicy(files) {
+    const entry = registry.myTeamCapacityWrite;
+    assert.ok(entry, 'docs/design-system.md registers the My Team capacity write (myTeamCapacityWrite)');
+    assert.equal(entry.symbol, 'updateCapacity');
+    assert.equal(entry.featureName, 'my_team');
+    const effect = registry.apiEffects.find(item => item.symbol === entry.symbol && item.path === entry.api);
+    assert.ok(effect && effect.effect === 'jira-write' && effect.owners.includes(entry.path), `${entry.symbol} lists ${entry.path} as an owner`);
+    for (const [file, source] of files) {
+        if (!file.startsWith('frontend/src/myTeam/') || file === entry.path) continue;
+        assert.doesNotMatch(normalize(source), /api\/capacityApi|\bupdateCapacity\b/, `${file}: only ${entry.path} may use the Jira capacity writer`);
+    }
+    if (!files.has(entry.path)) {
+        assert.equal(entry.wired, false, `${entry.path}: a wired capacity write needs its file`);
+        return;
+    }
+    const code = normalize(files.get(entry.path));
+    const imports = [...code.matchAll(/import\s+([\s\S]*?)\s+from\s+["']([^"']+)["'];/g)]
+        .filter(([, , relative]) => /api\/capacityApi(?:\.js)?$/.test(relative));
+    assert.equal(imports.length, 1, `${entry.path}: one import of the capacity API`);
+    assert.equal(imports[0][1].replace(/\s+/g, ''), '{updateCapacity}', `${entry.path}: exactly the named updateCapacity, no alias or other export`);
+    const local = code.replace(/import\s+[\s\S]*?\s+from\s+["'][^"']+["'];/g, '');
+    directWriterReferencePolicy(local, entry.symbol);
+    assert.equal(compact(local).split(compact(entry.pin)).length - 1, 1, `${entry.path}: exactly one pinned ${entry.pin}`);
+    assert.doesNotMatch(local, /\b(?:fetch|trackedFetch|apiFetch)\s*\(/, `${entry.path}: writes go through updateCapacity only`);
+    assert.doesNotMatch(code, /fetchCapacity|createAssigneeCapacityController|usePlanningAssigneeCapacity|PlanningTeamCapacityCards|useEngCapacity/, `${entry.path}: no reads, Planning controller or Planning card`);
+}
+
+function myTeamPersonStoryPointsPolicy(files) {
+    const entry = registry.myTeamPersonStoryPoints;
+    assert.ok(entry, 'docs/design-system.md registers the My Team person-row Story Points editor (myTeamPersonStoryPoints)');
+    assert.equal(entry.path, registry.myTeamAssign.path);
+    assert.equal(entry.field, 'storyPoints');
+    assert.equal(entry.host, registry.myTeamAssign.host);
+    assert.equal(entry.component, 'StoryPointsEditor');
+    assert.equal(entry.api, registry.editors.api);
+    assert.ok(Array.isArray(entry.pins));
+    if (!entry.wired) assert.equal(entry.pins.length, 0, 'an unwired person-row editor carries no pins');
+    else assert.ok(entry.pins.length > 0, 'a wired person-row editor carries its pins');
+    // Pins are counted together with the assignee pins by myTeamAssignPolicy; the editor is only a registered JSX element.
+    assert.ok(files.has(entry.path), entry.path);
+}
+
+test('My Team capacity write and person-row Story Points are registered before they are wired', () => {
+    myTeamCapacityWritePolicy(sources);
+    myTeamPersonStoryPointsPolicy(sources);
+});
+
+test('adversarial My Team capacity write fails; the valid adapter shape passes', () => {
+    const entry = registry.myTeamCapacityWrite;
+    const valid = "import { updateCapacity } from '../api/capacityApi.js';\nexport const send = (backendUrl, frozen, body, options) => updateCapacity(backendUrl, frozen.issueKey, body, options);\n";
+    const withAdapter = text => { const files = new Map(sources); files.set(entry.path, text); return files; };
+    const both = files => { storedCapacityPolicy(files); myTeamCapacityWritePolicy(files); };
+    assert.doesNotThrow(() => both(withAdapter(valid)), 'the registered adapter shape is accepted');
+    for (const [label, files] of [
+        ['alias', withAdapter(valid.replace('{ updateCapacity }', '{ updateCapacity as save }'))],
+        ['extra export', withAdapter(valid.replace('{ updateCapacity }', '{ updateCapacity, fetchCapacity }'))],
+        ['second dispatch', withAdapter(valid + "export const again = (b, f, x) => updateCapacity(b, f.issueKey, x);\n")],
+        ['another key', withAdapter(valid.replace('frozen.issueKey', 'other.issueKey'))],
+        ['direct transport', withAdapter(valid + "export const raw = () => fetch('/api/capacity/X-1', { method: 'PATCH' });\n")],
+        ['planning controller', withAdapter("import { createAssigneeCapacityController } from '../eng/planningAssigneeCapacityController.js';\n" + valid)],
+        ['intruder import', new Map([...sources, ['frontend/src/myTeam/Intruder.js', "import { updateCapacity } from '../api/capacityApi.js'; updateCapacity('', 'X-1', {});"]])],
+        ['intruder issue writer', new Map([...sources, ['frontend/src/myTeam/Intruder.js', "import { updateIssueField } from '../api/jiraIssueApi.js'; updateIssueField();"]])],
+        ['adapter issue writer', withAdapter("import { updateIssueField } from '../api/jiraIssueApi.js';\n" + valid)],
+    ]) assert.throws(() => both(files), undefined, label);
+});
+
+test('adversarial My Team People editors: an unregistered field or host fails', () => {
+    const entry = registry.myTeamAssign;
+    const source = read(entry.path);
+    for (const extra of [
+        "\nconst a = (edits) => edits.openEditor({ issueKey: key, field: 'storyPoints', host: ASSIGN_HOST });",
+        "\nconst b = (edits) => edits.openEditor({ issueKey: key, field: 'summary', host: ASSIGN_HOST });",
+        "\nconst c = (edits) => edits.openEditor({ issueKey: key, field: 'assignee', host: 'my_team_attention' });",
+    ]) {
+        const files = new Map(sources);
+        files.set(entry.path, source + extra);
+        assert.throws(() => myTeamAssignPolicy(files), undefined, extra.slice(0, 80));
     }
 });
 

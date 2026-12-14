@@ -7,7 +7,7 @@ import { useMyTeamTasks } from './useMyTeamTasks.js';
 import { useMyTeamStoredCapacity } from './useMyTeamStoredCapacity.js';
 import { admitSprintContext, sprintContextKey, sprintPhase } from './sprintContext.js';
 import { aggregateCohort, buildPeopleRows, cohortCompleteness, computeBars } from './capacityBars.js';
-import { myTeamCapacity, pencilState } from './myTeamCapacity.js';
+import { jiraCapacityTarget, myTeamCapacity, pencilState } from './myTeamCapacity.js';
 import { readPendingAuthenticationRequired } from '../api/authRequired.js';
 import { buildMyTeamHandoffState } from '../shareView/captureState.js';
 import { encodeShareView } from '../shareView/codec.js';
@@ -204,6 +204,10 @@ export function useMyTeamShell({
             rolesState: { rowState: teamRow?.state || null, rosterStatus: rosterPayload?.rosterStatus || (roster.error?.code === 'candidates_unavailable' ? 'candidates_unavailable' : null) },
             stored: stored.doc,
         });
+        const jiraTarget = jiraCapacityTarget({
+            teamRow, roster: rosterPayload, selectedTeamKey: names[teamId] || '', teamName: names[teamId] || '', sprintValue, capacityConfigured,
+            mutationEnabled: attention?.capacityMutationEnabled === true, ticketsComplete: teams.payload?.ticketsComplete === true,
+        });
         const phase = sprintPhase(sprintValue, teams.payload?.activeSprint) || 'current';
         const issues = cohort.payload?.issues || [];
         const aggregate = aggregateCohort(issues, { boardColumns, phase });
@@ -211,7 +215,7 @@ export function useMyTeamShell({
         const unassigned = rows.find((row) => row.unassigned) || null;
         const state = cohort.status === 'error' && !cohort.payload ? 'error' : cohort.payload ? 'ready' : 'loading';
         return {
-            scopeKey: sprintContextKey(context), state, sprintValue, phase, teamName: names[teamId] || null, cohort, stored, capacity, rows,
+            scopeKey: sprintContextKey(context), state, sprintValue, phase, teamName: names[teamId] || null, cohort, stored, capacity, jiraTarget, rows,
             pencil: pencilState({ sprintId: context.sprintId, capabilities: stored.doc?.capabilities || null }),
             bars: computeBars({ buckets: aggregate.team, people: rows, unassigned, capacity: capacity.value, phase }),
             completeness: cohortCompleteness(cohort.payload?.meta, issues.length),

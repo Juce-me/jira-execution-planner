@@ -107,6 +107,8 @@ class MyTeamTeamsRouteTests(MyTeamRouteCase):
                          ('CAP-1', SPRINT, 21.0, 1))
         self.assertEqual(set(roster['lead']), {'accountId', 'displayName', 'avatarUrl'})
         self.assertEqual(roster['viewerAccountId'], VIEWER)
+        self.assertEqual(roster['candidates'], [{'ticketKey': 'CAP-1', 'capacity': 21.0, 'wholeMatchKey': 'alpha',
+                                                 'sprintToken': SPRINT}])
         self.assertEqual({person['accountId']: person['roles'] for person in roster['people']},
                          {'acc-viewer': ['team_lead'], 'acc-olga': ['delivery_owner'], 'acc-ann': ['member']})
 

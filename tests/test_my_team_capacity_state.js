@@ -316,3 +316,29 @@ test('a terminal 401 (the real AuthenticationRequiredError) is rethrown from rea
     store.open(scopeA); store.change(scopeA, '5');
     await assert.rejects(store.save(scopeA), AuthenticationRequiredError);
 });
+
+test('jiraCapacityTarget: one whole-match ticket is jira; every other state is stored or blocked with its reason', async () => {
+    const { jiraCapacityTarget } = await import('../frontend/src/myTeam/myTeamCapacity.js');
+    const base = {
+        teamRow: { state: 'ok' }, roster: { rosterStatus: 'ok', candidates: [{ ticketKey: 'CAP-1', capacity: 8, wholeMatchKey: 'alpha', sprintToken: '2026Q4' }] },
+        selectedTeamKey: 'Alpha', teamName: 'Alpha', sprintValue: '2026Q4', mutationEnabled: true, capacityConfigured: 'ok', ticketsComplete: true,
+    };
+    const withTicket = (patch) => ({ ...base, roster: { ...base.roster, candidates: [{ ...base.roster.candidates[0], ...patch }] } });
+    assert.deepEqual(jiraCapacityTarget(base), { kind: 'jira', issueKey: 'CAP-1', expectedCapacity: 8, sprintName: '2026Q4', teamName: 'Alpha' });
+    assert.equal(jiraCapacityTarget(withTicket({ capacity: null })).expectedCapacity, null, 'a blank exact ticket is jira');
+    assert.equal(jiraCapacityTarget(withTicket({ capacity: 0 })).expectedCapacity, 0, 'a zero ticket keeps 0');
+    assert.deepEqual(jiraCapacityTarget(withTicket({ wholeMatchKey: 'alpha, beta' })), { kind: 'blocked', reason: 'combined_ticket' });
+    assert.deepEqual(jiraCapacityTarget(withTicket({ sprintToken: '2026Q3' })), { kind: 'blocked', reason: 'sprint_mismatch' });
+    assert.equal(jiraCapacityTarget({ ...withTicket({ sprintToken: '2026q4' }), sprintValue: '2026Q4' }).kind, 'jira', 'the wire token, not a display label, is compared');
+    assert.deepEqual(jiraCapacityTarget({ ...base, mutationEnabled: false }), { kind: 'blocked', reason: 'mutation_disabled' });
+    const missing = { ...base, teamRow: { state: 'missing_ticket' }, roster: { rosterStatus: 'missing_ticket', candidates: [] } };
+    assert.deepEqual(jiraCapacityTarget(missing), { kind: 'stored', reason: 'confirmed_missing' });
+    assert.equal(jiraCapacityTarget({ ...missing, ticketsComplete: false }).kind, 'blocked', 'an incomplete read proves nothing');
+    assert.deepEqual(jiraCapacityTarget({ ...base, capacityConfigured: 'not_configured' }), { kind: 'stored', reason: 'unconfigured' });
+    assert.deepEqual(jiraCapacityTarget({ ...base, capacityConfigured: 'failed' }), { kind: 'blocked', reason: 'failed' });
+    assert.deepEqual(jiraCapacityTarget({ ...base, roster: { rosterStatus: 'duplicate', candidates: [] } }), { kind: 'blocked', reason: 'duplicate' });
+    const two = { ...base, roster: { rosterStatus: 'ok', candidates: [base.roster.candidates[0], { ...base.roster.candidates[0], ticketKey: 'CAP-2' }] } };
+    assert.deepEqual(jiraCapacityTarget(two), { kind: 'blocked', reason: 'duplicate' }, 'a selected duplicate never collapses to one editable ticket');
+    assert.equal(jiraCapacityTarget({ ...base, selectedTeamKey: 'Product - Alpha' }).kind, 'jira', 'the catalog prefix is normalized like the server');
+    assert.deepEqual(jiraCapacityTarget({ ...base, teamRow: { state: 'unresolved_name' } }), { kind: 'blocked', reason: 'unresolved_name' });
+});

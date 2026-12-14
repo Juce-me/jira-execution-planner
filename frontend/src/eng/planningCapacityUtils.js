@@ -325,16 +325,7 @@ export function beginCapacityReadOwnership({
     return { controller, generation, shouldFetch, isCurrent, cleanup };
 }
 
-export function parseCapacityDraft(text) {
-    if (typeof text !== 'string' || text.trim() === '') {
-        return { valid: false, value: null };
-    }
-    const parsedValue = Number(text);
-    const value = parsedValue === 0 ? 0 : parsedValue;
-    return Number.isFinite(value) && value >= 0
-        ? { valid: true, value }
-        : { valid: false, value: null };
-}
+export { parseCapacityDraft } from './teamCapacityRules.js';
 
 export function getCapacityShareLabel({ showProduct, showTech, capacitySplit }) {
     if (showProduct && !showTech) {

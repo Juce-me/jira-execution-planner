@@ -355,7 +355,7 @@ def call_with_deadline(fn, budget, *, pool=None):
 
 
 def _summary_pattern(sprint_value):
-    return re.compile(rf'^Team info\s+{re.escape(sprint_value)}\s*-\s*(.+)$', re.IGNORECASE)
+    return re.compile(rf'^Team info\s+(?P<token>{re.escape(sprint_value)})\s*-\s*(?P<suffix>.+)$', re.IGNORECASE)
 
 
 def _person(raw):
@@ -455,7 +455,7 @@ def assemble_candidate_set(scope, sprint_value, capacity_config, plan, results):
         match = pattern.match(str(fields.get('summary') or '').strip())
         if not match:
             continue  # a fuzzy summary hit that is not this Sprint's ticket
-        suffix = match.group(1)
+        suffix = match.group('suffix')
         whole = (normalize_capacity_team_name(suffix) or '').casefold()
         parts = {(normalize_capacity_team_name(part) or '').casefold() for part in suffix.split(',')}
         parts.discard('')
@@ -463,6 +463,7 @@ def assemble_candidate_set(scope, sprint_value, capacity_config, plan, results):
             'ticketKey': issue_key,
             'capacity': _jira_capacity_value(fields.get(field_id)) if field_id else None,
             'wholeMatchKey': whole,
+            'sprintToken': match.group('token'),
             'reporter': _person(fields.get('reporter')),
             'assignee': _person(fields.get('assignee')),
         }

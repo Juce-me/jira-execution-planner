@@ -109,7 +109,7 @@ def _ticket_names_team(summary, sprint_value, team_key):
     match = team_service._summary_pattern(sprint_value).match(str(summary or '').strip())
     if not match or not team_key:
         return False
-    suffix = match.group(1)
+    suffix = match.group('suffix')
     names = {(normalize_capacity_team_name(suffix) or '').casefold()}
     names.update((normalize_capacity_team_name(part) or '').casefold() for part in suffix.split(','))
     names.discard('')

@@ -80,7 +80,7 @@ export const rowHoldsEdit = (item, model) => item.source === 'missing_story_poin
 function Row({ item, model }) {
     const key = item.source === 'set_team_capacity' ? model.sprintValue : item.key;
     const url = item.source === 'set_team_capacity' ? '' : browse(model.jiraUrl, item.key);
-    const title = <><span className="epic-key">{key}</span>{' '}{item.summary}</>;
+    const title = <><span className="epic-key">{key}</span>{' '}{item.source === 'epics_required' && model.renderPriorityIcon ? <>{model.renderPriorityIcon(item.priority, item.key)}{' '}</> : null}{item.summary}</>;
     const holds = rowHoldsEdit(item, model);
     const dismiss = () => {
         if (holds) return;

@@ -62,7 +62,7 @@ function epicsRequiredItems({ readiness, scope, names, jiraUrl, createTargetFor,
             reporterAccountId: text(scope.viewerAccountId), componentIds: target.componentIds || [],
         }) : '';
         return [{
-            source: 'epics_required', heading, identity, key: epic.key, summary: text(epic.summary),
+            source: 'epics_required', heading, identity, key: epic.key, summary: text(epic.summary), priority: text(epic.priority?.name),
             assigneeAccountId: epic.assignee?.accountId || undefined,
             reasonLine: getFuturePlanningNeedsStoriesReasonText(text(team.reason), names),
             action: url ? { type: 'create_in_jira', url, fallbackUrl } : { type: 'open_initiative', url: fallbackUrl },

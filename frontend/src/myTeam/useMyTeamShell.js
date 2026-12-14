@@ -262,7 +262,7 @@ export function useMyTeamShell({
         return {
             key: `${capacityModel.scopeKey}|${sprintLabel}`, gate, held, cohort, items, people, names: attention.names, jiraUrl, sprintValue, roster: roster.payload,
             state: attentionBlockState({ gate, cohort, held, items }),
-            onDismissIssue: attention.onDismissIssue, onDismissComposite: attention.onDismissComposite, onReveal: attention.onReveal,
+            onDismissIssue: attention.onDismissIssue, onDismissComposite: attention.onDismissComposite, onReveal: attention.onReveal, renderPriorityIcon: attention.renderPriorityIcon,
             // A Story opens in Catch Up only when Catch Up can show it (`catchUpIssueKeysFor`); any other gets a plain Jira link.
             canReveal: (key) => !(attention.catchUpIssueKeys instanceof Set) || attention.catchUpIssueKeys.has(key),
             onRefresh, openSettings,

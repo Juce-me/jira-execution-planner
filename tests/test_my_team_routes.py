@@ -87,7 +87,7 @@ class MyTeamTeamsRouteTests(MyTeamRouteCase):
         self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
         body = response.get_json()
         self.assertEqual(set(body), {
-            'status', 'enabled', 'capacityProjectVisible', 'sprintState', 'sprintStateReason', 'capacityState',
+            'status', 'enabled', 'capacityProjectVisible', 'capacityMutationEnabled', 'sprintState', 'sprintStateReason', 'capacityState',
             'capacityConfigReason', 'activeSprint', 'rolesComplete', 'rolesReason', 'ticketsComplete', 'truncated',
             'teams'})
         self.assertEqual((body['status'], body['sprintState'], body['sprintStateReason'], body['activeSprint']),
@@ -101,12 +101,15 @@ class MyTeamTeamsRouteTests(MyTeamRouteCase):
         roster = self.roster().get_json()
         self.assertEqual(set(roster), {
             'status', 'rosterStatus', 'candidatesReason', 'joinEligible', 'joinRefusal', 'ticketKey', 'candidates',
-            'sprint', 'capacity', 'lead', 'deliveryOwner', 'people', 'watcherCount', 'viewerAccountId'})
+            'sprint', 'capacity', 'capacityReadable', 'lead', 'deliveryOwner', 'people', 'watcherCount', 'viewerAccountId'})
         self.assertEqual((roster['status'], roster['rosterStatus'], roster['candidatesReason']), ('ok', 'ok', None))
         self.assertEqual((roster['ticketKey'], roster['sprint'], roster['capacity'], roster['watcherCount']),
                          ('CAP-1', SPRINT, 21.0, 1))
         self.assertEqual(set(roster['lead']), {'accountId', 'displayName', 'avatarUrl'})
         self.assertEqual(roster['viewerAccountId'], VIEWER)
+        self.assertEqual(roster['candidates'], [{'ticketKey': 'CAP-1', 'capacity': 21.0, 'wholeMatchKey': 'alpha',
+                                                 'sprintToken': SPRINT, 'capacityReadable': True}])
+        self.assertIs(roster['capacityReadable'], True)
         self.assertEqual({person['accountId']: person['roles'] for person in roster['people']},
                          {'acc-viewer': ['team_lead'], 'acc-olga': ['delivery_owner'], 'acc-ann': ['member']})
 

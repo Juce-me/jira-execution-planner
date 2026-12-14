@@ -345,3 +345,23 @@ test('the attention rows reuse the shared alert classes with no My Team override
     expect(report.minHeight).not.toBe('38px');
     expect(new Set(report.rowsHeights).size, 'every row has the one shared height').toBe(1);
 });
+
+test('edit actions: Critical shows the shield between key and Summary, the Summary keeps one link and its ellipsis', async ({ page }) => {
+    await open(page, { issues: { 41: [], 42: [] }, epics: [{ ...initiative('INI-1'), priority: { name: 'Critical' } }] });
+    const row = block(page).locator('.alert-story[data-attention-source="epics_required"]').first();
+    const link = row.locator('a.alert-story-link');
+    await expect(link).toHaveCount(1);
+    const icon = link.locator('.task-priority-icon');
+    await expect(icon).toHaveAttribute('data-priority', 'Critical');
+    const order = await link.evaluate((anchor) => {
+        const kids = [...anchor.childNodes].map((node) => (node.nodeType === 3 ? (node.textContent.trim() ? 'text' : '') : node.classList.contains('epic-key') ? 'key' : node.classList.contains('task-priority-icon') ? 'icon' : 'other')).filter(Boolean);
+        return kids.join(',');
+    });
+    expect(order).toBe('key,icon,text');
+    await expect(link).toContainText('Initiative INI-1');
+});
+
+test('edit actions: an absent priority shows the "None" label', async ({ page }) => {
+    await open(page, { issues: { 41: [], 42: [] }, epics: [initiative('INI-1')] });
+    await expect(block(page).locator('.alert-story[data-attention-source="epics_required"] a.alert-story-link .task-priority-icon')).toHaveAttribute('data-priority', 'None');
+});

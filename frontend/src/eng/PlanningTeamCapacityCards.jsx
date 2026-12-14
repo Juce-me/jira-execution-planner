@@ -4,44 +4,13 @@ import TrackedExternalLink from '../components/TrackedExternalLink.jsx';
 import IconButton from '../ui/IconButton.jsx';
 import JiraMarkIcon from '../ui/JiraMarkIcon.jsx';
 import EpicHeaderValueReadout from './EpicHeaderValueReadout.jsx';
-import { capacityAxis, parseCapacityDraft, previousPlanningCapacityValue, TEAM_CARD_HEADROOM } from './planningCapacityUtils.js';
+import { capacityAxis, previousPlanningCapacityValue, TEAM_CARD_HEADROOM } from './planningCapacityUtils.js';
+import { CAPACITY_ERROR_MESSAGES, CONFIG_FAILURE_CODES, TARGET_FAILURE_CODES, conflictMessage, displayCapacity, fixedErrorMessage, parseCapacityDraft } from './teamCapacityRules.js';
 import { resolvePreviousCapacitySprint as resolveFromViewedCatalog } from './usePreviousCapacityCatalogs.js';
 import { usePlanningAssigneeCapacityView } from './PlanningAssigneeCapacity.jsx';
 import { formatHundredths, plannedNumber, plannedWireValue, roundHalfUpHundredths, samePlannedValue, validateNumberDraft } from './planningAssigneeCapacityModel.js';
 
 const formatSp = value => formatHundredths(roundHalfUpHundredths(value) ?? 0);
-
-const CAPACITY_ERROR_MESSAGES = {
-    invalid_capacity: 'Enter a valid capacity of 0 or more.',
-    capacity_target_changed: 'This card now maps to a different Jira capacity ticket. Cancel and reopen the editor.',
-    capacity_read_failed: 'Capacity could not be refreshed. Retry before editing.',
-    capacity_forbidden: 'Jira did not allow this capacity change.',
-    capacity_issue_not_found: 'This capacity ticket is no longer available. Refresh Planning.',
-    capacity_config_missing: 'Capacity editing is no longer configured. Refresh Planning.',
-    capacity_config_unverified: 'Capacity editing needs an Admin to verify the Jira Capacity field. Refresh after it is saved.',
-    capacity_config_conflict: 'Capacity configuration needs Admin resolution. Refresh after it is resolved.',
-    capacity_issue_mismatch: 'This card no longer matches its Jira capacity ticket. Refresh Planning.',
-    capacity_field_not_editable: 'The configured Capacity field cannot be edited on this Jira issue.',
-    config_storage_unavailable: 'Capacity configuration is temporarily unavailable. Try again.',
-    jira_oauth_required: 'Sign in with Atlassian to edit capacity.',
-    jira_capacity_update_conflict: 'Jira could not apply the capacity change yet. Review and try again.',
-    jira_capacity_update_failed: 'Capacity could not be updated in Jira. Try again.',
-    auth_required: 'Your Jira sign-in expired. Sign in again to edit capacity.',
-    missing_oauth_scope: 'Your Jira sign-in needs updated permissions.',
-};
-
-const TARGET_FAILURE_CODES = new Set([
-    'invalid_issue_key',
-    'capacity_issue_not_found',
-    'capacity_issue_mismatch',
-    'capacity_field_not_editable',
-]);
-
-const CONFIG_FAILURE_CODES = new Set([
-    'capacity_config_missing',
-    'capacity_config_unverified',
-    'capacity_config_conflict',
-]);
 
 const RELOAD_RESET_CODES = new Set([...TARGET_FAILURE_CODES, ...CONFIG_FAILURE_CODES]);
 
@@ -147,22 +116,6 @@ function targetStillMatches(entries, editor) {
         && entry.capacityTargetState === 'matched'
         && entry.capacityIssueKey === editor.issueKey,
     );
-}
-
-function displayCapacity(value) {
-    return typeof value === 'number' && Number.isFinite(value) ? value.toFixed(1) : '';
-}
-
-function fixedErrorMessage(error) {
-    const code = typeof error?.code === 'string' && error.code ? error.code : 'jira_capacity_update_failed';
-    return CAPACITY_ERROR_MESSAGES[code] || CAPACITY_ERROR_MESSAGES.jira_capacity_update_failed;
-}
-
-function conflictMessage(currentCapacity) {
-    if (currentCapacity === null) {
-        return 'Capacity is now blank in Jira. Review and save again, or cancel.';
-    }
-    return `Capacity changed in Jira to ${displayCapacity(currentCapacity)}. Review and save again, or cancel.`;
 }
 
 // A push conflict: Jira's current value, and no claim about whether anything was written.

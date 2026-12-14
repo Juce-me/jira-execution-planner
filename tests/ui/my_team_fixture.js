@@ -36,7 +36,7 @@ const CATALOG = { 'team-a1': { id: 'team-a1', name: 'Team Beta' }, 'team-a2': { 
 // A complete `teams` body for a group: every Team resolved by name except the ids in `unresolved`.
 function teamsBody({ teamIds, names = {}, roles = {}, unresolved = [], joinEligibleIds = [], scenarioUncounted = [], ...over }) {
     return {
-        status: 'ok', enabled: true, capacityProjectVisible: true, sprintState: 'current', sprintStateReason: null, capacityState: 'ok',
+        status: 'ok', enabled: true, capacityMutationEnabled: false, capacityProjectVisible: true, sprintState: 'current', sprintStateReason: null, capacityState: 'ok',
         capacityConfigReason: null, activeSprint: '2026Q4', rolesComplete: true, rolesReason: null, ticketsComplete: true, truncated: false,
         teams: teamIds.map((id) => ({
             catalogTeamId: id, teamName: unresolved.includes(id) ? null : (names[id] || CATALOG[id]?.name || 'Team Omega'),
@@ -114,6 +114,8 @@ async function installMyTeamFixture(page, {
     planned = (sprintId, body) => ({ status: 200, body: plannedReadBody(sprintId, body.teamIds) }),
     savePlanned = (sprintId, body) => ({ status: 200, body: plannedSaveBody(sprintId, body) }),
     epmEnabled = false, viewport = { width: 1280, height: 900 }, userCanEditSettings = true, jiraUrl = 'https://jira.example',
+    // Task 6: the Jira capacity PATCH (recorded in `calls`; an unstubbed write answers 500 so a spec that never expects one fails loudly).
+    patchCapacity = () => ({ status: 500, body: { error: 'not_stubbed' } }),
     analytics = false, delivery = false, readiness = (url) => ({ status: 200, body: readinessBody(url) }),
 } = {}) {
     await buildDashboardBundle();
@@ -204,6 +206,10 @@ async function installMyTeamFixture(page, {
         }
         if (url.pathname === '/api/missing-info') return json(route, { issues: [], epics: [], count: 0, epicCount: 0 });
         if (url.pathname === '/api/backlog-epics') return json(route, { epics: [] });
+        if (/^\/api\/capacity\/[^/]+$/.test(url.pathname) && url.pathname !== '/api/capacity/config' && route.request().method() === 'PATCH') {
+            const answer = await patchCapacity(decodeURIComponent(url.pathname.split('/').pop()), route.request().postDataJSON(), calls);
+            return json(route, answer.body, answer.status, answer.headers || {});
+        }
         if (url.pathname === '/api/capacity') return json(route, { enabled: false, capacity: [], teams: [], totalCapacity: 0 });
         if (url.pathname === '/api/dependencies') return json(route, { dependencies: {} });
         return json(route, {});

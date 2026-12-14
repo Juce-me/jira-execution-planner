@@ -10,8 +10,8 @@ export function registerMyTeamCohortPatcher(patcher) {
     return () => patchers.delete(patcher);
 }
 
-export function patchMyTeamCohorts(issueKey, fieldName, fieldValue, expected) {
-    patchers.forEach((patcher) => patcher(issueKey, fieldName, fieldValue, expected));
+export function patchMyTeamCohorts(issueKey, fieldName, fieldValue, expected, phase) {
+    patchers.forEach((patcher) => patcher(issueKey, fieldName, fieldValue, expected, phase));
 }
 
 // One held cohort payload patched in place of a reload: the same field update Catch Up's lists receive. A numeric `expected`

@@ -355,7 +355,7 @@ def call_with_deadline(fn, budget, *, pool=None):
 
 
 def _summary_pattern(sprint_value):
-    return re.compile(rf'^Team info\s+{re.escape(sprint_value)}\s*-\s*(.+)$', re.IGNORECASE)
+    return re.compile(rf'^Team info\s+(?P<token>{re.escape(sprint_value)})\s*-\s*(?P<suffix>.+)$', re.IGNORECASE)
 
 
 def _person(raw):
@@ -382,6 +382,11 @@ class CandidateSet:
 
     def team_complete(self, team_id):
         return self.team_states.get(team_id) not in ('incomplete', 'unresolved_name')
+
+
+def _capacity_readable(raw):
+    """A blank field is a legitimate blank; a present value that is not a finite number of 0 or more is unreadable, never a blank."""
+    return raw is None or _jira_capacity_value(raw) is not None
 
 
 def capacity_config_state(capacity_config):
@@ -455,14 +460,16 @@ def assemble_candidate_set(scope, sprint_value, capacity_config, plan, results):
         match = pattern.match(str(fields.get('summary') or '').strip())
         if not match:
             continue  # a fuzzy summary hit that is not this Sprint's ticket
-        suffix = match.group(1)
+        suffix = match.group('suffix')
         whole = (normalize_capacity_team_name(suffix) or '').casefold()
         parts = {(normalize_capacity_team_name(part) or '').casefold() for part in suffix.split(',')}
         parts.discard('')
         candidate = {
             'ticketKey': issue_key,
             'capacity': _jira_capacity_value(fields.get(field_id)) if field_id else None,
+            'capacityReadable': _capacity_readable(fields.get(field_id)) if field_id else True,
             'wholeMatchKey': whole,
+            'sprintToken': match.group('token'),
             'reporter': _person(fields.get('reporter')),
             'assignee': _person(fields.get('assignee')),
         }
@@ -769,6 +776,8 @@ def build_teams(context, scope, *, jira_search, verify_watching, capacity_config
     if budget.expired:
         candidate_set.truncated = True
     payload = teams_payload(scope, candidate_set, roles)
+    # The Jira capacity write is allowed only on a verified configuration (the route's `mutationEnabled` check), so My Team can offer it.
+    payload['capacityMutationEnabled'] = bool(capacity_config) and capacity_config.get('mutationEnabled') is True and not capacity_config.get('requiresResolution')
     if budget.expired:  # deadline or attempt exhaustion: a 200 partial envelope, never a 502
         payload.update(status='partial' if payload['status'] != 'unavailable' else 'unavailable',
                        truncated=True, ticketsComplete=False, rolesComplete=False,
@@ -792,6 +801,7 @@ class RosterResult:
     people: list = field(default_factory=list)
     watcher_count: int | None = None
     issue_read_ok: bool = False
+    capacity_readable: bool = True
 
 
 def _roster_people(lead, delivery_owner, watchers):
@@ -846,6 +856,7 @@ def fetch_roster(candidate, *, jira_get, viewer_account_id, capacity_field_id=No
     result.delivery_owner = _person(issue_fields.get('assignee'))
     if capacity_field_id and capacity_field_id in issue_fields:
         result.capacity = _jira_capacity_value(issue_fields.get(capacity_field_id))
+        result.capacity_readable = _capacity_readable(issue_fields.get(capacity_field_id))
     watches = issue_fields.get('watches') if isinstance(issue_fields.get('watches'), dict) else {}
     watch_count = watches.get('watchCount') if isinstance(watches.get('watchCount'), int) else None
     result.people = _roster_people(result.lead, result.delivery_owner, [])

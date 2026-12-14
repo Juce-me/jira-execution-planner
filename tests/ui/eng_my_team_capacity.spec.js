@@ -40,6 +40,15 @@ async function open(page, options = {}) {
     return calls;
 }
 
+// A Team with no capacity ticket (confirmed missing) is the only state that edits the stored number; a ticket, whatever blocks its
+// Jira write, never does (the stored editor is the database fallback of "no ticket", exactly as in Planning).
+const missingTeams = () => ({ status: 200, body: { ...teamsBody({ teamIds: ['team-a1', 'team-a2', 'team-a3'] }), teams: ['team-a1', 'team-a2', 'team-a3'].map((id) => ({ catalogTeamId: id, teamName: { 'team-a1': 'Team Beta', 'team-a2': 'Team Alpha' }[id] || 'Team Omega', nameResolved: true, role: null, state: id === 'team-a2' ? 'missing_ticket' : 'ok', joinEligible: false, joinRefusal: null, scenarioSizeCounted: true, candidates: [] })) } });
+const openStored = (page, options = {}) => open(page, {
+    teams: missingTeams,
+    roster: (url) => ({ status: 200, body: rosterBody({ sprint: url.searchParams.get('sprint'), rosterStatus: 'missing_ticket' }) }),
+    ...options,
+});
+
 test('current Sprint: values inside the team bar, the delta beside the total, person bars on the largest person, reconciliation', async ({ page }) => {
     const calls = await open(page);
     await expect(panel(page)).toContainText('Capacity · 2026Q4');
@@ -247,7 +256,7 @@ test('a row click expands read-only issues; expansion, focus and scroll hold thr
     const issues = panel(page).locator('.my-team-person-issues .my-team-person-issue');
     await expect(issues.locator('.epic-key')).toHaveText(['TA-1', 'TA-2', 'TA-3']);
     await expect(issues.locator('.status-pill')).toHaveText(['Done', 'In Progress', 'To Do']);
-    await expect(issues.locator('b')).toHaveText(['5', '2', '1']);
+    for (const [index, points] of ['5', '2', '1'].entries()) await expect(issues.nth(index).getByLabel('Story Points')).toHaveValue(points);
     await expect(issues.locator('button.status-pill')).toHaveCount(0);
     await settle(page);
     await shot(page, 'expanded');
@@ -311,7 +320,7 @@ test('an early incomplete cohort names the rendered count with Retry', async ({ 
 });
 
 test('no work and no capacity: the empty states keep the pencil', async ({ page }) => {
-    await open(page, { issues: [], roster: (url) => ({ status: 200, body: rosterBody({ sprint: url.searchParams.get('sprint'), capacity: null, watchers: [C] }) }) });
+    await openStored(page, { issues: [] });
     await expect(panel(page)).toContainText('No capacity set for 2026Q4');
     await expect(panel(page)).toContainText('No work assigned in 2026Q4');
     await expect(panel(page).getByRole('button', { name: 'Edit team capacity' })).toBeEnabled();
@@ -337,7 +346,7 @@ test('a future Sprint draws taken work in blue and the rest in grey', async ({ p
 });
 
 test('the number-only editor: Enter saves the exact set body, Escape cancels, an empty value clears; never a Jira capacity call', async ({ page }) => {
-    const calls = await open(page, { roster: (url) => ({ status: 200, body: rosterBody({ sprint: url.searchParams.get('sprint'), capacity: null, watchers: [C, D] }) }) });
+    const calls = await openStored(page);
     const pencil = panel(page).getByRole('button', { name: 'Edit team capacity' });
     await pencil.click();
     const input = panel(page).getByRole('spinbutton', { name: /team capacity \(not in Jira\)/ });
@@ -365,8 +374,7 @@ test('the number-only editor: Enter saves the exact set body, Escape cancels, an
 
 test('a failed save keeps the draft with Retry and Discard; a Team switch keeps each draft per scope and never saves it', async ({ page }) => {
     let refuse = true;
-    const calls = await open(page, {
-        roster: (url) => ({ status: 200, body: rosterBody({ sprint: url.searchParams.get('sprint'), capacity: null, watchers: [C] }) }),
+    const calls = await openStored(page, {
         savePlanned: (sprintId, body) => (refuse ? { status: 503, body: { error: 'review_storage_unavailable' } }
             : { status: 200, body: { teamId: body.teamId, sprintId, revision: 1, rows: [], planned: body.planned, inherited: null, capabilities: { canRead: true, canSave: true, reason: null } } }),
     });
@@ -398,8 +406,7 @@ test('a failed save keeps the draft with Retry and Discard; a Team switch keeps 
 
 test('an unconfirmed save re-reads and compares the own number: an equal inherited value is no acknowledgement', async ({ page }) => {
     let reads = 0;
-    const calls = await open(page, {
-        roster: (url) => ({ status: 200, body: rosterBody({ sprint: url.searchParams.get('sprint'), capacity: null, watchers: [C] }) }),
+    const calls = await openStored(page, {
         planned: (sprintId, body) => {
             reads += 1;
             // The first read shows an inherited 5; the re-read an inherited 6: equal to the saved 6, but not the Team's own number.
@@ -420,7 +427,7 @@ test('an unconfirmed save re-reads and compares the own number: an equal inherit
 });
 
 test('the pencil is disabled with the server reason when saving is not allowed', async ({ page }) => {
-    await open(page, { planned: (sprintId, body) => ({ status: 200, body: plannedReadBody(sprintId, body.teamIds, {}, { canRead: true, canSave: false, reason: 'Saving needs database-backed sign-in' }) }) });
+    await openStored(page, { planned: (sprintId, body) => ({ status: 200, body: plannedReadBody(sprintId, body.teamIds, {}, { canRead: true, canSave: false, reason: 'Saving needs database-backed sign-in' }) }) });
     const pencil = panel(page).getByRole('button', { name: 'Edit team capacity' });
     await expect(pencil).toBeDisabled();
     await expect(pencil).toHaveAttribute('title', 'Saving needs database-backed sign-in');
@@ -438,7 +445,7 @@ test('a terminal 401 on the stored-number read locks the app', async ({ page }) 
 });
 
 test('a terminal 401 on the save locks the app', async ({ page }) => {
-    await open(page, { savePlanned: () => ({ status: 401, body: { error: 'auth_required' } }) });
+    await openStored(page, { savePlanned: () => ({ status: 401, body: { error: 'auth_required' } }) });
     await panel(page).getByRole('button', { name: 'Edit team capacity' }).click();
     await panel(page).getByRole('spinbutton').fill('5');
     await panel(page).getByRole('spinbutton').press('Enter');
@@ -496,8 +503,7 @@ test('a candidates_unavailable roster makes capacity unavailable, never the stor
 });
 
 test('the editor opens pre-filled with the inherited number; Enter unchanged sends nothing and keeps the inheritance', async ({ page }) => {
-    const calls = await open(page, {
-        roster: (url) => ({ status: 200, body: rosterBody({ sprint: url.searchParams.get('sprint'), capacity: null, watchers: [C] }) }),
+    const calls = await openStored(page, {
         planned: (sprintId, body) => ({ status: 200, body: plannedReadBody(sprintId, body.teamIds, { 'team-a2': { revision: 0, planned: null, inherited: { fromSprintId: '40', planned: { value: '60', source: 'inherited' } } } }) }),
     });
     await expect(panel(page).locator('.my-team-capacity-total')).toContainText('56 / 60');
@@ -510,13 +516,11 @@ test('the editor opens pre-filled with the inherited number; Enter unchanged sen
     expect(calls.filter((call) => call.method === 'PATCH')).toEqual([]);
 });
 
-test('the editor opens pre-filled with a ticket-only number; Enter unchanged sends nothing', async ({ page }) => {
+test('a Team with a capacity ticket never edits the stored number: with Jira writes off the pencil is disabled with its reason', async ({ page }) => {
     const calls = await open(page);
-    await panel(page).getByRole('button', { name: 'Edit team capacity' }).click();
-    const input = panel(page).getByRole('spinbutton', { name: /team capacity \(not in Jira\)/ });
-    await expect(input).toHaveValue('60');
-    await input.press('Enter');
-    await expect(input).toHaveCount(0);
+    const pencil = panel(page).getByRole('button', { name: 'Edit team capacity' });
+    await expect(pencil).toBeDisabled();
+    await expect(pencil).toHaveAttribute('title', /not enabled/);
     expect(calls.filter((call) => call.method === 'PATCH')).toEqual([]);
 });
 

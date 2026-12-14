@@ -127,3 +127,160 @@ test('a delivery owner has no People row unless they are also a watcher or the l
     assert.equal(showsPersonRow({ roles: ['member'], total: 0 }), true);
     assert.equal(showsPersonRow({ unassigned: true, total: 0 }), true);
 });
+
+// DONE-my-team-edit-actions Task 1: a drop is bound to the editor it opened; one drop at a time.
+function fakeEdits() {
+    let sequence = 0;
+    let active = null;
+    const calls = { submit: [], close: [] };
+    const metadataWaits = [];
+    const submitWaits = [];
+    const edits = {
+        calls,
+        getState: () => ({ activeEditor: active }),
+        openEditor: (descriptor) => {
+            const editor = { id: ++sequence, issueKey: descriptor.issueKey, field: descriptor.field };
+            active = editor;
+            return new Promise((resolve) => metadataWaits.push({ editor, resolve: (value) => resolve(active?.id === editor.id ? value : null) }));
+        },
+        submit: (value, options = {}) => {
+            calls.submit.push({ value, editorId: options.editorId, active: active?.id });
+            if (options.editorId !== undefined && active?.id !== options.editorId) return Promise.resolve(null);
+            return new Promise((resolve) => submitWaits.push(resolve));
+        },
+        closeEditor: (reason, editorId) => {
+            calls.close.push({ editorId, active: active?.id });
+            if (editorId !== undefined && active?.id !== editorId) return;
+            active = null;
+        },
+    };
+    return { edits, metadataWaits, submitWaits, supersede: (issueKey) => edits.openEditor({ issueKey, field: 'assignee' }), activeId: () => active?.id };
+}
+const PERSON = { accountId: 'acc-b', displayName: 'Person B', avatarUrl: null };
+
+test('the drop submits and closes only the editor it opened', async () => {
+    const { createDropGate, runAssignDrop } = await load();
+    const fake = fakeEdits();
+    const gate = createDropGate();
+    const running = runAssignDrop({ gate, edits: fake.edits, issueKey: 'DEMO-1', person: PERSON, open: () => fake.edits.openEditor({ issueKey: 'DEMO-1', field: 'assignee' }) });
+    fake.supersede('DEMO-9'); // another opener replaces the drop's editor before its metadata lands
+    fake.metadataWaits[0].resolve({ editable: true });
+    const result = await running;
+    assert.equal(result.status, 'superseded');
+    assert.deepEqual(fake.edits.calls.submit, [], 'a superseded drop sends nothing');
+    assert.equal(fake.activeId(), 2, "the other opener's editor stays open");
+    assert.equal(gate.current(), null, 'the gate is free again');
+});
+
+test('a delayed success closes only the editor of its own drop', async () => {
+    const { createDropGate, runAssignDrop } = await load();
+    const fake = fakeEdits();
+    const gate = createDropGate();
+    const running = runAssignDrop({ gate, edits: fake.edits, issueKey: 'DEMO-1', person: PERSON, open: () => fake.edits.openEditor({ issueKey: 'DEMO-1', field: 'assignee' }) });
+    fake.metadataWaits[0].resolve({ editable: true });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(fake.edits.calls.submit[0].editorId, 1);
+    fake.supersede('DEMO-9'); // the write is already dispatched when another editor opens
+    fake.submitWaits[0]({ result: 'success' });
+    const result = await running;
+    assert.equal(result.status, 'confirmed');
+    assert.deepEqual(fake.edits.calls.close, [{ editorId: 1, active: 2 }], 'close names its own editor');
+    assert.equal(fake.activeId(), 2, "the newer editor is not closed by the late success");
+});
+
+test('a second drop while one is open is refused and sends nothing', async () => {
+    const { createDropGate, runAssignDrop } = await load();
+    const fake = fakeEdits();
+    const gate = createDropGate();
+    const first = runAssignDrop({ gate, edits: fake.edits, issueKey: 'DEMO-1', person: PERSON, open: () => fake.edits.openEditor({ issueKey: 'DEMO-1', field: 'assignee' }) });
+    const second = await runAssignDrop({ gate, edits: fake.edits, issueKey: 'DEMO-2', person: PERSON, open: () => fake.edits.openEditor({ issueKey: 'DEMO-2', field: 'assignee' }) });
+    assert.deepEqual(second, { status: 'busy', busyKey: 'DEMO-1' });
+    assert.equal(fake.metadataWaits.length, 1, 'no second editor was opened');
+    fake.metadataWaits[0].resolve({ editable: true });
+    await new Promise((resolve) => setImmediate(resolve));
+    fake.submitWaits[0]({ result: 'success' });
+    assert.equal((await first).status, 'confirmed');
+    const third = runAssignDrop({ gate, edits: fake.edits, issueKey: 'DEMO-2', person: PERSON, open: () => fake.edits.openEditor({ issueKey: 'DEMO-2', field: 'assignee' }) });
+    assert.equal(fake.metadataWaits.length, 2, 'the gate accepts the next drop once the first settled');
+    fake.metadataWaits[1].resolve(null);
+    assert.equal((await third).status, 'superseded');
+});
+
+test('a late result of drop 1 never frees the gate of drop 2', async () => {
+    const { createDropGate } = await load();
+    const gate = createDropGate();
+    const one = gate.begin('DEMO-1');
+    gate.end(one.token);
+    const two = gate.begin('DEMO-2');
+    gate.end(one.token); // a late settle of drop 1
+    assert.equal(gate.current().token, two.token);
+    assert.equal(gate.isCurrent(one.token), false);
+});
+
+// DONE-my-team-edit-actions Task 2: any ticket can move to another person; recovery and review are deliberate.
+test('dropTargetFor: a person with an account id who is not the current owner, never Unassigned', async () => {
+    const { dropTargetFor } = await load();
+    const source = { issueKey: 'DEMO-1', ownerAccountId: 'acc-a' };
+    assert.equal(dropTargetFor({ accountId: 'acc-b' }, source), true);
+    assert.equal(dropTargetFor({ accountId: 'acc-x', notInRoster: true }, source), true, 'a displayed non-roster person is a teammate');
+    assert.equal(dropTargetFor({ accountId: 'acc-a' }, source), false, 'the current owner');
+    assert.equal(dropTargetFor({ unassigned: true, accountId: '' }, source), false, 'Unassigned');
+    assert.equal(dropTargetFor({ displayName: 'No id' }, source), false);
+    assert.equal(dropTargetFor({ accountId: 'acc-b' }, null), false, 'nothing is being dragged');
+    assert.equal(dropTargetFor({ accountId: 'acc-b' }, { issueKey: 'DEMO-2', ownerAccountId: '' }), true, 'an Unassigned ticket moves to a person');
+});
+
+test('an intervening reassignment asks for review and sends nothing until confirmed', async () => {
+    const { createDropGate, runAssignDrop, confirmAssignDrop } = await load();
+    const fake = fakeEdits();
+    const gate = createDropGate();
+    const running = runAssignDrop({ gate, edits: fake.edits, issueKey: 'DEMO-1', person: PERSON, ownerAtDragStart: 'acc-a', open: () => fake.edits.openEditor({ issueKey: 'DEMO-1', field: 'assignee' }) });
+    fake.metadataWaits[0].resolve({ editable: true, currentValue: { accountId: 'acc-c', displayName: 'Person C' } });
+    const result = await running;
+    assert.equal(result.status, 'review');
+    assert.equal(result.current.displayName, 'Person C');
+    assert.deepEqual(fake.edits.calls.submit, [], 'no write before the review is confirmed');
+    assert.equal(fake.activeId(), 1, 'the editor stays open for the review');
+    assert.equal(gate.current(), null);
+    const other = gate.begin('DEMO-9');
+    assert.equal(await confirmAssignDrop({ edits: fake.edits, gate, issueKey: 'DEMO-1', editorId: result.editor.id, person: PERSON }), 'busy', 'another live drop holds the gate');
+    gate.end(other.token);
+    assert.equal(await confirmAssignDrop({ edits: fake.edits, gate, issueKey: 'DEMO-1', editorId: 99, person: PERSON }), 'superseded', 'only the reviewed editor is confirmed');
+    assert.deepEqual(fake.edits.calls.submit, []);
+    const confirming = confirmAssignDrop({ edits: fake.edits, gate, issueKey: 'DEMO-1', editorId: result.editor.id, person: PERSON });
+    fake.submitWaits[0]({ result: 'success' });
+    assert.equal(await confirming, 'confirmed');
+    assert.deepEqual(fake.edits.calls.close, [{ editorId: 1, active: 1 }]);
+});
+
+test('Jira already holding the target as owner closes the editor and sends nothing', async () => {
+    const { createDropGate, runAssignDrop } = await load();
+    const fake = fakeEdits();
+    const running = runAssignDrop({ gate: createDropGate(), edits: fake.edits, issueKey: 'DEMO-1', person: PERSON, ownerAtDragStart: 'acc-a', open: () => fake.edits.openEditor({ issueKey: 'DEMO-1', field: 'assignee' }) });
+    fake.metadataWaits[0].resolve({ editable: true, currentValue: { accountId: 'acc-b' } });
+    assert.equal((await running).status, 'noop');
+    assert.deepEqual(fake.edits.calls.submit, []);
+    assert.equal(fake.activeId(), undefined, 'the editor is closed');
+});
+
+test('dropNoteState offers only deliberate actions', async () => {
+    const { dropNoteState } = await load();
+    assert.deepEqual(dropNoteState({ saving: true }), { role: 'status', text: 'Saving Assignee.', actions: [] });
+    assert.deepEqual(dropNoteState({ review: { currentName: 'Person C', targetName: 'Person B' } }), { role: 'status', text: 'Now assigned to Person C. Assign to Person B anyway?', actions: ['confirm', 'discard'] });
+    assert.deepEqual(dropNoteState({ status: 'unknown', errorMessage: '' }).actions, ['checkJira']);
+    assert.deepEqual(dropNoteState({ status: 'conflict', draft: { conflict: { currentValue: { displayName: 'Person C' } } } }), { role: 'alert', text: 'Changed in Jira to Person C.', actions: ['retry', 'discard'] });
+    assert.deepEqual(dropNoteState({ status: 'conflict', draft: { conflict: null }, errorMessage: 'Changed in Jira.' }).actions, ['reload', 'discard']);
+    assert.deepEqual(dropNoteState({ status: 'draft', draft: { status: 'failed' }, errorMessage: 'Jira refused.' }).actions, ['retry', 'discard']);
+    assert.deepEqual(dropNoteState({ status: 'rejected', errorMessage: 'Not editable.' }).actions, ['dismiss']);
+    // A closed row keeps its draft (collapse, Team return); one deliberate way back in.
+    assert.deepEqual(dropNoteState({ closedDraft: { status: 'conflict', conflict: null } }), { role: 'alert', text: 'Assignee changed in Jira.', actions: ['review'] });
+    assert.equal(dropNoteState({ closedDraft: { status: 'dirty' } }), null);
+    assert.equal(dropNoteState({}), null);
+});
+
+test('People stays mounted while the Team lists tickets even when they sum to zero', async () => {
+    const { hasRenderableTickets } = await import('../frontend/src/myTeam/myTeamPeople.js');
+    assert.equal(hasRenderableTickets([{ issues: [] }, { issues: [{ key: 'A-1' }] }]), true);
+    assert.equal(hasRenderableTickets([{ issues: [] }, {}]), false);
+    assert.equal(hasRenderableTickets(undefined), false);
+});

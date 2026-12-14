@@ -253,7 +253,7 @@
            across the rows), and Left is the new grey modifier with a 1px white seam. Spacing lives on My Team wrappers. */
         .my-team-capacity {
             /* One People grid for the column header and every row (avatar, name, bar, number). */
-            --my-team-people-columns: 30px 12rem minmax(0, 36rem) 5.5rem;
+            --my-team-people-columns: 30px 12rem minmax(0, 36rem) 9.5rem;
             background: var(--bg-secondary);
             border: 1px solid var(--border);
             border-radius: var(--radius);
@@ -276,8 +276,7 @@
             color: var(--text-secondary);
         }
 
-        .my-team-capacity-note,
-        .my-team-capacity-editor-context {
+        .my-team-capacity-note {
             font-size: 0.78rem;
             color: var(--text-secondary);
         }
@@ -410,6 +409,47 @@
 
         .my-team-capacity-total {
             line-height: 1.2;
+        }
+
+        /* The pencil rides at the right of the capacity number on Team-block hover and focus; the editor takes the number's slot. */
+        .my-team-capacity-figure {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.25rem;
+        }
+
+        .my-team-capacity-figure .my-team-capacity-pencil {
+            opacity: 0;
+        }
+
+        .my-team-people-row--team:hover .my-team-capacity-pencil,
+        .my-team-people-row--team:focus-within .my-team-capacity-pencil {
+            opacity: 1;
+        }
+
+        .my-team-capacity-figure {
+            display: flex;
+            justify-content: flex-end;
+            white-space: nowrap;
+        }
+
+        /* The editor takes the number's slot; it may grow leftwards over the bar's end rather than change the row height. */
+        .my-team-capacity-figure .my-team-capacity-editor {
+            padding: 0;
+            flex: 0 0 auto;
+            flex-wrap: nowrap;
+            gap: 0.25rem;
+            background: var(--surface, #fff);
+            position: relative;
+            z-index: 1;
+        }
+
+        .my-team-capacity-figure .my-team-capacity-editor .team-capacity-input {
+            width: 4.2rem;
+            max-width: 4.2rem;
+            height: 24px;
+            padding-block: 0;
+            box-sizing: border-box;
         }
 
         .my-team-capacity-total small {
@@ -594,6 +634,11 @@
         .my-team-attention-heading {
             display: flex;
             align-items: center;
+            min-width: 0;
+        }
+
+        .my-team-attention-row-title {
+            display: block;
             min-width: 0;
         }
 

@@ -477,6 +477,13 @@ class MyTeamCandidateTests(unittest.TestCase):
         self.assertEqual({row['state'] for row in result.payload['teams']}, {'incomplete'})
         self.assertTrue(all(not row['joinEligible'] for row in result.payload['teams']))
 
+    def test_capacity_write_flag_follows_the_verified_config_only(self):
+        for config, expected in ((CAPACITY, False), ({**CAPACITY, 'mutationEnabled': True}, True),
+                                 ({**CAPACITY, 'mutationEnabled': 'yes'}, False),
+                                 ({**CAPACITY, 'mutationEnabled': True, 'requiresResolution': True}, False)):
+            result = run_teams(FakeJira(standard_tickets()), capacity=config)
+            self.assertIs(result.payload['capacityMutationEnabled'], expected, config)
+
     def test_field_missing_still_returns_tickets_and_roster(self):
         capacity = {**CAPACITY, 'fieldId': ''}
         jira = FakeJira(standard_tickets())
@@ -772,6 +779,20 @@ class MyTeamRouteCase(unittest.TestCase):
         self.snapshots = {'board:1': snapshot(ACTIVE_ROWS)}
         self.patch(my_team_routes, 'snapshot_loader', lambda _context, config: self.snapshots[config.sprint_identity])
         self.context = self.sign_in(VIEWER)
+        # Registered last, so it runs first: a terminal 429 or a deadline answers after a bounded drain while workers already on
+        # the wire finish later, and under load they still hold a database connection when the fixture's drain begins.
+        self.addCleanup(self.wait_for_my_team_workers)
+
+    def wait_for_my_team_workers(self, seconds=30):
+        """Block until every worker of the shared My Team pool is idle (a barrier only all four idle workers can pass)."""
+        size = service.MY_TEAM_EXECUTOR._max_workers
+        barrier = threading.Barrier(size + 1)
+        for _ in range(size):
+            service.MY_TEAM_EXECUTOR.submit(barrier.wait, seconds)
+        try:
+            barrier.wait(seconds)
+        except threading.BrokenBarrierError:
+            self.fail('My Team workers did not finish before fixture cleanup.')
 
     def sign_in(self, account_id, cloud_id='cloud-1'):
         context = persisted_context(account_id, cloud_id)
@@ -864,3 +885,12 @@ REAL_LOAD_INPUTS = my_team_routes.load_inputs
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class CapacityReadableTests(unittest.TestCase):
+    def test_blank_is_readable_a_malformed_value_is_not(self):
+        from backend.services import my_team
+        self.assertTrue(my_team._capacity_readable(None))
+        self.assertTrue(my_team._capacity_readable(8))
+        self.assertFalse(my_team._capacity_readable('not a number'))
+        self.assertFalse(my_team._capacity_readable(-1))

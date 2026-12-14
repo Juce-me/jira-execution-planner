@@ -311,3 +311,14 @@ test('filterReadinessForTeam narrows the Department snapshot to one Team entry p
     assert.deepEqual(filterReadinessForTeam(snapshot, ''), []);
     assert.deepEqual(filterReadinessForTeam(null, 't-a'), []);
 });
+
+test('an Epics-required row carries the epic priority name, "" when absent', async () => {
+    const { buildAttentionItems } = await load();
+    const missing = [{ id: 't-a', name: 'Alpha', reason: 'no_stories' }];
+    const readiness = readinessOf(
+        initiative('INIT-1', missing, { priority: { name: 'Critical' } }),
+        initiative('INIT-2', missing),
+    );
+    const items = buildAttentionItems(input({ readiness }));
+    assert.deepEqual(items.map((item) => [item.key, item.priority]), [['INIT-1', 'Critical'], ['INIT-2', '']]);
+});

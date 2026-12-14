@@ -74,7 +74,7 @@ export function useMyTeamRoster({ backendUrl, enabled, groupId, sprintValue, tea
             if (response.ok && body && typeof body.rosterStatus === 'string' && !FAILED_STATUSES.has(body.rosterStatus)) {
                 recoveredRef.current = '';
                 setState({ ...IDLE, key: scope.stateKey, scopeKey: scope.scopeKey, status: 'ready', payload: body, stale: false, updatedAt: Date.now() });
-                return;
+                return body;
             }
             if (response.status === 400 && scope.pick) {
                 // The pick is no longer a candidate (after a refresh): clear it, show the duplicate state again, re-read `teams`.
@@ -120,7 +120,9 @@ export function useMyTeamRoster({ backendUrl, enabled, groupId, sprintValue, tea
         run({ refresh: forced }).catch(() => {});
     }, [scopeKey, pick, teams.payload, teams.settledAt, run]);
 
-    const retry = React.useCallback(() => {
+    // A forced read (never the server cache) for the Jira capacity write's read-back; resolves to the applied body or nothing.
+    const refresh = React.useCallback(() => run({ refresh: true }).catch(() => null), [run]);
+        const retry = React.useCallback(() => {
         const scope = scopeRef.current;
         if (!scope.scopeKey) return;
         // A second `candidates_unavailable` retries through `teams` (the roster never searches); anything else re-reads roster.
@@ -150,6 +152,7 @@ export function useMyTeamRoster({ backendUrl, enabled, groupId, sprintValue, tea
         pick,
         candidates: view ? view.payload?.candidates || view.candidates || null : null,
         retry,
+        refresh,
         choose,
     };
 }

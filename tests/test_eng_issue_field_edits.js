@@ -878,7 +878,7 @@ function scopedHarness({ deferCsrf = false, deferPost = false, metadataFor = () 
             if (deferPost) { const reply = deferred(); postReplies.push(reply); return reply.promise; }
             return { issueKey, field: payload.field, result: 'success', value: payload.value, updated: 'u-9' };
         },
-        onScopeStale: scope => record.stale.push(scope),
+        onScopeStale: (scope, action) => { record.stale.push(scope); (record.staleActions ||= []).push(action); },
         onConfirm: edit => record.confirms.push(edit),
         onRevert: edit => record.reverts.push(edit),
         onAuthRecoveryRequired: () => { record.auth += 1; },
@@ -1635,4 +1635,62 @@ test('listDrafts(principal) lists only that principal\'s drafts (M-5)', async ()
     h.controller.setDraft('4');
     assert.deepEqual(h.controller.listDrafts('acct-1').map(draft => draft.text), ['3']);
     assert.equal(h.controller.listDrafts().length, 2);
+});
+
+// DONE-my-team-edit-actions Task 1: a submit belongs to the editor that opened it.
+test('submit with a stale editorId sends nothing and leaves the newer editor open', async () => {
+    const { createEngIssueFieldEditController } = await loadController();
+    const sent = [];
+    const controller = createEngIssueFieldEditController({
+        backendUrl: '/root', issueEditState: { beginMutation: () => ({}), confirmMutation: () => true, markUnknown() {} },
+        getContextKey: () => 'site-a|auth-1|scope-a',
+        fetchEditableField: async (_url, key) => metadata({ issueKey: key }),
+        searchUsers: async () => ({ options: [] }),
+        updateField: async (...args) => { sent.push(args[1]); return { result: 'success', value: { accountId: 'new' }, mappingRevision: 'map-1' }; },
+        enqueueMutation: async (_keys, run) => run(),
+    });
+    await controller.openEditor({ issueKey: 'DEMO-1', field: 'assignee' });
+    const first = controller.getState().activeEditor.id;
+    await controller.openEditor({ issueKey: 'DEMO-2', field: 'assignee' });
+    const second = controller.getState().activeEditor.id;
+    assert.notEqual(first, second);
+    assert.equal(await controller.submit({ accountId: 'new' }, { editorId: first }), null);
+    assert.deepEqual(sent, []);
+    assert.equal(controller.getState().activeEditor.id, second, 'the newer editor stays open');
+    assert.ok(await controller.submit({ accountId: 'new' }, { editorId: second }));
+    assert.deepEqual(sent, ['DEMO-2']);
+});
+
+test('staleAckAction: only a Story Points acknowledgement patches, and never the cohort', async () => {
+    const { staleAckAction } = await loadUtils();
+    assert.deepEqual(staleAckAction({ issueKey: 'DEMO-1', field: 'assignee', value: { accountId: 'x' } }), { kind: 'none' });
+    assert.deepEqual(staleAckAction({ issueKey: 'DEMO-1', field: 'team', value: { id: 't' } }), { kind: 'none' });
+    assert.deepEqual(staleAckAction(null), { kind: 'none' });
+    assert.deepEqual(staleAckAction({ issueKey: 'DEMO-1', field: 'storyPoints', value: 5 }), { kind: 'patch', issueKey: 'DEMO-1', jiraField: 'customfield_10004', value: 5, cohort: false });
+});
+
+test('a late assignee acknowledgement after a Team switch reaches the host as no patch; a Story Points one as an own-key patch', async () => {
+    loadedController = await loadController();
+    for (const [field, value, expected] of [
+        ['assignee', { accountId: 'new', displayName: 'New' }, { kind: 'none' }],
+        ['storyPoints', 3, { kind: 'patch', issueKey: 'DEMO-1', jiraField: 'customfield_10004', value: 3, cohort: false }],
+    ]) {
+        const h = scopedHarness({ deferPost: true, metadataFor: () => spMetadata({ field, currentValue: field === 'assignee' ? { accountId: 'old' } : null }) });
+        await h.controller.openEditor({ issueKey: 'DEMO-1', field, host: 'my_team_people', sourceSurface: 'my_team', issueKind: 'epic', scope: h.admitted });
+        h.controller.setDraft?.(field === 'storyPoints' ? '3' : '');
+        const saving = h.controller.submit(value);
+        await tick();
+        assert.equal(h.record.posts.length, 1, field);
+        h.admitted = scopeA({ teamId: 'team-b', generation: 2 }); // the Team switches after dispatch
+        h.postReplies[0].resolve({ issueKey: 'DEMO-1', field, result: 'success', value, updated: 'u-9' });
+        assert.equal(await saving, null);
+        assert.deepEqual(h.record.staleActions, [expected], field);
+        assert.equal(h.record.confirms.length, 0, `${field}: never applied to the current Team`);
+    }
+});
+
+test('dashboard patches a late acknowledgement only from the action it is given', () => {
+    const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'frontend/src/dashboard.jsx'), 'utf8');
+    assert.match(source, /onScopeStale: \(scope, action\) => \{ if \(action\?\.kind === 'patch'\) applyLocalEngIssueField\(action\.issueKey, action\.jiraField, action\.value, \{ cohort: action\.cohort \}\); markMyTeamCohortStale\(scope\); \}/);
+    assert.doesNotMatch(source, /applyLocalEngIssueField\(ack\.issueKey, 'customfield_10004', ack\.value/);
 });

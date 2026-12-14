@@ -110,7 +110,7 @@ test('dragging the grip onto a person row assigns that ticket and highlights the
     await expect(page.locator('.my-team-people-row.is-unassigned')).toHaveAttribute('data-total', '3');
 });
 
-test('a refused drop keeps the ticket Unassigned and says why with a Dismiss action', async ({ page }) => {
+test('a refused drop keeps the ticket Unassigned and says why with a Discard action', async ({ page }) => {
     const jira = await open(page, { fail: true });
     const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
     await issueRow(page, 'ALP-22').locator('.my-team-drag-grip').dispatchEvent('dragstart', { dataTransfer });
@@ -119,6 +119,6 @@ test('a refused drop keeps the ticket Unassigned and says why with a Dismiss act
     const note = page.locator('.my-team-assign-note');
     await expect(note).toHaveAttribute('role', 'alert');
     await expect(issueRow(page, 'ALP-22')).toBeVisible();
-    await note.getByRole('button', { name: 'Dismiss' }).click();
+    await note.getByRole('button', { name: 'Discard' }).click();
     await expect(note).toHaveCount(0);
 });

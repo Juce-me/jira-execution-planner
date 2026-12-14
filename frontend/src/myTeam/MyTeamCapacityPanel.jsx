@@ -2,8 +2,9 @@ import * as React from 'react';
 import IconButton from '../ui/IconButton.jsx';
 import LoadingRows from '../ui/LoadingRows.jsx';
 import MyTeamPeople, { SegmentBar, SortDropdown, trackPeopleSort, useBarReadout } from './MyTeamPeople.jsx';
-import StoredCapacityEditor, { PencilIcon } from './StoredCapacityEditor.jsx';
+import CapacityStatusLine, { CapacityTotalEditor, PencilIcon } from './StoredCapacityEditor.jsx';
 import { FIRST_SAVE_NOTE } from './myTeamCapacity.js';
+import { hasRenderableTickets } from './myTeamPeople.js';
 import { formatPoints, showsOutcomes } from './capacityBars.js';
 
 // The My Team Capacity and People block (#311 Task 4, spec sections 6, 8 and 12; approved mock 03-capacity-people). It owns
@@ -48,12 +49,30 @@ function TeamRow({ model }) {
     const readout = useBarReadout();
     const over = bars.delta?.kind === 'over';
     const reason = capacity.value === null ? REASON_TEXT[capacity.unavailableReason] || '' : '';
+    const { edit } = model;
+    const editing = Boolean(edit.draft?.open);
+    // Closing the editor (save, Escape or Discard) returns focus to the pencil that opened it.
+    const pencilRef = React.useRef(null);
+    const wasEditing = React.useRef(false);
+    React.useEffect(() => { if (wasEditing.current && !editing) pencilRef.current?.focus(); wasEditing.current = editing; }, [editing]);
     return (
         <div className="my-team-people-row my-team-people-row--team">
             <span className="my-team-people-team-label">Team</span>
             <SegmentBar team segments={bars.segments} markerAt={bars.markerAt} readoutHandlers={readout.handlers(teamReadoutLines(bars, phase))} />
             <b className={`team-stat-value my-team-capacity-total${over ? ' is-over' : ''}`}>
-                {formatPoints(bars.total)} / {capacity.value === null ? '—' : formatPoints(capacity.value)}
+                <span className="my-team-capacity-figure">
+                    {formatPoints(bars.total)} /{' '}
+                    {editing
+                        ? <CapacityTotalEditor inputRef={model.editorInputRef} teamName={model.teamName} branch={edit.branch} draft={edit.draft} onChange={edit.change} onSave={edit.save} onCancel={edit.discard} />
+                        : capacity.value === null ? '—' : formatPoints(capacity.value)}
+                    {!editing && edit.pencil.visible && (
+                        <IconButton variant="secondary compact" className="team-capacity-action team-capacity-edit-action my-team-capacity-pencil" size="sm"
+                            ref={pencilRef} onClick={edit.open} disabled={edit.pencil.disabled}
+                            aria-label="Edit team capacity" title={edit.pencil.disabled ? (edit.pencil.reason || 'Saving is unavailable') : edit.branch === 'jira' ? 'Edit team capacity in Jira' : 'Edit team capacity (not in Jira)'}>
+                            <PencilIcon />
+                        </IconButton>
+                    )}
+                </span>
                 <small>{capacity.value === null ? reason : deltaText(bars.delta)}</small>
             </b>
             {readout.node}
@@ -62,21 +81,10 @@ function TeamRow({ model }) {
 }
 
 export default function MyTeamCapacityPanel({ model, highlightAccountId = null }) {
-    const { sprintValue, state, cohort, stored, capacity, pencil, sort, onSort, phase, rows, bars, completeness, catchUpHref, teamName } = model;
-    const draft = stored.draft;
-    // Pre-filled with the shown number: the stored one, else the ticket's value when it is the only number (mock cap-editor-open).
-    const openEditor = () => stored.open(capacity.source === 'ticket' ? capacity.value : null);
-    const editorContext = `Team capacity (not in Jira), Story Points${capacity.source === 'inherited' && capacity.storedLabel ? ` · ${capacity.storedLabel}` : ''}`;
+    const { sprintValue, state, cohort, stored, capacity, edit, sort, onSort, phase, rows, bars, completeness, catchUpHref, teamName } = model;
     const head = (
         <div className="my-team-capacity-head">
             <span className="my-team-capacity-label">Capacity · {sprintValue}</span>
-            {pencil.visible && (
-                <IconButton variant="secondary compact" className="team-capacity-action team-capacity-edit-action my-team-capacity-pencil" size="sm"
-                    onClick={openEditor} disabled={pencil.disabled}
-                    aria-label="Edit team capacity" title={pencil.disabled ? (pencil.reason || 'Saving is unavailable') : 'Edit team capacity (not in Jira)'}>
-                    <PencilIcon />
-                </IconButton>
-            )}
             {capacity.storedLabel && <span className="my-team-capacity-note">{capacity.storedLabel}</span>}
             {state === 'ready' && rows.length > 0 && <SortDropdown sort={sort} onSort={(key) => { onSort(key); trackPeopleSort(key); }} />}
         </div>
@@ -93,7 +101,7 @@ export default function MyTeamCapacityPanel({ model, highlightAccountId = null }
         );
     } else {
         const noCapacity = capacity.value === null && capacity.unavailableReason === null;
-        const hasWork = bars.total + bars.killed > 0;
+        const hasWork = bars.total + bars.killed > 0 || hasRenderableTickets(rows);
         body = (
             <>
                 {cohort.stale && (
@@ -102,12 +110,13 @@ export default function MyTeamCapacityPanel({ model, highlightAccountId = null }
                         <button type="button" className="alert-action" onClick={cohort.retry}>Retry</button>
                     </div>
                 )}
-                {noCapacity ? (
+                <TeamRow model={model} />
+                {noCapacity && (
                     <div className="my-team-message">
                         <b>No capacity set for {sprintValue}</b> The bar needs a Team capacity.
-                        {pencil.visible && !pencil.disabled && <button type="button" className="alert-action" onClick={openEditor}>Set team capacity →</button>}
+                        {edit.pencil.visible && !edit.pencil.disabled && <button type="button" className="alert-action" onClick={edit.open}>Set team capacity →</button>}
                     </div>
-                ) : <TeamRow model={model} />}
+                )}
                 {/* The partial note sits below the Team row and carries the "at least" wording for every total (mock cap-partial-*). */}
                 {completeness.partial && (
                     <div className="my-team-capacity-notice" role="status">
@@ -125,21 +134,8 @@ export default function MyTeamCapacityPanel({ model, highlightAccountId = null }
     return (
         <section className="my-team-capacity" aria-label={`Capacity · ${sprintValue}`}>
             {head}
-            {draft && (
-                <StoredCapacityEditor
-                    inputRef={model.editorInputRef}
-                    teamName={teamName}
-                    draft={draft}
-                    context={editorContext}
-                    firstSaveNote={capacity.source === 'inherited' ? FIRST_SAVE_NOTE : ''}
-                    onChange={stored.change}
-                    onSave={stored.save}
-                    onCancel={stored.discard}
-                    onRetry={stored.retry}
-                    onCheckAgain={stored.checkAgain}
-                    onDiscard={stored.discard}
-                />
-            )}
+            <CapacityStatusLine draft={edit.draft} branch={edit.branch} firstSaveNote={capacity.source === 'inherited' ? FIRST_SAVE_NOTE : ''}
+                onRetry={edit.retry} onCheckAgain={edit.checkAgain} onDiscard={edit.discard} />
             {stored.doc?.status === 'error' && (
                 <div className="my-team-capacity-notice">
                     Stored number could not be read.

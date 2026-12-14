@@ -53,7 +53,7 @@ export function fetchCapacity(backendUrl, { sprintName, teams = [], signal } = {
     }, CAPACITY_ANALYTICS);
 }
 
-export async function updateCapacity(backendUrl, issueKey, payload, { signal } = {}) {
+export async function updateCapacity(backendUrl, issueKey, payload, { signal, featureName } = {}) {
     const { csrfToken } = await fetchCsrfToken(backendUrl);
     const body = {
         sprintName: payload?.sprintName,
@@ -75,7 +75,7 @@ export async function updateCapacity(backendUrl, issueKey, payload, { signal } =
             },
             body: JSON.stringify(body),
         },
-        CAPACITY_ANALYTICS,
+        featureName ? { ...CAPACITY_ANALYTICS, featureName } : CAPACITY_ANALYTICS,
     );
     return capacityJsonOrError(response);
 }

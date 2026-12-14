@@ -551,7 +551,7 @@ The single JSON block is the machine-readable source for paths, symbols, imports
     "featureName": "my_team",
     "keyBinding": "frozen.issueKey",
     "pin": "updateCapacity(backendUrl, frozen.issueKey,",
-    "wired": false
+    "wired": true
   },
   "myTeamPersonStoryPoints": {
     "path": "frontend/src/myTeam/MyTeamPeople.jsx",

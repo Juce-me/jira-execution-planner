@@ -1,7 +1,7 @@
 // #311 edit actions: any ticket can be dragged between people. A reassignment that finds a different owner than the drag started
 // from asks for confirmation before writing. Jira is a synthetic stateful stub (no live Jira).
 const { test, expect } = require('@playwright/test');
-const { appBaseUrl, SPRINTS, installMyTeamFixture, readinessBody, rosterBody, tasksBody, settle } = require('./my_team_fixture');
+const { appBaseUrl, SPRINTS, installMyTeamFixture, teamsBody, readinessBody, rosterBody, tasksBody, settle } = require('./my_team_fixture');
 
 const MY_TEAM_PREFS = { showMyTeam: true, showPlanning: false, showStats: false, showBoard: false };
 const STAMP = { id: 'delivery', revision: 2, quarter: '2026Q4', digest: null };
@@ -130,4 +130,118 @@ test('edit actions: a refused estimate restores the number and shows the error',
     await expect.poll(() => jira.posts.length).toBe(1);
     await expect(issueRow(page, 'ALP-21').locator('[role="alert"]')).toBeVisible();
     await expect(unassigned).toHaveAttribute('data-total', '5');
+});
+
+
+// Task 6: the capacity pencil on the total writes the Jira ticket. `ticket` shapes the roster's candidate (the way the route sends it).
+async function openCapacity(page, { ticket = {}, rosterStatus = 'ok', rowState = 'ok', patch = null, mutation = true } = {}) {
+    const candidate = { ticketKey: 'CAP-1', capacity: 10, wholeMatchKey: 'Team Alpha', sprintToken: '2026Q4', ...ticket };
+    const jira = { capacity: candidate.capacity };
+    const calls = await installMyTeamFixture(page, {
+        prefs: MY_TEAM_PREFS, delivery: true, sprints: SPRINTS,
+        readiness: (url) => ({ status: 200, body: readinessBody(url, []) }),
+        teams: (url) => ({ status: 200, body: { ...teamsBody({ teamIds: ['team-a1', 'team-a2', 'team-a3'], capacityMutationEnabled: mutation }), teams: ['team-a1', 'team-a2', 'team-a3'].map((id) => ({ catalogTeamId: id, teamName: id === 'team-a2' ? 'Team Alpha' : id, nameResolved: true, role: null, state: id === 'team-a2' ? rowState : 'ok', joinEligible: false, joinRefusal: null, scenarioSizeCounted: true, candidates: [] })) } }),
+        roster: (url) => ({ status: 200, body: { ...rosterBody({ sprint: url.searchParams.get('sprint'), rosterStatus, capacity: jira.capacity }), candidates: rosterStatus === 'missing_ticket' ? [] : [{ ...candidate, capacity: jira.capacity }] } }),
+        tasks: () => ({ status: 200, body: tasksBody({ issues: [leaf('ALP-21', 3, null), leaf('ALP-22', 2, null)] }) }),
+        patchCapacity: (key, body) => {
+            if (patch) return patch(key, body, jira);
+            jira.capacity = body.capacity;
+            return { status: 200, body: { issueKey: key, capacity: body.capacity } };
+        },
+    });
+    await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('.my-team-capacity-total')).toBeVisible();
+    return { calls, jira };
+}
+const capPencil = (page) => page.locator('.my-team-capacity').getByRole('button', { name: 'Edit team capacity' });
+const patches = (calls) => calls.filter((call) => call.method === 'PATCH' && /^\/api\/capacity\/[^/]+$/.test(call.path));
+
+test('edit actions: the capacity pencil sits on the total, shows on hover, keeps the Team row height and returns focus', async ({ page }) => {
+    const { calls } = await openCapacity(page);
+    const row = page.locator('.my-team-people-row--team');
+    const total = page.locator('.my-team-capacity-total');
+    await expect(total).toContainText('/ 10');
+    await settle(page);
+    await expect(capPencil(page)).toHaveCSS('opacity', '0');
+    const before = await row.boundingBox();
+    await row.hover();
+    await expect(capPencil(page)).toHaveCSS('opacity', '1');
+    const geometry = await page.evaluate(() => {
+        const pencil = document.querySelector('.my-team-capacity-pencil').getBoundingClientRect();
+        const figure = document.querySelector('.my-team-capacity-figure').getBoundingClientRect();
+        return { insideTotal: pencil.right <= document.querySelector('.my-team-capacity-total').getBoundingClientRect().right + 1, rightOfNumber: pencil.left >= figure.left };
+    });
+    expect(geometry).toEqual({ insideTotal: true, rightOfNumber: true });
+    await capPencil(page).click();
+    const input = page.getByRole('spinbutton', { name: 'Team Alpha team capacity' });
+    await expect(input).toHaveValue('10');
+    await settle(page);
+    const during = await row.boundingBox();
+    expect(Math.round(during.height)).toBe(Math.round(before.height));
+    // The input and both icons stay inside the capacity block and the input is not clipped.
+    const inside = await page.evaluate(() => {
+        const edge = document.querySelector('.my-team-capacity').getBoundingClientRect().right;
+        return [...document.querySelectorAll('.my-team-capacity-editor input, .my-team-capacity-editor button')].every((node) => node.getBoundingClientRect().right <= edge);
+    });
+    expect(inside).toBe(true);
+    await input.press('Escape');
+    await expect(capPencil(page)).toBeFocused();
+    await capPencil(page).click();
+    await input.fill('12');
+    await input.press('Enter');
+    await expect(total).toContainText('/ 12');
+    await expect(capPencil(page)).toBeFocused();
+    expect(patches(calls).map((call) => [call.path, call.body])).toEqual([['/api/capacity/CAP-1', { sprintName: '2026Q4', teamName: 'Team Alpha', expectedCapacity: 10, capacity: 12 }]]);
+    expect(calls.filter((call) => call.path.includes('assignee-capacity') && call.method !== 'POST')).toEqual([]);
+});
+
+test('edit actions: a blank ticket edits Jira with a null expected value and writes no database number', async ({ page }) => {
+    const { calls } = await openCapacity(page, { ticket: { capacity: null } });
+    await expect(page.locator('.my-team-capacity-total')).toContainText('—');
+    await capPencil(page).click();
+    const input = page.getByRole('spinbutton', { name: 'Team Alpha team capacity' });
+    await expect(input).toHaveValue('');
+    await input.fill('7');
+    await input.press('Enter');
+    await expect(page.locator('.my-team-capacity-total')).toContainText('/ 7');
+    expect(patches(calls).map((call) => call.body)).toEqual([{ sprintName: '2026Q4', teamName: 'Team Alpha', expectedCapacity: null, capacity: 7 }]);
+    expect(calls.filter((call) => /assignee-capacity$/.test(call.path) && call.method === 'PATCH')).toEqual([]);
+});
+
+test('edit actions: the blank state, its call to action and the Set capacity row share one editor', async ({ page }) => {
+    await openCapacity(page, { ticket: { capacity: null } });
+    await expect(page.locator('.my-team-capacity')).toContainText('No capacity set for 2026Q4');
+    await page.locator('.my-team-capacity').getByRole('button', { name: 'Set team capacity →' }).click();
+    await expect(page.getByRole('spinbutton', { name: 'Team Alpha team capacity' })).toBeFocused();
+    await expect(page.getByRole('spinbutton')).toHaveCount(1);
+});
+
+test('edit actions: a combined ticket shows a disabled pencil with its reason', async ({ page }) => {
+    const { calls } = await openCapacity(page, { ticket: { wholeMatchKey: 'Team Alpha, Team Beta' } });
+    await expect(capPencil(page)).toBeDisabled();
+    await expect(capPencil(page)).toHaveAttribute('title', /more than one Team/);
+    expect(patches(calls)).toEqual([]);
+});
+
+test('edit actions: a confirmed-missing ticket saves the stored number, never a Jira ticket', async ({ page }) => {
+    const { calls } = await openCapacity(page, { rosterStatus: 'missing_ticket', rowState: 'missing_ticket' });
+    await capPencil(page).click();
+    const input = page.getByRole('spinbutton', { name: /team capacity \(not in Jira\)/ });
+    await input.fill('9');
+    await input.press('Enter');
+    await expect(page.locator('.my-team-capacity-total')).toContainText('/ 9');
+    expect(patches(calls)).toEqual([]);
+});
+
+test('edit actions: a refused capacity save keeps the draft and restores Jira\'s value on Discard', async ({ page }) => {
+    const { calls } = await openCapacity(page, { patch: () => ({ status: 500, body: { error: 'jira_capacity_update_failed' } }) });
+    await capPencil(page).click();
+    const input = page.getByRole('spinbutton', { name: 'Team Alpha team capacity' });
+    await input.fill('12');
+    await input.press('Enter');
+    await expect(page.locator('.my-team-capacity-error[role="alert"]')).toBeVisible();
+    await expect(input).toHaveValue('12');
+    await page.locator('.my-team-capacity-error').getByRole('button', { name: 'Discard' }).click();
+    await expect(page.locator('.my-team-capacity-total')).toContainText('/ 10');
+    expect(patches(calls)).toHaveLength(1);
 });

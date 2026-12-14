@@ -188,7 +188,7 @@ def _admit(names, required, *, args=None, before_scope=None):
         'groupRevision': scope.group_revision,
         'catalogMeta': inputs.catalog_meta,
         'capacity': {key: inputs.capacity_config.get(key) for key in ('project', 'fieldId', 'configRevision',
-                                                                     'requiresResolution')},
+                                                                     'requiresResolution', 'mutationEnabled')},
         'activeSprint': scope.active_sprint,
         'sprintCatalog': scope.catalog_digest,
         'sources': sorted(repr((getattr(item, 'configuration_id', None), getattr(item, 'configuration_revision', None),

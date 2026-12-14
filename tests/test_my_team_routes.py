@@ -87,7 +87,7 @@ class MyTeamTeamsRouteTests(MyTeamRouteCase):
         self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
         body = response.get_json()
         self.assertEqual(set(body), {
-            'status', 'enabled', 'capacityProjectVisible', 'sprintState', 'sprintStateReason', 'capacityState',
+            'status', 'enabled', 'capacityProjectVisible', 'capacityMutationEnabled', 'sprintState', 'sprintStateReason', 'capacityState',
             'capacityConfigReason', 'activeSprint', 'rolesComplete', 'rolesReason', 'ticketsComplete', 'truncated',
             'teams'})
         self.assertEqual((body['status'], body['sprintState'], body['sprintStateReason'], body['activeSprint']),

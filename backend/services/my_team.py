@@ -770,6 +770,8 @@ def build_teams(context, scope, *, jira_search, verify_watching, capacity_config
     if budget.expired:
         candidate_set.truncated = True
     payload = teams_payload(scope, candidate_set, roles)
+    # The Jira capacity write is allowed only on a verified configuration (the route's `mutationEnabled` check), so My Team can offer it.
+    payload['capacityMutationEnabled'] = bool(capacity_config) and capacity_config.get('mutationEnabled') is True and not capacity_config.get('requiresResolution')
     if budget.expired:  # deadline or attempt exhaustion: a 200 partial envelope, never a 502
         payload.update(status='partial' if payload['status'] != 'unavailable' else 'unavailable',
                        truncated=True, ticketsComplete=False, rolesComplete=False,

@@ -76,11 +76,11 @@ export function jiraCapacityTarget({ teamRow = null, roster = null, selectedTeam
     if (tickets.length === 0) return teamRow.state === 'missing_ticket' && roster.rosterStatus === 'missing_ticket' && ticketsComplete === true ? { kind: 'stored', reason: 'confirmed_missing' } : blocked('no_ticket');
     if (tickets.length > 1) return blocked('duplicate');
     const [ticket] = tickets;
+    if (mutationEnabled !== true) return blocked('mutation_disabled');
     const folded = (value) => String(value ?? '').trim().toLowerCase();
     if (!ticket?.ticketKey || !selectedTeamKey || folded(ticket.wholeMatchKey) !== folded(normalizeCapacityTeamName(selectedTeamKey))) return blocked('combined_ticket');
     if (!ticket.sprintToken || !sprintValue || folded(ticket.sprintToken) !== folded(sprintValue)) return blocked('sprint_mismatch');
     const raw = ticket.capacity;
     if (raw !== null && !(typeof raw === 'number' && Number.isFinite(raw))) return blocked('capacity_unreadable');
-    if (mutationEnabled !== true) return blocked('mutation_disabled');
     return { kind: 'jira', issueKey: ticket.ticketKey, expectedCapacity: raw, sprintName: ticket.sprintToken, teamName: String(teamName || '') };
 }

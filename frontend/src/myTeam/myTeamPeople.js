@@ -106,3 +106,48 @@ export function tintOf(accountId) {
     for (const char of String(accountId || '')) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
     return hash % 5;
 }
+
+// One reassignment at a time (EXEC-my-team-edit-actions Task 1): the shared field-edit controller keeps one active editor, so a second
+// drop while one is open is refused (a visible busy note), never queued. A drop's cleanup is bound to its own token.
+export function createDropGate() {
+    let open = null;
+    let sequence = 0;
+    return {
+        begin(issueKey) {
+            if (open) return null;
+            open = { token: ++sequence, issueKey };
+            return open;
+        },
+        current: () => open,
+        isCurrent: (token) => open?.token === token,
+        end(token) { if (open?.token === token) open = null; },
+    };
+}
+
+// The drop flow: `open()` is the component's one pinned openEditor call (docs/design-system.md `myTeamAssign`). It opens this drop's own
+// editor; the flow waits for its metadata, sends the person through that editor and closes that editor only.
+// `superseded`: another opener replaced the editor first, so nothing was sent. `unconfirmed`: the write was refused or not confirmed;
+// the editor stays open with the controller's own error. `busy`: another drop is open.
+export async function runAssignDrop({ gate, edits, issueKey, person, open, onStart, onEnd }) {
+    const drop = gate.begin(issueKey);
+    if (!drop) return { status: 'busy', busyKey: gate.current()?.issueKey || '' };
+    onStart?.(drop);
+    let result = { status: 'superseded', drop };
+    try {
+        const opening = open();
+        const editor = edits.getState().activeEditor; // opened synchronously: this drop's own editor
+        const metadata = await opening;
+        if (metadata && edits.getState().activeEditor?.id === editor.id) {
+            const response = await edits.submit(person, { editorId: editor.id });
+            if (response) {
+                edits.closeEditor(undefined, editor.id);
+                result = { status: 'confirmed', drop, editor, response };
+            } else result = { status: 'unconfirmed', drop, editor };
+        }
+        return result;
+    } finally {
+        gate.end(drop.token);
+        onEnd?.(drop, result);
+    }
+}
+

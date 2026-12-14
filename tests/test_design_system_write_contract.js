@@ -218,10 +218,12 @@ function mutationTargetPolicy(source, kind) {
     if (kind === 'field') {
         assert.match(code, /issueKey: normalizedIssueKey\(descriptor\?\.issueKey\)/, 'Editor identity comes only from its open descriptor');
         assert.equal([...code.matchAll(/\bupdateField\(/g)].length, 1, 'One controller field dispatch');
-        const match = code.match(/const submit = async \(value\) => \{/);
+        // `editorId` can only narrow a submit (refuse when another editor is active); it never selects a target.
+        const match = code.match(/const submit = async \(value, \{\s*editorId\s*\} = \{\}\) => \{/);
         assert.ok(match);
         const body = balanced(code, match.index + match[0].length - 1);
         assert.match(body, /const editor = state\.activeEditor;/);
+        assert.match(body, /editorId !== void 0 && editor\?\.id !== editorId\) return null;|editorId !== undefined && editor\?\.id !== editorId\) return null;/, 'editorId only refuses a mismatched editor');
         assert.doesNotMatch(body, /editor\.issueKey\s*=|\b(?:for|while)\s*\(|\.(?:map|flatMap|forEach|reduce)\s*\(/, 'Field target cannot widen or repeat dispatch');
         return;
     }

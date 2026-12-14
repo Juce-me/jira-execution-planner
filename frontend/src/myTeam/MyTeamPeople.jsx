@@ -8,7 +8,7 @@ import { getIssueStatusClassName } from '../issues/issueViewUtils.js';
 import { resolveFloatingHoverPosition } from '../ui/hoverBubblePosition.js';
 import { trackEvent } from '../analytics/analytics.js';
 import { buildSortChangedParams } from '../analytics/dashboardAnalytics.js';
-import { initialsOf, orderPeople, roleLabels, showsPersonRow, tintOf } from './myTeamPeople.js';
+import { createDropGate, initialsOf, orderPeople, roleLabels, runAssignDrop, showsPersonRow, tintOf } from './myTeamPeople.js';
 import { formatPoints, showsOutcomes, sortColumn } from './capacityBars.js';
 
 // My Team People rows (#311 Task 4, spec sections 6 and 8; approved mock cap-*): avatar, name and role line, one bar scaled to
@@ -167,19 +167,29 @@ export default function MyTeamPeople({ rows, bars, phase, sort, viewerAccountId,
     // The live drag is a ref (dragstart and dragover can land in one turn); `dropOver` only paints the row under the pointer.
     const dragKey = React.useRef(null);
     const [dropOver, setDropOver] = React.useState(null);
-    const [dropKey, setDropKey] = React.useState(null);
+    // One reassignment at a time: `drop` is the live (or last unconfirmed) drop, `busy` names the ticket a refused drop ran into.
+    const gate = React.useRef(null);
+    if (!gate.current) gate.current = createDropGate();
+    const [drop, setDrop] = React.useState(null);
+    const [busy, setBusy] = React.useState('');
+    const dropKey = drop?.key || null;
     const endDrag = () => { dragKey.current = null; setDropOver(null); };
-    const clearDrop = () => { assign?.fieldEdits?.closeEditor(); setDropKey(null); };
-    // A drop opens the scoped editor for the ticket, then sends the person; the editor shows nothing but a status note.
+    const clearDrop = () => { assign?.fieldEdits?.closeEditor(undefined, drop?.editorId); setDrop(null); };
+    // A drop opens its own scoped editor, sends the person through that editor and closes that editor only; a refused or
+    // unconfirmed write leaves the editor open with the controller's own error under the ticket until Dismiss.
     const assignTo = async (row) => {
         const key = dragKey.current;
         endDrag();
         if (!key || !assign || !row.accountId) return;
         const edits = assign.fieldEdits;
-        setDropKey(key);
-        await edits.openEditor({ issueKey: key, field: 'assignee', host: ASSIGN_HOST, issueKind: assign.issueKind, sourceSurface: 'my_team', scope: assign.scope });
-        const response = await edits.submit({ accountId: row.accountId, displayName: row.displayName || '', avatarUrl: row.avatarUrl || null });
-        if (response) { edits.closeEditor(); setDropKey(null); }
+        const result = await runAssignDrop({
+            gate: gate.current, edits, issueKey: key,
+            person: { accountId: row.accountId, displayName: row.displayName || '', avatarUrl: row.avatarUrl || null },
+            open: () => edits.openEditor({ issueKey: key, field: 'assignee', host: ASSIGN_HOST, issueKind: assign.issueKind, sourceSurface: 'my_team', scope: assign.scope }),
+            onStart: (started) => { setBusy(''); setDrop({ token: started.token, key }); },
+            onEnd: (ended, outcome) => setDrop((current) => (current?.token !== ended.token ? current : outcome.status === 'unconfirmed' ? { ...current, editorId: outcome.editor.id } : null)),
+        });
+        if (result.status === 'busy') setBusy(result.busyKey);
     };
     const readout = useBarReadout();
     const column = sortColumn(sort);
@@ -195,6 +205,7 @@ export default function MyTeamPeople({ rows, bars, phase, sort, viewerAccountId,
     return (
         <div className="my-team-people" aria-label="People">
             <div className="my-team-people-header"><span>{column.header}</span></div>
+            {busy && <div className="my-team-assign-note" role="status">Saving {busy}. Drop again when it finishes.</div>}
             {ordered.map((row) => {
                 const id = row.unassigned ? 'unassigned' : row.accountId;
                 const value = row[column.key] || 0;

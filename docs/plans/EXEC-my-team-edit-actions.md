@@ -12,6 +12,14 @@
 
 **Spec:** [SUPPORT-my-team-edit-actions-design.md](SUPPORT-my-team-edit-actions-design.md) (rev 3; section 2a and 2b hold the review dispositions). Shipped behavior: [My Team](../features/my-team.md).
 
+## Execution status
+
+| Task | State |
+| --- | --- |
+| 0 Register writes, narrow guard | Done (commit "Register My Team capacity and person-row Story Points writes before wiring") |
+| 1 Bind edits to editor and drop | Done. Divergence: `openEditor` keeps returning the metadata promise; the drop reads its editor from `getState().activeEditor` right after the call. The late-acknowledgement action is computed inside the hook (`staleAckAction`) so `dashboard.jsx` gains no import line (its ceiling is exact). `submit`'s signature is pinned in the write-contract guard. |
+| 2 to 7 | Not started |
+
 ## Global Constraints
 
 - A Jira write element writes only its own issue key; each write path is registered in `docs/design-system.md` with a call-site pin, and the guard (`tests/test_design_system_write_contract.js`) passes, **before** the path is wired (Task 0). Run that guard, `tests.test_codebase_structure_budgets` and the dashboard budget check in every task before its commit.

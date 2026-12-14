@@ -2,7 +2,7 @@ import * as React from 'react';
 import { isAuthenticationRequiredError, readPendingAuthenticationRequired } from '../api/authRequired.js';
 import { fetchEditableIssueField, searchIssueFieldUsers, updateIssueField } from '../api/jiraIssueApi.js';
 import { enqueueEngIssueMutations } from './engIssueMutationQueue.js';
-import { hasIssueUserSearchThreshold, normalizeIssueUserSuggestions } from './engIssueFieldEditUtils.js';
+import { hasIssueUserSearchThreshold, normalizeIssueUserSuggestions, staleAckAction } from './engIssueFieldEditUtils.js';
 import { WORK_WRITE_ERROR_MESSAGES } from '../workStructure/writeErrors.js';
 import { writeStampOf } from '../workStructure/configurationContext.js';
 import { myTeamDraftKey, scopeFenceKey } from './issueFieldDraftKeys.js';
@@ -379,9 +379,11 @@ export function createEngIssueFieldEditController(options = {}) {
         });
     };
 
-    const submit = async value => {
+    // `options.editorId`: a caller that opened its own editor submits only through it; another editor opened since leaves the write unsent.
+    const submit = async (value, { editorId } = {}) => {
         const editor = state.activeEditor;
         const metadata = state.metadata;
+        if (editorId !== undefined && editor?.id !== editorId) return null;
         if (!editor || !SUBMITTABLE_STATUSES.has(state.status) || !metadata?.editable || !metadata.mappingRevision) return null;
         if (unknownSubmissions.has(unknownSubmissionKey(editor))) return null;
         const draft = draftOf(editor);
@@ -437,7 +439,7 @@ export function createEngIssueFieldEditController(options = {}) {
                 // global context the confirmed value is Jira's: the host may patch that issue by key outside the stale scope.
                 if (frozen.draftKey) writeDraft(frozen.draftKey, null);
                 const sameContext = getContextKey() === frozen.contextKey && !isAuthLocked();
-                if (frozen.fence) runtimeOptions.onScopeStale?.(frozen.editor.scope, sameContext ? { ...editor, value: response?.value, response } : null);
+                if (frozen.fence) runtimeOptions.onScopeStale?.(frozen.editor.scope, sameContext ? staleAckAction({ ...editor, value: response?.value }) : null);
                 return null;
             }
             frozen.editState?.confirmMutation?.(frozen.mutation, response?.value, { mappingRevision: response?.mappingRevision ?? base.mappingRevision });

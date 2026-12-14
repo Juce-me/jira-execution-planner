@@ -63,3 +63,10 @@ export function normalizeIssueUserSuggestions(me, options, maximum = 5, query = 
     (Array.isArray(options) ? options : []).forEach(append);
     return result;
 }
+
+// A late acknowledgement for a write dispatched under another scope: only Story Points have a local value to patch (by issue key,
+// never into the current My Team cohort); every other field is left to the stale mark's re-read.
+export function staleAckAction(ack) {
+    if (!ack || ack.field !== 'storyPoints' || !ack.issueKey) return { kind: 'none' };
+    return { kind: 'patch', issueKey: ack.issueKey, jiraField: 'customfield_10004', value: ack.value, cohort: false };
+}

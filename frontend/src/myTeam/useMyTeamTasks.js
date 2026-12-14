@@ -84,10 +84,10 @@ export function useMyTeamTasks({ backendUrl, enabled, context, groupId, read, te
 
     React.useEffect(() => () => abortRef.current?.abort(), []);
     // A confirmed, optimistic or rolled-back field edit patches the held cohort like Catch Up's lists (one patch, both views).
-    React.useEffect(() => registerMyTeamCohortPatcher((issueKey, fieldName, fieldValue, expected) => {
+    React.useEffect(() => registerMyTeamCohortPatcher((issueKey, fieldName, fieldValue, expected, phase) => {
         const { overlay } = overlayRef.current;
         if (fieldName === 'customfield_10004') {
-            if (typeof expected === 'number') overlay.revert(issueKey, expected); else overlay.record(issueKey, fieldValue);
+            if (typeof expected === 'number') overlay.revert(issueKey, expected); else overlay.record(issueKey, fieldValue, { pending: phase === 'optimistic' });
         }
         setState((previous) => {
             const payload = patchCohortPayload(previous.payload, issueKey, fieldName, fieldValue, expected);

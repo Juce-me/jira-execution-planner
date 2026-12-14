@@ -54,20 +54,18 @@ export function pencilState({ sprintId, capabilities }) {
     return { visible: true, disabled: true, reason: capabilities.reason || null };
 }
 
-// Where a capacity edit goes for the selected Team (#311 edit actions, the Jira mechanics of Planning's pencil). `jira` only when
-// the settled Team row and the readable roster prove exactly one capacity ticket for this Sprint whose WHOLE summary suffix is
-// this Team (a combined "Alpha, Beta" ticket is refused by the server for Alpha, so it is blocked here) and whose Sprint token
-// is the selected Sprint's; `expectedCapacity` is the raw ticket value (a blank ticket is `null`, a zero ticket `0`). `stored`
-// only for a confirmed missing ticket on a complete read, or the deliberately unconfigured capacity project; a failed or
-// unresolved read, duplicates, unreadable or combined tickets and unsettled state are `blocked` with the reason the pencil shows.
-// The server's `normalize_capacity_team_name` (backend/services/capacity.py), so the selected Team compares with a ticket's
-// `wholeMatchKey` the way the capacity route does.
-export const normalizeCapacityTeamName = (name) => String(name ?? '').replace(/\u00a0/g, ' ').trim()
-    .replace(/^\[archived\]\s*/i, '').replace(/^r&d\s+/i, '').replace(/^(product|tech)\s*-\s*/i, '').replace(/\s+/g, ' ').trim();
-
-export function jiraCapacityTarget({ teamRow = null, roster = null, selectedTeamKey = '', teamName = '', sprintValue = '', mutationEnabled = false, capacityConfigured = 'ok', ticketsComplete = false } = {}) {
+// Where a capacity edit goes for the selected Team (#311 edit actions, the Jira mechanics of Planning's pencil). The editor follows
+// the ticket: `jira` when the settled Team row and the readable roster prove exactly one capacity ticket for this Sprint whose WHOLE
+// summary suffix is this Team (the server says so in the row's `scenarioSizeCounted`, with its own normalisation and case folding;
+// a combined "Alpha, Beta" ticket is refused by the capacity route for Alpha) and whose Sprint token is the selected Sprint's;
+// `expectedCapacity` is the freshest raw ticket value (the roster's own read of the ticket when it has one; a blank ticket is
+// `null`, a zero ticket `0`). `stored` only when there is no ticket to edit: a confirmed missing ticket on a complete read, or the
+// capacity project deliberately left empty. Everything else (a ticket whose Jira write is not enabled, a failed, incomplete or
+// unresolved read, duplicates, unreadable or combined tickets, unsettled state, a configuration that needs resolving) is `blocked`
+// with the reason the pencil shows: a Team with a ticket never edits the stored number.
+export function jiraCapacityTarget({ teamRow = null, roster = null, teamName = '', sprintValue = '', mutationEnabled = false, capacityConfigured = 'ok', capacityConfigReason = null, ticketsComplete = false } = {}) {
     const blocked = (reason) => ({ kind: 'blocked', reason });
-    if (capacityConfigured === 'not_configured') return { kind: 'stored', reason: 'unconfigured' };
+    if (capacityConfigured === 'not_configured') return capacityConfigReason === 'empty_project' ? { kind: 'stored', reason: 'unconfigured' } : blocked('requires_resolution');
     if (capacityConfigured !== 'ok') return blocked(capacityConfigured || 'loading');
     if (!teamRow || !roster) return blocked('loading');
     if (UNAVAILABLE_ROW.has(teamRow.state)) return blocked(teamRow.state);
@@ -78,9 +76,11 @@ export function jiraCapacityTarget({ teamRow = null, roster = null, selectedTeam
     const [ticket] = tickets;
     if (mutationEnabled !== true) return blocked('mutation_disabled');
     const folded = (value) => String(value ?? '').trim().toLowerCase();
-    if (!ticket?.ticketKey || !selectedTeamKey || folded(ticket.wholeMatchKey) !== folded(normalizeCapacityTeamName(selectedTeamKey))) return blocked('combined_ticket');
+    if (!ticket?.ticketKey || teamRow.scenarioSizeCounted !== true) return blocked('combined_ticket');
     if (!ticket.sprintToken || !sprintValue || folded(ticket.sprintToken) !== folded(sprintValue)) return blocked('sprint_mismatch');
-    const raw = ticket.capacity;
-    if (raw !== null && !(typeof raw === 'number' && Number.isFinite(raw))) return blocked('capacity_unreadable');
-    return { kind: 'jira', issueKey: ticket.ticketKey, expectedCapacity: raw, sprintName: ticket.sprintToken, teamName: String(teamName || '') };
+    const fresh = roster.ticketKey === ticket.ticketKey && 'capacity' in roster;
+    const raw = fresh ? roster.capacity : ticket.capacity;
+    const readable = (fresh ? roster.capacityReadable : ticket.capacityReadable) !== false;
+    if (!readable || (raw !== null && !(typeof raw === 'number' && Number.isFinite(raw)))) return blocked('capacity_unreadable');
+    return { kind: 'jira', issueKey: ticket.ticketKey, expectedCapacity: raw ?? null, sprintName: ticket.sprintToken, teamName: String(teamName || '') };
 }

@@ -44,3 +44,17 @@ test('a separate overlay per scope never shows another scope\'s entry', async ()
     const unchanged = payload(2);
     assert.equal(b.apply(unchanged, 0), unchanged);
 });
+
+test('a pending optimistic value survives a read dispatched after it; its confirmation is spent only by a later read', async () => {
+    const { createEstimateOverlay } = await import('../frontend/src/myTeam/estimateOverlay.js');
+    const overlay = createEstimateOverlay();
+    const mk = (points) => ({ issues: [{ key: 'ALP-1', fields: { customfield_10004: points } }] });
+    overlay.record('ALP-1', 5, { pending: true });
+    const raced = overlay.nextSeq();
+    assert.equal(overlay.apply(mk(2), raced).issues[0].fields.customfield_10004, 5, 'a read dispatched after the optimistic edit does not spend it');
+    assert.equal(overlay.apply(mk(2), overlay.nextSeq()).issues[0].fields.customfield_10004, 5, 'nor does any later one while pending');
+    overlay.record('ALP-1', 5);
+    assert.equal(overlay.apply(mk(2), raced).issues[0].fields.customfield_10004, 5, 'the confirmation still covers the earlier read');
+    assert.equal(overlay.apply(mk(5), overlay.nextSeq()).issues[0].fields.customfield_10004, 5);
+    assert.equal(overlay.apply(mk(9), overlay.nextSeq()).issues[0].fields.customfield_10004, 9, 'spent by the later read');
+});

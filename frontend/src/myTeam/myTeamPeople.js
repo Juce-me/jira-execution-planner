@@ -166,11 +166,21 @@ export async function runAssignDrop({ gate, edits, issueKey, person, ownerAtDrag
 }
 
 // The deliberate second step of a review: send the person through the editor the drop opened, close that editor only on success.
-export async function confirmAssignDrop({ edits, editor, person }) {
-    const response = await edits.submit(person, { editorId: editor.id });
-    if (!response) return 'unconfirmed';
-    edits.closeEditor(undefined, editor.id);
-    return 'confirmed';
+// Only the editor the review was opened for may be confirmed, and only while no other drop holds the gate: `busy` and `superseded`
+// send nothing.
+export async function confirmAssignDrop({ edits, gate = null, issueKey = '', editorId, person }) {
+    const held = gate ? gate.begin(issueKey) : { token: 0 };
+    if (!held) return 'busy';
+    try {
+        const editor = edits.getState().activeEditor;
+        if (!editor || editor.id !== editorId || editor.issueKey !== issueKey) return 'superseded';
+        const response = await edits.submit(person, { editorId: editor.id });
+        if (!response) return 'unconfirmed';
+        edits.closeEditor(undefined, editor.id);
+        return 'confirmed';
+    } finally {
+        gate?.end(held.token);
+    }
 }
 
 // A person row accepts a ticket when it names a person (displayed non-roster people included), is not Unassigned and is not

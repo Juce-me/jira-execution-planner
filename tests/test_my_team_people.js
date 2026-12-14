@@ -242,7 +242,12 @@ test('an intervening reassignment asks for review and sends nothing until confir
     assert.deepEqual(fake.edits.calls.submit, [], 'no write before the review is confirmed');
     assert.equal(fake.activeId(), 1, 'the editor stays open for the review');
     assert.equal(gate.current(), null);
-    const confirming = confirmAssignDrop({ edits: fake.edits, editor: result.editor, person: PERSON });
+    const other = gate.begin('DEMO-9');
+    assert.equal(await confirmAssignDrop({ edits: fake.edits, gate, issueKey: 'DEMO-1', editorId: result.editor.id, person: PERSON }), 'busy', 'another live drop holds the gate');
+    gate.end(other.token);
+    assert.equal(await confirmAssignDrop({ edits: fake.edits, gate, issueKey: 'DEMO-1', editorId: 99, person: PERSON }), 'superseded', 'only the reviewed editor is confirmed');
+    assert.deepEqual(fake.edits.calls.submit, []);
+    const confirming = confirmAssignDrop({ edits: fake.edits, gate, issueKey: 'DEMO-1', editorId: result.editor.id, person: PERSON });
     fake.submitWaits[0]({ result: 'success' });
     assert.equal(await confirming, 'confirmed');
     assert.deepEqual(fake.edits.calls.close, [{ editorId: 1, active: 1 }]);

@@ -97,36 +97,54 @@ test('a refused save keeps the draft with the fixed message; a lost response is 
     await store.save('6');
     assert.equal(draftOf(store).status, 'uncertain');
     await store.save('6');
-    assert.equal(calls.length, 1, 'nothing is sent again before the recheck');
-    let refreshed = 0;
-    store.startRecheck(() => { refreshed += 1; });
-    assert.equal(refreshed, 1);
+    await store.save('');
+    await store.save('7');
+    assert.equal(calls.length, 1, 'nothing is sent again before the recheck, whatever is typed');
+    store.startRecheck(() => Promise.resolve(null));
     assert.equal(draftOf(store).status, 'checking');
-    store.settle({ issueKey: 'CAP-1', readAfter: 99, value: 6 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(draftOf(store).status, 'uncertain', 'a failed recheck returns to uncertain');
+    store.startRecheck(() => Promise.resolve({ ticketKey: 'CAP-1', capacity: 6 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     assert.equal(draftOf(store), undefined, 'the typed number landed');
 });
 
-test('a held number is spent only by a read after its acknowledgement; a failed read leaves it', async () => {
+test('an unchanged value sends nothing and closes the draft', async () => {
+    const calls = stubFetch(() => json(200, { capacity: 8 }));
+    const store = await fresh();
+    store.open();
+    await store.save('8');
+    assert.equal(calls.length, 0);
+    assert.equal(draftOf(store), undefined);
+});
+
+test('a held number is spent only by a successful forced read of its ticket; a failed read leaves it with Check again', async () => {
     stubFetch(() => json(200, { capacity: 6 }));
     const store = await fresh();
     store.open();
     await store.save('6');
-    const ack = store.getSnapshot().held.ackSeq;
-    store.settle({ issueKey: 'CAP-1', readAfter: ack - 1, value: 8 });
-    assert.equal(store.getSnapshot().held.value, 6, 'an older read keeps the held value');
-    store.settle({ issueKey: 'CAP-1', readAfter: ack + 1, value: 6 });
+    assert.equal(store.getSnapshot().held.phase, 'reading');
+    store.verifyHeld(() => Promise.resolve(null));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(store.getSnapshot().held.phase, 'check');
+    assert.equal(store.getSnapshot().held.value, 6);
+    store.checkHeld();
+    store.verifyHeld(() => Promise.resolve({ ticketKey: 'CAP-1', capacity: 6 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     assert.equal(store.getSnapshot().held, null);
 });
 
-test('a result for another scope is dropped', async () => {
+test('a result that arrives after a Team switch settles the draft that sent it', async () => {
     let release;
     stubFetch(() => new Promise((resolve) => { release = () => resolve(json(200, { capacity: 6 })); }));
     const store = await fresh();
     store.open();
     const pending = store.save('6');
     await new Promise((resolve) => setTimeout(resolve, 5));
-    store.bind('g|41|team-b', TARGET);
+    store.bind('g|41|team-b', { ...TARGET, issueKey: 'CAP-9' });
     release();
     await pending;
-    assert.equal(store.getSnapshot().held, null);
+    assert.equal(draftOf(store), undefined, 'the origin draft is not left saving');
+    assert.equal(store.getSnapshot().held.scopeKey, 'g|41|team-a');
+    assert.equal(store.getSnapshot().held.value, 6);
 });

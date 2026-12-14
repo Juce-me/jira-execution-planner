@@ -11,8 +11,10 @@ export function createEstimateOverlay() {
         // A read stamps itself with this when it is dispatched.
         nextSeq: () => ++seq,
         // An optimistic or confirmed value; it applies to every read dispatched before this call.
-        record(issueKey, value) {
-            entries.set(keyOf(issueKey), { value, seq: ++seq });
+        // A `pending` value (optimistic, Jira not yet answered) outlives every read until it is confirmed or reverted: a read
+        // dispatched after the edit may still have raced it, so it proves nothing about Jira's answer.
+        record(issueKey, value, { pending = false } = {}) {
+            entries.set(keyOf(issueKey), { value, seq: ++seq, pending });
         },
         // A rollback drops the entry only where it still holds the value being rolled back.
         revert(issueKey, expected) {
@@ -27,7 +29,7 @@ export function createEstimateOverlay() {
             const issues = payload.issues.map((issue) => {
                 const entry = entries.get(keyOf(issue?.key));
                 if (!entry) return issue;
-                if (entry.seq <= readSeq) { entries.delete(keyOf(issue.key)); return issue; }
+                if (!entry.pending && entry.seq <= readSeq) { entries.delete(keyOf(issue.key)); return issue; }
                 if (issue.fields?.customfield_10004 === entry.value) return issue;
                 changed = true;
                 return { ...issue, fields: { ...issue.fields, customfield_10004: entry.value } };

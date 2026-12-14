@@ -276,8 +276,7 @@
             color: var(--text-secondary);
         }
 
-        .my-team-capacity-note,
-        .my-team-capacity-editor-context {
+        .my-team-capacity-note {
             font-size: 0.78rem;
             color: var(--text-secondary);
         }
@@ -635,6 +634,11 @@
         .my-team-attention-heading {
             display: flex;
             align-items: center;
+            min-width: 0;
+        }
+
+        .my-team-attention-row-title {
+            display: block;
             min-width: 0;
         }
 

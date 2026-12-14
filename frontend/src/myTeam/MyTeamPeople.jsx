@@ -244,10 +244,10 @@ export default function MyTeamPeople({ rows, bars, phase, sort, viewerAccountId,
     };
     const onNoteAction = async (action, key) => {
         if (action === 'confirm') {
-            const editor = edits.getState().activeEditor;
-            if (drop?.person && editor) {
-                const outcome = await confirmAssignDrop({ edits, editor, person: drop.person });
-                setDrop((current) => (outcome === 'confirmed' ? null : current ? { ...current, review: null, editorId: editor.id } : current));
+            if (drop?.person && drop.editorId && drop.key === key) {
+                const outcome = await confirmAssignDrop({ edits, gate: gate.current, issueKey: key, editorId: drop.editorId, person: drop.person });
+                if (outcome === 'busy') setBusy(gate.current.current()?.issueKey || '');
+                else setDrop((current) => (outcome === 'confirmed' || outcome === 'superseded' ? null : current ? { ...current, review: null } : current));
             }
         } else if (action === 'discard' || action === 'dismiss') {
             if (action === 'discard' && active(key)) edits.discardDraft();
@@ -255,8 +255,18 @@ export default function MyTeamPeople({ rows, bars, phase, sort, viewerAccountId,
             setDrop(null);
         } else if (action === 'checkJira') edits.checkJira();
         else if (action === 'reload') edits.reload();
-        else if (action === 'retry') edits.retryDraft(drop?.person);
-        else if (action === 'review') await openAssign(key);
+        else if (action === 'retry') {
+            const holder = gate.current.current();
+            if (holder) setBusy(holder.issueKey); else edits.retryDraft(drop?.person);
+        }
+        else if (action === 'review') {
+            // A reviewed closed draft (after a Team or Sprint return) has no live drop: rebuild it from the draft's own person.
+            const closed = assign.scope && edits.getDraft ? edits.getDraft(assign.scope, key, 'assignee') : null;
+            const opening = openAssign(key);
+            const editor = edits.getState().activeEditor;
+            if (closed?.submittedValue && editor?.issueKey === key) setDrop({ token: null, key, person: closed.submittedValue, editorId: editor.id });
+            await opening;
+        }
     };
     const readout = useBarReadout();
     const column = sortColumn(sort);

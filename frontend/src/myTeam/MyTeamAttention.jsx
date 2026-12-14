@@ -6,6 +6,7 @@ import { buildJiraBrowseLinkAnalytics, buildJiraCreateLinkAnalytics } from '../a
 import { initialsOf, tintOf } from './myTeamPeople.js';
 import { attentionCheckedAt, attentionTitle, cohortNote, epicsRequiredNote, splitAttentionRows } from './attentionView.js';
 import { trackAttentionShowMore } from './attentionActions.js';
+import EpicHeaderValueReadout from '../eng/EpicHeaderValueReadout.jsx';
 import StoryPointsEditor from '../issues/StoryPointsEditor.jsx';
 import { storyPointsLane } from '../issues/storyPointsLane.jsx';
 import { myTeamDraftKey } from '../eng/issueFieldDraftKeys.js';
@@ -99,9 +100,16 @@ function Row({ item, model }) {
         <div className="alert-story" data-attention-source={item.source} data-attention-key={item.key || undefined}>
             <div className="alert-story-main">
                 <div className="my-team-attention-heading">
-                    {url
-                        ? <TrackedExternalLink className="alert-story-link" href={url} target="_blank" rel="noopener noreferrer" analyticsMeta={item.source === 'epics_required' ? BROWSE_INITIATIVE : BROWSE_EPIC}>{title}</TrackedExternalLink>
-                        : <span className="alert-story-link">{title}</span>}
+                    {/* A clipped title shows its full text in the shared truncation readout on hover; an untruncated one shows nothing. */}
+                    <EpicHeaderValueReadout value={`${key} ${item.summary || ''}`.trim()} measureSelector=".alert-story-link">
+                        {({ discoveryProps }) => (
+                            <span {...discoveryProps} tabIndex={undefined} className="my-team-attention-row-title">
+                                {url
+                                    ? <TrackedExternalLink className="alert-story-link" href={url} target="_blank" rel="noopener noreferrer" analyticsMeta={item.source === 'epics_required' ? BROWSE_INITIATIVE : BROWSE_EPIC}>{title}</TrackedExternalLink>
+                                    : <span className="alert-story-link">{title}</span>}
+                            </span>
+                        )}
+                    </EpicHeaderValueReadout>
                     <Avatar person={model.people.get(item.key)} />
                 </div>
             </div>

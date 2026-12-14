@@ -871,3 +871,12 @@ REAL_LOAD_INPUTS = my_team_routes.load_inputs
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class CapacityReadableTests(unittest.TestCase):
+    def test_blank_is_readable_a_malformed_value_is_not(self):
+        from backend.services import my_team
+        self.assertTrue(my_team._capacity_readable(None))
+        self.assertTrue(my_team._capacity_readable(8))
+        self.assertFalse(my_team._capacity_readable('not a number'))
+        self.assertFalse(my_team._capacity_readable(-1))

@@ -384,6 +384,11 @@ class CandidateSet:
         return self.team_states.get(team_id) not in ('incomplete', 'unresolved_name')
 
 
+def _capacity_readable(raw):
+    """A blank field is a legitimate blank; a present value that is not a finite number of 0 or more is unreadable, never a blank."""
+    return raw is None or _jira_capacity_value(raw) is not None
+
+
 def capacity_config_state(capacity_config):
     config = capacity_config or {}
     if config.get('requiresResolution'):
@@ -462,6 +467,7 @@ def assemble_candidate_set(scope, sprint_value, capacity_config, plan, results):
         candidate = {
             'ticketKey': issue_key,
             'capacity': _jira_capacity_value(fields.get(field_id)) if field_id else None,
+            'capacityReadable': _capacity_readable(fields.get(field_id)) if field_id else True,
             'wholeMatchKey': whole,
             'sprintToken': match.group('token'),
             'reporter': _person(fields.get('reporter')),
@@ -795,6 +801,7 @@ class RosterResult:
     people: list = field(default_factory=list)
     watcher_count: int | None = None
     issue_read_ok: bool = False
+    capacity_readable: bool = True
 
 
 def _roster_people(lead, delivery_owner, watchers):
@@ -849,6 +856,7 @@ def fetch_roster(candidate, *, jira_get, viewer_account_id, capacity_field_id=No
     result.delivery_owner = _person(issue_fields.get('assignee'))
     if capacity_field_id and capacity_field_id in issue_fields:
         result.capacity = _jira_capacity_value(issue_fields.get(capacity_field_id))
+        result.capacity_readable = _capacity_readable(issue_fields.get(capacity_field_id))
     watches = issue_fields.get('watches') if isinstance(issue_fields.get('watches'), dict) else {}
     watch_count = watches.get('watchCount') if isinstance(watches.get('watchCount'), int) else None
     result.people = _roster_people(result.lead, result.delivery_owner, [])

@@ -10,6 +10,7 @@ import { aggregateCohort, buildPeopleRows, cohortCompleteness, computeBars } fro
 import { jiraCapacityTarget, myTeamCapacity, pencilState } from './myTeamCapacity.js';
 import { useMyTeamCapacityWrite } from './useMyTeamCapacityWrite.js';
 import { parseCapacityDraft } from '../eng/teamCapacityRules.js';
+import { hasStoryPoints } from '../eng/alertRules.js';
 import { readPendingAuthenticationRequired } from '../api/authRequired.js';
 import { buildMyTeamHandoffState } from '../shareView/captureState.js';
 import { encodeShareView } from '../shareView/codec.js';
@@ -27,12 +28,15 @@ const NO_SPRINTS = [];
 // Board ignores Team scope (`teamsApply` is false), so its hand-off says it keeps the Sprint and Department only (spec section 4).
 const HANDOFFS = [['catch-up', 'Catch Up'], ['planning', 'Planning'], ['board', 'Board', 'Board keeps the Sprint and Department, not the Team.'], ['statistics', 'Statistics']];
 
-// Jira capacity tickets this view will not write, with the reason the disabled pencil shows (the rest edit the stored number).
+// Why a Team's capacity ticket cannot be edited here, shown on the disabled pencil. Other blocked states (loading, a failed or
+// incomplete read) show no pencil: the capacity block already says what is unavailable.
 const BLOCKED_WRITE_REASONS = {
     combined_ticket: 'This capacity ticket covers more than one Team. Edit it in Jira.',
-    sprint_mismatch: 'This capacity ticket does not match the Sprint.',
-    duplicate: 'More than one capacity ticket matches. Choose the ticket above.',
-    capacity_unreadable: 'The capacity ticket’s number could not be read.',
+    sprint_mismatch: 'This capacity ticket does not match the Sprint. Open it in Jira.',
+    duplicate: 'More than one capacity ticket matches this Team. Keep one in Jira to edit it here.',
+    capacity_unreadable: 'The capacity ticket’s number could not be read. Check the ticket in Jira.',
+    mutation_disabled: 'Editing capacity in Jira is not enabled. Ask an administrator to verify the Capacity setup in Settings.',
+    requires_resolution: 'The capacity setup needs to be resolved in Settings first.',
 };
 
 export function useMyTeamShell({
@@ -126,19 +130,6 @@ export function useMyTeamShell({
         principal: editParts[0], site: editParts[1], workspace: editParts[2], group: editParts[3], sprintValue: editParts[4], sprintId: editParts[5],
         teamId: editParts[6], configuration: workContext || null, generation: editGeneration,
     } : null), [editPartsKey, editGeneration]);
-    const heldKeys = new Set();
-    if (fieldEdits && editScope) {
-        fieldEdits.listDrafts(editScope.principal).forEach((draft) => {
-            if (draft.draftKey === myTeamDraftKey(editScope, draft.issueKey, 'storyPoints')) heldKeys.add(draft.issueKey);
-        });
-        const open = fieldEdits.activeEditor;
-        if (open?.host === 'my_team_attention' && open.draftKey === myTeamDraftKey(editScope, open.issueKey, 'storyPoints')) heldKeys.add(open.issueKey);
-    }
-    // Rows whose Story Points were written in this scope stay listed with the new value (a confirmed save must not make the row
-    // vanish under the user); a Team, Sprint or configuration change starts a new scope and clears them.
-    const savedRef = React.useRef({ key: '', keys: new Set() });
-    if (savedRef.current.key !== editPartsKey) savedRef.current = { key: editPartsKey, keys: new Set() };
-    if (editScope) fieldEdits?.pendingIssueKeys?.forEach((issueKey) => savedRef.current.keys.add(issueKey));
     // An editor frozen under another fence (a Team or Sprint switch, A to B to A) closes: an undispatched write is abandoned,
     // a dispatched one finishes under its own fence, and the draft stays for its own scope.
     const openFence = String(fieldEdits?.activeEditor?.host || '').startsWith('my_team_') ? scopeFenceKey(fieldEdits.activeEditor.scope) : '';
@@ -195,6 +186,25 @@ export function useMyTeamShell({
         sprintValue, sprintId, teamId, workConfiguration: workContext ? { id: workContext.id, revision: workContext.revision } : null,
     }), [sprintValue, sprintId, teamId, workContext?.id, workContext?.revision]);
     const cohort = useMyTeamTasks({ backendUrl, enabled: blocksEnabled, context, groupId, read: scope.read, teams });
+    // Only a ticket seen without Story Points in this scope is a Missing Story Points row: a reassigned or re-estimated ticket that
+    // already had a number never becomes one by being written.
+    const missingSeenRef = React.useRef({ key: '', keys: new Set() });
+    if (missingSeenRef.current.key !== editPartsKey) missingSeenRef.current = { key: editPartsKey, keys: new Set() };
+    (cohort.payload?.issues || []).forEach((issue) => { if (issue?.key && issue.fields && !hasStoryPoints(issue)) missingSeenRef.current.keys.add(issue.key); });
+    const seenMissing = missingSeenRef.current.keys;
+    const heldKeys = new Set();
+    if (fieldEdits && editScope) {
+        fieldEdits.listDrafts(editScope.principal).forEach((draft) => {
+            if (draft.draftKey === myTeamDraftKey(editScope, draft.issueKey, 'storyPoints') && seenMissing.has(draft.issueKey)) heldKeys.add(draft.issueKey);
+        });
+        const open = fieldEdits.activeEditor;
+        if (open?.host === 'my_team_attention' && open.draftKey === myTeamDraftKey(editScope, open.issueKey, 'storyPoints') && seenMissing.has(open.issueKey)) heldKeys.add(open.issueKey);
+    }
+    // Rows whose Story Points were written in this scope stay listed with the new value (a confirmed save must not make the row
+    // vanish under the user); a Team, Sprint or configuration change starts a new scope and clears them.
+    const savedRef = React.useRef({ key: '', keys: new Set() });
+    if (savedRef.current.key !== editPartsKey) savedRef.current = { key: editPartsKey, keys: new Set() };
+    if (editScope) fieldEdits?.pendingIssueKeys?.forEach((issueKey) => { if (seenMissing.has(issueKey)) savedRef.current.keys.add(issueKey); });
     const stored = useMyTeamStoredCapacity({ backendUrl, enabled: blocksEnabled, context, read: scope.read, teams });
     const [peopleSort, setPeopleSort] = React.useState('name');
     // The stored-number editor's input, so Set team capacity focuses it without a page-wide selector.
@@ -203,8 +213,11 @@ export function useMyTeamShell({
     // the write store always sees this render's scope and target.
     const teamRowNow = (teams.payload?.teams || []).find((row) => String(row?.catalogTeamId ?? '') === String(teamId ?? '')) || null;
     const capacityConfiguredNow = teams.capacityProjectVisible === false ? 'capacity_unavailable' : teams.capacityState || 'ok';
+    // The write target keeps the unconfigured project distinct (an empty project leaves no ticket to edit; a configuration that
+    // needs resolving does not), which the verdict above folds into "unavailable".
     const jiraTarget = !teamId || guard || readBlocked || !gateOpen ? { kind: 'blocked', reason: 'loading' } : jiraCapacityTarget({
-        teamRow: teamRowNow, roster: roster.payload, selectedTeamKey: names[teamId] || '', teamName: names[teamId] || '', sprintValue, capacityConfigured: capacityConfiguredNow,
+        teamRow: teamRowNow, roster: roster.payload, teamName: names[teamId] || '', sprintValue,
+        capacityConfigured: teams.capacityState === 'not_configured' ? 'not_configured' : capacityConfiguredNow, capacityConfigReason: teams.payload?.capacityConfigReason || null,
         mutationEnabled: teams.payload?.capacityMutationEnabled === true, ticketsComplete: teams.payload?.ticketsComplete === true,
     });
     const capacityWrite = useMyTeamCapacityWrite({ target: jiraTarget, scopeKey: teamId && context?.sprintId ? `${groupId}|${sprintContextKey(context)}` : '', backendUrl, roster });
@@ -231,14 +244,15 @@ export function useMyTeamShell({
         // One editor model for both branches: the Jira ticket (a write through `capacityWrite`), the stored number (`stored`), or a
         // Jira ticket this view must not write (combined, another Sprint's, duplicate, unreadable): a disabled pencil with its reason.
         const stalePencil = pencilState({ sprintId: context.sprintId, capabilities: stored.doc?.capabilities || null });
-        const refusal = jiraTarget.kind === 'blocked' ? BLOCKED_WRITE_REASONS[jiraTarget.reason] : null;
-        const branch = jiraTarget.kind === 'jira' ? 'jira' : refusal ? 'blocked' : 'stored';
+        // Strictly by the target's kind: a Team with a ticket never reaches the stored editor, whatever blocks the Jira write.
+        const branch = jiraTarget.kind === 'jira' ? 'jira' : jiraTarget.kind === 'stored' ? 'stored' : 'blocked';
+        const refusal = branch === 'blocked' ? BLOCKED_WRITE_REASONS[jiraTarget.reason] || null : null;
         const storedOpen = () => stored.open(capacity.source === 'ticket' ? capacity.value : null);
         const edit = branch === 'jira' ? {
-            branch, pencil: { visible: true, disabled: false, reason: null }, draft: capacityWrite.draft, held: capacityWrite.held, heldNeedsCheck: capacityWrite.heldNeedsCheck,
-            open: capacityWrite.open, change: capacityWrite.change, save: capacityWrite.save, discard: capacityWrite.discard, retry: capacityWrite.save, checkAgain: capacityWrite.recheck,
+            branch, pencil: { visible: true, disabled: false, reason: null }, draft: capacityWrite.draft || (capacityWrite.heldNeedsCheck ? { status: 'uncertain', error: 'Jira accepted the change, but reading it back failed. Your number is shown.', text: '' } : null), held: capacityWrite.held, heldNeedsCheck: capacityWrite.heldNeedsCheck,
+            open: capacityWrite.open, change: capacityWrite.change, save: () => capacityWrite.save(), discard: capacityWrite.discard, retry: () => capacityWrite.save(), checkAgain: capacityWrite.draft ? capacityWrite.recheck : capacityWrite.checkHeld,
         } : {
-            branch, pencil: branch === 'blocked' ? { visible: true, disabled: true, reason: refusal } : stalePencil, draft: branch === 'blocked' ? null : stored.draft, held: null, heldNeedsCheck: false,
+            branch, pencil: branch === 'blocked' ? { visible: Boolean(refusal), disabled: true, reason: refusal } : stalePencil, draft: branch === 'blocked' ? null : stored.draft, held: null, heldNeedsCheck: false,
             open: branch === 'blocked' ? () => {} : storedOpen, change: stored.change, save: stored.save, discard: stored.discard, retry: stored.retry, checkAgain: stored.checkAgain,
         };
         const phase = sprintPhase(sprintValue, teams.payload?.activeSprint) || 'current';

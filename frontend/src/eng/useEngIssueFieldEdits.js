@@ -584,7 +584,7 @@ export function createEngIssueFieldEditController(options = {}) {
         unknownSubmissions.delete(unknownSubmissionKey(frozen.editor));
         // Jira holding the typed value settles the draft; otherwise the draft stays, now against the observed base.
         if (frozen.draftKey) {
-            writeDraft(frozen.draftKey, observed.currentValue === frozen.desiredValue ? null
+            writeDraft(frozen.draftKey, (observed.currentValue === frozen.desiredValue || (observed.currentValue?.accountId && observed.currentValue.accountId === frozen.desiredValue?.accountId)) ? null
                 : { ...drafts.get(frozen.draftKey), base: baseOf(observed), status: 'dirty', errorCode: '' });
         }
         publish({ outcome: { status: 'observed', value: observed.currentValue }, status: 'ready', metadata: observed, errorCode: '', errorMessage: '' });

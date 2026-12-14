@@ -659,6 +659,12 @@ function myTeamAssignPolicy(files, entry = registry.myTeamAssign) {
     assert.equal(opens, pins.length, `${entry.path}: only the pinned openEditor calls`);
     for (const pin of pins) assert.equal(local.split(compact(pin)).length - 1, 1, `${entry.path}: exactly one ${pin}`);
     assert.ok(local.includes(`ASSIGN_HOST="${entry.host}"`), `${entry.path}: the host constant`);
+    // Call sites hand the editor only their own row's ticket key and submit through the one controller: a wrong argument,
+    // a second submit path or a replaced editor identity fails here.
+    for (const site of ['onOpen:()=>openStoryPoints(issue.key)', 'onSelect:edits.submit']) assert.equal(local.split(compact(site)).length - 1, 1, `${entry.path}: exactly one ${site}`);
+    assert.doesNotMatch(local, /openStoryPoints\((?!issue\.key\)|key\))/, `${entry.path}: openStoryPoints takes only a row's own key`);
+    assert.doesNotMatch(local, /openAssign\((?!issue\.key\)|key\)|source\.issueKey\))/, `${entry.path}: openAssign takes only a row's own key`);
+    assert.ok(local.includes(compact('confirmAssignDrop({ edits, gate: gate.current, issueKey: key, editorId: drop.editorId')), `${entry.path}: a review confirms only its own editor under the gate`);
     assert.doesNotMatch(local, /\b(?:fetch|trackedFetch|updateIssueField)\s*\(/, `${entry.path}: writes go through the field-edit controller only`);
     for (const [file, source] of files) {
         if (file !== entry.path && file.startsWith('frontend/src/myTeam/')) assert.doesNotMatch(compact(normalize(source)), new RegExp(`host:["']${entry.host}["']`), `${file}: only ${entry.path} hosts ${entry.host}`);
@@ -677,6 +683,9 @@ test('adversarial My Team assign hosts fail', () => {
         [entry.path, source.replace('issueKey: key, field: \'assignee\'', 'issueKey: issues[0].key, field: \'assignee\'')],
         [entry.path, source.replace("host: ASSIGN_HOST, issueKind: assign.issueKind, sourceSurface", "host: 'catch_up_alert', issueKind: assign.issueKind, sourceSurface")],
         [entry.path, source + "\nconst extra = (edits) => edits.openEditor({ issueKey: 'X-1', field: 'assignee', host: ASSIGN_HOST });"],
+        [entry.path, source.replace('onOpen={() => openStoryPoints(issue.key)}', 'onOpen={() => openStoryPoints(issues[0].key)}')],
+        [entry.path, source.replace('onSelect={edits.submit}', 'onSelect={(person) => edits.submit(person, { editorId: 1 })}')],
+        [entry.path, source.replace('issueKey: key, editorId: drop.editorId', 'issueKey: key, editorId: edits.activeEditor.id')],
         ['frontend/src/myTeam/Intruder.jsx', "edits.openEditor({ issueKey: row.key, field: 'assignee', host: 'my_team_people' });"],
     ]) {
         const files = new Map(sources);

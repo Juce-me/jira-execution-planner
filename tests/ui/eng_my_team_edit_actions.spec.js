@@ -149,15 +149,15 @@ test('edit actions: a refused estimate restores the number and shows the error',
 
 
 // Task 6: the capacity pencil on the total writes the Jira ticket. `ticket` shapes the roster's candidate (the way the route sends it).
-async function openCapacity(page, { ticket = {}, rosterStatus = 'ok', rowState = 'ok', patch = null, mutation = true } = {}) {
+async function openCapacity(page, { ticket = {}, rosterStatus = 'ok', rowState = 'ok', patch = null, mutation = true, combined = false, issues = null } = {}) {
     const candidate = { ticketKey: 'CAP-1', capacity: 10, wholeMatchKey: 'Team Alpha', sprintToken: '2026Q4', ...ticket };
     const jira = { capacity: candidate.capacity };
     const calls = await installMyTeamFixture(page, {
         prefs: MY_TEAM_PREFS, delivery: true, sprints: SPRINTS,
         readiness: (url) => ({ status: 200, body: readinessBody(url, []) }),
-        teams: (url) => ({ status: 200, body: { ...teamsBody({ teamIds: ['team-a1', 'team-a2', 'team-a3'], capacityMutationEnabled: mutation }), teams: ['team-a1', 'team-a2', 'team-a3'].map((id) => ({ catalogTeamId: id, teamName: id === 'team-a2' ? 'Team Alpha' : id, nameResolved: true, role: null, state: id === 'team-a2' ? rowState : 'ok', joinEligible: false, joinRefusal: null, scenarioSizeCounted: true, candidates: [] })) } }),
-        roster: (url) => ({ status: 200, body: { ...rosterBody({ sprint: url.searchParams.get('sprint'), rosterStatus, capacity: jira.capacity }), candidates: rosterStatus === 'missing_ticket' ? [] : [{ ...candidate, capacity: jira.capacity }] } }),
-        tasks: () => ({ status: 200, body: tasksBody({ issues: [leaf('ALP-21', 3, null), leaf('ALP-22', 2, null)] }) }),
+        teams: (url) => ({ status: 200, body: { ...teamsBody({ teamIds: ['team-a1', 'team-a2', 'team-a3'], capacityMutationEnabled: mutation }), teams: ['team-a1', 'team-a2', 'team-a3'].map((id) => ({ catalogTeamId: id, teamName: id === 'team-a2' ? 'Team Alpha' : id, nameResolved: true, role: null, state: id === 'team-a2' ? rowState : 'ok', joinEligible: false, joinRefusal: null, scenarioSizeCounted: !(combined && id === 'team-a2'), candidates: [] })) } }),
+        roster: (url) => ({ status: 200, body: { ...rosterBody({ sprint: url.searchParams.get('sprint'), rosterStatus, ticketKey: candidate.ticketKey, capacity: jira.capacity }), candidates: rosterStatus === 'missing_ticket' ? [] : [{ ...candidate, capacity: jira.capacity }] } }),
+        tasks: () => ({ status: 200, body: tasksBody({ issues: issues || [leaf('ALP-21', 3, null), leaf('ALP-22', 2, null)] }) }),
         patchCapacity: (key, body) => {
             if (patch) return patch(key, body, jira);
             jira.capacity = body.capacity;
@@ -232,7 +232,7 @@ test('edit actions: the blank state, its call to action and the Set capacity row
 });
 
 test('edit actions: a combined ticket shows a disabled pencil with its reason', async ({ page }) => {
-    const { calls } = await openCapacity(page, { ticket: { wholeMatchKey: 'Team Alpha, Team Beta' } });
+    const { calls } = await openCapacity(page, { combined: true });
     await expect(capPencil(page)).toBeDisabled();
     await expect(capPencil(page)).toHaveAttribute('title', /more than one Team/);
     expect(patches(calls)).toEqual([]);
@@ -259,4 +259,54 @@ test('edit actions: a refused capacity save keeps the draft and restores Jira\'s
     await page.locator('.my-team-capacity-error').getByRole('button', { name: 'Discard' }).click();
     await expect(page.locator('.my-team-capacity-total')).toContainText('/ 10');
     expect(patches(calls)).toHaveLength(1);
+});
+
+test('edit actions: a save is read back past the server cache and a Team with a ticket never saves the stored number', async ({ page }) => {
+    const { calls } = await openCapacity(page);
+    await capPencil(page).click();
+    const input = page.getByRole('spinbutton', { name: 'Team Alpha team capacity' });
+    await input.fill('12');
+    await input.press('Enter');
+    await expect(page.locator('.my-team-capacity-total')).toContainText('/ 12');
+    await expect.poll(() => calls.filter((call) => call.path === '/api/my-team/roster' && call.params.refresh === 'true').length).toBe(1);
+    expect(calls.filter((call) => /assignee-capacity$/.test(call.path) && call.method === 'PATCH')).toEqual([]);
+});
+
+test('edit actions: Retry after a conflict on a blank ticket sends the blank baseline', async ({ page }) => {
+    let attempt = 0;
+    const { calls } = await openCapacity(page, {
+        ticket: { capacity: 10 },
+        patch: (key, body, jira) => {
+            attempt += 1;
+            if (attempt === 1) { jira.capacity = null; return { status: 409, body: { error: 'capacity_conflict', currentCapacity: null } }; }
+            jira.capacity = body.capacity;
+            return { status: 200, body: { issueKey: key, capacity: body.capacity } };
+        },
+    });
+    await capPencil(page).click();
+    const input = page.getByRole('spinbutton', { name: 'Team Alpha team capacity' });
+    await input.fill('7');
+    await input.press('Enter');
+    await page.locator('.my-team-capacity-error').getByRole('button', { name: 'Retry' }).click();
+    await expect(page.locator('.my-team-capacity-total')).toContainText('/ 7');
+    expect(patches(calls).map((call) => call.body.expectedCapacity)).toEqual([10, null]);
+});
+
+test('edit actions: writes off with a ticket disables the pencil with its reason and sends nothing', async ({ page }) => {
+    const { calls } = await openCapacity(page, { mutation: false });
+    await expect(capPencil(page)).toBeDisabled();
+    await expect(capPencil(page)).toHaveAttribute('title', /not enabled/);
+    expect([...patches(calls), ...calls.filter((call) => /assignee-capacity$/.test(call.path) && call.method === 'PATCH')]).toEqual([]);
+});
+
+test('edit actions: a clipped attention summary shows its full text on hover; a short one shows nothing', async ({ page }) => {
+    const long = `${'Long synthetic summary that cannot fit one row '.repeat(8)}END`;
+    const clipped = leaf('ALP-31', null, null);
+    clipped.fields.summary = long;
+    await openCapacity(page, { issues: [clipped, leaf('ALP-32', null, null)] });
+    const rows = page.locator('.alert-story[data-attention-source="missing_story_points"]');
+    await rows.filter({ hasText: 'ALP-32' }).locator('.alert-story-link').hover();
+    await expect(page.locator('.epic-full-value-readout')).toHaveCount(0);
+    await rows.filter({ hasText: 'ALP-31' }).locator('.alert-story-link').hover();
+    await expect(page.locator('.epic-full-value-readout')).toContainText(/^ALP-31 Long synthetic summary.*END$/);
 });

@@ -41,8 +41,8 @@ export function useMyTeamTasks({ backendUrl, enabled, context, groupId, read, te
     const scopeRef = React.useRef({});
     scopeRef.current = { key, context, groupId, backendUrl };
     // One Story Points overlay per scope: a read that started before a write never shows the older number again.
-    const overlayRef = React.useRef({ key: '', overlay: null });
-    if (overlayRef.current.key !== key) overlayRef.current = { key, overlay: createEstimateOverlay() };
+    const overlayRef = React.useRef(null);
+    if (!overlayRef.current || overlayRef.current.key !== key) overlayRef.current = { key, overlay: createEstimateOverlay() };
 
     const run = React.useCallback(async ({ refresh = false } = {}) => {
         const scope = scopeRef.current;

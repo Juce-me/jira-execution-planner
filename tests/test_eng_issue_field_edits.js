@@ -1637,7 +1637,7 @@ test('listDrafts(principal) lists only that principal\'s drafts (M-5)', async ()
     assert.equal(h.controller.listDrafts().length, 2);
 });
 
-// EXEC-my-team-edit-actions Task 1: a submit belongs to the editor that opened it.
+// DONE-my-team-edit-actions Task 1: a submit belongs to the editor that opened it.
 test('submit with a stale editorId sends nothing and leaves the newer editor open', async () => {
     const { createEngIssueFieldEditController } = await loadController();
     const sent = [];

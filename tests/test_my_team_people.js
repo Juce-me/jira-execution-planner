@@ -128,7 +128,7 @@ test('a delivery owner has no People row unless they are also a watcher or the l
     assert.equal(showsPersonRow({ unassigned: true, total: 0 }), true);
 });
 
-// EXEC-my-team-edit-actions Task 1: a drop is bound to the editor it opened; one drop at a time.
+// DONE-my-team-edit-actions Task 1: a drop is bound to the editor it opened; one drop at a time.
 function fakeEdits() {
     let sequence = 0;
     let active = null;
@@ -217,7 +217,7 @@ test('a late result of drop 1 never frees the gate of drop 2', async () => {
     assert.equal(gate.isCurrent(one.token), false);
 });
 
-// EXEC-my-team-edit-actions Task 2: any ticket can move to another person; recovery and review are deliberate.
+// DONE-my-team-edit-actions Task 2: any ticket can move to another person; recovery and review are deliberate.
 test('dropTargetFor: a person with an account id who is not the current owner, never Unassigned', async () => {
     const { dropTargetFor } = await load();
     const source = { issueKey: 'DEMO-1', ownerAccountId: 'acc-a' };

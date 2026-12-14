@@ -111,7 +111,7 @@ export function tintOf(accountId) {
     return hash % 5;
 }
 
-// One reassignment at a time (EXEC-my-team-edit-actions Task 1): the shared field-edit controller keeps one active editor, so a second
+// One reassignment at a time (DONE-my-team-edit-actions Task 1): the shared field-edit controller keeps one active editor, so a second
 // drop while one is open is refused (a visible busy note), never queued. A drop's cleanup is bound to its own token.
 export function createDropGate() {
     let open = null;

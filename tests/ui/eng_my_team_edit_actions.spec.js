@@ -16,7 +16,7 @@ const leaf = (key, points, assignee) => ({
     },
 });
 
-async function open(page, { fail = false, holder = null } = {}) {
+async function open(page, { fail = false, holder = null, hold = null } = {}) {
     const jira = { assignee: { 'ALP-21': null, 'ALP-22': null }, points: { 'ALP-21': 3, 'ALP-22': 2 }, posts: [], gets: [] };
     const issues = () => Object.entries(jira.assignee).map(([key, who]) => leaf(key, jira.points[key], who));
     await installMyTeamFixture(page, {
@@ -44,6 +44,7 @@ async function open(page, { fail = false, holder = null } = {}) {
         }
         const body = request.postDataJSON();
         jira.posts.push({ key, path: url.pathname, body, headers: request.headers() });
+        if (hold) await hold;
         if (fail) return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'jira_field_rejected', message: 'synthetic' }) });
         if (body.field === 'storyPoints') {
             jira.points[key] = body.value;
@@ -101,6 +102,20 @@ test('edit actions: a ticket reassigned in Jira since the drag asks before writi
     await note.getByRole('button', { name: 'Discard' }).click();
     await expect(note).toHaveCount(0);
     expect(jira.posts.length).toBe(0);
+});
+
+test('edit actions: a drop while another write is open is refused with a note and sends nothing', async ({ page }) => {
+    let release;
+    const hold = new Promise((resolve) => { release = resolve; });
+    const jira = await open(page, { hold });
+    await drag(page, 'ALP-21', personRow(page, 0));
+    await expect.poll(() => jira.posts.length).toBe(1);
+    await drag(page, 'ALP-22', personRow(page, 1));
+    await expect(page.locator('.my-team-assign-note').filter({ hasText: 'Drop again when it finishes' })).toHaveText('Saving ALP-21. Drop again when it finishes.');
+    expect(jira.posts.length).toBe(1);
+    release();
+    await expect.poll(() => jira.assignee['ALP-21']?.accountId).toBeTruthy();
+    expect(jira.posts.length).toBe(1);
 });
 
 test('edit actions: Story Points in a person row write only that ticket and move the totals', async ({ page }) => {

@@ -1,6 +1,14 @@
 # My Team edit actions Implementation Plan
 
-> **Status:** Execution plan rev 2 (revised after a second review), not started. Awaiting operator approval. Branch: `feature/my-team-drag-and-capacity-edit`.
+## Outcome
+
+Implemented with changes. The implementation is now the source of truth: the per-task divergences are recorded in the execution-status table. Behavior is documented in [My Team](../features/my-team.md) and [alerts](../features/alerts.md); the writes are registered in [design system](../design-system.md).
+
+## Current Accuracy
+
+Partially accurate: the goal, the write contracts and the verification still apply. The Jira capacity write is enabled by the My Team `teams` body (`capacityMutationEnabled`), not by Planning's capacity read; the editor lives on the capacity total; the stored number is never settled after a Jira save and there is no post-CSRF pre-send revalidation (both recorded in `docs/TODO.md`).
+
+> **Status:** Done. Executed in branch `feature/my-team-drag-and-capacity-edit` (all seven tasks; the PR is added after it exists). Kept for audit context only.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -23,7 +31,7 @@
 | 4 Priority icon on Epics-required rows | Done. The icon sits inside the single tracked link between the key and the Summary; `renderPriorityIcon` reaches the model through the existing `attention` object (same dashboard line, so the line ceiling is unchanged). Not verified: a screenshot of a long Summary's ellipsis next to the icon. |
 | 5 Shared capacity rules and target | Done. `teamCapacityRules.js` holds the moved symbols (Planning imports them; `planningCapacityUtils.js` re-exports `parseCapacityDraft`) plus `buildCapacityPatch` and `classifyCapacityFailure` (a response with no error code is `isUnconfirmed`). Roster `candidates[]` gain `wholeMatchKey` and `sprintToken` (the summary pattern now has named groups `token` and `suffix`; `my_team_join.py` reads `suffix`). `jiraCapacityTarget` also takes `teamName`, `sprintValue` (compared with `sprintToken`) and `ticketsComplete`, and normalizes the selected Team like the server (`normalizeCapacityTeamName`). It is exposed as `capacityModel.jiraTarget`; `capacityMutationEnabled` reaches the shell through the existing `attention` object (same dashboard line). `useMyTeamRoster.js` needed no change. |
 | 6 Inline capacity editor on the total, Jira write | Done. Divergences: the pencil and input sit in the total's slot (one editor model `edit` for the Jira, stored and blocked branches; the head pencil and the form row are gone); the column holding the total is 9.5rem so the editor fits without moving the Team row's height; `mutationEnabled` comes from the My Team `teams` body (`capacityMutationEnabled`, from the route's already loaded capacity config) because Planning's `/api/capacity` read does not run in My Team mode; `mutation_disabled`, loading and other blocked reasons keep the stored path, and only combined, Sprint-mismatched, duplicate and unreadable tickets disable the pencil with a reason; no post-CSRF pre-send revalidation (the target is revalidated immediately before send and the result is dropped for another scope). |
-| 7 | Not started |
+| 7 Docs, analytics, verification | Done. Docs updated (`my-team.md`, `alerts.md`, `README_ANALYTICS.md` with the `feature_name=my_team` capacity `api_result` row and the allowlist reason, `ontology.md`, `TODO.md`, `design-system.md`); added a backend test for `capacityMutationEnabled`, an analytics attribution test and the busy-drop spec. |
 
 ## Global Constraints
 

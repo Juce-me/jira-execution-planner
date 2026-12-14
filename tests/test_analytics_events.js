@@ -631,6 +631,22 @@ test('api_result accepts jira_team_capacity with the existing bucketed API contr
     }]);
 });
 
+test('api_result attributes the My Team capacity write to my_team and keeps Planning\'s attribution (#311)', async () => {
+    const { initAnalytics, trackApiResult } = await loadAnalytics();
+    resetDom();
+    const pushed = [];
+    global.window.dataLayer = capturingDataLayer(pushed);
+    await initAnalytics({ fetchContext: async () => ({ enabled: true, gtmContainerId: 'GTM-NZJW2CFN' }) });
+    trackApiResult('jira_team_capacity', { featureName: 'my_team', method: 'PATCH', status: 200, durationMs: 400 });
+    trackApiResult('jira_team_capacity', { featureName: 'planning_capacity_edit', method: 'PATCH', status: 200, durationMs: 400 });
+    assert.deepEqual(pushed.map((item) => [item.event_name, item.feature_name, item.api_surface, item.result]), [
+        ['api_result', 'my_team', 'jira_team_capacity', 'success'],
+        ['api_result', 'planning_capacity_edit', 'jira_team_capacity', 'success'],
+    ]);
+    const hook = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'frontend', 'src', 'myTeam', 'useMyTeamCapacityWrite.js'), 'utf8');
+    assert.match(hook, /\{ featureName: 'my_team' \}/);
+});
+
 test('api_result accepts planning_assignee_capacity with featureName planning_review (#323)', async () => {
     const { initAnalytics, trackApiResult } = await loadAnalytics();
     resetDom();

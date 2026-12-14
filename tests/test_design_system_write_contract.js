@@ -686,7 +686,7 @@ test('adversarial My Team assign hosts fail', () => {
     }
 });
 
-// EXEC-my-team-edit-actions Task 0: the My Team capacity write and the person-row Story Points editor are registered before they
+// DONE-my-team-edit-actions Task 0: the My Team capacity write and the person-row Story Points editor are registered before they
 // are wired. `useMyTeamCapacityWrite.js` is the one My Team file that may import `updateCapacity` (named, no alias), dispatched once,
 // directly, for the frozen ticket key, with no transport of its own; the file may be absent until it is wired.
 function myTeamCapacityWritePolicy(files) {

@@ -1,6 +1,6 @@
 # My Team edit actions design
 
-> **Status:** Design rev 3 for operator approval. Not implemented. The execution plan (`EXEC-*`) follows approval. Branch: `feature/my-team-drag-and-capacity-edit`.
+> **Status:** Design rev 3, approved and implemented (see [the executed plan](DONE-my-team-edit-actions.md) for the divergences). Branch: `feature/my-team-drag-and-capacity-edit`.
 
 Builds on [My Team](../features/my-team.md), [the My Team design (#311)](SUPPORT-my-team-workspace-design-311.md) and Planning's Team capacity ([Planning sprint review](../features/planning-sprint-review.md), "Team capacity"). Where this design reverses a #311 decision it says so.
 
@@ -18,7 +18,7 @@ A Team lead works the Sprint from My Team. Five changes make the page act on wha
 
 ## 2a. Revision 2: review dispositions
 
-An independent review of rev 1 was checked against the code; each point below was reproduced by reading the cited lines. The execution plan is [EXEC-my-team-edit-actions.md](EXEC-my-team-edit-actions.md).
+An independent review of rev 1 was checked against the code; each point below was reproduced by reading the cited lines. The execution plan is [DONE-my-team-edit-actions.md](DONE-my-team-edit-actions.md).
 
 - **Blocker, accepted: bind reassignment to its own editor.** `assignTo` (`MyTeamPeople.jsx`) opens an editor and then calls `submit`, which reads whichever editor is active when it runs (`useEngIssueFieldEdits.js` `submit`), and `closeEditor()` closes whichever is open. A second drop, or a delayed success, therefore crosses editors. `onScopeStale` in `dashboard.jsx` also patches Story Points from any field's acknowledgement. Fix: submit and close are bound to the editor id, issue key, field, target account and scope the drop captured; acknowledgements apply to their own field.
 - **P1, accepted: selected-Team capacity only.** The Jira pencil is enabled only for one readable ticket whose whole normalized Team suffix equals the selected Team (`wholeMatchKey`, as `scenarioSizeCounted` in `my_team.py` already does) and whose Sprint token equals the value the candidate read used. A combined "Alpha, Beta" ticket, duplicate, unreadable or unsettled results stay read-only; a complete read with no ticket uses the stored path. The PATCH's own OAuth grant and permission checks stay.
@@ -31,7 +31,7 @@ An independent review of rev 1 was checked against the code; each point below wa
 
 ## 2b. Revision 3: second review dispositions
 
-A second review of the execution plan was checked against the code; all points held except where noted. Each is now a plan task ([EXEC-my-team-edit-actions.md](EXEC-my-team-edit-actions.md)).
+A second review of the execution plan was checked against the code; all points held except where noted. Each is now a plan task ([DONE-my-team-edit-actions.md](DONE-my-team-edit-actions.md)).
 
 - **Register writes first.** The write-contract guard bars My Team from any capacity adapter and counts every People `openEditor` against the assignee pins, so the registry entries, the narrowed guard and its negative tests land before any write is wired (Task 0), and the guard runs in every task.
 - **One reassignment at a time.** Opening a second editor cancels the first's metadata read or undispatched write, so two overlapping drops cannot both complete. A drop while another is open is refused with a visible busy note and sends nothing; feedback cleanup belongs to the originating drop (my call: simpler than queueing).

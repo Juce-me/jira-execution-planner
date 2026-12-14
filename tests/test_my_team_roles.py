@@ -477,6 +477,13 @@ class MyTeamCandidateTests(unittest.TestCase):
         self.assertEqual({row['state'] for row in result.payload['teams']}, {'incomplete'})
         self.assertTrue(all(not row['joinEligible'] for row in result.payload['teams']))
 
+    def test_capacity_write_flag_follows_the_verified_config_only(self):
+        for config, expected in ((CAPACITY, False), ({**CAPACITY, 'mutationEnabled': True}, True),
+                                 ({**CAPACITY, 'mutationEnabled': 'yes'}, False),
+                                 ({**CAPACITY, 'mutationEnabled': True, 'requiresResolution': True}, False)):
+            result = run_teams(FakeJira(standard_tickets()), capacity=config)
+            self.assertIs(result.payload['capacityMutationEnabled'], expected, config)
+
     def test_field_missing_still_returns_tickets_and_roster(self):
         capacity = {**CAPACITY, 'fieldId': ''}
         jira = FakeJira(standard_tickets())

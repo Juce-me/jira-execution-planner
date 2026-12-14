@@ -78,7 +78,7 @@ Reviewed on 2026-11-24 against released `main` commit `19b05ee9`. The operator c
 
 - [My Team workspace design #311](SUPPORT-my-team-workspace-design-311.md): written design for the ENG My Team mode: data needs, endpoint contracts, authority boundaries and decisions; the execution plan below carries execution.
 - [My Team edit actions design](SUPPORT-my-team-edit-actions-design.md): design for drag between people, Story Points edits in the person rows, the Jira-writing capacity pencil on the total and the priority icon on Epics-required alerts.
-- [My Team edit actions](EXEC-my-team-edit-actions.md): execution plan for drag between people, person-row Story Points edits, the in-place Jira-writing capacity pencil and the Epics-required priority icon.
+- [My Team edit actions](DONE-my-team-edit-actions.md): execution plan for drag between people, person-row Story Points edits, the in-place Jira-writing capacity pencil and the Epics-required priority icon.
 - [My Team workspace #311](DONE-my-team-workspace-311.md): execution plan for the My Team mode (role and roster routes, mode shell, team strip, capacity with People, attention list, in-place Story Points, Join team).
 
 ## Dashboard decomposition

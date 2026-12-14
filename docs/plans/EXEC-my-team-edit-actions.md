@@ -18,7 +18,8 @@
 | --- | --- |
 | 0 Register writes, narrow guard | Done (commit "Register My Team capacity and person-row Story Points writes before wiring") |
 | 1 Bind edits to editor and drop | Done. Divergence: `openEditor` keeps returning the metadata promise; the drop reads its editor from `getState().activeEditor` right after the call. The late-acknowledgement action is computed inside the hook (`staleAckAction`) so `dashboard.jsx` gains no import line (its ceiling is exact). `submit`'s signature is pinned in the write-contract guard. |
-| 2 to 7 | Not started |
+| 2 Reassign any ticket by drag | Done. Divergences: the grip, drop targets and notes work on every ticket (`assign` goes to every row already; `useMyTeamShell.js` needed no change); the picker and a drop share one pinned `openAssign(key)` call (`myTeamAssign.pins` has one pin). A refused drop now offers Retry and Discard (scoped draft), not Dismiss. `assignee` `checkJira` equality by `accountId` and the collapse / Team A→B→A note rebuild are covered by the existing draft path and `getDraft`; no Chromium spec for the stale-conflict and busy notes yet (unit-tested only). |
+| 3 to 7 | Not started |
 
 ## Global Constraints
 

@@ -641,9 +641,9 @@ export function Row({ item, items, fieldEdits }) {
 });
 
 
-// #311: an Unassigned ticket in the My Team People list is assigned in place. Exactly two sites open the scoped `assignee` editor,
-// both for one ticket's own key and under the explicit `my_team_people` host: the shared picker (`issue.key`) and a drop of the
-// dragged ticket (`key`, the key the grip started). The person comes from the picker or the dropped row; nothing else is written.
+// #311: an Unassigned ticket in the My Team People list is assigned in place. One pinned call opens the scoped `assignee` editor,
+// both for one ticket's own key and under the explicit `my_team_people` host: the picker and a drop both go through `openAssign(key)`,
+// the one pinned call (`key`, the ticket's own key). The person comes from the picker or the dropped row; nothing else is written.
 function myTeamAssignPolicy(files, entry = registry.myTeamAssign) {
     assert.ok(entry, 'docs/design-system.md registers the My Team assign write (myTeamAssign)');
     assert.equal(entry.hook, registry.editors.hook);
@@ -674,8 +674,8 @@ test('adversarial My Team assign hosts fail', () => {
     assert.ok(entry, 'registered');
     const source = read(entry.path);
     for (const [file, text] of [
-        [entry.path, source.replace('issueKey: issue.key, field: \'assignee\'', 'issueKey: issues[0].key, field: \'assignee\'')],
-        [entry.path, source.replace("host: ASSIGN_HOST, issueKind, sourceSurface", "host: 'catch_up_alert', issueKind, sourceSurface")],
+        [entry.path, source.replace('issueKey: key, field: \'assignee\'', 'issueKey: issues[0].key, field: \'assignee\'')],
+        [entry.path, source.replace("host: ASSIGN_HOST, issueKind: assign.issueKind, sourceSurface", "host: 'catch_up_alert', issueKind: assign.issueKind, sourceSurface")],
         [entry.path, source + "\nconst extra = (edits) => edits.openEditor({ issueKey: 'X-1', field: 'assignee', host: ASSIGN_HOST });"],
         ['frontend/src/myTeam/Intruder.jsx', "edits.openEditor({ issueKey: row.key, field: 'assignee', host: 'my_team_people' });"],
     ]) {

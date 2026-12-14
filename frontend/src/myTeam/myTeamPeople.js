@@ -128,7 +128,7 @@ export function createDropGate() {
 // editor; the flow waits for its metadata, sends the person through that editor and closes that editor only.
 // `superseded`: another opener replaced the editor first, so nothing was sent. `unconfirmed`: the write was refused or not confirmed;
 // the editor stays open with the controller's own error. `busy`: another drop is open.
-export async function runAssignDrop({ gate, edits, issueKey, person, open, onStart, onEnd }) {
+export async function runAssignDrop({ gate, edits, issueKey, person, ownerAtDragStart = '', open, onStart, onEnd }) {
     const drop = gate.begin(issueKey);
     if (!drop) return { status: 'busy', busyKey: gate.current()?.issueKey || '' };
     onStart?.(drop);
@@ -138,11 +138,21 @@ export async function runAssignDrop({ gate, edits, issueKey, person, open, onSta
         const editor = edits.getState().activeEditor; // opened synchronously: this drop's own editor
         const metadata = await opening;
         if (metadata && edits.getState().activeEditor?.id === editor.id) {
-            const response = await edits.submit(person, { editorId: editor.id });
-            if (response) {
+            const fresh = String(metadata.currentValue?.accountId || '');
+            if (fresh === person.accountId) {
+                // Jira already holds the target as the owner: nothing to write.
                 edits.closeEditor(undefined, editor.id);
-                result = { status: 'confirmed', drop, editor, response };
-            } else result = { status: 'unconfirmed', drop, editor };
+                result = { status: 'noop', drop, editor };
+            } else if (fresh !== String(ownerAtDragStart || '')) {
+                // Someone reassigned the ticket since the drag began: the user reviews before anything is written.
+                result = { status: 'review', drop, editor, current: metadata.currentValue || null };
+            } else {
+                const response = await edits.submit(person, { editorId: editor.id });
+                if (response) {
+                    edits.closeEditor(undefined, editor.id);
+                    result = { status: 'confirmed', drop, editor, response };
+                } else result = { status: 'unconfirmed', drop, editor };
+            }
         }
         return result;
     } finally {
@@ -151,3 +161,39 @@ export async function runAssignDrop({ gate, edits, issueKey, person, open, onSta
     }
 }
 
+// The deliberate second step of a review: send the person through the editor the drop opened, close that editor only on success.
+export async function confirmAssignDrop({ edits, editor, person }) {
+    const response = await edits.submit(person, { editorId: editor.id });
+    if (!response) return 'unconfirmed';
+    edits.closeEditor(undefined, editor.id);
+    return 'confirmed';
+}
+
+// A person row accepts a ticket when it names a person (displayed non-roster people included), is not Unassigned and is not
+// the ticket's current owner.
+export function dropTargetFor(row, dragSource) {
+    return Boolean(dragSource?.issueKey && row && !row.unassigned && row.accountId && row.accountId !== String(dragSource.ownerAccountId || ''));
+}
+
+const UNKNOWN_NOTE = 'Jira may have received the change. Check Jira before submitting again.';
+
+// What the note under a ticket says and which deliberate actions it offers (labels the component maps to controller calls). Nothing
+// here retries, reloads or checks on its own.
+export function dropNoteState({ review = null, status = '', draft = null, errorMessage = '', saving = false, closedDraft = null } = {}) {
+    if (review) return { role: 'status', text: `Now assigned to ${review.currentName || 'someone else'}. Assign to ${review.targetName || 'this person'} anyway?`, actions: ['confirm', 'discard'] };
+    if (saving) return { role: 'status', text: 'Saving Assignee.', actions: [] };
+    if (closedDraft) {
+        if (closedDraft.status === 'dirty') return null;
+        if (closedDraft.status === 'saving') return { role: 'status', text: 'Saving Assignee.', actions: [] };
+        const text = closedDraft.status === 'conflict' ? 'Assignee changed in Jira.' : closedDraft.status === 'unknown' ? UNKNOWN_NOTE : 'Assignee not saved.';
+        return { role: 'alert', text, actions: ['review'] };
+    }
+    if (status === 'unknown') return { role: 'alert', text: errorMessage || UNKNOWN_NOTE, actions: ['checkJira'] };
+    if (status === 'conflict') {
+        const holder = draft?.conflict?.currentValue;
+        return { role: 'alert', text: holder?.displayName ? `Changed in Jira to ${holder.displayName}.` : (errorMessage || 'Changed in Jira.'), actions: draft?.conflict ? ['retry', 'discard'] : ['reload', 'discard'] };
+    }
+    if (status === 'draft') return { role: 'alert', text: errorMessage, actions: draft ? ['retry', 'discard'] : ['dismiss'] };
+    if (errorMessage) return { role: 'alert', text: errorMessage, actions: ['dismiss'] };
+    return null;
+}

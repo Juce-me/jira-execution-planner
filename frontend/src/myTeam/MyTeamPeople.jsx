@@ -8,7 +8,8 @@ import { getIssueStatusClassName } from '../issues/issueViewUtils.js';
 import { resolveFloatingHoverPosition } from '../ui/hoverBubblePosition.js';
 import { trackEvent } from '../analytics/analytics.js';
 import { buildSortChangedParams } from '../analytics/dashboardAnalytics.js';
-import { createDropGate, initialsOf, orderPeople, roleLabels, runAssignDrop, showsPersonRow, tintOf } from './myTeamPeople.js';
+import { confirmAssignDrop, createDropGate, dropNoteState, dropTargetFor, initialsOf, orderPeople, roleLabels, runAssignDrop, showsPersonRow, tintOf } from './myTeamPeople.js';
+import { myTeamDraftKey } from '../eng/issueFieldDraftKeys.js';
 import { formatPoints, showsOutcomes, sortColumn } from './capacityBars.js';
 
 // My Team People rows (#311 Task 4, spec sections 6 and 8; approved mock cap-*): avatar, name and role line, one bar scaled to
@@ -105,9 +106,12 @@ export function SortDropdown({ sort, onSort }) {
     );
 }
 
-// An Unassigned ticket assigns in place (#311): the shared assignee editor (the scoped `my_team_people` host) or a drag from the
-// grip onto a person's row. Both write only that ticket's own assignee through the one field-edit controller.
-function PersonIssues({ issues, jiraUrl, issueKind, assign, dropKey, onDragKey, onDragEnd, onClearDrop }) {
+const NOTE_ACTION_LABEL = { confirm: 'Assign anyway', discard: 'Discard', checkJira: 'Check Jira', reload: 'Reload', retry: 'Retry', dismiss: 'Dismiss', review: 'Review' };
+
+// Every ticket can be dragged from its grip onto another person's row; an Unassigned ticket can also be assigned with the shared
+// assignee picker. Both write only that ticket's own assignee through the one field-edit controller, and the note under the ticket
+// (`noteFor`) carries the deliberate recovery actions.
+function PersonIssues({ issues, jiraUrl, issueKind, assign, pickerEnabled, ownerAccountId, dropKey, noteFor, onNoteAction, openAssign, onDragStart, onDragEnd }) {
     const base = String(jiraUrl || '').replace(/\/+$/, '');
     const analytics = buildJiraBrowseLinkAnalytics({ issueKind: issueKind || 'epic', sourceSurface: 'my_team' });
     if (!issues.length) return <div className="my-team-person-issues"><div className="my-team-person-issue is-empty">No work in this Sprint</div></div>;
@@ -117,13 +121,13 @@ function PersonIssues({ issues, jiraUrl, issueKind, assign, dropKey, onDragKey, 
             {issues.map((issue) => {
                 const active = Boolean(edits) && edits.activeEditor?.host === ASSIGN_HOST && edits.activeEditor.issueKey === issue.key && edits.activeEditor.field === 'assignee';
                 const dropped = active && dropKey === issue.key;
-                const saving = active && ['queued', 'saving', 'loading'].includes(edits.status);
+                const note = noteFor(issue.key);
                 return (
                     <React.Fragment key={issue.key}>
                         <div className="my-team-person-issue">
                             {edits && (
                                 <span className="my-team-drag-grip" draggable aria-hidden="true" data-issue-key={issue.key}
-                                    onDragStart={(event) => { event.dataTransfer.setData('text/plain', issue.key); event.dataTransfer.effectAllowed = 'move'; onDragKey(issue.key); }}
+                                    onDragStart={(event) => { event.dataTransfer.setData('text/plain', issue.key); event.dataTransfer.effectAllowed = 'move'; onDragStart({ issueKey: issue.key, ownerAccountId }); }}
                                     onDragEnd={onDragEnd}>⋮⋮</span>
                             )}
                             <span className="epic-key">
@@ -132,7 +136,7 @@ function PersonIssues({ issues, jiraUrl, issueKind, assign, dropKey, onDragKey, 
                                     : issue.key}
                             </span>
                             <span className="my-team-person-issue-summary" title={issue.summary}>{issue.summary}</span>
-                            {edits && (
+                            {edits && pickerEnabled && (
                                 <IssuePersonEditor
                                     issueKey={issue.key} field="assignee" fieldLabel="Assignee" currentValue={null} emptyLabel="Assign" triggerClassName="my-team-assign-trigger"
                                     isOpen={active && !dropped} metadata={active ? edits.metadata : null} loading={active && edits.status === 'loading'}
@@ -141,7 +145,7 @@ function PersonIssues({ issues, jiraUrl, issueKind, assign, dropKey, onDragKey, 
                                     recoveryMode={active && edits.status === 'conflict' ? 'reload' : active && edits.status === 'unknown' ? 'check_jira' : ''}
                                     configurationChanged={active && edits.outcome?.configurationChanged === true} jiraUrl={jiraUrl}
                                     suggestions={active ? edits.suggestions : []} query={active ? edits.searchQuery : ''} searching={active && edits.searching}
-                                    onOpen={() => edits.openEditor({ issueKey: issue.key, field: 'assignee', host: ASSIGN_HOST, issueKind, sourceSurface: 'my_team', scope: assign.scope })}
+                                    onOpen={() => openAssign(issue.key)}
                                     onClose={(reason) => edits.closeEditor(reason)} onReload={edits.reload} onCheckJira={edits.checkJira}
                                     onSearch={edits.search} onSelect={edits.submit}
                                 />
@@ -149,10 +153,12 @@ function PersonIssues({ issues, jiraUrl, issueKind, assign, dropKey, onDragKey, 
                             {issue.status && <StatusPill label={issue.status} status={issue.status} className={getIssueStatusClassName(issue.status, 'task-status')} />}
                             <b>{issue.storyPoints === null ? '—' : formatPoints(issue.storyPoints)}</b>
                         </div>
-                        {dropped && (saving || edits.errorMessage) && (
-                            <div className="my-team-assign-note" role={edits.errorMessage ? 'alert' : 'status'}>
-                                {edits.errorMessage || 'Saving Assignee.'}
-                                {!saving && <button type="button" className="alert-action" onClick={onClearDrop}>Dismiss</button>}
+                        {note && (
+                            <div className="my-team-assign-note" role={note.role}>
+                                {note.text}
+                                {note.actions.map((action) => (
+                                    <button key={action} type="button" className="alert-action" onClick={() => onNoteAction(action, issue.key)}>{NOTE_ACTION_LABEL[action]}</button>
+                                ))}
                             </div>
                         )}
                     </React.Fragment>
@@ -165,31 +171,65 @@ function PersonIssues({ issues, jiraUrl, issueKind, assign, dropKey, onDragKey, 
 export default function MyTeamPeople({ rows, bars, phase, sort, viewerAccountId, highlightAccountId = null, jiraUrl = '', assign = null }) {
     const [expanded, setExpanded] = React.useState(() => new Set());
     // The live drag is a ref (dragstart and dragover can land in one turn); `dropOver` only paints the row under the pointer.
-    const dragKey = React.useRef(null);
+    const dragSource = React.useRef(null);
     const [dropOver, setDropOver] = React.useState(null);
     // One reassignment at a time: `drop` is the live (or last unconfirmed) drop, `busy` names the ticket a refused drop ran into.
     const gate = React.useRef(null);
     if (!gate.current) gate.current = createDropGate();
     const [drop, setDrop] = React.useState(null);
     const [busy, setBusy] = React.useState('');
+    const edits = assign?.fieldEdits || null;
     const dropKey = drop?.key || null;
-    const endDrag = () => { dragKey.current = null; setDropOver(null); };
-    const clearDrop = () => { assign?.fieldEdits?.closeEditor(undefined, drop?.editorId); setDrop(null); };
-    // A drop opens its own scoped editor, sends the person through that editor and closes that editor only; a refused or
-    // unconfirmed write leaves the editor open with the controller's own error under the ticket until Dismiss.
+    const endDrag = () => { dragSource.current = null; setDropOver(null); };
+    // The one pinned openEditor call; a drop and a "Review" of a closed draft both go through it.
+    const openAssign = (key) => edits.openEditor({ issueKey: key, field: 'assignee', host: ASSIGN_HOST, issueKind: assign.issueKind, sourceSurface: 'my_team', scope: assign.scope });
+    const personOf = (row) => ({ accountId: row.accountId, displayName: row.displayName || '', avatarUrl: row.avatarUrl || null });
+    // A drop opens its own scoped editor, sends the person through that editor and closes that editor only; an unconfirmed write
+    // leaves the editor open with the controller's own error under the ticket until a deliberate action.
     const assignTo = async (row) => {
-        const key = dragKey.current;
+        const source = dragSource.current;
         endDrag();
-        if (!key || !assign || !row.accountId) return;
-        const edits = assign.fieldEdits;
+        if (!source || !assign || !dropTargetFor(row, source)) return;
+        const person = personOf(row);
         const result = await runAssignDrop({
-            gate: gate.current, edits, issueKey: key,
-            person: { accountId: row.accountId, displayName: row.displayName || '', avatarUrl: row.avatarUrl || null },
-            open: () => edits.openEditor({ issueKey: key, field: 'assignee', host: ASSIGN_HOST, issueKind: assign.issueKind, sourceSurface: 'my_team', scope: assign.scope }),
-            onStart: (started) => { setBusy(''); setDrop({ token: started.token, key }); },
-            onEnd: (ended, outcome) => setDrop((current) => (current?.token !== ended.token ? current : outcome.status === 'unconfirmed' ? { ...current, editorId: outcome.editor.id } : null)),
+            gate: gate.current, edits, issueKey: source.issueKey, person, ownerAtDragStart: source.ownerAccountId,
+            open: () => openAssign(source.issueKey),
+            onStart: (started) => { setBusy(''); setDrop({ token: started.token, key: source.issueKey, person }); },
+            onEnd: (ended, outcome) => setDrop((current) => {
+                if (current?.token !== ended.token) return current;
+                if (outcome.status === 'unconfirmed') return { ...current, editorId: outcome.editor.id };
+                if (outcome.status === 'review') return { ...current, editorId: outcome.editor.id, review: { currentName: outcome.current?.displayName || '', targetName: person.displayName } };
+                return null;
+            }),
         });
         if (result.status === 'busy') setBusy(result.busyKey);
+    };
+    const active = (key) => Boolean(edits) && edits.activeEditor?.host === ASSIGN_HOST && edits.activeEditor.issueKey === key && edits.activeEditor.field === 'assignee';
+    const noteFor = (key) => {
+        if (!edits) return null;
+        if (active(key)) {
+            const isDrop = drop?.key === key;
+            if (!isDrop) return null; // the picker's own editor shows its own state
+            return dropNoteState({ review: isDrop ? drop.review : null, status: edits.status, draft: edits.draft || null, errorMessage: edits.errorMessage || '', saving: ['queued', 'saving'].includes(edits.status) });
+        }
+        const closed = assign.scope && edits.getDraft ? edits.getDraft(assign.scope, key, 'assignee') : null;
+        return closed ? dropNoteState({ closedDraft: closed }) : null;
+    };
+    const onNoteAction = async (action, key) => {
+        if (action === 'confirm') {
+            const editor = edits.getState().activeEditor;
+            if (drop?.person && editor) {
+                const outcome = await confirmAssignDrop({ edits, editor, person: drop.person });
+                setDrop((current) => (outcome === 'confirmed' ? null : current ? { ...current, review: null, editorId: editor.id } : current));
+            }
+        } else if (action === 'discard' || action === 'dismiss') {
+            if (action === 'discard' && active(key)) edits.discardDraft();
+            edits.closeEditor(undefined, drop?.editorId);
+            setDrop(null);
+        } else if (action === 'checkJira') edits.checkJira();
+        else if (action === 'reload') edits.reload();
+        else if (action === 'retry') edits.retryDraft(drop?.person);
+        else if (action === 'review') await openAssign(key);
     };
     const readout = useBarReadout();
     const column = sortColumn(sort);
@@ -211,17 +251,16 @@ export default function MyTeamPeople({ rows, bars, phase, sort, viewerAccountId,
                 const value = row[column.key] || 0;
                 const name = row.displayName || 'Unnamed';
                 const open = expanded.has(id);
-                const dropTarget = Boolean(assign) && !row.unassigned && Boolean(row.accountId);
-                const segments = personSegments(row, bars.personWidth, phase);
+                                const segments = personSegments(row, bars.personWidth, phase);
                 const readoutLines = [name, `Total ${formatPoints(row.total)} · Done ${formatPoints(row.done)}`, `In progress ${formatPoints(row.inProgress)} · Left ${formatPoints(row.left)}`,
                     ...(showsOutcomes(phase) && (row.incomplete || row.killed) ? [`Incomplete ${formatPoints(row.incomplete || 0)} · Killed ${formatPoints(row.killed || 0)}`] : [])];
                 return (
                     <React.Fragment key={id}>
                         <div className={`my-team-people-row${row.unassigned ? ' is-unassigned' : ''}${highlightAccountId && row.accountId === highlightAccountId ? ' is-highlighted' : ''}${dropOver === id ? ' is-drop-target' : ''}`} role="button" tabIndex={0} aria-expanded={open}
                             data-account-id={row.accountId || ''} data-total={row.total}
-                            onDragOver={dropTarget ? (event) => { if (!dragKey.current) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; if (dropOver !== id) setDropOver(id); } : undefined}
-                            onDragLeave={dropTarget ? (event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDropOver((current) => (current === id ? null : current)); } : undefined}
-                            onDrop={dropTarget ? (event) => { event.preventDefault(); void assignTo(row); } : undefined}
+                            onDragOver={assign ? (event) => { if (!dropTargetFor(row, dragSource.current)) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; if (dropOver !== id) setDropOver(id); } : undefined}
+                            onDragLeave={assign ? (event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDropOver((current) => (current === id ? null : current)); } : undefined}
+                            onDrop={assign ? (event) => { if (!dropTargetFor(row, dragSource.current)) return; event.preventDefault(); void assignTo(row); } : undefined}
                             onClick={() => toggle(id)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(id); } }}>
                             {row.unassigned
                                 ? <span className="my-team-avatar is-unset" aria-hidden="true">?</span>
@@ -230,7 +269,7 @@ export default function MyTeamPeople({ rows, bars, phase, sort, viewerAccountId,
                             {row.total + (row.killed || 0) === 0 ? <span /> : <SegmentBar segments={segments} readoutHandlers={readout.handlers(readoutLines)} />}
                             <b className={`team-stat-value${value === 0 ? ' is-zero' : ''}`}>{formatPoints(value)}</b>
                         </div>
-                        {open && <PersonIssues issues={row.issues || []} jiraUrl={jiraUrl} issueKind={assign?.issueKind} assign={row.unassigned ? assign : null} dropKey={dropKey} onDragKey={(key) => { dragKey.current = key; }} onDragEnd={endDrag} onClearDrop={clearDrop} />}
+                        {open && <PersonIssues issues={row.issues || []} jiraUrl={jiraUrl} issueKind={assign?.issueKind} assign={assign} pickerEnabled={Boolean(row.unassigned)} ownerAccountId={row.unassigned ? '' : row.accountId || ''} dropKey={dropKey} noteFor={noteFor} openAssign={openAssign} onNoteAction={onNoteAction} onDragStart={(source) => { dragSource.current = source; }} onDragEnd={endDrag} />}
                     </React.Fragment>
                 );
             })}

@@ -216,3 +216,59 @@ test('a late result of drop 1 never frees the gate of drop 2', async () => {
     assert.equal(gate.current().token, two.token);
     assert.equal(gate.isCurrent(one.token), false);
 });
+
+// EXEC-my-team-edit-actions Task 2: any ticket can move to another person; recovery and review are deliberate.
+test('dropTargetFor: a person with an account id who is not the current owner, never Unassigned', async () => {
+    const { dropTargetFor } = await load();
+    const source = { issueKey: 'DEMO-1', ownerAccountId: 'acc-a' };
+    assert.equal(dropTargetFor({ accountId: 'acc-b' }, source), true);
+    assert.equal(dropTargetFor({ accountId: 'acc-x', notInRoster: true }, source), true, 'a displayed non-roster person is a teammate');
+    assert.equal(dropTargetFor({ accountId: 'acc-a' }, source), false, 'the current owner');
+    assert.equal(dropTargetFor({ unassigned: true, accountId: '' }, source), false, 'Unassigned');
+    assert.equal(dropTargetFor({ displayName: 'No id' }, source), false);
+    assert.equal(dropTargetFor({ accountId: 'acc-b' }, null), false, 'nothing is being dragged');
+    assert.equal(dropTargetFor({ accountId: 'acc-b' }, { issueKey: 'DEMO-2', ownerAccountId: '' }), true, 'an Unassigned ticket moves to a person');
+});
+
+test('an intervening reassignment asks for review and sends nothing until confirmed', async () => {
+    const { createDropGate, runAssignDrop, confirmAssignDrop } = await load();
+    const fake = fakeEdits();
+    const gate = createDropGate();
+    const running = runAssignDrop({ gate, edits: fake.edits, issueKey: 'DEMO-1', person: PERSON, ownerAtDragStart: 'acc-a', open: () => fake.edits.openEditor({ issueKey: 'DEMO-1', field: 'assignee' }) });
+    fake.metadataWaits[0].resolve({ editable: true, currentValue: { accountId: 'acc-c', displayName: 'Person C' } });
+    const result = await running;
+    assert.equal(result.status, 'review');
+    assert.equal(result.current.displayName, 'Person C');
+    assert.deepEqual(fake.edits.calls.submit, [], 'no write before the review is confirmed');
+    assert.equal(fake.activeId(), 1, 'the editor stays open for the review');
+    assert.equal(gate.current(), null);
+    const confirming = confirmAssignDrop({ edits: fake.edits, editor: result.editor, person: PERSON });
+    fake.submitWaits[0]({ result: 'success' });
+    assert.equal(await confirming, 'confirmed');
+    assert.deepEqual(fake.edits.calls.close, [{ editorId: 1, active: 1 }]);
+});
+
+test('Jira already holding the target as owner closes the editor and sends nothing', async () => {
+    const { createDropGate, runAssignDrop } = await load();
+    const fake = fakeEdits();
+    const running = runAssignDrop({ gate: createDropGate(), edits: fake.edits, issueKey: 'DEMO-1', person: PERSON, ownerAtDragStart: 'acc-a', open: () => fake.edits.openEditor({ issueKey: 'DEMO-1', field: 'assignee' }) });
+    fake.metadataWaits[0].resolve({ editable: true, currentValue: { accountId: 'acc-b' } });
+    assert.equal((await running).status, 'noop');
+    assert.deepEqual(fake.edits.calls.submit, []);
+    assert.equal(fake.activeId(), undefined, 'the editor is closed');
+});
+
+test('dropNoteState offers only deliberate actions', async () => {
+    const { dropNoteState } = await load();
+    assert.deepEqual(dropNoteState({ saving: true }), { role: 'status', text: 'Saving Assignee.', actions: [] });
+    assert.deepEqual(dropNoteState({ review: { currentName: 'Person C', targetName: 'Person B' } }), { role: 'status', text: 'Now assigned to Person C. Assign to Person B anyway?', actions: ['confirm', 'discard'] });
+    assert.deepEqual(dropNoteState({ status: 'unknown', errorMessage: '' }).actions, ['checkJira']);
+    assert.deepEqual(dropNoteState({ status: 'conflict', draft: { conflict: { currentValue: { displayName: 'Person C' } } } }), { role: 'alert', text: 'Changed in Jira to Person C.', actions: ['retry', 'discard'] });
+    assert.deepEqual(dropNoteState({ status: 'conflict', draft: { conflict: null }, errorMessage: 'Changed in Jira.' }).actions, ['reload', 'discard']);
+    assert.deepEqual(dropNoteState({ status: 'draft', draft: { status: 'failed' }, errorMessage: 'Jira refused.' }).actions, ['retry', 'discard']);
+    assert.deepEqual(dropNoteState({ status: 'rejected', errorMessage: 'Not editable.' }).actions, ['dismiss']);
+    // A closed row keeps its draft (collapse, Team return); one deliberate way back in.
+    assert.deepEqual(dropNoteState({ closedDraft: { status: 'conflict', conflict: null } }), { role: 'alert', text: 'Assignee changed in Jira.', actions: ['review'] });
+    assert.equal(dropNoteState({ closedDraft: { status: 'dirty' } }), null);
+    assert.equal(dropNoteState({}), null);
+});

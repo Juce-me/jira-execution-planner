@@ -4,6 +4,7 @@ import LoadingRows from '../ui/LoadingRows.jsx';
 import MyTeamPeople, { SegmentBar, SortDropdown, trackPeopleSort, useBarReadout } from './MyTeamPeople.jsx';
 import StoredCapacityEditor, { PencilIcon } from './StoredCapacityEditor.jsx';
 import { FIRST_SAVE_NOTE } from './myTeamCapacity.js';
+import { hasRenderableTickets } from './myTeamPeople.js';
 import { formatPoints, showsOutcomes } from './capacityBars.js';
 
 // The My Team Capacity and People block (#311 Task 4, spec sections 6, 8 and 12; approved mock 03-capacity-people). It owns
@@ -93,7 +94,7 @@ export default function MyTeamCapacityPanel({ model, highlightAccountId = null }
         );
     } else {
         const noCapacity = capacity.value === null && capacity.unavailableReason === null;
-        const hasWork = bars.total + bars.killed > 0;
+        const hasWork = bars.total + bars.killed > 0 || hasRenderableTickets(rows);
         body = (
             <>
                 {cohort.stale && (

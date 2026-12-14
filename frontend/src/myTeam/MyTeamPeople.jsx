@@ -10,6 +10,9 @@ import { trackEvent } from '../analytics/analytics.js';
 import { buildSortChangedParams } from '../analytics/dashboardAnalytics.js';
 import { confirmAssignDrop, createDropGate, dropNoteState, dropTargetFor, initialsOf, orderPeople, roleLabels, runAssignDrop, showsPersonRow, tintOf } from './myTeamPeople.js';
 import { myTeamDraftKey } from '../eng/issueFieldDraftKeys.js';
+import StoryPointsEditor from '../issues/StoryPointsEditor.jsx';
+import { storyPointsLane } from '../issues/storyPointsLane.jsx';
+import { parseStoryPointsDraft } from '../eng/engIssueFieldEditUtils.js';
 import { formatPoints, showsOutcomes, sortColumn } from './capacityBars.js';
 
 // My Team People rows (#311 Task 4, spec sections 6 and 8; approved mock cap-*): avatar, name and role line, one bar scaled to
@@ -106,12 +109,18 @@ export function SortDropdown({ sort, onSort }) {
     );
 }
 
+// Typed back to the value Jira holds (the editor's own `unchanged` rule): no draft is kept for it.
+const sameAsShown = (text, metadata) => {
+    const parsed = parseStoryPointsDraft(String(text ?? ''));
+    return parsed.valid && typeof metadata?.currentValue === 'number' && parsed.value === metadata.currentValue;
+};
+
 const NOTE_ACTION_LABEL = { confirm: 'Assign anyway', discard: 'Discard', checkJira: 'Check Jira', reload: 'Reload', retry: 'Retry', dismiss: 'Dismiss', review: 'Review' };
 
 // Every ticket can be dragged from its grip onto another person's row; an Unassigned ticket can also be assigned with the shared
 // assignee picker. Both write only that ticket's own assignee through the one field-edit controller, and the note under the ticket
 // (`noteFor`) carries the deliberate recovery actions.
-function PersonIssues({ issues, jiraUrl, issueKind, assign, pickerEnabled, ownerAccountId, dropKey, noteFor, onNoteAction, openAssign, onDragStart, onDragEnd }) {
+function PersonIssues({ issues, jiraUrl, issueKind, assign, pickerEnabled, ownerAccountId, dropKey, noteFor, onNoteAction, openAssign, openStoryPoints, onDragStart, onDragEnd }) {
     const base = String(jiraUrl || '').replace(/\/+$/, '');
     const analytics = buildJiraBrowseLinkAnalytics({ issueKind: issueKind || 'epic', sourceSurface: 'my_team' });
     if (!issues.length) return <div className="my-team-person-issues"><div className="my-team-person-issue is-empty">No work in this Sprint</div></div>;
@@ -122,6 +131,10 @@ function PersonIssues({ issues, jiraUrl, issueKind, assign, pickerEnabled, owner
                 const active = Boolean(edits) && edits.activeEditor?.host === ASSIGN_HOST && edits.activeEditor.issueKey === issue.key && edits.activeEditor.field === 'assignee';
                 const dropped = active && dropKey === issue.key;
                 const note = noteFor(issue.key);
+                const spDraft = edits ? edits.getDraft(assign.scope, issue.key, 'storyPoints') : null;
+                const spActive = Boolean(edits) && edits.activeEditor?.host === ASSIGN_HOST && edits.activeEditor.field === 'storyPoints'
+                    && edits.activeEditor.draftKey === myTeamDraftKey(assign.scope, issue.key, 'storyPoints');
+                const spLane = storyPointsLane({ fieldEdits: edits, active: spActive, draft: spDraft, scoped: true });
                 return (
                     <React.Fragment key={issue.key}>
                         <div className="my-team-person-issue">
@@ -151,7 +164,20 @@ function PersonIssues({ issues, jiraUrl, issueKind, assign, pickerEnabled, owner
                                 />
                             )}
                             {issue.status && <StatusPill label={issue.status} status={issue.status} className={getIssueStatusClassName(issue.status, 'task-status')} />}
-                            <b>{issue.storyPoints === null ? '—' : formatPoints(issue.storyPoints)}</b>
+                            {edits ? (
+                                <StoryPointsEditor
+                                    issueKey={issue.key} currentValue={issue.storyPoints} isOpen={spActive} retainedDraft={spDraft ? spDraft.text : null}
+                                    metadata={spActive ? edits.metadata : null} loading={spActive && edits.status === 'loading'}
+                                    submitting={spActive && ['queued', 'saving'].includes(edits.status)} pending={edits.pendingIssueKeys?.has(issue.key)}
+                                    error={spLane.error} statusMessage={spLane.statusMessage} lane laneActions={spLane.actions} holdOnBlur={spLane.hold}
+                                    blankWhenMissing feedbackId={`story-points-people-${issue.key}`}
+                                    configurationChanged={spActive && edits.outcome?.configurationChanged === true}
+                                    onOpen={() => openStoryPoints(issue.key)}
+                                    onClose={(reason) => { if (reason === 'escape' || reason === 'unchanged') edits.discardDraft(); edits.closeEditor(reason, edits.activeEditor?.id); }}
+                                    onDraftChange={(text) => (sameAsShown(text, edits.metadata) ? edits.discardDraft() : edits.setDraft(text))}
+                                    onSubmit={(value) => edits.submit(value, { editorId: edits.activeEditor?.id })} triggerClassName="task-inline-sp"
+                                />
+                            ) : <b>{issue.storyPoints === null ? '—' : formatPoints(issue.storyPoints)}</b>}
                         </div>
                         {note && (
                             <div className="my-team-assign-note" role={note.role}>
@@ -183,6 +209,7 @@ export default function MyTeamPeople({ rows, bars, phase, sort, viewerAccountId,
     const endDrag = () => { dragSource.current = null; setDropOver(null); };
     // The one pinned openEditor call; a drop and a "Review" of a closed draft both go through it.
     const openAssign = (key) => edits.openEditor({ issueKey: key, field: 'assignee', host: ASSIGN_HOST, issueKind: assign.issueKind, sourceSurface: 'my_team', scope: assign.scope });
+    const openStoryPoints = (key) => edits.openEditor({ issueKey: key, field: 'storyPoints', host: ASSIGN_HOST, issueKind: assign.issueKind, sourceSurface: 'my_team', scope: assign.scope });
     const personOf = (row) => ({ accountId: row.accountId, displayName: row.displayName || '', avatarUrl: row.avatarUrl || null });
     // A drop opens its own scoped editor, sends the person through that editor and closes that editor only; an unconfirmed write
     // leaves the editor open with the controller's own error under the ticket until a deliberate action.
@@ -269,7 +296,7 @@ export default function MyTeamPeople({ rows, bars, phase, sort, viewerAccountId,
                             {row.total + (row.killed || 0) === 0 ? <span /> : <SegmentBar segments={segments} readoutHandlers={readout.handlers(readoutLines)} />}
                             <b className={`team-stat-value${value === 0 ? ' is-zero' : ''}`}>{formatPoints(value)}</b>
                         </div>
-                        {open && <PersonIssues issues={row.issues || []} jiraUrl={jiraUrl} issueKind={assign?.issueKind} assign={assign} pickerEnabled={Boolean(row.unassigned)} ownerAccountId={row.unassigned ? '' : row.accountId || ''} dropKey={dropKey} noteFor={noteFor} openAssign={openAssign} onNoteAction={onNoteAction} onDragStart={(source) => { dragSource.current = source; }} onDragEnd={endDrag} />}
+                        {open && <PersonIssues issues={row.issues || []} jiraUrl={jiraUrl} issueKind={assign?.issueKind} assign={assign} pickerEnabled={Boolean(row.unassigned)} ownerAccountId={row.unassigned ? '' : row.accountId || ''} dropKey={dropKey} noteFor={noteFor} openAssign={openAssign} openStoryPoints={openStoryPoints} onNoteAction={onNoteAction} onDragStart={(source) => { dragSource.current = source; }} onDragEnd={endDrag} />}
                     </React.Fragment>
                 );
             })}

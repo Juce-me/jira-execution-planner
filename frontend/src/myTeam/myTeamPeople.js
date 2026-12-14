@@ -17,6 +17,10 @@ export const showsPersonRow = (row) => {
     return !(roles.includes('delivery_owner') && !roles.includes('member') && !roles.includes('team_lead'));
 };
 
+// People stays mounted while the Team has any ticket: a Team whose tickets sum to 0 SP still lists them, and an editor that
+// saves the last positive estimate as 0 must not disappear under the user.
+export const hasRenderableTickets = (rows) => (rows || []).some((row) => (row?.issues || []).length > 0);
+
 const fold = (person) => String(person?.displayName || '').toLowerCase();
 const isUnassigned = (person) => Boolean(person?.unassigned) || !person?.accountId;
 function byName(a, b) {

@@ -17,8 +17,8 @@ const leaf = (key, points, assignee) => ({
 });
 
 async function open(page, { fail = false, holder = null } = {}) {
-    const jira = { assignee: { 'ALP-21': null, 'ALP-22': null }, posts: [], gets: [] };
-    const issues = () => Object.entries(jira.assignee).map(([key, who]) => leaf(key, key === 'ALP-21' ? 3 : 2, who));
+    const jira = { assignee: { 'ALP-21': null, 'ALP-22': null }, points: { 'ALP-21': 3, 'ALP-22': 2 }, posts: [], gets: [] };
+    const issues = () => Object.entries(jira.assignee).map(([key, who]) => leaf(key, jira.points[key], who));
     await installMyTeamFixture(page, {
         prefs: MY_TEAM_PREFS, delivery: true, sprints: SPRINTS,
         readiness: (url) => ({ status: 200, body: readinessBody(url, []) }),
@@ -36,14 +36,19 @@ async function open(page, { fail = false, holder = null } = {}) {
         const key = decodeURIComponent(url.pathname.split('/')[3]);
         if (url.pathname.endsWith('/editable-fields')) {
             jira.gets.push({ key, params: Object.fromEntries(url.searchParams) });
+            const field = url.searchParams.get('field') || 'assignee';
             return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
-                issueKey: key, field: 'assignee', editable: true, reason: null, currentValue: holder || jira.assignee[key],
+                issueKey: key, field, editable: true, reason: null, currentValue: field === 'storyPoints' ? jira.points[key] : (holder || jira.assignee[key]),
                 baseUpdated: '2026-11-01T00:00:00.000+0000', mappingRevision: 'rev-1', me: { accountId: 'acc-viewer', displayName: 'Viewer Person' },
             }) });
         }
         const body = request.postDataJSON();
         jira.posts.push({ key, path: url.pathname, body, headers: request.headers() });
         if (fail) return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'jira_field_rejected', message: 'synthetic' }) });
+        if (body.field === 'storyPoints') {
+            jira.points[key] = body.value;
+            return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ issueKey: key, field: 'storyPoints', result: 'success', value: body.value, updated: '2026-11-02T00:00:01.000+0000' }) });
+        }
         jira.assignee[key] = { accountId: body.value.accountId, displayName: body.value.displayName };
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
             issueKey: key, field: 'assignee', result: 'success', value: { accountId: body.value.accountId, displayName: body.value.displayName }, updated: '2026-11-02T00:00:01.000+0000',
@@ -96,4 +101,33 @@ test('edit actions: a ticket reassigned in Jira since the drag asks before writi
     await note.getByRole('button', { name: 'Discard' }).click();
     await expect(note).toHaveCount(0);
     expect(jira.posts.length).toBe(0);
+});
+
+test('edit actions: Story Points in a person row write only that ticket and move the totals', async ({ page }) => {
+    const jira = await open(page);
+    const first = personRow(page, 0);
+    await drag(page, 'ALP-21', first);
+    await expect.poll(() => jira.posts.length).toBe(1);
+    await first.click();
+    const editor = issueRow(page, 'ALP-21').getByLabel('Story Points');
+    await editor.click();
+    await editor.fill('8');
+    await editor.press('Enter');
+    await expect.poll(() => jira.posts.length).toBe(2);
+    expect(jira.posts[1].path).toBe('/api/issues/ALP-21/field');
+    expect(jira.posts[1].body).toMatchObject({ field: 'storyPoints', value: 8 });
+    await settle(page);
+    await expect(first).toHaveAttribute('data-total', '8');
+});
+
+test('edit actions: a refused estimate restores the number and shows the error', async ({ page }) => {
+    const jira = await open(page, { fail: true });
+    const unassigned = page.locator('.my-team-people-row.is-unassigned');
+    const editor = issueRow(page, 'ALP-21').getByLabel('Story Points');
+    await editor.click();
+    await editor.fill('9');
+    await editor.press('Enter');
+    await expect.poll(() => jira.posts.length).toBe(1);
+    await expect(issueRow(page, 'ALP-21').locator('[role="alert"]')).toBeVisible();
+    await expect(unassigned).toHaveAttribute('data-total', '5');
 });

@@ -247,7 +247,7 @@ test('a row click expands read-only issues; expansion, focus and scroll hold thr
     const issues = panel(page).locator('.my-team-person-issues .my-team-person-issue');
     await expect(issues.locator('.epic-key')).toHaveText(['TA-1', 'TA-2', 'TA-3']);
     await expect(issues.locator('.status-pill')).toHaveText(['Done', 'In Progress', 'To Do']);
-    await expect(issues.locator('b')).toHaveText(['5', '2', '1']);
+    for (const [index, points] of ['5', '2', '1'].entries()) await expect(issues.nth(index).getByLabel('Story Points')).toHaveValue(points);
     await expect(issues.locator('button.status-pill')).toHaveCount(0);
     await settle(page);
     await shot(page, 'expanded');

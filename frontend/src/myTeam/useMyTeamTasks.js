@@ -2,6 +2,7 @@ import * as React from 'react';
 import { fetchEngTasks } from '../api/engApi.js';
 import { isAuthenticationRequiredError } from '../api/authRequired.js';
 import { isCurrentContext, sprintContextKey } from './sprintContext.js';
+import { createEstimateOverlay } from './estimateOverlay.js';
 import { cohortScopeKey, patchCohortPayload, registerMyTeamCohortPatcher, registerMyTeamCohortStaleListener, takeMyTeamCohortStale } from './cohortPatch.js';
 
 // The My Team Team cohort (#311 Task 4, spec section 7): one `tasks-with-team-name` read with `teamIds=[team]`, the admitted
@@ -39,6 +40,9 @@ export function useMyTeamTasks({ backendUrl, enabled, context, groupId, read, te
     const abortRef = React.useRef(null);
     const scopeRef = React.useRef({});
     scopeRef.current = { key, context, groupId, backendUrl };
+    // One Story Points overlay per scope: a read that started before a write never shows the older number again.
+    const overlayRef = React.useRef({ key: '', overlay: null });
+    if (overlayRef.current.key !== key) overlayRef.current = { key, overlay: createEstimateOverlay() };
 
     const run = React.useCallback(async ({ refresh = false } = {}) => {
         const scope = scopeRef.current;
@@ -46,6 +50,8 @@ export function useMyTeamTasks({ backendUrl, enabled, context, groupId, read, te
         // A scope marked stale by a write acknowledged under another fence reads past the server cache once.
         if (takeMyTeamCohortStale(cohortScopeKey(scope.groupId, scope.context.sprintId, scope.context.teamId))) refresh = true;
         const id = ++requestRef.current;
+        const overlay = overlayRef.current.overlay;
+        const readSeq = overlay.nextSeq();
         abortRef.current?.abort();
         const controller = new AbortController();
         abortRef.current = controller;
@@ -63,7 +69,7 @@ export function useMyTeamTasks({ backendUrl, enabled, context, groupId, read, te
             try { body = await response.json(); } catch { body = null; }
             if (!current()) return;
             if (response.ok && body && Array.isArray(body.issues)) {
-                setState({ ...IDLE, key: scope.key, status: 'ready', payload: { issues: body.issues, meta: body.meta || null }, updatedAt: Date.now() });
+                setState({ ...IDLE, key: scope.key, status: 'ready', payload: overlay.apply({ issues: body.issues, meta: body.meta || null }, readSeq), updatedAt: Date.now() });
                 return;
             }
             fail({ code: body?.error || `http_${response.status}`, status: response.status });
@@ -78,10 +84,16 @@ export function useMyTeamTasks({ backendUrl, enabled, context, groupId, read, te
 
     React.useEffect(() => () => abortRef.current?.abort(), []);
     // A confirmed, optimistic or rolled-back field edit patches the held cohort like Catch Up's lists (one patch, both views).
-    React.useEffect(() => registerMyTeamCohortPatcher((issueKey, fieldName, fieldValue, expected) => setState((previous) => {
-        const payload = patchCohortPayload(previous.payload, issueKey, fieldName, fieldValue, expected);
-        return payload === previous.payload ? previous : { ...previous, payload };
-    })), []);
+    React.useEffect(() => registerMyTeamCohortPatcher((issueKey, fieldName, fieldValue, expected) => {
+        const { overlay } = overlayRef.current;
+        if (fieldName === 'customfield_10004') {
+            if (typeof expected === 'number') overlay.revert(issueKey, expected); else overlay.record(issueKey, fieldValue);
+        }
+        setState((previous) => {
+            const payload = patchCohortPayload(previous.payload, issueKey, fieldName, fieldValue, expected);
+            return payload === previous.payload ? previous : { ...previous, payload };
+        });
+    }), []);
 
     React.useEffect(() => registerMyTeamCohortStaleListener((staleKey) => {
         const scope = scopeRef.current;

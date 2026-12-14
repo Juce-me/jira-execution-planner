@@ -1,8 +1,8 @@
 import * as React from 'react';
 import { parseStoryPointsDraft } from '../eng/engIssueFieldEditUtils.js';
 
-function displayStoryPoints(value) {
-    return typeof value === 'number' && Number.isFinite(value) ? String(value) : '0';
+function displayStoryPoints(value, blank = false) {
+    return typeof value === 'number' && Number.isFinite(value) ? String(value) : (blank ? '' : '0');
 }
 
 export default function StoryPointsEditor({
@@ -35,11 +35,15 @@ export default function StoryPointsEditor({
     lane = false,
     laneActions = null,
     holdOnBlur = false,
+    // #311 My Team person rows only: `blankWhenMissing` opens a missing value as an empty input (Enter on an untouched empty
+    // input closes without a write; a typed 0 writes 0), and `feedbackId` keeps two editors of one ticket's feedback ids apart.
+    blankWhenMissing = false,
+    feedbackId: feedbackIdProp = '',
 }) {
     const inputRef = React.useRef(null);
     const submittedRef = React.useRef(false);
     const recoveryRef = React.useRef('');
-    const [draft, setDraft] = React.useState(() => displayStoryPoints(currentValue));
+    const [draft, setDraft] = React.useState(() => displayStoryPoints(currentValue, blankWhenMissing));
     const [validationError, setValidationError] = React.useState('');
     const recoveryLocked = recoveryMode === 'reload' || recoveryMode === 'check_jira';
     const readOnly = !isOpen || loading || submitting || recoveryLocked || metadata?.editable !== true;
@@ -48,14 +52,14 @@ export default function StoryPointsEditor({
         if (isOpen) return;
         submittedRef.current = false;
         setValidationError('');
-        setDraft(retainedDraft ?? displayStoryPoints(currentValue));
+        setDraft(retainedDraft ?? displayStoryPoints(currentValue, blankWhenMissing));
     }, [currentValue, isOpen, retainedDraft]);
 
     React.useEffect(() => {
         if (!isOpen || !metadata?.mappingRevision || retainedDraft !== null) return;
         submittedRef.current = false;
         setValidationError('');
-        setDraft(displayStoryPoints(metadata.currentValue));
+        setDraft(displayStoryPoints(metadata.currentValue, blankWhenMissing));
     }, [isOpen, metadata?.mappingRevision, metadata?.currentValue]);
 
     React.useEffect(() => {
@@ -73,13 +77,21 @@ export default function StoryPointsEditor({
 
     const resetAndClose = reason => {
         setValidationError('');
-        setDraft(displayStoryPoints(currentValue));
+        setDraft(displayStoryPoints(currentValue, blankWhenMissing));
         onClose?.(reason);
     };
 
     const save = async () => {
         if (submittedRef.current || readOnly) return;
-        const parsed = parseStoryPointsDraft(inputRef.current?.value ?? draft);
+        const typed = inputRef.current?.value ?? draft;
+        if (blankWhenMissing && String(typed).trim() === '' && typeof metadata?.currentValue !== 'number') {
+            submittedRef.current = true;
+            inputRef.current?.blur();
+            submittedRef.current = false;
+            resetAndClose('unchanged');
+            return;
+        }
+        const parsed = parseStoryPointsDraft(typed);
         if (!parsed.valid) {
             setValidationError('Enter a non-negative number.');
             return;
@@ -110,7 +122,7 @@ export default function StoryPointsEditor({
 
     const feedbackRole = validationError || error ? 'alert' : 'status';
     // The lane has its own id: an alert row and the Story's card can both show feedback for one key (a pending write).
-    const feedbackId = `story-points-${lane ? 'lane' : 'feedback'}-${issueKey}`;
+    const feedbackId = feedbackIdProp || `story-points-${lane ? 'lane' : 'feedback'}-${issueKey}`;
     const editor = (
         <span
             className={`story-points-editor-wrap ${triggerClassName}${pending ? ' is-pending' : ''}`.trim()}
@@ -164,7 +176,7 @@ export default function StoryPointsEditor({
             />
             {showUnit && <span className="story-points-editor-unit" aria-hidden="true" onClick={() => inputRef.current?.focus()}>SP</span>}
             {!lane && feedback && (
-                <span id={`story-points-feedback-${issueKey}`} className="story-points-editor-feedback" role={feedbackRole}>
+                <span id={feedbackIdProp || `story-points-feedback-${issueKey}`} className="story-points-editor-feedback" role={feedbackRole}>
                     {feedback}
                 </span>
             )}

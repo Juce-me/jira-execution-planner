@@ -272,3 +272,10 @@ test('dropNoteState offers only deliberate actions', async () => {
     assert.equal(dropNoteState({ closedDraft: { status: 'dirty' } }), null);
     assert.equal(dropNoteState({}), null);
 });
+
+test('People stays mounted while the Team lists tickets even when they sum to zero', async () => {
+    const { hasRenderableTickets } = await import('../frontend/src/myTeam/myTeamPeople.js');
+    assert.equal(hasRenderableTickets([{ issues: [] }, { issues: [{ key: 'A-1' }] }]), true);
+    assert.equal(hasRenderableTickets([{ issues: [] }, {}]), false);
+    assert.equal(hasRenderableTickets(undefined), false);
+});

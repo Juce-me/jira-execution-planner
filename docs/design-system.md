@@ -561,8 +561,10 @@ The single JSON block is the machine-readable source for paths, symbols, imports
     "component": "StoryPointsEditor",
     "triggerClassName": "task-inline-sp",
     "host": "my_team_people",
-    "wired": false,
-    "pins": []
+    "wired": true,
+    "pins": [
+      "issueKey:key,field:\"storyPoints\",host:ASSIGN_HOST"
+    ]
   },
   "alertRowEditors": {
     "hook": "useEngIssueFieldEdits",

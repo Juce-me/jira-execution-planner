@@ -15,8 +15,6 @@ const uniqueGroupIdentity = (baseName, existingGroups) => {
     }
 };
 
-export const shouldShowFirstRunGroupSearch = (groupCount) => Number(groupCount) >= 4;
-
 export const buildPendingFirstRunGroupPreferencesDraft = (visibleGroupIds, favoriteGroupId) => {
     const favoriteId = String(favoriteGroupId || '').trim();
     const seen = new Set();

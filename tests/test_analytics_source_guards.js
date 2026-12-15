@@ -395,8 +395,10 @@ test('onboarding operational guidance documents the shipped workflow boundaries'
         assert.ok(guide.includes(`## ${heading}`), `Expected operational heading: ${heading}`);
     }
     for (const required of [
-        'zero through three Departments',
-        'four or more',
+        'Search is always visible',
+        'Long Department names wrap',
+        '**Open shared view**',
+        '**Continue without link**',
         '**Add Department**',
         '**Save and continue**',
         '**Continue without components**',
@@ -459,8 +461,9 @@ test('onboarding operational guidance documents the shipped workflow boundaries'
     );
     assert.ok(onboardingDoc.includes('not replayed automatically'));
     assert.ok(onboardingDoc.includes('[ENG Workflows](eng-workflows.md)'));
-    assert.ok(favoriteDoc.includes('Direct picker selection'));
-    assert.ok(favoriteDoc.includes('Configure and use'));
+    assert.ok(favoriteDoc.includes('automatically saves its eligible Department as your first private favorite'));
+    assert.ok(favoriteDoc.includes('Existing favorites are preserved'));
+    assert.ok(favoriteDoc.includes('**Configure**'));
     assert.ok(favoriteDoc.includes('pending private favorite'));
     assert.ok(favoriteDoc.includes('before any shared save'));
     assert.ok(favoriteDoc.includes('preference-only retry'));

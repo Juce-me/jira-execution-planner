@@ -4,9 +4,9 @@ In authenticated workspace-database mode, every user has exactly one private fav
 
 ## First run
 
-Direct picker selection remains explicit. The dashboard does not preselect a Department: choose one known Department with at least one configured Team, then choose **Continue**. Continue stays disabled for an ineligible Department and while the preference save is running.
+On ordinary startup, choose a Department with at least one Team and press **Continue**. If you have no saved preferences, a [shared view link](shareable-view-links.md) automatically saves its eligible Department as your first private favorite and only visible Department. Existing favorites are preserved. You can change your favorite in Settings.
 
-Create, duplicate, and **Configure and use {Department}** are intentionally different. Before Department setup opens, the edited Department becomes the pending private favorite and is added to the pending visible set. This staging happens before any shared save and sends no premature preference request. The pending choice is committed only by **Save and continue**, after shared Department configuration succeeds.
+Create, duplicate, and **Configure** are intentionally different. Before Department setup opens, the edited Department becomes the pending private favorite and is added to the pending visible set. This staging happens before any shared save and sends no premature preference request. The pending choice is committed only by **Save and continue**, after shared Department configuration succeeds.
 
 Until a valid preference response and its canonical Department snapshot are applied, Product and Tech requests remain blocked and old scoped rows, loading states, and errors are cleared. After success, the dashboard applies the returned Department configuration and favorite before starting scoped requests. A delayed response from an older Department scope cannot replace the new scope.
 

@@ -118,7 +118,7 @@ export default function ShareViewButton({ surface, share, sourceSurface, activeC
     };
 
     const currentLocal = ownsFeedback ? local : null;
-    const notice = currentLocal || (!epicKey && share.notice ? { message: shareViewNoticeMessage(share.notice) } : null);
+    const notice = currentLocal || (!targeted && share.notice ? { message: shareViewNoticeMessage(share.notice) } : null);
     return (
         <div ref={wrapperRef} data-share-view={surface} data-share-feedback={currentLocal || (copied && ownsFeedback) ? 'active' : undefined}>
             {labelText ? (

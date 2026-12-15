@@ -289,6 +289,38 @@ test('a pending auth or Planning recovery capsule holds the link until the capsu
     }
 });
 
+test('a confirmed first-run switch cancels silently even before Sprint discovery', () => {
+    const rig = createRig({ link: LINK, options: { onboardingRequired: true, catalogCurrent: false } });
+    rig.tick();
+    rig.tick(120000);
+    assert.deepEqual(rig.store.log, []);
+    rig.o.onboardingRequired = false;
+    rig.o.firstRunChoice = 'grp-a';
+    rig.tick();
+    rig.o.catalogCurrent = true;
+    rig.tick();
+    assert.deepEqual(rig.take(), []);
+    assert.deepEqual(rig.store.log, [['finish', 'cancelled', []]]);
+    assert.equal(rig.store.snapshot().notice, null);
+    rig.flush(true);
+    rig.flush(true);
+    assert.deepEqual(rig.tracked.map(event => event.result), ['rejected']);
+});
+
+test('a validated previous configuration cannot reject the first-run Sprint before the current catalog arrives', () => {
+    const rig = createRig({ link: LINK, options: { firstRunChoice: LINK.group, catalogCurrent: false } });
+    rig.o.sprintCatalogState.availableSprints = [SPRINTS[0]];
+    rig.tick();
+    rig.tick(6000);
+    assert.deepEqual(rig.store.log, []);
+    assert.deepEqual(rig.take(), []);
+    rig.o.catalogCurrent = true;
+    rig.o.sprintCatalogState.availableSprints = SPRINTS;
+    rig.tick();
+    assert.deepEqual(rig.store.log, [['begin', 'A']]);
+    assert.equal(rig.log.filter(([name]) => name === 'setActiveGroupId').length, 1);
+});
+
 test('the first-run popup pauses the link; a group the recipient does not have drops it with the group category on the recipient surface', () => {
     const rig = createRig({ link: { ...LINK, group: 'grp-link' }, options: { onboardingRequired: true, visibleControlGroups: [] } });
     for (let step = 0; step < 5; step += 1) rig.tick(30000);

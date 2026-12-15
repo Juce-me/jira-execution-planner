@@ -143,6 +143,12 @@
         }
 
         /* My Team (#311): the compact header's read-only Department name (no control, no hover). */
+        /* Leave room for the Group label above a short Department name. */
+        .view-selector .control-readonly-value {
+            min-width: 4rem;
+            text-align: center;
+        }
+
         .control-readonly-value {
             display: block;
             max-width: 10rem;

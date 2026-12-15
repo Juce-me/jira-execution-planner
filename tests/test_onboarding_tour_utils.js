@@ -260,11 +260,11 @@ test('dashboard wires canonical module persistence and requests only real suppor
 
     const modeHandler = dashboard.match(/onChange=\{\(nextMode\)\s*=>\s*\{[\s\S]*?\}\}\s*selectedSprint=/)?.[0] || '';
     assert.match(modeHandler, /applyEngMode\(nextMode\);[\s\S]*onboarding\.requestModule\(nextMode\)/);
-    assert.match(modeHandler, /if \(onboardingBootstrapReady && isEngOnboardingModuleSurface\(nextMode\)\)/);
+    assert.match(modeHandler, /if \(automaticTourReady && isEngOnboardingModuleSurface\(nextMode\)\)/);
     assert.doesNotMatch(modeHandler, /['"]scenario['"][\s\S]*requestModule|requestModule\(['"]scenario['"]\)/);
 
     const settingsHandler = dashboard.match(/data-onboarding-target="settings-launcher"[\s\S]{0,1200}?onClick|onClick[\s\S]{0,1200}?data-onboarding-target="settings-launcher"/)?.[0] || '';
-    assert.match(settingsHandler, /const configurationTourRequested = onboardingBootstrapReady[\s\S]*?!isDashboardMobileViewport\(\)[\s\S]*?onboarding\.requestModule\('configuration'\)/);
+    assert.match(settingsHandler, /const configurationTourRequested = automaticTourReady[\s\S]*?!isDashboardMobileViewport\(\)[\s\S]*?onboarding\.requestModule\('configuration'\)/);
     assert.match(settingsHandler, /openGroupManage\(configurationTourRequested \? 'teams' : preferredSettingsTab\)/);
     assert.doesNotMatch(settingsHandler, /openGroupManage\('teams'\)/);
     assert.doesNotMatch(settingsHandler, /contextualOnboarding|window\.matchMedia/);
@@ -273,6 +273,8 @@ test('dashboard wires canonical module persistence and requests only real suppor
     assert.match(dashboard, /activeSurface=\{onboardingActiveSurface\}/);
     assert.match(dashboard, /const onboardingBootstrapReady = groupsLoading === false[\s\S]*?!groupsError[\s\S]*?!serverConnectionError[\s\S]*?onboardingAvailable[\s\S]*?groupPreferences\.onboardingRequired === false/);
     assert.match(dashboard, /const canStartOnboardingModule = React\.useCallback\([\s\S]*?onboardingBootstrapReady && !isDashboardMobileViewport\(\)[\s\S]*?\[onboardingBootstrapReady\]/);
+    assert.match(dashboard, /const automaticTourReady = onboardingBootstrapReady && !linkedGroupId;/);
+    assert.match(dashboard, /bootstrapReady: automaticTourReady,/);
     assert.match(dashboard, /canStartModule:\s*canStartOnboardingModule/);
     assert.match(dashboard, /onModuleInterrupted=\{onboarding\.interrupt\}/);
     const openModule = controller.match(/const openModule = React\.useCallback\([\s\S]*?\n\s*}, \[[^\]]*\]\);/)?.[0] || '';

@@ -1,5 +1,7 @@
 # TODO
 
+- [First-run shared views #381](plans/DONE-first-run-share-links-381.md) follow-up for a future live acceptance run. Check the sign-in handoff and recipients with different access if those cases enter scope. Local verification covered signed-in users with equal access.
+
 - Release-closeout verification follow-ups (2026-11-24; released implementation is complete, and these historical checks are not newly attested):
   - Board/catalog live acceptance: authenticated cold/cached Sprint and Team flows, two-user sharing, cross-workspace isolation, cached latency and zero-Jira-call observations remain open in [PR #196](https://github.com/Juce-me/jira-execution-planner/pull/196) and the [catalog record](plans/DONE-persistent-sprint-team-catalogs.md). The real read-only All work stream succeeded; an independent authenticated browser capture was not recorded.
   - Environment acceptance: approved live Cloud SQL routing/IAM/TLS checks, disposable OAuth Jira field-write round trips and installation-specific Planning capacity/review acceptance remain separate from release verification. See the [Cloud SQL](plans/DONE-cloud-sql-iam-connectivity.md), [inline editing](plans/DONE-oauth-inline-issue-editing.md), [capacity](plans/DONE-planning-capacity-editing.md) and [review table](plans/DONE-planning-sprint-review-table-217.md) records.

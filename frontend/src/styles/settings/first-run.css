@@ -51,21 +51,10 @@
             margin-top: 0.35rem;
         }
 
-        .department-first-run-next,
-        .department-first-run-catalog-summary,
         .department-first-run-choice-help {
             color: var(--text-secondary);
             font-size: 0.72rem;
             line-height: 1.35;
-        }
-
-        .department-first-run-next {
-            margin-top: 0.2rem;
-            font-weight: 600;
-        }
-
-        .department-first-run-catalog-summary {
-            padding: 0.75rem 1rem 0;
         }
 
         .department-first-run-modal .group-filter-input {
@@ -83,6 +72,7 @@
         }
 
         .department-first-run-option {
+            flex-shrink: 0;
             display: grid;
             grid-template-columns: auto minmax(0, 1fr) auto auto;
             gap: 0.65rem;
@@ -146,9 +136,9 @@
         }
 
         .department-first-run-option-name {
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            overflow-wrap: anywhere;
+            white-space: normal;
+            line-height: 1.35;
             font-size: 0.88rem;
             color: #1a1a1a;
             font-weight: 600;
@@ -161,6 +151,7 @@
         }
 
         .department-first-run-option-meta {
+            max-width: 9rem;
             justify-self: end;
             padding: 0.12rem 0.4rem;
             border: 1px solid var(--border);
@@ -169,7 +160,7 @@
             font-family: 'IBM Plex Mono', monospace;
             font-size: 0.66rem;
             color: #555;
-            white-space: nowrap;
+            white-space: normal;
         }
 
         .department-first-run-star {
@@ -181,6 +172,14 @@
         .department-first-run-configure {
             justify-self: end;
             white-space: nowrap;
+        }
+
+        .department-first-run-selected-summary span {
+            overflow-wrap: anywhere;
+        }
+
+        .department-first-run-selected-summary button {
+            flex-shrink: 0;
         }
 
         .department-first-run-selected-summary {

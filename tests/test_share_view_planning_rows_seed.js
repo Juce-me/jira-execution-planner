@@ -23,7 +23,7 @@ const loadTable = () => { tablePromise = tablePromise || buildTable(); return ta
 async function buildTable() {
     const code = (await esbuild.build({
         stdin: {
-            contents: "export { default as PlanningReviewTable } from './eng/PlanningReviewTable.jsx'; export { setPendingPlanningRowMode, resetShareViewForTests } from './shareView/store.js';",
+            contents: "export { default as PlanningReviewTable } from './eng/PlanningReviewTable.jsx'; export { setPendingPlanningRowMode, setPendingPlanningSort, resetShareViewForTests } from './shareView/store.js'; export { rememberPlanningSort, resetPlanningRowModeForTests } from './eng/planningRowModeChannel.js';",
             resolveDir: SOURCE_ROOT, loader: 'jsx',
         },
         bundle: true, write: false, format: 'cjs', platform: 'node', external: ['react', 'react-dom'], plugins: [stubBoundaryPlus],
@@ -37,7 +37,7 @@ const noop = () => {};
 const epic = { key: 'PROJ-1', id: '1001', summary: 'Synthetic epic', status: 'In Progress', priority: 'Major', storyPoints: 3, teamName: 'Synthetic team', teamId: 'team-1' };
 const story = { key: 'PROJ-11', id: '2001', fields: { summary: 'Synthetic story', status: { name: 'To Do' }, priority: { name: 'Major' }, epicKey: 'PROJ-1', customfield_10004: 3, teamId: 'team-1', teamName: 'Synthetic team' } };
 const review = {
-    layouts: {}, columns: [], cells: {}, drafts: {}, capabilities: { canSave: false, reason: 'unavailable' }, loading: false, saving: false,
+    groupId: 'grp-a', layouts: {}, columns: [], cells: {}, drafts: {}, capabilities: { canSave: false, reason: 'unavailable' }, loading: false, saving: false,
     error: '', conflict: null, unconfirmed: false, unavailableIssueIds: [], isRowReadable: () => true,
     setCell: () => ({ valid: true }), changeSchema: () => true, save: async () => true, discard: noop,
 };
@@ -84,4 +84,44 @@ test('source: the seed is read lazily inside the table, and the app mounts witho
     assert.equal(tableSource.match(/takeInitialPlanningRowMode\(/g).length, 1, 'the seed is taken in one place');
     assert.equal(fs.readFileSync(path.join(SOURCE_ROOT, 'dashboard.jsx'), 'utf8').includes('StrictMode'), false,
         'StrictMode runs a state initializer twice: the second call would find the one-shot seed already taken');
+});
+
+// A link can name a column the recipient's table does not show (Delivery Owner is an Epic column); it must not number or count.
+test('a seeded sort on a column the table does not show is not numbered and does not reach the link', async () => {
+    const table = await loadTable();
+    table.resetShareViewForTests();
+    table.setPendingPlanningSort([{ columnId: 'deliveryOwner', direction: 'asc' }, { columnId: 'no-such-column', direction: 'asc' }, { columnId: 'summary', direction: 'desc' }]);
+    const markup = mountTable(table);
+    assert.match(markup.match(/planning-review-heading[^>]*>Summary<span>([^<]*)</)?.[1] || '', /^\s*↓$/);
+    table.resetShareViewForTests();
+});
+
+// The link's table sort (#379) is a one-shot seed like the rows mode: the next mount opens sorted, a second mount does not.
+test('a link seeds the Planning table sort for exactly one mount', async () => {
+    const table = await loadTable();
+    table.resetShareViewForTests();
+    table.setPendingPlanningSort([{ columnId: 'summary', direction: 'desc' }]);
+    const heading = markup => markup.match(/planning-review-heading[^>]*>Summary<span>([^<]*)</)?.[1];
+    assert.match(heading(mountTable(table)) || '', /↓/);
+    assert.equal(heading(mountTable(table)), undefined);
+    table.resetShareViewForTests();
+});
+
+// A data reload unmounts the table; the sort survives it in session memory, per Department group, and a link's seed (even an empty one) outranks it.
+test('the table sort survives a remount, belongs to its group, and a link seed outranks it (#379)', async () => {
+    const table = await loadTable();
+    table.resetShareViewForTests();
+    const heading = markup => markup.match(/planning-review-heading[^>]*>Summary<span>([^<]*)</)?.[1];
+    table.rememberPlanningSort(review.groupId, [{ columnId: 'summary', direction: 'asc' }]);
+    assert.match(heading(mountTable(table)) || '', /↑/);
+    assert.match(heading(mountTable(table)) || '', /↑/);
+    table.rememberPlanningSort('another-group', [{ columnId: 'summary', direction: 'asc' }]);
+    assert.equal(heading(mountTable(table)), undefined);
+    table.rememberPlanningSort(review.groupId, [{ columnId: 'summary', direction: 'asc' }]);
+    table.setPendingPlanningSort([]);
+    assert.equal(heading(mountTable(table)), undefined);
+    table.setPendingPlanningSort([{ columnId: 'summary', direction: 'desc' }]);
+    assert.match(heading(mountTable(table)) || '', /↓/);
+    table.resetShareViewForTests();
+    table.resetPlanningRowModeForTests();
 });

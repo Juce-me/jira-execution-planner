@@ -22,8 +22,9 @@ import PlanningReviewStateCluster from './PlanningReviewStateCluster.jsx';
 import PlanningReviewDerivedCell from './PlanningReviewDerivedCell.jsx';
 import { usePlanningRowMotion } from './usePlanningRowMotion.js';
 import { takeInitialPlanningRowMode } from '../shareView/store.js';
+import { takeInitialPlanningSort } from '../shareView/store.js';
 import { peekInitialPlanningRowMode } from '../shareView/store.js';
-import { publishPlanningRowMode, getRememberedPlanningRowMode, syncRememberedPlanningRowMode } from './planningRowModeChannel.js';
+import { publishPlanningRowMode, publishPlanningSort, getRememberedPlanningSort, rememberPlanningSort, getRememberedPlanningRowMode, syncRememberedPlanningRowMode } from './planningRowModeChannel.js';
 import { getIssueStatusClassName } from '../issues/issueViewUtils.js';
 import { reviewLabels, reviewRowIssueKind } from './planningReviewKinds.js';
 import { resolveEntityNames } from './engWorkModel.js';
@@ -200,7 +201,7 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
     const [resizing, setResizing] = React.useState(null);
     const widthOf = columnId => resizing?.id === columnId ? resizing.width : widths[columnId];
     const sizeStyle = column => widthOf(column.id) ? { width: widthOf(column.id), minWidth: widthOf(column.id), maxWidth: widthOf(column.id) } : undefined;
-    const [sort, setSort] = React.useState([]);
+    const [sort, setSort] = React.useState(() => takeInitialPlanningSort() ?? getRememberedPlanningSort(review.groupId) ?? []);
     const [editing, updateEditing] = React.useState(null);
     const [openMenu, updateOpenMenu] = React.useState(null);   // 'add' or a column id
     const [addAfter, setAddAfter] = React.useState(null);     // column the Add popover inserts after; null appends (corner)
@@ -246,6 +247,8 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
     const layoutColumns = buildPlanningReviewColumns({ rows, mode, customColumns: review.columns, admittedTeamCount: 2, admittedProjectCount: 2, layout: review.layouts?.[mode], derived, names });
     const derivedContext = { isLoaded: (issueId, rowKind) => review.isRowReadable?.({ rowKind, issueId }) === true, forceLoading: Boolean(review.forceLoading) };
     const columns = allColumns.filter(column => column.required || !hidden.has(column.id));
+    // Criteria on a column that is not shown (another row kind, hidden, not loaded yet) order nothing, number nothing and count toward nothing; the state keeps them until the user changes the sort.
+    const activeSort = sort.filter(item => columns.some(column => column.id === item.columnId));
     const keyHidden = !columns.some(column => column.id === 'key');
     const columnSignature = columns.map(column => `${column.id}:${column.type}`).join(',');
     // Message lines in order; the inherited-view hint follows them and shows only when none does and no layout action is pending.
@@ -299,7 +302,7 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
     React.useEffect(() => { setOpenMenu(null); setAddAfter(null); setFormError(''); setDragging(false); }, [dock?.header]);
 
     const readingPresentation = React.useSyncExternalStore(subscribeEngReading, getEngReadingPresentation, () => null);
-    const sorted = sortPlanningReviewRows(rows, sort, columns, review.cells, pendingOriginals, derivedContext);
+    const sorted = sortPlanningReviewRows(rows, activeSort, columns, review.cells, pendingOriginals, derivedContext);
     if (!editing) stableOrder.current = sorted.map(row => row.id);
     const ordered = editing && stableOrder.current ? [...rows].sort((a, b) => stableOrder.current.indexOf(a.id) - stableOrder.current.indexOf(b.id)) : sorted;
     const displayed = editing || isRowHeld?.() || confirmedEdit?.keys?.length ? ordered : projectEngTableReadingOrder(ordered, readingPresentation, mode);
@@ -309,7 +312,7 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
         if (!planningReviewHasChildRows(row) || !expanded.has(row.key)) return [row];
         const children = planningReviewChildRows(row, getTeamInfo).map(child => ({ ...child, accepted: selectedStoryPoints(child, selectedStoryKeys) }));
         const awaited = planningReviewRequirementRows(row, labels.child).map(placeholder => ({ ...placeholder, accepted: selectedStoryPoints(placeholder, selectedStoryKeys) }));
-        return [row, ...sortPlanningReviewRows(children, sort, childColumns, review.cells, pendingOriginals, derivedContext), ...awaited];
+        return [row, ...sortPlanningReviewRows(children, activeSort, childColumns, review.cells, pendingOriginals, derivedContext), ...awaited];
     }) : displayed;
     // A placeholder's key cell links to Jira's create screen once the project and issue type ids are known; nothing is requested until a placeholder is on screen.
     const projectOfRow = row => row.project || String(row.epicKey || '').split('-')[0];
@@ -346,10 +349,16 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
     const changeMode = next => { switchMode.current(next, true); trackedAction('row_mode_changed', { mode: next }); };
     React.useLayoutEffect(() => { syncRememberedPlanningRowMode(mode, chosenMode.current); publishPlanningRowMode(mode, { setter: next => switchMode.current(next), chosen: chosenMode.current }); }, [mode]);
     React.useLayoutEffect(() => () => publishPlanningRowMode(null), []);
+    // A view link carries the sort the table shows, and nothing else.
+    const shownSortKey = activeSort.map(item => `${item.columnId}:${item.direction}`).join(',');
+    React.useLayoutEffect(() => { publishPlanningSort(activeSort); }, [shownSortKey]);
+    const rawSortKey = sort.map(item => `${item.columnId}:${item.direction}`).join(',');
+    React.useLayoutEffect(() => { rememberPlanningSort(review.groupId, sort); }, [rawSortKey, review.groupId]);
+    React.useLayoutEffect(() => () => publishPlanningSort(null), []);
     const changeSort = (column, additive) => {
-        const current = sort.find(item => item.columnId === column.id);
+        const current = activeSort.find(item => item.columnId === column.id);
         const direction = !current ? 'asc' : current.direction === 'asc' ? 'desc' : null;   // ascending, descending, off
-        const kept = additive ? sort.filter(item => item.columnId !== column.id) : [];
+        const kept = additive ? activeSort.filter(item => item.columnId !== column.id) : [];
         const next = direction ? [...kept, { columnId: column.id, direction }] : kept;
         if (next.length > 5) { setFormError('Use at most five sort criteria.'); return; }
         releaseEngReadingContext(); setSort(next); trackedAction('sort_changed', { sortKey: column.derived || column.custom ? 'custom' : column.id });
@@ -484,8 +493,8 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
         // A boundary-opened Add popover anchors on a zero-width span at this cell's right edge, so it scrolls and clips with the cell.
         const boundary = column.id !== 'key' && <ReviewColumnPopover open={openMenu === 'add' && addAfter === column.id && interactive} onClose={closeAdd} label="Add review column" error={formError} anchorClassName="planning-review-boundary-popover"
             trigger={<span className="planning-review-boundary-anchor" aria-hidden="true" />}>{addContent}</ReviewColumnPopover>;
-        const position = sort.findIndex(item => item.columnId === column.id);
-        const heading = <button type="button" className="planning-review-heading" tabIndex={docked ? -1 : undefined} aria-hidden={docked ? true : undefined} aria-label={column.derived ? columnName(column, labels) : undefined} onClick={event => changeSort(column, event.shiftKey)}>{column.label}{position >= 0 && <span> {sort.length > 1 ? position + 1 : ''}{sort[position].direction === 'desc' ? '↓' : '↑'}</span>}</button>;
+        const position = activeSort.findIndex(item => item.columnId === column.id);
+        const heading = <button type="button" className="planning-review-heading" tabIndex={docked ? -1 : undefined} aria-hidden={docked ? true : undefined} aria-label={column.derived ? columnName(column, labels) : undefined} onClick={event => changeSort(column, event.shiftKey)}>{column.label}{position >= 0 && <span> {activeSort.length > 1 ? position + 1 : ''}{activeSort[position].direction === 'desc' ? '↓' : '↑'}</span>}</button>;
         // The marker leads a right-aligned (numeric) label and trails a left-aligned one, so the label keeps the edge it shares with its values.
         const marker = column.derived && <DerivedMarker column={column} docked={!interactive} />;
         const leading = column.type === 'number';

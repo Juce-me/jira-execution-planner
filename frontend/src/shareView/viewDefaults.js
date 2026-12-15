@@ -37,6 +37,10 @@ export const SHARE_VIEW_PLANNING_LAYOUTS = Object.freeze(['list', 'table']);
 // The Planning table's own row modes; the link spells them `epics` and `stories`.
 export const SHARE_VIEW_PLANNING_ROWS = Object.freeze(['epic', 'story']);
 
+// The Planning table's own column sort (`psort`): up to five ordered criteria, each a column id and a direction.
+export const SHARE_VIEW_PLANNING_SORT_MAX = 5;
+export const SHARE_VIEW_PLANNING_SORT_DIRECTIONS = Object.freeze(['asc', 'desc']);
+
 export const SHARE_VIEW_SORTS = Object.freeze(ENG_EPIC_SORT_OPTIONS.map((option) => option.value));
 
 // Project Track facet option ids (the Epic's recognized values).
@@ -122,17 +126,17 @@ export const SHARE_VIEW_DEFAULTS = Object.freeze({
 
 // Optional ShareViewState keys that apply to each mode. `version`, `mode`, `group` and `sprint`
 // apply to every mode and are always written, so they are not listed. Two narrowings follow the
-// design's per-view columns: Planning `rows` applies to the table and `initiatives` and `sort` to
+// design's per-view columns: Planning `rows` and `psort` apply to the table and `initiatives` and `sort` to
 // the retired list, which the app no longer writes; Statistics keys follow SHARE_VIEW_STATS_KEYS_BY_VIEW.
 export const SHARE_VIEW_KEYS_BY_MODE = Object.freeze({
     'catch-up': Object.freeze(['teams', 'find', 'status', 'priority', 'track', 'lanes', 'alloc', 'initiatives', 'sort', 'alerts', 'alertTeam', 'focus']),
-    planning: Object.freeze(['teams', 'find', 'status', 'priority', 'track', 'lanes', 'alloc', 'layout', 'rows', 'initiatives', 'sort', 'focus']),
+    planning: Object.freeze(['teams', 'find', 'status', 'priority', 'track', 'lanes', 'alloc', 'layout', 'rows', 'psort', 'initiatives', 'sort', 'focus']),
     board: Object.freeze(['scope', 'find', 'bpriority', 'bprojects', 'bassignee', 'btrack', 'bcolumn', 'focus']),
     statistics: Object.freeze(['teams', 'stats', 'from', 'to', 'lead', 'n', 'lproject', 'lexclude', 'lstatus', 'lgroupby']),
     [SHARE_VIEW_MY_TEAM_MODE]: Object.freeze(['team']),
 });
 export const SHARE_VIEW_PLANNING_KEYS_BY_LAYOUT = Object.freeze({
-    table: Object.freeze(['rows']),
+    table: Object.freeze(['rows', 'psort']),
     list: Object.freeze(['initiatives', 'sort']),
 });
 
@@ -163,6 +167,7 @@ export const SHARE_VIEW_CATEGORY_BY_KEY = Object.freeze({
     alloc: 'filters',
     initiatives: 'filters',
     sort: 'filters',
+    psort: 'filters',
     bpriority: 'filters',
     bprojects: 'filters',
     bassignee: 'filters',

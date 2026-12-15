@@ -81,6 +81,13 @@ test('an alert focus is captured as an alertTeam and a Planning capture keeps it
     assert.deepEqual(planning.state, { version: 1, mode: 'planning', group: 'grp-a', sprint: '4182', rows: 'story', focus: { kind: 'epic', key: 'PROJ-1' } });
 });
 
+test('a Planning capture carries the table sort and omits an empty one (#379)', () => {
+    const psort = [{ columnId: 'priority', direction: 'desc' }, { columnId: 'storyPoints', direction: 'asc' }];
+    assert.deepEqual(received({ mode: 'planning', rowsMode: 'epic', planningSort: psort }).state.psort, psort);
+    assert.equal(Object.hasOwn(received({ mode: 'planning', rowsMode: 'epic', planningSort: [] }).state, 'psort'), false);
+    assert.equal(Object.hasOwn(received({ mode: 'planning', rowsMode: 'epic' }).state, 'psort'), false);
+});
+
 test('a link to one alert group opens only that group\'s card and the panel, folding every other card', () => {
     const counts = { missing: 2, blocked: 1, followup: 1, done: 3 };
     const blocked = buildShareViewState(input({ alertFlags: noFlags, alertCounts: counts, focus: { kind: 'alertTeam', anchor: 'blocked', id: 't1' } }));

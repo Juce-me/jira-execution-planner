@@ -23,6 +23,8 @@ import {
     SHARE_VIEW_MY_TEAM_MODE,
     SHARE_VIEW_PLANNING_KEYS_BY_LAYOUT,
     SHARE_VIEW_PLANNING_LAYOUTS,
+    SHARE_VIEW_PLANNING_SORT_DIRECTIONS,
+    SHARE_VIEW_PLANNING_SORT_MAX,
     SHARE_VIEW_PLANNING_ROWS,
     SHARE_VIEW_PRIORITY_IDS,
     SHARE_VIEW_SORTS,
@@ -38,7 +40,7 @@ export const SHARE_VIEW_MAX_QUERY = 1536;
 // Every key a link can carry, in the order the encoder writes them.
 export const SHARE_VIEW_QUERY_KEYS = Object.freeze([
     'v', 'mode', 'group', 'sprint', 'team', 'scope', 'layout', 'rows', 'stats', 'from', 'to', 'lead', 'n', 'lproject', 'lexclude', 'lstatus', 'lgroupby', 'teams', 'find',
-    'status', 'priority', 'track', 'lanes', 'alloc', 'initiatives', 'sort', 'bpriority', 'bprojects', 'bassignee', 'btrack', 'bcolumn',
+    'status', 'priority', 'track', 'lanes', 'alloc', 'initiatives', 'sort', 'psort', 'bpriority', 'bprojects', 'bassignee', 'btrack', 'bcolumn',
     'alerts', 'alertTeam', 'epic', 'story',
 ]);
 
@@ -160,6 +162,24 @@ function parseRows(raw) {
     return row === undefined ? INVALID : row;
 }
 
+// The Planning table's column sort: `column:asc|desc` items in priority order, at most five columns, each once. The column id is an
+// atom (the colon is percent-encoded inside it); whether the recipient has that column is the table's business.
+function parsePlanningSort(raw) {
+    const items = raw.split(',');
+    if (items.length > SHARE_VIEW_PLANNING_SORT_MAX) return INVALID;
+    const criteria = [];
+    for (const item of items) {
+        const colon = item.indexOf(':');
+        if (colon < 0) return INVALID;
+        const columnId = decodeAtom(item.slice(0, colon));
+        const direction = item.slice(colon + 1);
+        if (columnId === null || codePoints(columnId) > MAX_ID || !SHARE_VIEW_PLANNING_SORT_DIRECTIONS.includes(direction)) return INVALID;
+        if (criteria.some((criterion) => criterion.columnId === columnId)) return INVALID;
+        criteria.push({ columnId, direction });
+    }
+    return criteria;
+}
+
 // A Lead Times quarter or a Sprint id. Which one a view takes, and the order, window and catalog
 // checks, belong to the resolver; the codec only checks the shape.
 const parseRangeEnd = (raw) => (QUARTER.test(raw) || SPRINT_ID.test(raw) ? raw : INVALID);
@@ -208,6 +228,7 @@ const SPEC = Object.freeze({
     alloc: { key: 'alloc', parse: parseEmptiable(SHARE_VIEW_ALLOCATION_IDS) },
     initiatives: { key: 'initiatives', parse: (raw) => (raw === '1' ? true : raw === '0' ? false : INVALID) },
     sort: { key: 'sort', parse: parseToken(SHARE_VIEW_SORTS) },
+    psort: { key: 'psort', parse: parsePlanningSort },
     bpriority: { key: 'bpriority', parse: parseVocabList(SHARE_VIEW_PRIORITY_IDS) },
     bprojects: { key: 'bprojects', parse: parseVocabList(SHARE_VIEW_BOARD_PROJECT_IDS, { emptiable: true }) },
     bassignee: { key: 'bassignee', parse: parseVocabList(SHARE_VIEW_BOARD_ASSIGNEE_IDS) },
@@ -431,6 +452,18 @@ function encodeRange(state) {
     return [['from', from], ['to', to]];
 }
 
+function encodePlanningSort(value) {
+    if (value === undefined || (Array.isArray(value) && !value.length)) return undefined;
+    if (!Array.isArray(value) || value.length > SHARE_VIEW_PLANNING_SORT_MAX) return null;
+    const items = [];
+    for (const criterion of value) {
+        const id = isRecord(criterion) ? encodeAtom(criterion.columnId, MAX_ID) : null;
+        if (id === null || !SHARE_VIEW_PLANNING_SORT_DIRECTIONS.includes(criterion.direction)) return null;
+        items.push(`${id}:${criterion.direction}`);
+    }
+    return new Set(value.map((criterion) => criterion.columnId)).size === items.length ? items.join(',') : null;
+}
+
 const one = (name, text) => (text === undefined || text === null ? text : [[name, text]]);
 
 // ShareViewState key -> its pairs: undefined (absent or equal to the default), null (cannot be
@@ -457,6 +490,7 @@ const ENCODERS = Object.freeze({
     alloc: (state) => one('alloc', encodeEmptiable(SHARE_VIEW_ALLOCATION_IDS)(state.alloc)),
     initiatives: (state) => one('initiatives', encodeInitiatives(state.initiatives)),
     sort: (state) => one('sort', encodeSort(state.sort)),
+    psort: (state) => one('psort', encodePlanningSort(state.psort)),
     bpriority: (state) => one('bpriority', encodeVocabList(SHARE_VIEW_PRIORITY_IDS)(state.bpriority)),
     bprojects: (state) => one('bprojects', encodeVocabList(SHARE_VIEW_BOARD_PROJECT_IDS, { emptiable: true })(state.bprojects)),
     bassignee: (state) => one('bassignee', encodeVocabList(SHARE_VIEW_BOARD_ASSIGNEE_IDS)(state.bassignee)),
@@ -487,7 +521,7 @@ function applicableKeys(state) {
 }
 
 // Over the cap, drop in this order and never the scope keys (group, sprint, scope, teams, facets).
-const DROP_ORDER = Object.freeze([['find'], ['focus', 'alertTeam'], ['alerts'], ['initiatives'], ['sort']]);
+const DROP_ORDER = Object.freeze([['find'], ['focus', 'alertTeam'], ['alerts'], ['initiatives'], ['sort', 'psort']]);
 
 // Returns { ok: true, query, dropped } or { ok: false, reason: 'invalid_state' | 'too_long' }. The
 // query has no leading `?` and starts with `v=1`; `dropped` names the optional state keys left out

@@ -692,6 +692,102 @@ test('a Planning link switches a Planning table that is already open to the rows
     await expect(rows.getByRole('radio', { name: 'Epics' })).toHaveAttribute('aria-checked', 'false');
 });
 
+test('a Planning link with a column sort opens the table sorted by it and reports no skipped part (#379)', async ({ page }) => {
+    await installLinkFixture(page, { analytics: ANALYTICS_ENABLED, prefs: { showPlanning: true } });
+    await page.goto(`${appBaseUrl}/?v=1&mode=planning&group=grp-a&sprint=41&rows=stories&psort=summary:desc`, { waitUntil: 'domcontentloaded' });
+    await expect.poll(() => applyEvents(page).then(events => events.map(event => event.result))).toEqual(['success']);
+    await expect(page.locator('[aria-label="Planning review rows"]').getByRole('radio', { name: 'Stories' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('button.planning-review-heading', { hasText: 'Summary' }).first()).toContainText('↓');
+    expect(await page.evaluate(() => window.__shareViewProbe.notice)).toBe(null);
+});
+
+test('a Planning link sort orders the rows, and the opposite direction reverses them (#379)', async ({ page }) => {
+    await installLinkFixture(page, { analytics: ANALYTICS_ENABLED, prefs: { showPlanning: true } });
+    const keys = async direction => {
+        await page.goto(`${appBaseUrl}/?v=1&mode=planning&group=grp-a&sprint=41&rows=stories&psort=summary:${direction}`, { waitUntil: 'domcontentloaded' });
+        await expect(page.locator('button.planning-review-heading', { hasText: 'Summary' }).first()).toContainText(direction === 'asc' ? '↑' : '↓');
+        return page.locator('tr[data-row-kind="story"][data-issue-key]').evaluateAll(rows => rows.map(row => row.getAttribute('data-issue-key')));
+    };
+    const ascending = await keys('asc');
+    const descending = await keys('desc');
+    expect(ascending.length).toBeGreaterThan(1);
+    expect(descending).toEqual([...ascending].reverse());
+});
+
+test('Copy view link in Planning carries the table sort the sender chose (#379)', async ({ page }) => {
+    await page.addInitScript(() => { window.__viewCopy = null; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async url => { window.__viewCopy = url; } } }); });
+    await installLinkFixture(page, { analytics: ANALYTICS_ENABLED, prefs: { showPlanning: true } });
+    await page.goto(appBaseUrl, { waitUntil: 'domcontentloaded' });
+    await expect.poll(() => page.evaluate(() => window.__shareViewProbe?.shareDisabled)).toBe(false);
+    const heading = page.locator('button.planning-review-heading', { hasText: 'Summary' }).first();
+    await heading.click();
+    await heading.click();
+    await expect(heading).toContainText('↓');
+    await page.getByRole('button', { name: 'Copy view link' }).first().click();
+    const url = await page.evaluate(() => window.__viewCopy);
+    expect(url).toContain('&psort=summary:desc');
+});
+
+test('the table sort survives a data reload and still reaches Copy view link (#379)', async ({ page }) => {
+    await page.addInitScript(() => { window.__viewCopy = null; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async url => { window.__viewCopy = url; } } }); });
+    await installLinkFixture(page, { analytics: ANALYTICS_ENABLED, prefs: { showPlanning: true } });
+    await page.goto(appBaseUrl, { waitUntil: 'domcontentloaded' });
+    await expect.poll(() => page.evaluate(() => window.__shareViewProbe?.shareDisabled)).toBe(false);
+    const heading = () => page.locator('button.planning-review-heading', { hasText: 'Summary' }).first();
+    await heading().click();
+    await expect(heading()).toContainText('↑');
+    await heading().evaluate(node => { node.dataset.beforeReload = '1'; });
+    await page.getByRole('button', { name: /^Refresh/ }).first().click();
+    // The reload remounts the table (the marked heading is replaced); the sort comes back from session memory.
+    await expect(page.locator('button.planning-review-heading[data-before-reload]')).toHaveCount(0);
+    await expect(heading()).toContainText('↑');
+    await page.getByRole('button', { name: 'Copy view link' }).first().click();
+    expect(await page.evaluate(() => window.__viewCopy)).toContain('&psort=summary:asc');
+});
+
+test('a Planning link copied from a sorted table opens, for a recipient, with the same sort and the same row order (#379)', async ({ browser }) => {
+    const source = await browser.newPage();
+    const recipient = await browser.newPage();
+    try {
+        await source.addInitScript(() => { window.__viewCopy = null; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async url => { window.__viewCopy = url; } } }); });
+        await installLinkFixture(source, { analytics: ANALYTICS_ENABLED, prefs: { showPlanning: true } });
+        await installLinkFixture(recipient, { analytics: ANALYTICS_ENABLED, prefs: { showPlanning: true } });
+        await source.goto(`${appBaseUrl}/?v=1&mode=planning&group=grp-a&sprint=41&rows=stories`, { waitUntil: 'domcontentloaded' });
+        const heading = page => page.locator('button.planning-review-heading', { hasText: 'Summary' }).first();
+        await expect(heading(source)).toBeVisible();
+        await heading(source).click();
+        await heading(source).click();
+        await expect(heading(source)).toContainText('↓');
+        const keys = page => page.locator('tr[data-row-kind="story"][data-issue-key]').evaluateAll(rows => rows.map(row => row.getAttribute('data-issue-key')));
+        const senderOrder = await keys(source);
+        await expect.poll(() => source.evaluate(() => window.__shareViewProbe?.shareDisabled)).toBe(false);
+        await source.getByRole('button', { name: 'Copy view link' }).first().click();
+        const url = await source.evaluate(() => window.__viewCopy);
+        expect(url).toContain('rows=stories');
+        expect(url).toContain('psort=summary:desc');
+        await recipient.goto(url, { waitUntil: 'domcontentloaded' });
+        await expect.poll(() => applyEvents(recipient).then(events => events.map(event => event.result))).toEqual(['success']);
+        await expect(heading(recipient)).toContainText('↓');
+        expect(senderOrder.length).toBeGreaterThan(1);
+        expect(await keys(recipient)).toEqual(senderOrder);
+    } finally {
+        await source.close();
+        await recipient.close();
+    }
+});
+
+test('Copy view link keeps the Stories rows and the sort when the filters leave the table empty (#379)', async ({ page }) => {
+    await page.addInitScript(() => { window.__viewCopy = null; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async url => { window.__viewCopy = url; } } }); });
+    await installLinkFixture(page, { analytics: ANALYTICS_ENABLED, prefs: { showPlanning: true } });
+    await page.goto(`${appBaseUrl}/?v=1&mode=planning&group=grp-a&sprint=41&rows=stories&psort=summary:desc&find=zzzznomatch`, { waitUntil: 'domcontentloaded' });
+    await expect.poll(() => applyEvents(page).then(events => events.map(event => event.result))).toEqual(['success']);
+    await expect(page.locator('tr[data-row-kind="story"][data-issue-key]')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Copy view link' }).first().click();
+    const url = await page.evaluate(() => window.__viewCopy);
+    expect(url).toContain('rows=stories');
+    expect(url).toContain('psort=summary:desc');
+});
+
 // Planning List is retired (#323, G2 2026-11-06): an old List link opens the table on the rows of its focus and reveals that focus.
 test('an old Planning List link with Sprint, Team and Story focus opens Table on Story rows and reveals the Story', async ({ page }) => {
     await installLinkFixture(page, { analytics: ANALYTICS_ENABLED });

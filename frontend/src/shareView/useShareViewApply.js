@@ -5,6 +5,7 @@ import { armInteractionGuard } from './interactionGuard.js';
 import { buildMyTeamShareViewState, buildShareViewState } from './captureState.js';
 import { encodeShareView } from './codec.js';
 import { readPlanningRowsMode } from './focusCapture.js';
+import { getPlanningRowMode, getPlanningSort } from '../eng/planningRowModeChannel.js';
 import { readPendingAuthenticationRequired } from '../api/authRequired.js';
 
 // Refs have no notifications, so a pending link is stepped on every commit and on this interval.
@@ -98,10 +99,10 @@ export function useShareViewApply(options) {
         // A quarter without an admitted physical Sprint has no Sprint-backed payload; the v1 format never carries a placeholder.
         if (o.selectedSprint === null || o.selectedSprint === undefined) return { ok: false, reason: 'invalid_state' };
         if (focus && (!['epic', 'story', 'alertTeam'].includes(focus.kind) || !['catch-up', 'planning', 'board'].includes(o.activeEngMode) || (focus.kind === 'alertTeam' && o.activeEngMode !== 'catch-up') || (focus.kind === 'story' && o.activeEngMode !== 'planning'))) return { ok: false, reason: 'invalid_state' };
-        const rowsMode = readPlanningRowsMode(document);
+        const rowsMode = getPlanningRowMode() || readPlanningRowsMode(document);
         const state = buildShareViewState({
             mode: o.activeEngMode, groupId: o.activeGroupId, sprintId: o.selectedSprint, snapshot: o.buildGroupStateSnapshot(),
-            searchQuery: o.searchQuery, sort: o.engEpicSort, rowsMode, boardStrictScope: o.boardStrictScope,
+            searchQuery: o.searchQuery, sort: o.engEpicSort, rowsMode, planningSort: getPlanningSort(), boardStrictScope: o.boardStrictScope,
             sprintRange: { start: o.excludedCapacityStartSprintId, end: o.excludedCapacityEndSprintId },
             alertFlags: o.alertFlags, alertCounts: o.alertCounts, combinedWorkModel: Boolean(o.combinedWorkModel),
             focus,

@@ -4080,11 +4080,11 @@
           "propNames": [
             "error",
             "groups",
+            "linkedGroupId",
             "onAddDepartment",
             "onConfigureGroup",
             "onContinue",
             "onSelectGroup",
-            "onboardingDone",
             "saving",
             "selectedGroupId",
             "setupChoiceOpen"
@@ -4097,11 +4097,11 @@
             "groups[].missingInfoComponents",
             "groups[].name",
             "groups[].teamIds",
+            "linkedGroupId",
             "onAddDepartment",
             "onConfigureGroup",
             "onContinue",
             "onSelectGroup",
-            "onboardingDone",
             "saving",
             "selectedGroupId",
             "setupChoiceOpen"
@@ -4118,7 +4118,7 @@
             "spread input groups"
           ],
           "inventory": {
-            "sourceDigest": "88a16d12a6326a1d9b54864efdfb38bbdee1589c94f5b7a43f55174c3f72d053",
+            "sourceDigest": "e734102404106a3554fd68189295f963fd9523071a40854dc2705bdb80185397",
             "reviewed": true,
             "memberNames": [
               "error",
@@ -4128,16 +4128,16 @@
               "groups[].missingInfoComponents",
               "groups[].name",
               "groups[].teamIds",
+              "linkedGroupId",
               "onAddDepartment",
               "onConfigureGroup",
               "onContinue",
               "onSelectGroup",
-              "onboardingDone",
               "saving",
               "selectedGroupId",
               "setupChoiceOpen"
             ],
-            "rationale": "Spread groups copies an array of group records, not object dependencies; rendering reads id/name/teamIds/missingInfoComponents. Re-reviewed 2026-11-10: Department choices read allocationTypes rows to recognize Allocation-only scope; no additional callback or authority is carried by these data rows. Re-reviewed 2026-12-03 for the Department editor regroup: copy-only edit of the Department wording; the read group fields and every member are unchanged."
+            "rationale": "Spread groups copies an array of group records, not object dependencies; rendering reads id/name/teamIds/missingInfoComponents. Re-reviewed 2026-11-10: Department choices read allocationTypes rows to recognize Allocation-only scope; no additional callback or authority is carried by these data rows. Re-reviewed 2026-12-03 for the Department editor regroup: copy-only edit of the Department wording; the read group fields and every member are unchanged. #381 replaces the tour copy input with the decoded linkedGroupId scalar for the first-run suggestion. Only a matching eligible catalog entry supplies display text."
           },
           "callers": [
             {
@@ -6191,8 +6191,7 @@
       "exports": [
         "beginFirstRunGroupConfiguration",
         "buildFirstRunGroupDraft",
-        "buildPendingFirstRunGroupPreferencesDraft",
-        "shouldShowFirstRunGroupSearch"
+        "buildPendingFirstRunGroupPreferencesDraft"
       ],
       "lineCeiling": 90,
       "interfaces": []
@@ -6487,7 +6486,7 @@
             "forwarded input activeGroupId"
           ],
           "inventory": {
-            "sourceDigest": "2346553dcad9a54667586de94935dec310592ea6a60e9a2f4ebf02fb24efcf22",
+            "sourceDigest": "219ba4b3cfb2c2ac95c2e2a2a7e7830a4a3158164de65e76fccaab224e782c21",
             "reviewed": true,
             "memberNames": [
               "activeGroupId",
@@ -6506,7 +6505,7 @@
               "trackSettingsAction",
               "useBackendPreferences"
             ],
-            "rationale": "backendUrl and activeGroupId are strings. groupVisibilityUtils.js consumes groupsConfig groups[].id/source/defaultGroupId/preferences.activeGroupId and retains the original group records; no callable dependency members forwarded. #267 C2 adds groupChangeGuardRef, the Planning review guard ref forwarded to the Settings Saves that move the active group. Re-reviewed 2026-11-10: Department eligibility and reconciliation signatures include allocationTypes data via groupHasScope; private visibility/favorite ownership and callback boundaries stay unchanged. Re-reviewed 2026-12-03 for the Department editor regroup: copy-only edit of the Department wording in the favorite validation message; every member is unchanged."
+            "rationale": "backendUrl and activeGroupId are strings. groupVisibilityUtils.js consumes groupsConfig groups[].id/source/defaultGroupId/preferences.activeGroupId and retains the original group records; no callable dependency members forwarded. #267 C2 adds groupChangeGuardRef, the Planning review guard ref forwarded to the Settings Saves that move the active group. Re-reviewed 2026-11-10: Department eligibility and reconciliation signatures include allocationTypes data via groupHasScope; private visibility/favorite ownership and callback boundaries stay unchanged. Re-reviewed 2026-12-03 for the Department editor regroup: copy-only edit of the Department wording in the favorite validation message; every member is unchanged. #381 distinguishes a cleared draft from an untouched one without changing preference inputs or writes."
           },
           "callers": [
             {
@@ -13151,8 +13150,8 @@
             "firstRunFavoriteGroupId",
             "firstRunSaving",
             "firstRunSetupChoice",
-            "groupPreferences",
             "groupsConfig",
+            "linkedGroupId",
             "openFirstRunSetupChoice",
             "saveFirstRunGroupPreferences",
             "selectFirstRunFavoriteGroup",
@@ -13166,28 +13165,27 @@
             "firstRunFavoriteGroupId",
             "firstRunSaving",
             "firstRunSetupChoice",
-            "groupPreferences",
-            "groupPreferences.onboardingDone",
             "groupsConfig",
             "groupsConfig.groups",
+            "linkedGroupId",
             "openFirstRunSetupChoice",
             "saveFirstRunGroupPreferences",
             "selectFirstRunFavoriteGroup",
             "setFirstRunSetupChoice"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 15,
+          "expandedInputCount": 14,
           "returnCount": 0,
           "propCount": 13,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 15,
+          "expandedInputCeiling": 14,
           "returnCeiling": 0,
           "propCeiling": 13,
           "unresolved": [
             "forwarded input firstRunSetupChoice"
           ],
           "inventory": {
-            "sourceDigest": "0a0170ec077683eb901eb379e2070a32621c55f16c6b4588c0aa08062c2b1d39",
+            "sourceDigest": "851cf06311b098e6ea41db403c0dac695da22158dbe1abf56a47223ec1f1e664",
             "reviewed": true,
             "memberNames": [
               "closeFirstRunSetupChoice",
@@ -13197,16 +13195,15 @@
               "firstRunFavoriteGroupId",
               "firstRunSaving",
               "firstRunSetupChoice",
-              "groupPreferences",
-              "groupPreferences.onboardingDone",
               "groupsConfig",
               "groupsConfig.groups",
+              "linkedGroupId",
               "openFirstRunSetupChoice",
               "saveFirstRunGroupPreferences",
               "selectFirstRunFavoriteGroup",
               "setFirstRunSetupChoice"
             ],
-            "rationale": "firstRunSetupChoice is the setup-choice state value forwarded to the FirstRunGroupSetupChoice element, not a dependency bag; the other 12 props are state values, setters and callbacks passed through to the two first-run components."
+            "rationale": "firstRunSetupChoice is the setup-choice state value forwarded to the FirstRunGroupSetupChoice element, not a dependency bag; the other 12 props are state values, setters and callbacks passed through to the two first-run components. #381 replaces the tour copy input with the decoded linkedGroupId scalar for the first-run suggestion. Only a matching eligible catalog entry supplies display text."
           },
           "callers": [
             {
@@ -18117,7 +18114,7 @@
             "forwarded input showTeamDropdown"
           ],
           "inventory": {
-            "sourceDigest": "565a7f5f2fb6a7e0c985abf318551e534c1fa80a35ac860587aaf58874e25508",
+            "sourceDigest": "0464b134193fa9f90d1db62f2c71aeb38a07505bb10347bc1e4dc085ed9ba170",
             "reviewed": true,
             "memberNames": [
               "activeControlSurface",
@@ -18154,7 +18151,7 @@
               "teamDropdownRefs.current[surface]",
               "toggleTeamSelection"
             ],
-            "rationale": "showTeamDropdown is the unchanged boolean argument to applyExclusiveDropdownState. teamDropdownRefs.current[surface] stores the mounted main/compact DOM node. Existing set membership, checkbox selection and hidden width-label fields retain their old contracts; no new reads or callback timing. #311 Task 2b adds two optional props: myTeam (the My Team single-Team picker model: options, selectedId, selectionLabel, widthLabel, disabled, onPick, read only in render and the radio change handler) and departmentName (passive compact-header text); without them the multi-Team control is unchanged. Fix round 1 adds myTeam.autoFocus, read once in render: false only for the picker that opens by itself for \"Choose a Team\", so it does not take the focus; the filter matches Team names only."
+            "rationale": "showTeamDropdown is the unchanged boolean argument to applyExclusiveDropdownState. teamDropdownRefs.current[surface] stores the mounted main/compact DOM node. Existing set membership, checkbox selection and hidden width-label fields retain their old contracts; no new reads or callback timing. #311 Task 2b adds two optional props: myTeam (the My Team single-Team picker model: options, selectedId, selectionLabel, widthLabel, disabled, onPick, read only in render and the radio change handler) and departmentName (passive compact-header text); without them the multi-Team control is unchanged. Fix round 1 adds myTeam.autoFocus, read once in render: false only for the picker that opens by itself for \"Choose a Team\", so it does not take the focus; the filter matches Team names only. #381 reuses departmentName for the single-Department landing and the full title on clipped values."
           },
           "callers": [
             {

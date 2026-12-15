@@ -8,13 +8,13 @@ Existing controls use the shared [hover vocabulary](../design-system.md): ordina
 
 ## Choose or add a Department
 
-First run begins with a personal Department choice:
+A [shared link](shareable-view-links.md) automatically saves its eligible Department as your first favorite and opens the view directly. On ordinary first visits, choose your Department.
 
-- With zero through three Departments, the picker shows the list without search. At four or more, search is available.
-- If an eligible existing Department matches your work, select it and choose **Continue**. An eligible Department has at least one configured Team or Jira Component, so this path does not open configuration.
+- Search is always visible. Long Department names wrap. If the automatic save failed, choose **Open shared view** to retry or select another Department and **Continue without link**.
+- If an eligible existing Department matches your work, select it and choose **Continue**. An eligible Department has at least one configured Team, so this path does not open configuration.
 - **Add Department** is always available. Choose **Create clean Department** for a new draft, or **Duplicate existing Department** and name the source explicitly.
 - A duplicate copies the full Department. Teams, mapped team labels, and Components are preserved by default. **Remove existing teams** removes only teams and their team-label mappings; **Remove existing components** removes only Components. Other Department settings remain in the draft.
-- If an existing Department has neither a configured Team nor Jira Component, use **Configure and use {Department}** to repair it explicitly.
+- If an existing Department has no configured Team, use **Configure** to repair it explicitly.
 
 A clean draft, duplicate, or explicitly repaired Department becomes the pending private favorite and is added to the visible Department set. Complete the real Settings guide and choose **Save and continue**. A successful save continues directly to the dashboard; it does not send you back to the picker.
 
@@ -23,7 +23,7 @@ A clean draft, duplicate, or explicitly repaired Department becomes the pending 
 The guide uses Settings → Departments → Department setup rather than a second, simplified form.
 
 1. Edit the Department name in the left Department list. There is no second name field in the right editor. In a narrow window, use the **Departments** button to open the list.
-2. Add at least one Team or Jira Component. Either scope makes the Department eligible to complete first run; Teams determine the Department's main Jira scope.
+2. Add at least one Team to make the Department eligible and set its main Jira scope.
 3. Add Jira Components if they are useful, or choose **Continue without components** when a Team already provides the required scope. Component is a Jira issue field, commonly set at Epic level. Components broaden the **Missing Information** and **Lead Times** queries through configured-Team **or** Component matching. In Legacy Board, the cross-sprint **Component** choice shows only Epics with an exact Component match, while **All work** unions those Epics with Team-derived parents. DELIVERY has a separate Department **Allocation** list: select each value and classify it as Product or Tech. Its **Allocation** Board scope matches those values on Initiatives and admits their eligible Epic children. Component matching is never applied to Stories and does not make Stories appear in the main Product/Tech hierarchy.
 4. Review the filled favorite star. It is your one private startup Department, not a shared workspace default.
 5. Keep **Show in Department selector** enabled for Departments you want in your controls. Your favorite is always visible.

@@ -481,11 +481,11 @@ export function TeamControl({
         </ControlField>
     );
     if (!departmentName) return teamControl;
-    // The compact header has no Department control: My Team shows the Department name read-only beside Teams.
+    // Single-Department link arrivals and compact My Team display the scope beside Teams.
     return (
         <>
             <ControlField label="Group">
-                <span className="control-readonly-value" aria-label="Department">{departmentName}</span>
+                <span className="control-readonly-value" aria-label="Department" title={departmentName}>{departmentName}</span>
             </ControlField>
             {teamControl}
         </>

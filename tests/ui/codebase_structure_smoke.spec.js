@@ -2325,6 +2325,38 @@ const LEAD_TIMES_PREFS = {
     cohortClosedStartQuarter: '2026Q1', cohortClosedEndQuarter: '2026Q1',
 };
 
+for (const dependency of ['groups-config', 'sprints']) {
+    test(`Lead Times waits for ${dependency} and keeps one populated cohort after startup`, async ({ page }) => {
+        const calls = [];
+        const held = createDeferred();
+        const release = createDeferred();
+        const epic = makeOpenCohortEpic(1);
+        await installApiMocks(page, calls, { cohortIssues: [epic], useCommittedDist: true });
+        await page.route(`**/api/${dependency}*`, async route => {
+            held.resolve();
+            await release.promise;
+            await route.fallback();
+        }, { times: 1 });
+        await page.addInitScript(prefs => {
+            localStorage.setItem('jira_dashboard_ui_prefs_v1', JSON.stringify(prefs));
+        }, LEAD_TIMES_PREFS);
+        const reads = () => callsFor(calls, '/api/stats/epic-cohort', 'POST');
+        try {
+            await page.goto(appBaseUrl, { waitUntil: 'domcontentloaded' });
+            await held.promise;
+            await expect(page.locator('.stats-view.open .cohort-controls')).toBeVisible();
+            // Keep the prerequisite pending beyond the 120 ms cohort debounce.
+            await page.waitForTimeout(300);
+            expect(reads()).toHaveLength(0);
+        } finally {
+            release.resolve();
+        }
+        await expect(page.locator('.stats-view.open').getByText(epic.key, { exact: true })).toBeVisible();
+        expect(reads()).toHaveLength(1);
+        expect(reads()[0].body.teamIds).toEqual(groupTeamIds);
+    });
+}
+
 async function openLeadTimes(page, calls, options = {}, prefs = {}) {
     const apiMocks = await installApiMocks(page, calls, { useCommittedDist: true, ...options });
     await page.setViewportSize({ width: 1280, height: 900 });

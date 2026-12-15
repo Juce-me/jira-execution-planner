@@ -11,8 +11,8 @@ export default function FirstRunConfigurationContainer({
     firstRunFavoriteGroupId,
     firstRunSaving,
     firstRunSetupChoice,
-    groupPreferences,
     groupsConfig,
+    linkedGroupId,
     openFirstRunSetupChoice,
     saveFirstRunGroupPreferences,
     selectFirstRunFavoriteGroup,
@@ -22,6 +22,7 @@ export default function FirstRunConfigurationContainer({
         <>
             <FirstRunGroupSelectionModal
                 groups={groupsConfig.groups || []}
+                linkedGroupId={linkedGroupId}
                 selectedGroupId={firstRunFavoriteGroupId}
                 onSelectGroup={selectFirstRunFavoriteGroup}
                 onContinue={saveFirstRunGroupPreferences}
@@ -29,7 +30,6 @@ export default function FirstRunConfigurationContainer({
                 onConfigureGroup={configureFirstRunGroup}
                 saving={firstRunSaving}
                 error={firstRunError}
-                onboardingDone={groupPreferences.onboardingDone}
                 setupChoiceOpen={Boolean(firstRunSetupChoice)}
             />
             {firstRunSetupChoice && (

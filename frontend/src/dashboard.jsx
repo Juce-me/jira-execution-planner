@@ -186,7 +186,7 @@ import { useEpmViewPreference } from './settings/useEpmViewPreference.js';
 import { useDashboardFreshness } from './useDashboardFreshness.js';
 import DashboardFreshnessStatus from './components/DashboardFreshnessStatus.jsx';
 import { analyticsToken, buildPlanningReviewAnalyticsParams, bucketCount, exposeAnalyticsForTests, useDashboardAnalytics } from './analytics/dashboardAnalytics.js';
-import { useShareViewApply, useShareViewApplyTerminal, useShareViewHold, useShareViewPlanningTableKey } from './shareView/useShareViewApply.js';
+import { useFirstRunShareGroup, useShareViewApply, useShareViewApplyTerminal, useShareViewHold, useShareViewPlanningTableKey } from './shareView/useShareViewApply.js';
 import { useEpmViewData } from './epm/useEpmViewData.js';
 import {
     DEFAULT_EPM_PROJECT_SORT,
@@ -2344,27 +2344,22 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             });
             // Project config tests the saved configuration; every other tab keeps the connection test.
             const testGroupsConfigConnection = effectiveAdminTab(workConfigMode, groupManageTab) === 'project' ? workConfig.testSaved : testFlatConfigConnection;
-            // A pending shareable link holds the default-scope ENG load and the Catch Up tour's auto-start until it settles,
-            // and a link that seeds the Planning rows remounts the Planning table once so that it re-reads the seed.
             const shareViewHold = useShareViewHold();
             const shareViewTerminal = useShareViewApplyTerminal();
             const shareViewPlanningTableKey = useShareViewPlanningTableKey();
-            const onboardingActiveSurface = showGroupManage
-                ? 'settings'
-                : (selectedView === 'eng'
-                    ? deriveActiveEngMode({ showStats, showPlanning, showBoard, showMyTeam })
-                    : selectedView);
-            const onboardingBootstrapReady = groupsLoading === false
-                && !groupsError
-                && !serverConnectionError
-                && onboardingAvailable
-                && groupPreferences.onboardingRequired === false;
+            const { linkedGroupId, autoSave: savingLinkedGroup } = useFirstRunShareGroup({
+                groupPreferences, groupsConfig, saveFirstRunGroupPreferences, groupsLoading, groupsError, boardGroupsReadFailed,
+            });
+            const onboardingActiveSurface = showGroupManage ? 'settings' : selectedView === 'eng'
+                ? deriveActiveEngMode({ showStats, showPlanning, showBoard, showMyTeam }) : selectedView;
+            const onboardingBootstrapReady = groupsLoading === false && !groupsError && !serverConnectionError && onboardingAvailable && groupPreferences.onboardingRequired === false;
+            const automaticTourReady = onboardingBootstrapReady && !linkedGroupId;
             const canStartOnboardingModule = React.useCallback(
                 () => onboardingBootstrapReady && !isDashboardMobileViewport(),
                 [onboardingBootstrapReady],
             );
             const onboarding = useOnboardingController({
-                bootstrapReady: onboardingBootstrapReady,
+                bootstrapReady: automaticTourReady,
                 applyTerminal: shareViewTerminal,
                 activeSurface: onboardingActiveSurface,
                 completedModules: groupPreferences.completedOnboardingModules,
@@ -4331,12 +4326,12 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             });
             const { burnoutScopedTeamSignature } = statsA;
 
-
-
+            // Initial Sprint hydration restores group defaults and would erase an earlier Lead Times result.
+            const cohortScopePending = statsView === 'cohort' && (groupsLoading || (selectedSprint === null && sprintsLoading));
             const statsB = useStatsDerivedB({
                 ...stats, ...statsA, scope, automaticRefreshRef: freshness.automaticRefreshRef, BACKEND_URL, EMPTY_ARRAY, EXCLUDED_CAPACITY_STATS_SOURCE_CONCURRENCY,
                 activeGroup, activeGroupAdHocCapacityEpics, activeGroupMissingComponents, activeGroupTeamIds,
-                adminSettingsGate, availableSprints, groupPreferences, issueEditStateRef, showStats: showStats && !shareViewHold, trackApiResult
+                adminSettingsGate, availableSprints, groupPreferences, issueEditStateRef, showStats: showStats && !shareViewHold && !cohortScopePending, trackApiResult
             });
 
             const engWorkspaceConfigured = adminSettingsGate.status !== 'missing';
@@ -5690,6 +5685,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             };
             const commitMyTeamScope = ({ teamId, ...sprint }) => { commitMyTeamSprint(sprint); myTeamScope.selectTeam(teamId, 'link'); };
             const shareViewOptions = {
+                firstRunChoice: linkedGroupId && !groupPreferences.onboardingRequired ? groupPreferences.activeGroupId : null,
+                catalogCurrent: !quarterMode || catalogContextKey(sprintCatalogState.context) === catalogContextKey(workContext),
                 sharedConfigReady, groupsLoading, groupsFailed: Boolean(groupsError || boardGroupsReadFailed), onboardingRequired: groupPreferences.onboardingRequired,
                 adminSettingsGate, sprintCatalogState, epmHomeReadReady, savedViewIsEpm: savedInitialViewRef.current === 'epm', visibleControlGroups,
                 pendingShellAuthResumeRef, pendingPlanningAuthResumeRef, pendingConnectionRecoveryRef, tourRunning: onboarding.run,
@@ -5734,7 +5731,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                         if (nextMode === 'board' && activeEngMode !== 'board' && (combinedWorkModel ? engSprintSelectorState.allocationReadiness : engSprintSelectorState.componentReadiness) === 'ready') {
                             setBoardStrictScope(combinedWorkModel ? 'allocation' : 'component');
                         }
-                        if (onboardingBootstrapReady && isEngOnboardingModuleSurface(nextMode)) {
+                        if (automaticTourReady && isEngOnboardingModuleSurface(nextMode)) {
                             onboarding.requestModule(nextMode);
                         }
                     }}
@@ -5889,7 +5886,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     selectedTeamSet={selectedTeamSet}
                     toggleTeamSelection={toggleTeamSelection}
                     myTeam={selectedView === 'eng' && showMyTeam ? myTeamShell.picker : null}
-                    departmentName={selectedView === 'eng' && showMyTeam && surface === 'compact' ? activeGroup?.name : null}
+                    departmentName={selectedView === 'eng' && ((showMyTeam && surface === 'compact') || (linkedGroupId && !showGroupControl)) ? activeGroup?.name : null}
                 />
             );
 
@@ -6349,6 +6346,9 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             return (
                 <StatusColourProvider columns={activeGroup?.board?.columns} enabled={selectedView === 'eng' && activeGroup?.board?.inheritColumnColours === true}>
                 <div className="container" style={containerStyle}>
+                    {(savingLinkedGroup || (linkedGroupId && shareViewHold && !groupPreferences.onboardingRequired && linkedGroupId === groupPreferences.activeGroupId)) && (
+                        <div className="department-first-run-backdrop" role="status"><div className="department-first-run-modal department-first-run-header">Opening shared view…</div></div>
+                    )}
                     <PlanningReviewScopeDialog review={planningReview} entityNames={entityNames} />
                     <header ref={headerRef}>
                         <div className="subtitle">
@@ -6398,7 +6398,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                             onClick={(event) => {
                                                 event.stopPropagation();
                                                 trackSettingsAction('teams', 'open', { source_surface: 'dashboard' });
-                                                const configurationTourRequested = onboardingBootstrapReady
+                                                const configurationTourRequested = automaticTourReady
                                                     && !isDashboardMobileViewport()
                                                     && onboarding.requestModule('configuration');
                                                 openGroupManage(configurationTourRequested ? 'teams' : preferredSettingsTab);
@@ -7581,7 +7581,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                         </SettingsModalContainer>}
                         </LazyViewBoundary>
                     )}
-                    {groupPreferences.onboardingRequired && !showGroupManage && (
+                    {groupPreferences.onboardingRequired && !showGroupManage && !savingLinkedGroup && (
                         <FirstRunConfigurationContainer
                             closeFirstRunSetupChoice={closeFirstRunSetupChoice}
                             configureFirstRunGroup={configureFirstRunGroup}
@@ -7590,8 +7590,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                             firstRunFavoriteGroupId={firstRunFavoriteGroupId}
                             firstRunSaving={firstRunSaving}
                             firstRunSetupChoice={firstRunSetupChoice}
-                            groupPreferences={groupPreferences}
                             groupsConfig={groupsConfig}
+                            linkedGroupId={linkedGroupId}
                             openFirstRunSetupChoice={openFirstRunSetupChoice}
                             saveFirstRunGroupPreferences={saveFirstRunGroupPreferences}
                             selectFirstRunFavoriteGroup={selectFirstRunFavoriteGroup}

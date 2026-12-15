@@ -1,6 +1,6 @@
 # User Onboarding
 
-In authenticated workspace-database mode, first run has four phases:
+In authenticated workspace-database mode, ordinary first run can include four phases:
 
 1. Choose an eligible existing Department, or choose **Add Department** to create, duplicate, or repair one.
 2. Configure the draft in the real Settings → Departments → Department setup editor.
@@ -11,9 +11,9 @@ The configuration guide and dashboard tour never run together. Completed users a
 
 ## Phase 1: choose or add a Department
 
-First-time users must select one Department with at least one configured Team. This is the **Mandatory Department selection**: choosing an eligible existing Department is explicit, followed by **Continue**, and the stage has no Skip action.
+Mandatory Department selection applies on ordinary first visits. Choose a Department with at least one Team and press **Continue**. Search is always visible and long names wrap. A [shared link](shareable-view-links.md) automatically saves its eligible Department as your first favorite and opens the view directly. If the save fails, choose **Open shared view** to retry or select another Department and choose **Continue without link**.
 
-**Add Department** opens the choice between a clean Department and a source-explicit duplicate. An existing Department without Teams offers **Configure and use {Department}** instead; the guide's Teams step cannot be passed without a Team. Create, duplicate, and repair prepare the edited Department as the user's pending favorite and visible Department, then open the Department setup editor; they do not write preferences while the user is still choosing.
+**Add Department** opens the choice between a clean Department and a source-explicit duplicate. An existing Department without Teams offers **Configure** instead; the guide's Teams step cannot be passed without a Team. Create, duplicate, and repair prepare the edited Department as the user's pending favorite and visible Department, then open the Department setup editor; they do not write preferences while the user is still choosing.
 
 JSON, file, and environment configuration modes keep their shared-default behavior. Those modes and Basic-auth mode do not automatically run or replay the tour and do not write onboarding state. The personal selection and tour flow is available only with Atlassian OAuth and workspace-database Department configuration.
 
@@ -30,6 +30,8 @@ Cancelling before any shared save restores the captured Settings draft and retur
 Each successful shared save is verified against the returned workspace configuration. If a later shared section fails, retry continues with only the work that remains. If shared Department configuration succeeds but the private preference fails, the shared change remains saved and the user receives a preference-only retry. The dashboard does not load Department-scoped data until the verified personal selection succeeds.
 
 ## Phase 4: screen-scoped onboarding
+
+If you arrived through a shared link during first run, the dashboard defers automatic modules for this visit, including on mode changes and Settings entry. Manual replay remains available. Deferral leaves completion unchanged.
 
 Onboarding has five independent modules: Catch Up, Configuration, Planning, Board, and Statistics. Catch Up starts automatically only when Catch Up is the current screen. Configuration starts on the first real Settings open; Planning, Board, and Statistics start after the user selects each tool through the normal ENG mode control. Scenario has no onboarding module. Completing one module never launches or navigates to another.
 

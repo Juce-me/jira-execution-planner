@@ -38,6 +38,12 @@ const render = ({ share, ...props } = {}) => renderToStaticMarkup(React.createEl
     surface: 'main', sourceSurface: 'catch_up', activeControlSurface: 'main', ...props, share: fakeShare(share),
 }));
 
+test('global link feedback belongs to the active header even when alert copies are mounted', () => {
+    const share = { notice: { kind: 'partial', categories: ['teams'] } };
+    assert.match(render({ share }), /jira-export-toast/);
+    assert.doesNotMatch(render({ share, surface: 'epic', activeControlSurface: 'epic', alertTarget: { anchor: 'blocked', id: 'team-a' }, labelText: '2 blocked' }), /jira-export-toast/);
+});
+
 test('notice copy reads its approved strings and names categories only', () => {
     const { shareViewNoticeMessage, shareViewCopyMessage, shareViewDroppedCategories } = copy;
     const cases = [

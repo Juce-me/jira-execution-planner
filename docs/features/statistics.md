@@ -162,6 +162,7 @@ Statistics use the currently selected sprint and active team scope.
 Important behavior:
 - Teams and Priority derive from the already loaded sprint task data
 - Burndown uses a separate on-demand API call
+- On startup, Lead Times waits for the Department list and initial Sprint selection to settle before requesting Epics for the selected Teams.
 - Lead Times uses a separate on-demand cohort API call per mode; the request for Created mode carries no `mode` and is unchanged, and a mode already fetched is not requested again when you return to it
 - Excluded Capacity uses cached progressive stats-source requests for the Start Sprint / End Sprint range
 - Mono vs Cross reuses the cached progressive stats-source data and the same sprint range

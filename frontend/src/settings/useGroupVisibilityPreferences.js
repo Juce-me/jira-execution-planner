@@ -42,7 +42,8 @@ export function useGroupVisibilityPreferences({
     const [groupPreferencesSaving, setGroupPreferencesSaving] = React.useState(false);
     const [visibleGroupDraftIds, setVisibleGroupDraftIds] = React.useState([]);
     const [favoriteGroupDraftId, setFavoriteGroupDraftId] = React.useState(null);
-    const [firstRunFavoriteGroupId, setFirstRunFavoriteGroupId] = React.useState(null);
+    // Undefined leaves the link suggestion available. Null is an explicit clear, even after a picker remount.
+    const [firstRunFavoriteGroupId, setFirstRunFavoriteGroupId] = React.useState(undefined);
     const [firstRunSaving, setFirstRunSaving] = React.useState(false);
     const [firstRunError, setFirstRunError] = React.useState('');
     const firstRunSaveInFlightRef = React.useRef(false);
@@ -58,11 +59,12 @@ export function useGroupVisibilityPreferences({
 
     React.useEffect(() => {
         if (!groupPreferences.onboardingRequired) {
-            setFirstRunFavoriteGroupId(null);
+            setFirstRunFavoriteGroupId(undefined);
             setFirstRunError('');
             return;
         }
         setFirstRunFavoriteGroupId(previous => {
+            if (previous === undefined) return previous;
             const selectedGroup = (groupsConfig.groups || []).find(group => group.id === previous);
             const remainsEligible = hasGroupScope(selectedGroup);
             return remainsEligible ? previous : null;
@@ -154,6 +156,10 @@ export function useGroupVisibilityPreferences({
     }, [favoriteGroupDraftId, groupDraft?.groups, useBackendPreferences, visibleGroupDraftIds]);
 
     const selectFirstRunFavoriteGroup = React.useCallback((groupId) => {
+        if (groupId === null) {
+            setFirstRunFavoriteGroupId(null);
+            return;
+        }
         const normalizedId = String(groupId || '').trim();
         const selectedGroup = (groupsConfig.groups || []).find(group => group.id === normalizedId);
         const isEligible = hasGroupScope(selectedGroup);

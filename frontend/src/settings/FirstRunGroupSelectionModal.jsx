@@ -1,31 +1,32 @@
 import * as React from 'react';
-import { shouldShowFirstRunGroupSearch } from './firstRunGroupConfiguration.js';
+import { groupHasScope } from './groupConfigUtils.js';
 
 const focusableSelector = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export default function FirstRunGroupSelectionModal(props) {
     const {
-        groups = [], selectedGroupId = null, onSelectGroup, onContinue,
-        onAddDepartment, onConfigureGroup, saving = false, error = '', onboardingDone = true,
+        groups = [], linkedGroupId, selectedGroupId, onSelectGroup, onContinue,
+        onAddDepartment, onConfigureGroup, saving = false, error = '',
         setupChoiceOpen = false,
     } = props;
     const [query, setQuery] = React.useState('');
-    const [selectionCleared, setSelectionCleared] = React.useState(false);
     const modalRef = React.useRef(null);
     const addButtonRef = React.useRef(null);
     const errorRef = React.useRef(null);
     const choiceWasOpenRef = React.useRef(false);
     const trimmedQuery = query.trim().toLowerCase();
-    const showSearch = shouldShowFirstRunGroupSearch(groups.length);
     const sortedGroups = React.useMemo(() => [...groups].sort((a, b) => (
         String(a?.name || a?.id || '').toLowerCase().localeCompare(String(b?.name || b?.id || '').toLowerCase())
     )), [groups]);
     const visibleGroups = React.useMemo(() => {
-        if (!showSearch || !trimmedQuery) return sortedGroups;
+        if (!trimmedQuery) return sortedGroups;
         return sortedGroups.filter(group => String(group?.name || group?.id || '').toLowerCase().includes(trimmedQuery));
-    }, [showSearch, sortedGroups, trimmedQuery]);
-    const effectiveSelectedGroupId = selectionCleared ? null : selectedGroupId;
+    }, [sortedGroups, trimmedQuery]);
+    const linkedGroup = linkedGroupId && sortedGroups.find(group => group.id === linkedGroupId && groupHasScope(group));
+    const effectiveSelectedGroupId = selectedGroupId === undefined ? linkedGroup?.id : selectedGroupId;
     const selectedGroup = sortedGroups.find(group => group.id === effectiveSelectedGroupId) || null;
+    const actionLabel = !linkedGroup || !selectedGroup ? 'Continue'
+        : selectedGroup === linkedGroup ? 'Open shared view' : 'Continue without link';
     const selectedIsHidden = Boolean(selectedGroup && !visibleGroups.some(group => group.id === effectiveSelectedGroupId));
 
     React.useEffect(() => {
@@ -38,7 +39,8 @@ export default function FirstRunGroupSelectionModal(props) {
             addButtonRef.current?.focus();
             return;
         }
-        const initial = modalRef.current?.querySelector('input[type="radio"]:not([disabled])') || addButtonRef.current;
+        const initial = modalRef.current?.querySelector('input[type="radio"]:checked')
+            || modalRef.current?.querySelector('input[type="radio"]:not([disabled])') || addButtonRef.current;
         initial?.focus();
     }, [setupChoiceOpen]);
     React.useEffect(() => {
@@ -65,7 +67,7 @@ export default function FirstRunGroupSelectionModal(props) {
     };
     const handleContinue = () => {
         if (saving || !effectiveSelectedGroupId) return;
-        onContinue();
+        onContinue({ selectedGroupId: effectiveSelectedGroupId });
     };
     const handleContinueKeyDown = (event) => {
         if (!saving || !['Enter', ' '].includes(event.key)) return;
@@ -88,19 +90,14 @@ export default function FirstRunGroupSelectionModal(props) {
                 <div className="department-first-run-header">
                     <div className="department-first-run-heading">
                         <div id="department-first-run-title" className="department-first-run-title">Choose your Department</div>
-                        <div className="department-first-run-subtitle">Choose the Department you want to see first.</div>
-                        <div className="department-first-run-next">{onboardingDone ? 'Next: dashboard' : 'Next: the dashboard. The optional tour runs on desktop.'}</div>
+                        {linkedGroupId && !linkedGroup && <div className="department-first-run-subtitle" role="status">Shared Department unavailable</div>}
                     </div>
                 </div>
-                {showSearch ? (
-                    <input type="search" className="group-filter-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search Departments..." aria-label="Search Departments" disabled={saving} />
-                ) : groups.length > 0 ? (
-                    <div className="department-first-run-catalog-summary">All available Departments are shown · {groups.length}</div>
-                ) : null}
+                <input type="search" className="group-filter-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search Departments…" aria-label="Search Departments" disabled={saving} />
                 {selectedIsHidden && (
                     <div className="department-first-run-selected-summary" role="status">
                         <span>Selected: {selectedGroup.name || selectedGroup.id}</span>
-                        <button className="secondary compact" type="button" onClick={() => setSelectionCleared(true)} disabled={saving}>Clear selection</button>
+                        <button className="secondary compact" type="button" onClick={() => onSelectGroup(null)} disabled={saving}>Clear selection</button>
                     </div>
                 )}
                 <div className="department-first-run-list">
@@ -118,7 +115,7 @@ export default function FirstRunGroupSelectionModal(props) {
                         const radioId = `first-run-radio-${group.id}`;
                         return (
                             <div key={group.id} className={`department-first-run-option${selected ? ' selected' : ''}${hasScope ? '' : ' disabled'}${saving ? ' saving' : ''}`}>
-                                <input id={radioId} type="radio" name="first-run-favorite-group" checked={selected} disabled={saving || !hasScope} onChange={() => { setSelectionCleared(false); onSelectGroup(group.id); }} />
+                                <input id={radioId} type="radio" name="first-run-favorite-group" checked={selected} disabled={saving || !hasScope} onChange={() => onSelectGroup(group.id)} />
                                 {hasScope ? (
                                     <label className="department-first-run-option-main eligible" htmlFor={radioId}>
                                         <span className="department-first-run-option-name">{group.name || group.id}</span>
@@ -132,7 +129,7 @@ export default function FirstRunGroupSelectionModal(props) {
                                             <span className="department-first-run-option-help">Add at least one Team before choosing this Department</span>
                                         </label>
                                         <span className="department-first-run-option-meta">{scopeSummary}</span>
-                                        <button className="secondary compact department-first-run-configure" type="button" onClick={() => onConfigureGroup(group.id)} disabled={saving}>Configure and use {group.name || group.id}</button>
+                                        <button className="secondary compact department-first-run-configure" type="button" onClick={() => onConfigureGroup(group.id)} disabled={saving} aria-label={`Configure and use ${group.name || group.id}`}>Configure</button>
                                     </>
                                 )}
                             </div>
@@ -145,12 +142,13 @@ export default function FirstRunGroupSelectionModal(props) {
                     <button
                         className="compact"
                         type="button"
+                        aria-live="polite"
                         onClick={handleContinue}
                         onKeyDown={handleContinueKeyDown}
                         disabled={!saving && !effectiveSelectedGroupId}
                         aria-disabled={saving ? 'true' : undefined}
                     >
-                        {saving ? 'Saving...' : 'Continue'}
+                        {saving ? 'Saving...' : actionLabel}
                     </button>
                 </div>
             </div>

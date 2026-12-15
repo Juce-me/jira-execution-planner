@@ -112,7 +112,7 @@ async function installDocumentRoutes(page) {
 }
 
 async function installLinkFixture(page, {
-    groupsSource = 'workspace_db', preferences = {}, taskGate = null, taskAuthFailure = false, epmEnabled = false,
+    groupsSource = 'workspace_db', preferences = {}, twoEpics = false, sprintGate = null, taskGate = null, taskAuthFailure = false, epmEnabled = false,
     prefs = {}, teamSelection = null, analytics = null, capsules = null, coldAlerts = null, matrix = false, backendCache = null, strictScope = '', statsRefresh = false, cohortIssues = null, configDelayMs = 0,
 } = {}) {
     const calls = [];
@@ -188,6 +188,7 @@ async function installLinkFixture(page, {
         if (url.pathname === '/api/version') return reply({ enabled: false });
         if (url.pathname === '/api/groups-config') return reply(groupsConfig);
         if (url.pathname === '/api/projects/selected') return reply({ selected: matrix ? ['SYN'] : [] });
+        if (url.pathname === '/api/sprints' && sprintGate) await sprintGate.promise;
         if (url.pathname === '/api/sprints') return matrix ? cachedReply({ sprints: SPRINTS, cache: {
             ...MATRIX_SOURCE, state: 'fresh', catalogVersion: '33333333-3333-4333-8333-333333333333',
             validatedAt: new Date().toISOString(), refreshStatus: 'idle', refreshAttemptId: null, refreshStarted: false, refreshFailed: false,
@@ -224,7 +225,10 @@ async function installLinkFixture(page, {
                 meta: { warnings: [], ...(mode ? { mode, scope: 'components', windowCeiling: mode === 'last_n' ? 200 : null, windowFull: mode === 'last_n' ? false : null } : {}) } } });
         }
         if (url.pathname === '/api/stats/priority-weights-config') return reply({ weights: [], source: 'test' });
-        if (url.pathname === '/api/eng/story-readiness') return reply({ schemaVersion: 1, complete: true, scope: {}, epics: [] });
+        if (url.pathname === '/api/eng/story-readiness') {
+            const { groupId, sprint, sprintName, sprintState } = call.params;
+            return reply({ schemaVersion: 1, complete: true, scope: { groupId, sprintId: sprint, sprintName, sprintState }, epics: [] });
+        }
         if (url.pathname === '/api/tasks-with-team-name') {
             const project = url.searchParams.get('project');
             const purpose = url.searchParams.get('purpose') || '';
@@ -239,6 +243,16 @@ async function installLinkFixture(page, {
             }
             if (project !== 'product' || purpose) return matrix ? cachedReply({ issues: [], epics: {}, epicsInScope: [], names: {} }) : reply({ issues: [], epics: {}, epicsInScope: [], names: {} });
             const epic = epicFor(groupId, sprintId);
+            if (twoEpics && groupId === 'grp-b') {
+                const first = { ...epic, id: '9200', priority: { name: 'Blocker' } };
+                const second = { ...epic, key: 'BET-200', id: '9300', priority: { name: 'Major' }, status: { name: 'Blocked' } };
+                const issues = storiesFor(groupId, sprintId);
+                for (const issue of issues) {
+                    if (issue.fields.status.name === 'Blocked') issue.fields.epicKey = second.key;
+                    issue.fields.summary += ' & notes';
+                }
+                return reply({ issues, epics: { [first.key]: first, [second.key]: second }, epicsInScope: [first, second], names: {} });
+            }
             return (matrix ? cachedReply : reply)({ issues: storiesFor(groupId, sprintId), epics: { [epic.key]: { ...epic, id: groupId === 'grp-b' ? '9200' : '9100' } }, epicsInScope: [{ ...epic, id: groupId === 'grp-b' ? '9200' : '9100' }], names: {} });
         }
         if (url.pathname === '/api/missing-info') {
@@ -566,10 +580,7 @@ for (const [mode, query] of [
     });
 }
 
-// #311: a My Team link applies its mode, Department, Sprint and Team whatever the recipient's saved mode, reads `teams`
-// then the linked Team's `roster` (Task 3 strip) among the My Team routes, and Share is enabled once it settles (Share covers My Team, docs/features/shareable-view-links.md).
-test('a my-team link applies its mode and Team whatever the saved mode, and Share is enabled once it settles', async ({ page }) => {
-    const calls = await installLinkFixture(page, { analytics: ANALYTICS_ENABLED, prefs: { showPlanning: true } });
+async function installMyTeamRoutes(page) {
     // My Team keys by the Sprint value, so this test's catalog holds a quarter-named active Sprint (a value no catalog holds opens on it).
     await page.route('**/api/sprints**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sprints: [{ id: 41, name: '2026Q4', state: 'active', startDate: '2026-05-01' }, { id: 40, name: '2026Q3', state: 'closed', startDate: '2026-04-15' }] }) }));
     await page.route('**/api/my-team/teams**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
@@ -579,6 +590,13 @@ test('a my-team link applies its mode and Team whatever the saved mode, and Shar
     await page.route('**/api/my-team/roster**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
         status: 'ok', rosterStatus: 'ok', ticketKey: 'TKT-201', candidates: [], sprint: '2026Q4', lead: null, deliveryOwner: null, people: [], watcherCount: 0, viewerAccountId: 'acc-viewer',
     }) }));
+}
+
+// #311: a My Team link applies its mode, Department, Sprint and Team whatever the recipient's saved mode, reads `teams`
+// then the linked Team's `roster` (Task 3 strip) among the My Team routes, and Share is enabled once it settles (Share covers My Team, docs/features/shareable-view-links.md).
+test('a my-team link applies its mode and Team whatever the saved mode, and Share is enabled once it settles', async ({ page }) => {
+    const calls = await installLinkFixture(page, { analytics: ANALYTICS_ENABLED, prefs: { showPlanning: true } });
+    await installMyTeamRoutes(page);
     await page.goto(`${appBaseUrl}/?v=1&mode=my-team&group=grp-b&sprint=2026Q4&team=team-b2`, { waitUntil: 'domcontentloaded' });
     await expect.poll(() => applyEvents(page).then(events => events.length)).toBe(1);
     await expect(engMode(page, 'My Team')).toHaveAttribute('aria-checked', 'true');
@@ -614,36 +632,166 @@ test('a terminal auth lock drops the pending link and leaves the lock unchanged 
     await expect(page.getByRole('alertdialog', { name: 'Sign in required' })).toBeVisible();
 });
 
-test('a first-run recipient is held through the Department popup, then the link is dropped and the Catch Up tour waits for it (RF1, V16)', async ({ page }) => {
-    const calls = await installLinkFixture(page, {
-        analytics: ANALYTICS_ENABLED,
-        preferences: { onboardingRequired: true, onboardingDone: false, completedOnboardingModules: [], effectiveVisibleGroupIds: [], activeGroupId: null },
+async function firstVisit(page, url, { preferenceExists = false, preferenceGate, myTeam, ...options } = {}) {
+    const preferences = { preferenceExists, onboardingRequired: true, onboardingDone: false, completedOnboardingModules: [], effectiveVisibleGroupIds: [], activeGroupId: null };
+    const calls = await installLinkFixture(page, { analytics: ANALYTICS_ENABLED, preferences, ...options });
+    await page.route('**/api/me/onboarding', route => json(route, { completedOnboardingModules: [], onboardingDone: false }));
+    await page.route('**/api/groups-preferences', async route => {
+        const body = route.request().postDataJSON();
+        if (preferenceGate) await preferenceGate.promise;
+        Object.assign(preferences, body, { customized: true, preferenceExists: true, onboardingRequired: false, effectiveVisibleGroupIds: body.visibleGroupIds });
+        return json(route, { preferences, groupsConfigSnapshot: {
+            version: 1, configRevision: 1, source: 'workspace_db', defaultGroupId: 'grp-a', groups: GROUPS, preferences,
+        } });
     });
-    await page.route('**/api/groups-preferences', async (route) => {
-        const body = route.request().postDataJSON() || {};
-        await route.fulfill({
-            status: 200, contentType: 'application/json',
-            body: JSON.stringify({
-                preferences: { customized: true, preferenceExists: true, onboardingRequired: false, onboardingDone: false, completedOnboardingModules: [], visibleGroupIds: body.visibleGroupIds, activeGroupId: body.activeGroupId, effectiveVisibleGroupIds: body.visibleGroupIds },
-                groupsConfigSnapshot: {
-                    version: 1, configRevision: 1, source: 'workspace_db', defaultGroupId: 'grp-a', groups: GROUPS,
-                    preferences: { customized: true, preferenceExists: true, onboardingRequired: false, onboardingDone: false, completedOnboardingModules: [], visibleGroupIds: body.visibleGroupIds, activeGroupId: body.activeGroupId, effectiveVisibleGroupIds: body.visibleGroupIds },
-                },
-            }),
-        });
+    if (myTeam) await installMyTeamRoutes(page);
+    await page.addInitScript(() => {
+        window.pickerShown = false;
+        new MutationObserver(() => {
+            if (document.getElementById('department-first-run-title')) window.pickerShown = true;
+        }).observe(document, { childList: true, subtree: true });
     });
-    await page.goto(`${appBaseUrl}${FULL_LINK}`, { waitUntil: 'domcontentloaded' });
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
     const picker = page.getByRole('dialog', { name: 'Choose your Department' });
-    await expect(picker).toBeVisible();
-    await page.waitForTimeout(1000);
-    expect(taskCalls(calls)).toEqual([]);
-    expect(await applyEvents(page)).toEqual([]);
+    if (!preferenceExists) {
+        await expect.poll(() => calls.filter(c => c.pathname === '/api/groups-preferences').length).toBe(1);
+        await expect(picker).toHaveCount(0);
+        expect(await page.evaluate(() => window.pickerShown)).toBe(false);
+    }
+    return { calls, picker };
+}
+
+const epicOrder = page => page.locator('.epic-block[data-epic-key]').evaluateAll(nodes => nodes.map(node => node.dataset.epicKey));
+const sortBy = async (page, label) => {
+    await page.locator('.eng-epic-sort-dropdown .sprint-dropdown-toggle').click();
+    await page.locator('.eng-epic-sort-dropdown').getByRole('button', { name: label, exact: true }).click();
+};
+
+test('first-run link from another user restores the copied view after Sprint discovery', async ({ browser, page }, testInfo) => {
+    const sender = await browser.newPage();
+    const preferenceGate = deferred();
+    const sprintGate = deferred();
+    try {
+        await sender.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async url => { window.copiedView = url; } } }));
+        const senderCalls = await installLinkFixture(sender, { twoEpics: true });
+        await sender.goto(appBaseUrl + FULL_LINK, { waitUntil: 'domcontentloaded' });
+        await expect(teamLabel(sender)).toHaveText('Beta One');
+        await expect.poll(() => epicOrder(sender)).toEqual(['BET-200', 'BET-100']);
+        await sortBy(sender, 'Priority');
+        await expect.poll(() => epicOrder(sender)).toEqual(['BET-100', 'BET-200']);
+        await sortBy(sender, 'Status');
+        await expect.poll(() => epicOrder(sender)).toEqual(['BET-200', 'BET-100']);
+        const find = sender.getByRole('textbox', { name: 'Find in view' });
+        await find.fill('& notes');
+        await expect.poll(async () => (await readPrefs(sender)).searchQuery).toBe('& notes');
+        await sender.getByRole('button', { name: 'Copy view link', exact: true }).click();
+        const url = await sender.evaluate(() => window.copiedView);
+        expect(Object.fromEntries(new URL(url).searchParams)).toMatchObject({
+            group: 'grp-b', sprint: '42', teams: 'team-b1', mode: 'catch-up', sort: 'status', find: '& notes',
+        });
+        const { calls } = await firstVisit(page, url, { twoEpics: true, preferenceGate, sprintGate });
+        await expect(page.getByText('Opening shared view…')).toBeVisible();
+        expect(calls.some(c => c.pathname === '/api/sprints')).toBe(false);
+        expect(taskCalls(calls)).toEqual([]);
+        preferenceGate.resolve();
+        await expect.poll(() => calls.some(c => c.pathname === '/api/sprints')).toBe(true);
+        await expect(page.getByText('Opening shared view…')).toBeVisible();
+        expect(taskCalls(calls)).toEqual([]);
+        sprintGate.resolve();
+        await expect.poll(() => applyEvents(page).then(events => events.map(event => event.result))).toEqual(['success']);
+        await expect(teamLabel(page)).toHaveText('Beta One');
+        await expect(sprintToggle(page)).toContainText('42');
+        const department = page.locator('.view-selector [aria-label="Department"]');
+        await expect(department).toHaveText('Beta');
+        const groupLabel = await department.locator('..').locator('.control-label').boundingBox();
+        const teamBox = await teamLabel(page).locator('..').locator('..').boundingBox();
+        expect(groupLabel.x + groupLabel.width).toBeLessThan(teamBox.x);
+        await expect(groupToggle(page)).toHaveCount(0);
+        await expect(page.getByRole('textbox', { name: 'Find in view' })).toHaveValue('& notes');
+        await expect.poll(() => epicOrder(page)).toEqual(['BET-200', 'BET-100']);
+        expect(await readPrefs(page)).toMatchObject({ engEpicSort: 'status', showTech: false, engStatusFilter: { only: ['In Progress', 'Blocked'] } });
+        expect(taskCalls(calls).length).toBeGreaterThan(0);
+        expect(taskCalls(calls).every(call => call.params.groupId === 'grp-b' && call.params.sprint === '42')).toBe(true);
+        expect(calls.filter(call => call.pathname === '/api/groups-preferences').map(call => JSON.parse(call.body))).toEqual([{ visibleGroupIds: ['grp-b'], activeGroupId: 'grp-b' }]);
+        expect(senderCalls.some(call => call.pathname === '/api/groups-preferences')).toBe(false);
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await page.screenshot({ path: testInfo.outputPath('landing.png'), animations: 'disabled' });
+        await engMode(page, 'Planning').click();
+        await expect(engMode(page, 'Planning')).toHaveAttribute('aria-checked', 'true');
+        await page.getByRole('button', { name: 'Manage Departments' }).click();
+        await expect(page.locator('.group-modal')).toBeVisible();
+        await expect(page.locator('.onboarding-tour-card')).toHaveCount(0);
+        expect(calls.some(call => call.pathname === '/api/me/onboarding')).toBe(false);
+        await page.getByRole('button', { name: 'Run onboarding again' }).click();
+        await expect(page.getByRole('dialog', { name: 'Choose a sprint' })).toBeVisible();
+        expect(calls.filter(call => call.pathname === '/api/me/onboarding')).toHaveLength(1);
+    } finally {
+        preferenceGate.resolve();
+        sprintGate.resolve();
+        await sender.close();
+    }
+});
+
+for (const switchBack of [false, true]) {
+    test(`first-run link with existing preferences ${switchBack ? 'can be selected again' : 'is quietly skipped on a different choice'}`, async ({ page }) => {
+        const { calls, picker } = await firstVisit(page, appBaseUrl + FULL_LINK, { preferenceExists: true });
+        const beta = picker.getByRole('radio', { name: /Beta/ });
+        const confirm = picker.getByRole('button', { name: /^(Open shared view|Continue without link)$/ });
+        await expect(beta).toBeChecked();
+        expect(calls.some(c => c.pathname === '/api/groups-preferences')).toBe(false);
+        await picker.getByRole('radio', { name: /Alpha/ }).check();
+        await expect(confirm).toHaveText('Continue without link');
+        if (switchBack) await beta.check();
+        await confirm.click();
+        await expect.poll(() => applyEvents(page).then(events => events.map(event => event.result))).toEqual([switchBack ? 'success' : 'rejected']);
+        await expect.poll(() => taskCalls(calls).length).toBeGreaterThan(0);
+        expect(taskCalls(calls).every(call => call.params.groupId === (switchBack ? 'grp-b' : 'grp-a'))).toBe(true);
+        await expect(page.locator('.jira-export-toast')).toHaveCount(0);
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(page.getByRole('textbox', { name: 'Find in view' })).toHaveValue(switchBack ? 'story' : '');
+    });
+}
+
+for (const [mode, query, expected] of [
+    ['Planning', 'mode=planning&sprint=42&rows=stories', { showPlanning: true, selectedSprint: 42 }],
+    ['Board', 'mode=board&sprint=41&find=story', { showBoard: true, searchQuery: 'story' }],
+    ['Statistics', 'mode=statistics&sprint=41&stats=projectTrack&from=41&to=41', { showStats: true, statsView: 'projectTrack' }],
+    ['My Team', 'mode=my-team&sprint=2026Q4&team=team-b2', { showMyTeam: true }],
+]) {
+    test(`first-run link opens ${mode} without a tour or default-scope reads`, async ({ page }) => {
+        const { calls } = await firstVisit(page, `${appBaseUrl}/?v=1&group=grp-b&${query}`, { myTeam: mode === 'My Team' });
+        await expect.poll(() => applyEvents(page).then(events => events.map(event => event.result))).toEqual(['success']);
+        await expect(engMode(page, mode)).toHaveAttribute('aria-checked', 'true');
+        await expect(page.locator('.view-selector [aria-label="Department"]')).toHaveText('Beta');
+        if (mode === 'My Team') await expect(teamLabel(page)).toHaveText('Beta Two');
+        if (mode === 'Planning') await expect(page.locator('[aria-label="Planning review rows"]').getByRole('radio', { name: 'Stories' })).toHaveAttribute('aria-checked', 'true');
+        if (mode === 'Board') await expect(page.getByRole('textbox', { name: 'Find in view' })).toHaveValue('story');
+        if (mode === 'Statistics') expect(taskCalls(calls)).toEqual([]);
+        expect(await readPrefs(page)).toMatchObject({ activeGroupId: 'grp-b', ...expected });
+        expect(taskCalls(calls).filter(call => call.params.groupId !== 'grp-b')).toEqual([]);
+        await expect(page.locator('.onboarding-tour-card')).toHaveCount(0);
+    });
+}
+
+test('first-run link with a deleted Department explains once and uses the confirmed fallback', async ({ page }) => {
+    const calls = await installLinkFixture(page, { analytics: ANALYTICS_ENABLED, preferences: {
+        onboardingRequired: true, onboardingDone: false, completedOnboardingModules: [], effectiveVisibleGroupIds: [], activeGroupId: null,
+    } });
+    await page.route('**/api/groups-preferences', route => {
+        const preferences = { onboardingRequired: false, customized: true, activeGroupId: 'grp-a', visibleGroupIds: ['grp-a'], effectiveVisibleGroupIds: ['grp-a'] };
+        return json(route, { preferences, groupsConfigSnapshot: { source: 'workspace_db', groups: GROUPS, preferences } });
+    });
+    await page.goto(appBaseUrl + FULL_LINK.replace('grp-b', 'removed-group'));
+    const picker = page.getByRole('dialog', { name: 'Choose your Department' });
+    await expect(picker).toContainText('Shared Department unavailable');
+    await expect(picker).not.toContainText('removed-group');
+    await expect(picker.getByRole('radio', { checked: true })).toHaveCount(0);
     await picker.getByRole('radio', { name: /Alpha/ }).check();
     await picker.getByRole('button', { name: 'Continue' }).click();
     await expect.poll(() => applyEvents(page).then(events => events.map(event => event.result))).toEqual(['rejected']);
-    await expect(groupToggle(page)).toHaveCount(0);
+    await expect.poll(() => taskCalls(calls).length).toBeGreaterThan(0);
+    await expect(page.locator('.jira-export-toast')).toHaveCount(0);
     expect(taskCalls(calls).every(call => call.params.groupId === 'grp-a')).toBe(true);
-    await expect(page.getByRole('dialog', { name: 'Choose a sprint' })).toBeVisible();
 });
 
 test('the Catch Up tour does not auto-start while the link is still applying (RF1)', async ({ page }) => {
@@ -899,8 +1047,8 @@ test('AC4 logger counts two real aborted requests to the same URL separately', a
 });
 
 
-for (const [name, prefs] of [
-    ['Catch Up', {}], ['Planning Table', { showPlanning: true }],
+for (const [name, prefs, firstRun] of [
+    ['Catch Up', {}], ['Planning Table', { showPlanning: true }], ['Catch Up on first visit', {}, true],
 ]) {
     test(`an explicit Epic copy opens and reveals the same Epic in ${name}`, async ({ browser }) => {
         const source = await browser.newPage();
@@ -916,13 +1064,18 @@ for (const [name, prefs] of [
             expect(url).toContain('&epic=ALP-100');
             const copies = await applyEvents(source);
             expect(copies).toHaveLength(1);
-            expect(copies[0]).toMatchObject({ trigger: 'userevent', event_type: 'event', event_name: 'share_view_action', feature_name: 'share_view', workflow_action: 'copy_link', result: 'success', source_surface: name === 'Catch Up' ? 'catch_up' : 'planning' });
+            expect(copies[0]).toMatchObject({ trigger: 'userevent', event_type: 'event', event_name: 'share_view_action', feature_name: 'share_view', workflow_action: 'copy_link', result: 'success', source_surface: prefs.showPlanning ? 'planning' : 'catch_up' });
             expect(JSON.stringify(await analyticsEvents(source))).not.toContain('ALP-100');
-            await installLinkFixture(recipient, { analytics: ANALYTICS_ENABLED });
-            await recipient.goto(url, { waitUntil: 'domcontentloaded' });
+            if (firstRun) {
+                await firstVisit(recipient, url);
+            } else {
+                await installLinkFixture(recipient, { analytics: ANALYTICS_ENABLED });
+                await recipient.goto(url, { waitUntil: 'domcontentloaded' });
+            }
             await expect.poll(() => applyEvents(recipient).then(events => events.map(event => event.result))).toEqual(['success']);
-            const target = name === 'Planning Table' ? recipient.locator('tr[data-row-kind="epic"][data-issue-key="ALP-100"]') : recipient.locator('.epic-block[data-epic-key="ALP-100"]');
-            await expect(target).toBeVisible();
+            const target = prefs.showPlanning ? recipient.locator('tr[data-row-kind="epic"][data-issue-key="ALP-100"]') : recipient.locator('.epic-block[data-epic-key="ALP-100"]');
+            await expect(target).toBeInViewport();
+            await expect(recipient.getByRole('dialog')).toHaveCount(0);
             expect(await recipient.evaluate(() => window.__shareViewProbe.notice)).toBe(null);
         } finally { await source.close(); await recipient.close(); }
     });

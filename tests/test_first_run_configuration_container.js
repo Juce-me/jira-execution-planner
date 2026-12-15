@@ -13,7 +13,7 @@ const { renderToStaticMarkup } = require('react-dom/server');
 const containerPath = path.join(__dirname, '../frontend/src/settings/FirstRunConfigurationContainer.jsx');
 const source = fs.readFileSync(containerPath, 'utf8');
 const dashboardSource = fs.readFileSync(path.join(__dirname, '../frontend/src/dashboard.jsx'), 'utf8');
-const PROP_NAMES = ['closeFirstRunSetupChoice', 'configureFirstRunGroup', 'continueFirstRunSetupChoice', 'firstRunError', 'firstRunFavoriteGroupId', 'firstRunSaving', 'firstRunSetupChoice', 'groupPreferences', 'groupsConfig', 'openFirstRunSetupChoice', 'saveFirstRunGroupPreferences', 'selectFirstRunFavoriteGroup', 'setFirstRunSetupChoice'];
+const PROP_NAMES = ['closeFirstRunSetupChoice', 'configureFirstRunGroup', 'continueFirstRunSetupChoice', 'firstRunError', 'firstRunFavoriteGroupId', 'firstRunSaving', 'firstRunSetupChoice', 'groupsConfig', 'linkedGroupId', 'openFirstRunSetupChoice', 'saveFirstRunGroupPreferences', 'selectFirstRunFavoriteGroup', 'setFirstRunSetupChoice'];
 
 let containerPromise;
 function loadContainer() {
@@ -53,9 +53,9 @@ function propsFor(overrides = {}) {
         continueFirstRunSetupChoice: fn('continue'),
         firstRunError: 'boom',
         firstRunFavoriteGroupId: 'g2',
+        linkedGroupId: 'g1',
         firstRunSaving: true,
         firstRunSetupChoice: null,
-        groupPreferences: { onboardingDone: false, onboardingRequired: true },
         groupsConfig: { groups: [{ id: 'g1' }, { id: 'g2' }] },
         openFirstRunSetupChoice: fn('open'),
         saveFirstRunGroupPreferences: fn('save'),
@@ -83,23 +83,22 @@ test('the container takes the 13 documented props and its first parameter is des
 test('the picker receives the group list, the favorite, the actions and the saving and error state', async () => {
     const { stubs, props } = await render({ firstRunSetupChoice: null });
     const picker = stubs.FirstRunGroupSelectionModal;
-    assert.deepEqual(Object.keys(picker), ['groups', 'selectedGroupId', 'onSelectGroup', 'onContinue', 'onAddDepartment', 'onConfigureGroup', 'saving', 'error', 'onboardingDone', 'setupChoiceOpen']);
+    assert.deepEqual(Object.keys(picker), ['groups', 'linkedGroupId', 'selectedGroupId', 'onSelectGroup', 'onContinue', 'onAddDepartment', 'onConfigureGroup', 'saving', 'error', 'setupChoiceOpen']);
     assert.equal(picker.groups, props.groupsConfig.groups);
     assert.equal(picker.selectedGroupId, 'g2');
+    assert.equal(picker.linkedGroupId, 'g1');
     assert.equal(picker.onSelectGroup, props.selectFirstRunFavoriteGroup);
     assert.equal(picker.onContinue, props.saveFirstRunGroupPreferences);
     assert.equal(picker.onAddDepartment, props.openFirstRunSetupChoice);
     assert.equal(picker.onConfigureGroup, props.configureFirstRunGroup);
     assert.equal(picker.saving, true);
     assert.equal(picker.error, 'boom');
-    assert.equal(picker.onboardingDone, false);
     assert.equal(picker.setupChoiceOpen, false);
 });
 
-test('a missing group list renders as an empty list and onboardingDone is read from the preferences', async () => {
-    const { stubs } = await render({ groupsConfig: {}, groupPreferences: { onboardingDone: true } });
+test('a missing group list renders as an empty list', async () => {
+    const { stubs } = await render({ groupsConfig: {} });
     assert.deepEqual(stubs.FirstRunGroupSelectionModal.groups, []);
-    assert.equal(stubs.FirstRunGroupSelectionModal.onboardingDone, true);
 });
 
 test('the setup choice renders only while a choice is staged and receives the staged value and its actions', async () => {
@@ -120,11 +119,11 @@ test('the setup choice renders only while a choice is staged and receives the st
 });
 
 test('the dashboard keeps the onboarding and settings-closed wrapper and passes the 13 props explicitly, without a spread', () => {
-    const start = dashboardSource.indexOf('{groupPreferences.onboardingRequired && !showGroupManage && (\n');
+    const start = dashboardSource.indexOf('{groupPreferences.onboardingRequired && !showGroupManage && !savingLinkedGroup && (\n');
     assert.notStrictEqual(start, -1);
     const end = dashboardSource.indexOf('/>\n', start);
     const callSource = dashboardSource.slice(start, end);
-    assert.match(callSource, /^\{groupPreferences\.onboardingRequired && !showGroupManage && \(\n\s+<FirstRunConfigurationContainer\n/);
+    assert.match(callSource, /^\{groupPreferences\.onboardingRequired && !showGroupManage && !savingLinkedGroup && \(\n\s+<FirstRunConfigurationContainer\n/);
     assert.equal(callSource.includes('{...'), false, 'no spread attribute (the interface checker skips elements with one)');
     const attributes = [...callSource.matchAll(/\n\s+(\w+)=\{(\w+)\}/g)];
     assert.deepEqual(attributes.map((match) => match[1]), PROP_NAMES);

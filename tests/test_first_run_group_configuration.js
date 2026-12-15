@@ -24,7 +24,6 @@ function loadFirstRunGroupConfiguration() {
         guideSource.indexOf('const COPY')
     ).replaceAll('export const ', 'const ').replaceAll('export function ', 'function ');
     return new Function(`${source}; ${guideContracts}; return {
-        shouldShowFirstRunGroupSearch,
         buildFirstRunGroupDraft,
         buildPendingFirstRunGroupPreferencesDraft,
         beginFirstRunGroupConfiguration,
@@ -194,16 +193,6 @@ test('a version-2 response verifies for a submitted draft built from a version-1
 
     assert.equal(submitted.version, 2);
     assert.equal(verifyFirstRunGroupsSaveSnapshot(submitted, response, 'new-department').ok, true);
-});
-
-test('shouldShowFirstRunGroupSearch hides search for zero through three groups', () => {
-    const { shouldShowFirstRunGroupSearch } = loadFirstRunGroupConfiguration();
-    [0, 1, 2, 3].forEach(count => assert.equal(shouldShowFirstRunGroupSearch(count), false));
-});
-
-test('shouldShowFirstRunGroupSearch shows search for four and five groups', () => {
-    const { shouldShowFirstRunGroupSearch } = loadFirstRunGroupConfiguration();
-    [4, 5].forEach(count => assert.equal(shouldShowFirstRunGroupSearch(count), true));
 });
 
 test('beginFirstRunGroupConfiguration returns normalized controlled state', () => {

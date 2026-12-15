@@ -579,7 +579,7 @@ test('Task 9 writes settled Department and Settings onboarding screenshots', asy
     };
     await resetDashboard({ groupsConfig: twoGroups });
     let picker = page.getByRole('dialog', { name: 'Choose your Department' });
-    await expect(picker.getByRole('searchbox', { name: 'Search Departments' })).toHaveCount(0);
+    await expect(picker.getByRole('searchbox', { name: 'Search Departments' })).toBeVisible();
     await expect(picker.getByRole('button', { name: 'Add Department' })).toBeVisible();
     await captureSettledOnboardingScreenshot(page, 'first-run-two-groups-desktop.png');
 
@@ -729,7 +729,74 @@ function overflowGroupConfig() {
     };
 }
 
-test('first-run search threshold keeps Add Department available for small and empty catalogs', async ({ page }) => {
+async function openSharedDepartment(page, id) {
+    await page.route(/\/\?v=1&mode=catch-up.*/, route => route.fulfill({
+        contentType: 'text/html', path: path.join(__dirname, '../../jira-dashboard.html'),
+    }));
+    await page.goto(`${baseUrl}/?v=1&mode=catch-up&group=${id}&sprint=42&find=delivery`);
+    return page.getByRole('dialog', { name: 'Choose your Department' });
+}
+
+test('first-run link clear survives Add Department and cancel, including a below-fold suggestion', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 980, height: 720 });
+    const groups = Array.from({ length: 10 }, (_, i) => ({ id: 'group-' + i, name: 'Department ' + i, teamIds: ['team-platform'] }));
+    groups[9].name = 'Zeta Department with a long display name for the shared view';
+    const calls = await mockFirstRunDashboard(page, { preferences: defaultGroupPreferences({ preferenceExists: true }), groupsConfig: { version: 1, source: 'workspace_db', groups, defaultGroupId: 'group-0', configRevision: 2 } });
+    const picker = await openSharedDepartment(page, 'group-9');
+    const radio = picker.getByRole('radio', { name: /Zeta/ });
+    await expect(radio).toBeChecked();
+    await expect(radio).toBeFocused();
+    await expect(radio).toBeInViewport();
+    await expect(picker.getByRole('button', { name: 'Open shared view' })).toBeInViewport();
+    const name = picker.locator('.department-first-run-option.selected .department-first-run-option-name');
+    await expect(name).toHaveText(groups[9].name);
+    const fit = await name.evaluate(el => ({
+        wraps: el.clientHeight > parseFloat(getComputedStyle(el).lineHeight),
+        fits: el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight,
+        inside: el.getBoundingClientRect().right <= el.nextElementSibling.getBoundingClientRect().left,
+    }));
+    expect(fit).toEqual({ wraps: true, fits: true, inside: true });
+    await page.screenshot({ path: testInfo.outputPath('narrow-picker.png'), animations: 'disabled' });
+    for (const clear of [false, true]) {
+        await picker.getByLabel('Search Departments').fill('Department 1');
+        const clearButton = picker.getByRole('button', { name: 'Clear selection' });
+        await expect(clearButton).toBeVisible();
+        if (clear) await clearButton.click();
+        await openFirstRunCreateDepartment(page);
+        await page.locator('[data-first-run-settings-cancel]').click();
+        await expect(picker).toBeVisible();
+        await expect(radio).toBeChecked({ checked: !clear });
+        if (clear) await expect(picker.getByRole('button', { name: 'Continue' })).toBeDisabled();
+        else await expect(picker.getByRole('button', { name: 'Open shared view' })).toBeEnabled();
+    }
+    expect(calls.filter(c => ['/api/groups-preferences', '/api/sprints'].includes(c.pathname))).toEqual([]);
+});
+
+test('first-run link retains intent on failed save, then ordinary reload offers the tour', async ({ page }) => {
+    const calls = await mockFirstRunDashboard(page, {
+        preferences: defaultGroupPreferences({ onboardingDone: false }),
+        preferenceErrors: [{ status: 500, body: { message: 'Please retry.' } }],
+    });
+    const picker = await openSharedDepartment(page, 'growth');
+    const confirm = picker.getByRole('button', { name: 'Open shared view' });
+    await expect(picker.getByRole('alert')).toBeFocused();
+    await expect(picker.getByRole('radio', { name: /Growth/ })).toBeChecked();
+    expect(calls.some(c => c.pathname === '/api/sprints')).toBe(false);
+    await confirm.click();
+    await expect(page.getByRole('textbox', { name: 'Find in view' })).toHaveValue('delivery');
+    await expect(page.locator('.onboarding-tour-card')).toHaveCount(0);
+    expect(calls.filter(c => c.pathname === '/api/groups-preferences')).toHaveLength(2);
+    expect(page.url()).toBe(baseUrl + '/');
+    const saved = defaultGroupPreferences({ onboardingDone: false, onboardingRequired: false, customized: true, preferenceExists: true,
+        activeGroupId: 'growth', visibleGroupIds: ['growth'], effectiveVisibleGroupIds: ['growth'] });
+    await page.route('**/api/groups-config**', route => route.fulfill({ json: { version: 1, source: 'workspace_db', configRevision: 2,
+        groups: [{ id: 'growth', name: 'Growth', teamIds: ['team-growth'] }], defaultGroupId: 'growth', preferences: saved } }));
+    await page.reload();
+    await expect(page.getByRole('dialog', { name: 'Choose a sprint' })).toBeVisible();
+    await expect(picker).toHaveCount(0);
+});
+
+test('first-run search and Add Department stay visible for small and empty catalogs', async ({ page }) => {
     for (const count of [0, 1, 2, 3]) {
         await page.unrouteAll({ behavior: 'wait' });
         const groups = Array.from({ length: count }, (_, index) => ({
@@ -754,10 +821,10 @@ test('first-run search threshold keeps Add Department available for small and em
             await expect(dialog).toHaveCSS('position', 'fixed');
             await expect(dialog.locator('.department-first-run-modal')).toHaveCSS('display', 'flex');
         }
-        await expect(dialog.getByRole('searchbox', { name: 'Search Departments' })).toHaveCount(0);
+        await expect(dialog.getByRole('searchbox', { name: 'Search Departments' })).toBeVisible();
         await expect(dialog.getByRole('button', { name: 'Add Department' })).toBeVisible();
         if (count > 0) {
-            await expect(dialog.getByText(`All available Departments are shown · ${count}`)).toBeVisible();
+            await expect(dialog.getByRole('radio')).toHaveCount(count);
             if (count === 2) {
                 const firstOption = dialog.locator('.department-first-run-option', { hasText: 'Department 1' });
                 const secondOption = dialog.locator('.department-first-run-option', { hasText: 'Department 2' });
@@ -777,7 +844,7 @@ test('first-run search threshold keeps Add Department available for small and em
     }
 });
 
-test('first-run search appears at four Departments and preserves Add Department with no matches', async ({ page }) => {
+test('first-run search preserves Add Department with no matches', async ({ page }) => {
     await mockFirstRunDashboard(page, {
         groupsConfig: {
             version: 1,
@@ -1012,7 +1079,7 @@ test('first-run department selection blocks group-scoped task loads until prefer
     await expect(page.locator('.department-first-run-option-name')).toHaveText(['Empty', 'Growth', 'Mobile', 'Platform']);
     await expect(dialog.getByRole('radio')).toHaveCount(4);
     await expect(dialog.getByRole('radio', { name: /Platform/ })).not.toBeChecked();
-    await expect(dialog).toContainText('Next: dashboard');
+    await expect(dialog.locator('.department-first-run-subtitle')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled();
     await expect(dialog.getByRole('radio', { name: /Empty/ })).toBeDisabled();
     await expect(page.getByText('Add at least one Team before choosing this Department')).toBeVisible();
@@ -1150,8 +1217,7 @@ test('successful first-run selection starts the desktop dashboard tour before an
     });
     await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('dialog', { name: 'Choose your Department' })).toBeVisible();
-    await expect(page.getByRole('dialog', { name: 'Choose your Department' }))
-        .toContainText('Next: the dashboard. The optional tour runs on desktop.');
+    await expect(page.getByRole('searchbox', { name: 'Search Departments' })).toBeVisible();
     expect(calls.filter(call => call.pathname === '/api/me/onboarding')).toHaveLength(0);
 
     await page.getByRole('radio', { name: /Platform/ }).check();

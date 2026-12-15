@@ -172,7 +172,7 @@ function readGate(o) {
     return {
         configSettled: Boolean(o.sharedConfigReady), groupsLoading: Boolean(o.groupsLoading), groupsFailed: Boolean(o.groupsFailed),
         onboardingRequired: Boolean(o.onboardingRequired), adminGate: o.adminSettingsGate.status,
-        catalog: validated ? ((catalog.availableSprints || []).length ? 'validated' : 'failed') : unrecoverable ? 'failed' : 'pending',
+        catalog: o.catalogCurrent === false ? 'pending' : validated ? ((catalog.availableSprints || []).length ? 'validated' : 'failed') : unrecoverable ? 'failed' : 'pending',
         capsulesPending: Boolean(o.pendingShellAuthResumeRef.current || o.pendingPlanningAuthResumeRef.current),
         epmHomeReadReady: !o.savedViewIsEpm || Boolean(o.epmHomeReadReady),
     };
@@ -361,6 +361,12 @@ export function createApplyController({ readOptions, now = clock }) {
             let failing = null;
             try {
                 const o = readOptions();
+                // Setup has already explained a missing Department or a deliberate switch.
+                // Finish before the normal resolver can report that choice as an access failure.
+                if (!machine.ran.A && o.firstRunChoice && o.firstRunChoice !== state.group) {
+                    conclude({ result: 'cancelled', categories: [] });
+                    return;
+                }
                 const input = buildInput(o, state);
                 if (scopeGuard && scopeGuard.entry !== snapshot.entry) scopeGuard = null;
                 if (scopeApproval && !currentGuard(scopeApproval)) scopeApproval = null;

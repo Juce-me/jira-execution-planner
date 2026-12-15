@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Template version: 2026-12-12
+Template version: 2026-12-14
 
 Drop-in operating instructions for coding agents. Read this file before every task.
 
@@ -13,7 +13,9 @@ ln -s AGENTS.md CLAUDE.md
 ln -s AGENTS.md GEMINI.md
 ```
 
-When Superpowers is already available, invoke `using-superpowers` before ordinary task handling and use relevant skills. Do not install tools or create persistent planning artifacts unless the user or project workflow requires them. When `docs/AGENTS.md` is installed, its `docs/agents/` locations override skill-default artifact paths such as `docs/superpowers/`.
+On Opus 5.5 or later and Sol Astra 6.3 or later, do not install, enable, or use Superpowers, even if already available. On other models, including earlier versions of these families, invoke `using-superpowers` before ordinary task handling when available and use relevant skills.
+
+Do not install tools or create persistent planning artifacts unless the user or project workflow requires them. When `docs/AGENTS.md` is installed, its `docs/agents/` locations override skill-default artifact paths such as `docs/superpowers/`.
 
 ---
 
@@ -41,8 +43,8 @@ These rules override later guidance in this file:
 
 ### Project ontology and navigation
 
-- Each project must maintain its own ontology separately from `AGENTS.md`: a compact map of its concepts, implementation locations, and relationships. Reuse an existing equivalent in the project's documentation layout; otherwise create `docs/ontology.md`. Inspect the destination first and preserve existing content. Build it from the actual repository on first use, starting with verified project entry points and the area being worked on; state coverage and unknowns rather than implying completeness. This is maintained project documentation, not a status-prefixed work artifact.
-- For each mapped concept, record its canonical name, brief meaning, verified aliases, implementation entry points, relevant contracts and tests, and relationships such as `depends on`, `produces`, or `consumes`. Use repository-relative links and symbol names as evidence; record ownership only when explicitly documented. Keep entries concise and link to existing documentation instead of duplicating it.
+- Each project maintains its own ontology separately from `AGENTS.md`: a compact map of its concepts, implementation locations, and relationships, so later work starts from verified sources instead of filename guesses. Reuse an existing equivalent in the project's documentation layout; otherwise create `docs/ontology.md`. Inspect the destination first and preserve existing content. Build it from the actual repository on first use, starting with verified project entry points and the area being worked on. Open with coverage, verification dates, and any known gaps; mark unverified claims as `unknown`. This is maintained project documentation, not a status-prefixed work artifact. Use `docs/ontology-guide.md` when installed; these root rules also apply without it.
+- For each mapped concept, record its canonical name, brief meaning, verified aliases, implementation entry points, relevant contracts and tests, and relationships using `depends on`, `produces`, or `consumes`. Use repository-relative links and symbol names as evidence; record ownership only when explicitly documented, otherwise `ownership: unknown`. Stamp each entry `Verified on YYYY-MM-DD`. Keep entries concise, link to existing documentation, and keep proposed behavior in a separate linked design.
 - Before editing, consult the ontology's relevant entries, then verify them against current sources. If an entry is missing or stale, inspect the repository and correct it. Update affected entries and links when a change adds, renames, moves, or removes a mapped concept or relationship; record the verification date for entries reviewed and check that their paths and symbols resolve before finishing.
 - Map the task's domain terms to the project's canonical names using existing documentation, symbols, schemas, and tests. Search verified aliases when terminology differs; do not invent equivalences or infer responsibility from filenames alone.
 - Locate the relevant entry point, then trace the callers, dependencies, data flow, and tests needed to understand the requested change. Use targeted searches and reads; broaden the search when evidence is missing or contradicts the initial scope.
@@ -59,6 +61,14 @@ These rules override later guidance in this file:
 - Handle failures that can actually occur. Fix root causes rather than suppressing symptoms.
 - Clean up only imports, variables, functions, or files made obsolete by your own change. Mention unrelated dead code instead of deleting it.
 - Before finishing, inspect the diff and remove every changed line that does not trace to the request.
+
+### Design system and UI consistency
+
+- For UI changes, including changes to shared dependencies that affect UI, follow verified project conventions and reuse the relevant components, variants and tokens. Consult the project's design-system map and `docs/design-system-guide.md` when available. These rules apply without the guide. Projects without UI need no UI scaffolding.
+- When introducing or changing components, styles or interactions, maintain the affected part of the existing map or start `docs/design-system.md` from verified sources. Record approved exceptions and reasons. Where conventions are absent, default to visible focus, stable geometry and clear state feedback.
+- For style changes, compare affected values and violation identities against a baseline measured before editing. Reject unapproved additions or changes. Pin measurement scope. Require explicit review of any scope change, including removed inputs, exclusions or newly unsupported syntax, before accepting results. Never reset a baseline to hide regressions.
+- Before adding or changing a UI data mutation, record its control, call site, writer and allowed entity keys in a machine-readable contract. Default to the bound entity. Require explicit approval for new or changed multi-entity boundaries. Test the actual binding for both allowed and out-of-scope writes.
+- Match checks to the change. For copy alone, check rendering and layout. For component reuse, verify the affected surface and component contract. For shared changes, check affected consumers and states. For geometry or interaction changes, verify settled geometry and visible feedback. For a reported bug, inspect sibling controls sharing the cause.
 
 ---
 
@@ -80,6 +90,8 @@ These rules override later guidance in this file:
 - Never claim success from a plausible diff. Report the command run and its actual result.
 - Update affected documentation and active work artifacts when behavior, interfaces, layout, or workflow changes. Do not update unrelated docs for completeness.
 
+---
+
 ### Focused checks during development
 
 - Trace the affected behavior and its consumers, then run the relevant cases and contract checks. Use the same focused checks for local checkpoint commits.
@@ -88,7 +100,7 @@ These rules override later guidance in this file:
 
 ### Full delivery verification
 
-- Run `make verify` before push and PR or when the operator explicitly requests the full suite. It builds once, then runs the isolated PostgreSQL backend suite (including security and race tests), frontend unit tests, and desktop Chromium. Later stages run after a nonzero stage exit. Every required stage must pass for publication. Logs, elapsed times, and `result.json` are under gitignored `tmp/verification/`.
+- For push and PR, apply the verification reuse rules in section 10. Run `make verify` when executable changes lack a complete passing result or the operator explicitly requests the full suite. It builds once, then runs the isolated PostgreSQL backend suite (including security and race tests), frontend unit tests, and desktop Chromium. Later stages run after a nonzero stage exit. Every required stage must pass for publication. Logs, elapsed times, and `result.json` are under gitignored `tmp/verification/`.
 - Full verification has no overall cutoff. Individual test and fixture timeouts and bounded owned-process cleanup still apply. Run the full backend and browser stages sequentially.
 - Run `make verify` with the Node 20 toolchain first on `PATH` (the version in `.nvmrc`, for example Homebrew `node@20` via `PATH=/opt/homebrew/opt/node@20/bin:$PATH make verify`, or an fnm or Volta Node 20); under any other Node it exits immediately with "Put the pinned Node 20 toolchain on PATH" and runs no tests, so an exit code alone is not a verification result. Also have PostgreSQL server binaries (`initdb`, `pg_ctl`, `createdb`) on PATH or in `JEP_TEST_PG_BIN`. Chromium specs that start Flask use `.venv/bin/python` or `JEP_TEST_PYTHON` in a worktree without a virtual environment. Chromium is the required desktop browser. Add `--headed` to `ARGS` for visual acceptance that requires a visible browser.
 - The full runner defaults to four backend and four Chromium workers. For eight each use `make verify ARGS="--backend-workers 8 --workers 8"`. Add repeated `--include` flags for reviewed untracked sources and tests. Serialize full runs across worktrees and leave other tasks' processes alone. Keep browser contexts and mutable database state isolated while reusing immutable compiled fixtures per worker. For backend diagnosis, use the isolated runner's `--timings` and existing redaction. Keep PostgreSQL output summary-only.
@@ -109,7 +121,7 @@ These rules override later guidance in this file:
 - Follow the user request and the repository-specific Git workflow in section 10. Do not commit, push, merge, delete, or rewrite history unless that action is in scope.
 - When section 10 defines a tracker and status flow, reference the work item in branches, commits, and change requests, and update its status at the mapped moments.
 - Before a commit, confirm the diff contains no local data or unrelated changes. Use a descriptive subject under 72 characters; add a body when the reason is not clear from the subject. Do not add agent attribution.
-- At the start of a new session, check the upstream [`AGENTS.md`](https://raw.githubusercontent.com/Juce-me/init_agents_md/main/AGENTS.md) template version. If it is newer, inspect the corresponding [`template-migrations.md`](https://raw.githubusercontent.com/Juce-me/init_agents_md/main/docs/template-migrations.md) entries first.
+- At the start of a new session, check the upstream [`AGENTS.md`](https://raw.githubusercontent.com/Juce-me/init_agents_md/main/AGENTS.md) template version. Compare dates first, then numeric revisions on the same date (a missing suffix means zero). If upstream is newer, inspect the corresponding [`template-migrations.md`](https://raw.githubusercontent.com/Juce-me/init_agents_md/main/docs/template-migrations.md) entries first.
 - Apply only a root-file text update automatically, preserving sections 10 and 11. Get approval before moving files, replacing auxiliary instructions, changing symlinks, editing preserved sections, or resolving collisions. If either version is missing or comparison is uncertain, show the proposed change instead of applying it.
 - Delegate only when independent, bounded work benefits from separate context or parallel execution. Split work by the context each part needs and avoid duplicate investigation. Keep trivial and documentation-only corrections inline. Close completed agents when supported.
 - After two failed attempts on the same issue, stop work on that issue. In interactive runs, summarize the evidence and ask for direction.
@@ -226,15 +238,16 @@ When none apply, the move is mechanical: verify what you can locally, make the s
 - Before editing, confirm the current branch and sync it when network access is available.
 - Keep commits atomic and honest. Do not claim measured improvements you did not verify.
 - For UI changes, include screenshots in the PR notes.
-- Before push and PR, complete the full delivery verification in section 4, review `git log --oneline -5`, and wait for explicit user confirmation before push. Reuse a complete passing result for the same source/head between push and PR. Rerun when the verified source changes.
-- A diff that changes only documentation (Markdown under `docs/`, `README.md`, `INSTALL.md`, and instruction files such as `AGENTS.md`) needs no `make verify` before push or PR. Run only the checks that read the files you changed (for example `tests.test_agents_md_learnings` for `AGENTS.md`, plan-index or analytics-taxonomy edits), resolve every link you added, and state in the PR notes that `make verify` was not run because the diff is docs-only. Any code, test, config, script or generated-output change in the same diff restores the full gate.
+- Before push and PR, review `git log --oneline -5` and wait for explicit user confirmation before push. Check verification against the actual files tested, including staged, unstaged and reviewed new files.
+- Documentation-only changes never trigger `make verify`. This includes Markdown, instructions such as `AGENTS.md`, plan finalization and screenshots used only in documentation or PR notes. Run the affected documentation checks (including `tests.test_agents_md_learnings` for instruction, plan-index or analytics-taxonomy edits), resolve added links and report the checks in the PR.
+- For a branch containing code, reuse a complete passing `make verify` result whenever the application, tests, scripts, dependencies, configuration and runtime assets match the tested contents. Compare changes since that run, including any uncommitted changes it tested. A new commit SHA, committing already tested files or subsequent documentation-only edits do not invalidate the result. Rerun if executable inputs changed or their match cannot be established.
 - Commit after the focused relevant tests pass; an explicitly requested checkpoint of a known-failing state must record the failures and must not be presented as release-ready. Before every push and PR, switch the docs to done: a plan-driven feature is not published while its plan is still `EXEC-*`. When a plan-driven feature is implemented and verified, rename its `docs/plans/EXEC-*` plan to `DONE-*` and set its top `> **Status:**` to done before the push or PR, so the pushed branch already carries the finished plan: update the plan's Outcome and Current Accuracy, its `docs/plans/README.md` entry and every link to the old name in the same commit, and name the implementing branch or head commit (the PR number is added after the PR exists). A plan executed across several PRs records each PR's task status in the plan file; the PR that completes it does the rename. Finalizing a branch for push or PR is itself the switch to done: rename every plan the branch executed to `DONE-*` in that publication, and keep `EXEC-*` only when the operator says the PR is a partial delivery; unverified items go into the `DONE-*` status note and `docs/TODO.md`, never become a reason to publish an `EXEC-*` plan. Work that is blocked or abandoned keeps `EXEC-`.
 - `tests/ui` has no CI job, by decision. Local desktop Chromium is the browser gate; Firefox and WebKit verification is suspended, including the former cross-browser glyph and geometry requirements. Do not add a UI CI job without a new decision.
 - For publication, treat the final commit, push, and PR creation as one blocking transaction. An explicitly requested local checkpoint commit is separate: inspect its complete scope and record focused verification and known failures, without running the full gate. Before the first publication mutation:
   1. Fetch the intended base and record the exact base and head SHAs.
   2. Run `git status --short`, `git log --oneline origin/<base>..HEAD`, and `git diff --name-status origin/<base>...HEAD`.
   3. Compare the complete commit list, commit count, and every changed path with the approved plan and publication contract. A clean worktree is insufficient. If history or scope differs, stop before commit/push/PR and ask the operator whether to reconstruct it; do not stack cleanup commits or rewrite history without explicit authorization.
-  4. Run the full delivery verification at the exact proposed head. Its first stage builds the untracked `frontend/dist`, which CI and the release job also build.
+  4. Apply the verification reuse rules above to the proposed changes. Record the passing result being reused and check any documentation changes separately. Verify the exact commit SHA for publication even when reusing test results.
   5. Send multiline PR Markdown through stdin with `gh pr create --body-file -` or `gh pr edit --body-file -`. Never pass JSON-stringified, backslash-escaped, or command-substituted multiline content through `--body`.
   6. Before reporting success, prove the remote head equals the approved local head, read back the body as rendered text (not serialized JSON), visually inspect the GitHub PR page, verify the remote changed-file list and commit count, and report the actual CI state.
   7. If any post-publication check fails, report the publication as malformed and stop for operator direction. A successful CLI exit code is not proof of a correct PR.
@@ -336,7 +349,7 @@ When the user corrects your approach, append a one-line rule here before ending 
 - In ENG Group Board epic cards, keep summaries single-line and ellipsized within a fixed card layout; never wrap long titles or let them change card height.
 - When preparing PRs, keep feature commits on the feature branch; never merge feature work into local `main` just to create or test the PR branch.
 - When frontend source changes, run `npm run build` before tests; `frontend/dist` is not committed and is never hand-edited.
-- For first-ever DB/OAuth users, require a focused department group-selection popup before dashboard group-scoped data loads; do not silently default them into all groups.
+- For first-ever DB/OAuth users, automatically save an eligible Department from a shared link as their first private favorite and open the view without a picker or tour. Otherwise require Department selection before scoped loads. Always show search, wrap full names and use action labels without an explanatory paragraph.
 - Startup paths that read dashboard config before a Flask request exists must pass `source="jsonfile"` explicitly in DB config mode.
 - In ENG story subtask rows, keep desktop columns table-aligned and drop low-priority mobile cells instead of cramming every column into narrow cards.
 - Place ENG story subtask controls after the story Last Update meta on desktop; do not use title-row chips or status-stack placement.
@@ -501,7 +514,7 @@ When the user corrects your approach, append a one-line rule here before ending 
 - When asked to remove selector status labels, preserve all existing choices; verify requested Component/Allocation switching end to end before reporting it as working.
 - Support and verify desktop laptop and wide-screen layouts only. Retire mobile-only cases and phases, including `JEP_TEST_MOBILE` runs, while preserving desktop and unique functional coverage.
 
-- Use `make verify` for full delivery verification. Record actual elapsed time and stage verdicts.
+- Apply section 10 to reuse full verification after documentation-only changes, including `AGENTS.md` edits on a code branch. Record the actual elapsed time and stage verdicts of the passing run.
 
 - For Chromium runtime work, optimize suite launch and shared fixture lifetimes before tuning individual test waits; keep browser contexts and mutable case data isolated.
 

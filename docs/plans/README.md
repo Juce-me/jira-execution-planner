@@ -95,6 +95,8 @@ Reviewed on 2026-11-24 against released `main` commit `19b05ee9`. The operator c
 
 ## Shareable view links (issue #194)
 
+- [First-run shared views #381](DONE-first-run-share-links-381.md) documents the automatic first favorite, recovery picker, startup order and Lead Times regression checks.
+
 - [Shareable view links design](SUPPORT-shareable-view-links-design-194.md): proposed 2026-10-13, validated and tightened 2026-10-14 by four independent adversarial reviews and refined while the plan was drafted; operator-accepted on 2026-10-15 (default decisions and gate G1). A header Share button (rendered on both header surfaces) copies a readable self-contained URL (`/?v=1&mode=...`) for ENG Catch Up, Planning, Board and Statistics; the recipient's own Jira access bounds what applies, an OAuth login hop keeps the query through a validated session-cookie stash, apply is a staged machine gated on readiness, and a failed group or sprint applies nothing else. No server-stored token, no new route. Supersedes the "Shareable View Links" section of [FUTURE-db-additional-features.md](FUTURE-db-additional-features.md) for v1.
 - [Shareable view links implementation #194](DONE-shareable-view-links-194.md): Capture and apply readable scoped links across ENG views with login return, target reveal and privacy guards.
 - [Shareable view links: server login stash](DONE-shareable-view-links-194-server.md): Keep validated link parameters through OAuth login while excluding them from access logs.

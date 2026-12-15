@@ -5,6 +5,7 @@ import { armInteractionGuard } from './interactionGuard.js';
 import { buildMyTeamShareViewState, buildShareViewState } from './captureState.js';
 import { encodeShareView } from './codec.js';
 import { readPlanningRowsMode } from './focusCapture.js';
+import { groupHasScope } from '../settings/groupConfigUtils.js';
 import { readPendingAuthenticationRequired } from '../api/authRequired.js';
 
 // Refs have no notifications, so a pending link is stepped on every commit and on this interval.
@@ -24,6 +25,32 @@ export function useShareViewHold() {
 // Declared early as well, before the onboarding controller: the Catch Up tour waits for the link to settle.
 export function useShareViewApplyTerminal() {
     return React.useSyncExternalStore(subscribeShareView, selectApplyTerminal, selectApplyTerminal);
+}
+
+// Only a link that actually encountered mandatory setup defers automatic tours for this visit.
+// Retain the ID after the link settles, never across a reload.
+export function useFirstRunShareGroup({ groupPreferences, groupsConfig, groupsLoading, groupsError, boardGroupsReadFailed, saveFirstRunGroupPreferences }) {
+    const [visitGroup, setVisitGroup] = React.useState(null);
+    const [needsPicker, setNeedsPicker] = React.useState(false);
+    const attempted = React.useRef(false);
+    const snapshot = getShareViewSnapshot();
+    const pendingGroup = groupPreferences.onboardingRequired && snapshot.phase === SHARE_VIEW_PHASES.PENDING
+        ? snapshot.entry?.state.group : null;
+    const autoSave = Boolean(pendingGroup && !needsPicker && !groupsError && !boardGroupsReadFailed
+        && !groupPreferences.preferenceExists && !groupPreferences.customized
+        && groupsConfig.source === 'workspace_db'
+        && groupsConfig.groups?.some(group => group.id === pendingGroup && groupHasScope(group)));
+
+    React.useEffect(() => {
+        if (pendingGroup) setVisitGroup(pendingGroup);
+        // Never repeat a private write after a rerender or failure. Recovery is an explicit choice.
+        if (groupsLoading || !autoSave || attempted.current || readPendingAuthenticationRequired()) return;
+        attempted.current = true;
+        saveFirstRunGroupPreferences({ selectedGroupId: pendingGroup }).then(result => {
+            if (!result?.ok) setNeedsPicker(true);
+        });
+    }, [pendingGroup, groupsLoading, autoSave, saveFirstRunGroupPreferences]);
+    return { linkedGroupId: pendingGroup || visitGroup, autoSave };
 }
 
 // Stage C seeds the Planning table's Epics/Stories rows for its next mount, and a mounted table never re-reads the seed.

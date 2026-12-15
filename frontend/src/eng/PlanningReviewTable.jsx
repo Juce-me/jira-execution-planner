@@ -220,7 +220,7 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
     React.useEffect(() => () => onInteractionChange?.(false), []);
     // Sort, an open menu and the add anchor belong to the group they were chosen in.
     const shownGroup = React.useRef(review.groupId);
-    React.useEffect(() => { if (shownGroup.current === review.groupId) return; shownGroup.current = review.groupId; setSort([]); setOpenMenu(null); setAddAfter(null); setFormError(''); }, [review.groupId]);
+    React.useEffect(() => { if (shownGroup.current === review.groupId) return; shownGroup.current = review.groupId; setSort(getRememberedPlanningSort(review.groupId) ?? []); setOpenMenu(null); setAddAfter(null); setFormError(''); }, [review.groupId]);
     const [hotBoundary, setHotBoundary] = React.useState(null);
     const [name, setName] = React.useState('');
     const [type, setType] = React.useState('number');
@@ -353,7 +353,7 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
     const shownSortKey = activeSort.map(item => `${item.columnId}:${item.direction}`).join(',');
     React.useLayoutEffect(() => { publishPlanningSort(activeSort); }, [shownSortKey]);
     const rawSortKey = sort.map(item => `${item.columnId}:${item.direction}`).join(',');
-    React.useLayoutEffect(() => { rememberPlanningSort(review.groupId, sort); }, [rawSortKey, review.groupId]);
+    React.useLayoutEffect(() => { if (shownGroup.current === review.groupId) rememberPlanningSort(review.groupId, sort); }, [rawSortKey, review.groupId]);
     React.useLayoutEffect(() => () => publishPlanningSort(null), []);
     const changeSort = (column, additive) => {
         const current = activeSort.find(item => item.columnId === column.id);

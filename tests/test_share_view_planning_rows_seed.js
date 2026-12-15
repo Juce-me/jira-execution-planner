@@ -115,7 +115,9 @@ test('the table sort survives a remount, belongs to its group, and a link seed o
     table.rememberPlanningSort(review.groupId, [{ columnId: 'summary', direction: 'asc' }]);
     assert.match(heading(mountTable(table)) || '', /↑/);
     assert.match(heading(mountTable(table)) || '', /↑/);
-    table.rememberPlanningSort('another-group', [{ columnId: 'summary', direction: 'asc' }]);
+    table.rememberPlanningSort('another-group', [{ columnId: 'summary', direction: 'desc' }]);
+    assert.match(heading(mountTable(table)) || '', /↑/, 'another group does not replace this group\'s sort');
+    table.rememberPlanningSort(review.groupId, []);
     assert.equal(heading(mountTable(table)), undefined);
     table.rememberPlanningSort(review.groupId, [{ columnId: 'summary', direction: 'asc' }]);
     table.setPendingPlanningSort([]);

@@ -17,9 +17,9 @@ export const getPlanningRowMode = () => mode;
 export const getPlanningSort = () => sort;
 // A data reload unmounts the table, so the sort the user chose is remembered in session memory like the rows choice, per Department group
 // (column ids belong to a group). The raw criteria are kept, including ones on a column the current rows do not show.
-let rememberedSort = null;
-export const getRememberedPlanningSort = groupId => (rememberedSort && rememberedSort.groupId === String(groupId) ? rememberedSort.criteria : null);
-export const rememberPlanningSort = (groupId, criteria) => { rememberedSort = Array.isArray(criteria) ? { groupId: String(groupId), criteria } : null; };
+const rememberedSort = new Map();
+export const getRememberedPlanningSort = groupId => rememberedSort.get(String(groupId)) ?? null;
+export const rememberPlanningSort = (groupId, criteria) => { if (Array.isArray(criteria)) rememberedSort.set(String(groupId), criteria); else rememberedSort.delete(String(groupId)); };
 export const publishPlanningSort = next => { sort = Array.isArray(next) ? next : null; };
 
 export const getRememberedPlanningRowMode = () => remembered;
@@ -78,6 +78,6 @@ export function resetPlanningRowModeForTests() {
     remembered = null;
     switchRows = null;
     sort = null;
-    rememberedSort = null;
+    rememberedSort.clear();
     listeners.clear();
 }

@@ -776,6 +776,46 @@ test('a Planning link copied from a sorted table opens, for a recipient, with th
     }
 });
 
+test('a filtered three-criteria Planning sort reaches a recipient with the same order and numbered headings (#379)', async ({ browser }) => {
+    const source = await browser.newPage();
+    const recipient = await browser.newPage();
+    try {
+        await source.addInitScript(() => { window.__viewCopy = null; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async url => { window.__viewCopy = url; } } }); });
+        await installLinkFixture(source, { analytics: ANALYTICS_ENABLED, prefs: { showPlanning: true } });
+        await installLinkFixture(recipient, { analytics: ANALYTICS_ENABLED, prefs: { showPlanning: true } });
+        await source.goto(`${appBaseUrl}/?v=1&mode=planning&group=grp-a&sprint=41&rows=stories&status=only:In%20Progress,Blocked`, { waitUntil: 'domcontentloaded' });
+        const heading = (page, name) => page.locator('button.planning-review-heading', { hasText: name }).first();
+        const keys = page => page.locator('tr[data-row-kind="story"][data-issue-key]').evaluateAll(rows => rows.map(row => row.getAttribute('data-issue-key')));
+        await expect(heading(source, 'Priority')).toBeVisible();
+        // Priority descending first, Status ascending next, Summary descending last: the second and third criteria only matter for ties.
+        await heading(source, 'Priority').click();
+        await heading(source, 'Priority').click();
+        await heading(source, 'Status').click({ modifiers: ['Shift'] });
+        await heading(source, 'Summary').click({ modifiers: ['Shift'] });
+        await heading(source, 'Summary').click({ modifiers: ['Shift'] });
+        const indicators = page => Promise.all(['Priority', 'Status', 'Summary'].map(name => heading(page, name).innerText().then(text => text.replace(/\s+/g, '').toLowerCase())));
+        expect(await indicators(source)).toEqual(['priority1↓', 'status2↑', 'summary3↓']);
+        const senderOrder = await keys(source);
+        expect(senderOrder.length).toBeGreaterThan(2);
+        await expect.poll(() => source.evaluate(() => window.__shareViewProbe?.shareDisabled)).toBe(false);
+        await source.getByRole('button', { name: 'Copy view link' }).first().click();
+        const url = await source.evaluate(() => window.__viewCopy);
+        expect(url).toContain('psort=priority:desc,status:asc,summary:desc');
+        expect(url).toContain('status=only');
+        await recipient.goto(url, { waitUntil: 'domcontentloaded' });
+        await expect.poll(() => applyEvents(recipient).then(events => events.map(event => event.result))).toEqual(['success']);
+        await expect(heading(recipient, 'Priority')).toContainText('↓');
+        expect(await indicators(recipient)).toEqual(['priority1↓', 'status2↑', 'summary3↓']);
+        expect(await keys(recipient)).toEqual(senderOrder);
+        // Ties on Priority are broken by Status, then by Summary descending: the two stories of one status come out highest first.
+        expect(senderOrder).toEqual(expect.arrayContaining(['ALP-21', 'ALP-22']));
+        expect(senderOrder.indexOf('ALP-22')).toBeLessThan(senderOrder.indexOf('ALP-21'));
+    } finally {
+        await source.close();
+        await recipient.close();
+    }
+});
+
 test('Copy view link keeps the Stories rows and the sort when the filters leave the table empty (#379)', async ({ page }) => {
     await page.addInitScript(() => { window.__viewCopy = null; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async url => { window.__viewCopy = url; } } }); });
     await installLinkFixture(page, { analytics: ANALYTICS_ENABLED, prefs: { showPlanning: true } });

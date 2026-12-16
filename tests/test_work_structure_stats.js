@@ -356,3 +356,22 @@ test('sibling catalogs are read once each with their own context and validated; 
     await assert.rejects(rangeCatalogs.readRangeSiblingCatalogs({ sources: [delivery], browserContextId: 'b1', signal: controller.signal,
         read: async context => siblingEnvelope(context, []) }), error => error.name === 'AbortError');
 });
+
+test('range role labels: the owner\'s words for one era, both joined for a crossing range, none without an owner', () => {
+    const legacyOnly = scope.rangeEraSegments([sprint(6, '2026Q3')], RANGE_SUMMARIES);
+    const crossing = scope.rangeEraSegments([sprint(7, '2026Q4'), sprint(91, '2027Q1')], RANGE_SUMMARIES);
+    assert.deepEqual(plainCopy(scope.rangeRoleLabels(legacyOnly)), { parent: 'Epic', parents: 'Epics', child: 'Story', children: 'Stories' });
+    assert.deepEqual(plainCopy(scope.rangeRoleLabels(crossing)), { parent: 'Epic / Initiative', parents: 'Epics / Initiatives', child: 'Story / Epic', children: 'Stories / Epics' });
+    assert.equal(scope.rangeRoleLabels(scope.rangeEraSegments([sprint(6, '2026Q3')], [])), null);
+});
+
+test('describeRangeEra: crossing, opposite-era and viewed-era ranges; none without an owner', () => {
+    const crossing = plainCopy(scope.describeRangeEra(scope.rangeEraSegments([sprint(7, '2026Q4'), sprint(91, '2027Q1'), sprint(92, '2027Q2')], RANGE_SUMMARIES), 'legacy'));
+    assert.deepEqual([crossing.crossing, crossing.viewed, crossing.boundarySprintId, crossing.label], [true, false, '91', '2026Q4 · Legacy → 2027Q2 · DELIVERY']);
+    const opposite = plainCopy(scope.describeRangeEra(scope.rangeEraSegments([sprint(91, '2027Q1'), sprint(92, '2027Q2')], RANGE_SUMMARIES), 'legacy'));
+    assert.deepEqual([opposite.crossing, opposite.viewed, opposite.ownerLabel, opposite.firstName, opposite.lastName, opposite.boundarySprintId, opposite.note],
+        [false, false, 'DELIVERY', '2027Q1', '2027Q2', null, null]);
+    assert.equal(scope.describeRangeEra(scope.rangeEraSegments([sprint(6, '2026Q3')], RANGE_SUMMARIES), 'legacy').viewed, true);
+    assert.equal(scope.describeRangeEra(scope.rangeEraSegments([sprint(6, '2026Q3')], []), 'legacy'), null);
+    assert.equal(scope.describeRangeEra([], 'legacy'), null);
+});

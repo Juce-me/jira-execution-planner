@@ -222,3 +222,34 @@ export function rangeParentPlural(segments) {
     if (crossing(segments)) return [...new Set(segments.map(segment => segmentNames(segment).parentPlural))].join(' / ');
     return rangeRoleWords(segments)?.parentPlural || null;
 }
+
+// Range role labels in the `roleLabels` shape: the owner's words for one era, each word joined for a crossing range
+// ("Epics / Initiatives"), null without an owner (the caller keeps the header's words).
+export function rangeRoleLabels(segments) {
+    if (crossing(segments)) {
+        const words = segments.map(segment => roleLabels(segmentNames(segment)));
+        const join = key => [...new Set(words.map(word => word[key]))].join(' / ');
+        return { parent: join('parent'), parents: join('parents'), child: join('child'), children: join('children') };
+    }
+    const single = rangeRoleWords(segments);
+    return single ? roleLabels(single) : null;
+}
+
+// What a range view says about its range (plan Task 10): the era label and boundary note of a crossing range, the owner of a
+// single-era range and whether it is the viewed configuration, the range role labels, and the first Sprint after a boundary.
+export function describeRangeEra(segments, viewedId) {
+    if (!Array.isArray(segments) || !segments.length || segments.some(segment => !segment.summary)) return null;
+    const first = segments[0];
+    const last = segments[segments.length - 1];
+    return {
+        crossing: crossing(segments),
+        label: rangeEraLabel(segments),
+        note: rangeBoundaryNote(segments),
+        words: rangeRoleLabels(segments),
+        viewed: segments.length === 1 && String(first.summary.id) === String(viewedId ?? ''),
+        ownerLabel: segments.length === 1 ? segmentLabel(first) : null,
+        firstName: first.firstName,
+        lastName: last.lastName,
+        boundarySprintId: segments.length > 1 ? segments[1].sprintIds[0] : null,
+    };
+}

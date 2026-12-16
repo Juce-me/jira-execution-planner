@@ -432,3 +432,57 @@ test('range Effort Split follows its rows: No Allocation copy, legend and share 
     const legacyText = textOf(render(legacyOnly));
     assert.equal(legacyText.includes('No Allocation'), false, 'a Legacy-only range keeps its four buckets');
 });
+
+// Plan Task 10: range-aware labels, one boundary note and one non-interactive divider.
+const CROSS_RANGE = [{ id: '7', name: '2026Q4' }, { id: '91', name: '2027Q1' }, { id: '92', name: '2027Q2' }];
+const crossEra = {
+    label: '2026Q4 · Legacy → 2027Q2 · DELIVERY', crossing: true, viewed: false, boundarySprintId: '91',
+    note: '2026Q4 and earlier: Legacy, Stories · 2027Q1 and later: DELIVERY, Epics. Points are summed as recorded.',
+    words: { parent: 'Epic / Initiative', parents: 'Epics / Initiatives', child: 'Story / Epic', children: 'Stories / Epics' },
+};
+function eraProps(view, era) {
+    const props = rangeProps(view, { loaded: ['7', '91', '92'], reasons: {} });
+    Object.assign(props.stats, { excludedCapacitySprintOptions: CROSS_RANGE, excludedCapacitySprintRange: CROSS_RANGE, statsRangeEra: era,
+        excludedCapacityData: { issues: [], meta: { loadedSprintIds: ['7', '91', '92'], unavailableSprintIds: [], unavailableReasons: {}, loadedSprintCount: 3, totalSprintCount: 3, warnings: [] } } });
+    return props;
+}
+for (const view of ['excludedCapacity', 'monoCrossShare', 'projectTrack']) {
+    test(`${view}: a crossing range names both eras once, with one boundary note and range role words`, () => {
+        const html = render(eraProps(view, crossEra));
+        const text = textOf(html);
+        assert.equal((html.match(/data-stats-era-boundary="true"/g) || []).length, 1);
+        assert.ok(text.includes('Range 2026Q4 · Legacy → 2027Q2 · DELIVERY · Stories / Epics grouped by Epic / Initiative'));
+        assert.ok(text.includes(crossEra.note));
+        assert.equal(text.includes('Quarter 2026Q4 · Legacy'), false, 'the header quarter does not describe the range');
+    });
+}
+test('controls naming the parent use both words for a crossing range and the owner\'s for an opposite-era range', () => {
+    assert.ok(textOf(render(eraProps('excludedCapacity', crossEra))).includes('Excluded Epics / Initiatives'));
+    const deliveryOnly = { label: null, note: null, crossing: false, viewed: false, boundarySprintId: null, ownerLabel: 'DELIVERY', firstName: '2027Q1', lastName: '2027Q2',
+        words: { parent: 'Initiative', parents: 'Initiatives', child: 'Epic', children: 'Epics' } };
+    const text = textOf(render(eraProps('excludedCapacity', deliveryOnly)));
+    assert.ok(text.includes('Excluded Initiatives'));
+    assert.ok(text.includes('Range 2027Q1 – 2027Q2 · DELIVERY · Epics grouped by Initiative'));
+    assert.equal(render(eraProps('excludedCapacity', deliveryOnly)).includes('data-stats-era-boundary'), false, 'a single-era range has no boundary note');
+    const viewedOnly = { ...deliveryOnly, viewed: true, words: { parent: 'Epic', parents: 'Epics', child: 'Story', children: 'Stories' } };
+    assert.ok(textOf(render(eraProps('excludedCapacity', viewedOnly))).includes('Quarter 2026Q4 · Legacy · Stories grouped by Epic'), 'a viewed-era range keeps the quarter line');
+});
+test('line and Project Track charts draw one non-interactive divider between the last Legacy and first DELIVERY Sprint', () => {
+    const Line = loadComponent('ExcludedCapacityLineChart.jsx');
+    const sprints = ['7', '91', '92'].map(id => ({ sprintId: id, sprintName: id }));
+    const points = sprints.map(s => ({ ...s, totalPoints: 10, excludedPoints: 2, percent: 0.2 }));
+    const line = renderToString(React.createElement(Line, { series: [{ seriesId: 't', label: 'T', points }], sprints, metric: 'percent', mode: 'teams',
+        formatPercent: String, formatExcludedPoints: String, boundarySprintId: '91' }));
+    assert.equal((line.match(/data-stats-era-divider="true"/g) || []).length, 1);
+    assert.match(line, /class="stats-era-divider"[^>]*pointer-events="none"|pointer-events="none"[^>]*class="stats-era-divider"/);
+    const x = Number(line.match(/data-stats-era-divider="true"[^>]*x1="([\d.]+)"|x1="([\d.]+)"[^>]*data-stats-era-divider="true"/).slice(1).find(Boolean));
+    assert.ok(x > 56 && x < 760 / 2, 'between the first two of three points');
+    const none = renderToString(React.createElement(Line, { series: [{ seriesId: 't', label: 'T', points }], sprints, metric: 'percent', mode: 'teams', formatPercent: String, formatExcludedPoints: String }));
+    assert.equal(none.includes('stats-era-divider'), false);
+    const Track = loadComponent('ProjectTrackSprintChart.jsx');
+    const track = renderToString(React.createElement(Track, { series: { sprints: ['7', '91', '92'], tracks: ['Committed'], cells: { 7: { Committed: 1 }, 91: { Committed: 2 }, 92: { Committed: 3 } },
+        sprintLabels: { 7: '2026Q4', 91: '2027Q1', 92: '2027Q2' } }, resolveColor: () => '#000', boundarySprintId: '91' }));
+    assert.equal((track.match(/data-stats-era-divider="true"/g) || []).length, 1);
+    assert.equal(renderToString(React.createElement(Track, { series: { sprints: ['91'], tracks: [], cells: {}, sprintLabels: {} }, resolveColor: () => '#000', boundarySprintId: '91' }))
+        .includes('stats-era-divider'), false, 'no divider before the first Sprint');
+});

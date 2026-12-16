@@ -56,7 +56,8 @@ function ExcludedCapacityLineChart({
     resolveTeamColor,
     formatPercent,
     formatExcludedPoints,
-    ariaLabel
+    ariaLabel,
+    boundarySprintId = null
 }) {
     const sprintCount = (sprints || []).length;
     const seriesList = Array.isArray(series) ? series : [];
@@ -96,6 +97,8 @@ function ExcludedCapacityLineChart({
         return <div className="excluded-capacity-line-empty">Select a sprint range to plot.</div>;
     }
 
+    const boundaryIndex = boundarySprintId == null ? -1
+        : (sprints || []).findIndex(sprint => String(sprint?.sprintId) === String(boundarySprintId));
     const xFor = (index) => {
         if (sprintCount === 1) return PADDING_LEFT + PLOT_WIDTH / 2;
         return PADDING_LEFT + (index * PLOT_WIDTH) / (sprintCount - 1);
@@ -244,6 +247,18 @@ function ExcludedCapacityLineChart({
                     y2={yFor(0)}
                     className="excluded-capacity-line-axis-line"
                 />
+                {boundaryIndex > 0 && (
+                    // Where one configuration's Sprints end and the next one's begin (plan Task 10); never a hover target.
+                    <line
+                        className="stats-era-divider"
+                        data-stats-era-divider="true"
+                        x1={(xFor(boundaryIndex - 1) + xFor(boundaryIndex)) / 2}
+                        x2={(xFor(boundaryIndex - 1) + xFor(boundaryIndex)) / 2}
+                        y1={PADDING_TOP}
+                        y2={CHART_HEIGHT - PADDING_BOTTOM}
+                        pointerEvents="none"
+                    />
+                )}
                 {seriesList.map((entry) => {
                     const color = colorFor(entry);
                     const isIsolated = isolatedSeriesId === entry.seriesId;

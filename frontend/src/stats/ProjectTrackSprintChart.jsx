@@ -49,7 +49,7 @@ function niceMax(rawMax) {
     return Math.ceil(target / 100) * 100;
 }
 
-export default function ProjectTrackSprintChart({ series, resolveColor, caption }) {
+export default function ProjectTrackSprintChart({ series, resolveColor, caption, boundarySprintId = null }) {
     const sprints = Array.isArray(series?.sprints) ? series.sprints : [];
     const tracks = Array.isArray(series?.tracks) ? series.tracks : [];
     const cells = series?.cells || {};
@@ -81,6 +81,7 @@ export default function ProjectTrackSprintChart({ series, resolveColor, caption 
     }
 
     const slot = PLOT_WIDTH / sprintCount;
+    const boundaryIndex = boundarySprintId == null ? -1 : sprints.findIndex(id => String(id) === String(boundarySprintId));
     const barWidth = Math.min(MAX_BAR_WIDTH, slot * 0.6);
     const centerX = (index) => PADDING_LEFT + slot * (index + 0.5);
     const yFor = (value) => {
@@ -146,6 +147,18 @@ export default function ProjectTrackSprintChart({ series, resolveColor, caption 
                     y2={yFor(0)}
                     className="project-track-sprint-axis-line"
                 />
+                {boundaryIndex > 0 && (
+                    // Where one configuration's Sprints end and the next one's begin (plan Task 10); never a hover target.
+                    <line
+                        className="stats-era-divider"
+                        data-stats-era-divider="true"
+                        x1={PADDING_LEFT + slot * boundaryIndex}
+                        x2={PADDING_LEFT + slot * boundaryIndex}
+                        y1={PADDING_TOP}
+                        y2={CHART_HEIGHT - PADDING_BOTTOM}
+                        pointerEvents="none"
+                    />
+                )}
                 {sprints.map((id, index) => {
                     const col = cells[id] || {};
                     const label = sprintLabels[id] || id;

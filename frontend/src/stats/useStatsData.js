@@ -7,7 +7,7 @@ import { collapseCohortLineages } from './statsLineage.js';
 import { buildLocalStatsFromTasks, computePriorityWeighted, computeRate, getPriorityLabel } from './statsUtils.js';
 import { buildProjectTrackSprintSeries, summarizeProjectTrackTotals, buildProjectTrackBreakdownRows, buildProjectTrackColumnSplit, inScopeEpicKeys as projectTrackInScopeEpicKeys } from './projectTrackStats.js';
 import { mergePhaseResponses, partitionPhaseKeys, summarizeTrackPhaseDurations } from './projectTrackPhaseStats.js';
-import { capacityKeyBatches, capacityKeyNote, keyListApplicability, mergeRangeSprintOptions, sprintOwner, sprintRequestContext } from './statsScope.js';
+import { capacityKeyBatches, capacityKeyNote, describeRangeEra, keyListApplicability, mergeRangeSprintOptions, rangeEraSegments, sprintOwner, sprintRequestContext } from './statsScope.js';
 import { rangeSiblingSources, readRangeSiblingCatalogs } from './statsRangeCatalogs.js';
 import { buildConfigurationContext, catalogContextKey, configurationForQuarter, contextKey, quarterFromSprintName } from '../workStructure/configurationContext.js';
 import { fetchCapacityIssues } from '../api/jiraCatalogApi.js';
@@ -1327,13 +1327,17 @@ export function useStatsDerivedB({
         });
         return [...owners.values()];
     }, [excludedCapacitySprintRange, workSummaries]);
+    // Labels, boundary note and divider position of the selected range, from its owners, never the header (plan Task 10).
+    const statsRangeEra = React.useMemo(() => (workContext
+        ? describeRangeEra(rangeEraSegments(excludedCapacitySprintRange, workSummaries), workContext.id) : null),
+    [excludedCapacitySprintRange, workSummaries, workContext]);
     const capacityKeyNotes = useCapacityKeyApplicability({
         active: Boolean(showStats && workContext && (workSummaries || []).length && (statsView === 'excludedCapacity' || statsView === 'projectTrack')),
         backendUrl: BACKEND_URL, groupId: activeGroupId, excludedKeys: excludedEpicSet, adHocKeys: adHocEpicSet, owners: rangeOwners,
         refreshNonce: excludedCapacityRefreshNonce,
     });
     return {
-        capacityKeyNotes,
+        capacityKeyNotes, statsRangeEra,
         cohortQuarterOptions, cohortProjectOptions, cohortSummary,
         cohortWorkflowStatusTotal, cohortGridModel, cohortOpenBars, cohortCompletedBars,
         cohortAverageLeadDays, cohortMedianLeadDays, cohortWarnings, cohortStatusControls,

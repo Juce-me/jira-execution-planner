@@ -180,6 +180,18 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
             Quarter {workScope.label}{workScope.roles ? ` \u00b7 ${workScope.roles.children} grouped by ${workScope.roles.parent}` : ''}
         </div>
     ) : null;
+    // Range views describe their own range (plan Task 10): the owner's role words, or both for a range crossing configurations,
+    // independent of the header quarter; a range inside the viewed configuration keeps the quarter line.
+    const rangeEra = stats.statsRangeEra || null;
+    const rangeWords = rangeEra?.words || statWords;
+    const rangeSpan = rangeEra && (rangeEra.crossing ? rangeEra.label
+        : `${rangeEra.firstName === rangeEra.lastName ? rangeEra.firstName : `${rangeEra.firstName} \u2013 ${rangeEra.lastName}`} \u00b7 ${rangeEra.ownerLabel}`);
+    const rangeScopeLine = !rangeEra || rangeEra.viewed ? scopeLine : (
+        <>
+            <div className="stats-note" data-stats-work-scope="range">{`Range ${rangeSpan} \u00b7 ${rangeWords.children} grouped by ${rangeWords.parent}`}</div>
+            {rangeEra.note && <div className="stats-note" data-stats-era-boundary="true">{rangeEra.note}</div>}
+        </>
+    );
     const unavailableCohortQuarters = unavailablePeriodSpans(cohortModeMeta(stats)).map(span => span.label);
     const capacityMeta = stats.excludedCapacityData?.meta;
     // Every Sprint of the range failed: totals are hidden rather than shown as zero; the reasons stay.
@@ -367,7 +379,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                                 active={statsView === 'excludedCapacity'}
                             />
                             <div className="stats-control-group excluded-capacity-epic-filter" ref={excludedCapacityEpicDropdownRef}>
-                                <label>Excluded {statWords.parents}</label>
+                                <label>Excluded {rangeWords.parents}</label>
                                 <div className="team-dropdown excluded-capacity-epic-dropdown">
                                     <button
                                         type="button"
@@ -402,7 +414,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                                                 </div>
                                             </div>
                                             {excludedCapacityEpicCatalog.length === 0 ? (
-                                                <div className="sprint-dropdown-option">No excluded {lowerEntityWord(statWords.parents)} configured.</div>
+                                                <div className="sprint-dropdown-option">No excluded {lowerEntityWord(rangeWords.parents)} configured.</div>
                                             ) : (
                                                 excludedCapacityEpicCatalog.map((entry) => {
                                                     const checked = excludedCapacityEffectiveFilters.includes(entry.key);
@@ -507,7 +519,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                         {excludedCapacityError && effortSplitTotals.totalPoints === 0 && (
                             <div className="stats-note cohort-error">{excludedCapacityError}</div>
                         )}
-                        {scopeLine}
+                        {rangeScopeLine}
                         {capacityNote}
                         {capacityKeyNotes}
                         {!excludedCapacityError && excludedCapacityWarnings.length > 0 && (
@@ -518,7 +530,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                             </div>
                         )}
                         {!excludedCapacityLoading && !excludedCapacityError && !capacityAllFailed && effortSplitTotals.totalPoints === 0 && (
-                            <div className="cohort-empty">No capacity-mix {lowerEntityWord(statWords.children)} found in the selected sprint range.</div>
+                            <div className="cohort-empty">No capacity-mix {lowerEntityWord(rangeWords.children)} found in the selected sprint range.</div>
                         )}
                         {!excludedCapacityError && effortSplitTotals.totalPoints > 0 && (
                             <div className="excluded-capacity-panel">
@@ -545,16 +557,17 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                                     <div className="cohort-section-title">Excluded Capacity by Team and Sprint</div>
                                     {excludedCapacityEpicOptions.length === 0 ? (
                                         <div className="cohort-empty excluded-capacity-line-empty">
-                                            No excluded capacity {lowerEntityWord(statWords.parents)} are configured for this team group. This chart tracks excluded capacity only; Ad Hoc is reported in the Effort Split above.
+                                            No excluded capacity {lowerEntityWord(rangeWords.parents)} are configured for this team group. This chart tracks excluded capacity only; Ad Hoc is reported in the Effort Split above.
                                         </div>
                                     ) : excludedCapacityRows.length === 0 ? (
                                         <div className="cohort-empty excluded-capacity-line-empty">
-                                            No excluded capacity {lowerEntityWord(statWords.children)} found in the selected sprint range.
+                                            No excluded capacity {lowerEntityWord(rangeWords.children)} found in the selected sprint range.
                                         </div>
                                     ) : (
                                         <ExcludedCapacityLineChart
                                             series={excludedCapacityLineSeries.series}
                                             sprints={excludedCapacityLineSeries.sprints}
+                                            boundarySprintId={rangeEra?.boundarySprintId}
                                             metric={excludedCapacityMetric}
                                             mode={excludedCapacityLineSeries.mode}
                                             isolatedSeriesId={excludedCapacityIsolatedTeam}
@@ -592,14 +605,14 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                             </div>
                             {!capacityAllFailed && <>
                             <div className="stats-card">
-                                <h4>Cross {statWords.parent} SP</h4>
+                                <h4>Cross {rangeWords.parent} SP</h4>
                                 <div className="stat-value">{formatExcludedPoints(excludedCapacityModeOverall.crossPoints)}</div>
-                                <div className="stats-note">In multi-team {lowerEntityWord(statWords.parent)}/sprint buckets</div>
+                                <div className="stats-note">In multi-team {lowerEntityWord(rangeWords.parent)}/sprint buckets</div>
                             </div>
                             <div className="stats-card">
                                 <h4>Total SP</h4>
                                 <div className="stat-value">{formatExcludedPoints(excludedCapacityModeOverall.sharedPoints)}</div>
-                                <div className="stats-note">Total scoped {lowerEntityWord(statWords.parent)}/sprint SP</div>
+                                <div className="stats-note">Total scoped {lowerEntityWord(rangeWords.parent)}/sprint SP</div>
                             </div>
                             <div className="stats-card">
                                 <h4>Cross Share</h4>
@@ -617,19 +630,19 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                         {excludedCapacityError && excludedCapacityModeOverall.totalPoints === 0 && (
                             <div className="stats-note cohort-error">{excludedCapacityError}</div>
                         )}
-                        {scopeLine}
+                        {rangeScopeLine}
                         <StatsUnavailableNote sprints={excludedCapacitySprintRange} meta={capacityMeta} loading={excludedCapacityLoading} audience={workSetupNotice} parentlessCount={excludedCapacityModeOverall.parentlessCount || 0} />
                         {!excludedCapacityLoading && !excludedCapacityError && !capacityAllFailed && excludedCapacityModeOverall.totalPoints === 0 && (
-                            <div className="cohort-empty">No {lowerEntityWord(statWords.parent)} share available for the current selection.</div>
+                            <div className="cohort-empty">No {lowerEntityWord(rangeWords.parent)} share available for the current selection.</div>
                         )}
                         {!excludedCapacityError && excludedCapacityModeOverall.totalPoints > 0 && (
                             <div className="excluded-capacity-panel">
                                 <div className="cohort-section">
-                                    <div className="cohort-section-title">Cross-Team {statWords.parent} Footprint</div>
+                                    <div className="cohort-section-title">Cross-Team {rangeWords.parent} Footprint</div>
                                     <div className="cohort-section-subtitle">
-                                        Cross = {entityArticle(statWords.parent)} {lowerEntityWord(statWords.parent)} has {lowerEntityWord(statWords.children)} from more than one team in the same sprint.
+                                        Cross = {entityArticle(rangeWords.parent)} {lowerEntityWord(rangeWords.parent)} has {lowerEntityWord(rangeWords.children)} from more than one team in the same sprint.
                                     </div>
-                                    <div className="epic-mode-bars" role="img" aria-label={`Cross-team ${lowerEntityWord(statWords.parent)} share by sprint`}>
+                                    <div className="epic-mode-bars" role="img" aria-label={`Cross-team ${lowerEntityWord(rangeWords.parent)} share by sprint`}>
                                         {[
                                             { ...excludedCapacityModeOverall, sprintName: 'Total', sprintId: 'overall' },
                                             ...excludedCapacityModeSprintRows
@@ -667,6 +680,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                                     <ExcludedCapacityLineChart
                                         series={excludedCapacityModeTeamLineSeries.series}
                                         sprints={excludedCapacityModeTeamLineSeries.sprints}
+                                        boundarySprintId={rangeEra?.boundarySprintId}
                                         metric="percent"
                                         mode="teams"
                                         isolatedSeriesId={excludedCapacityIsolatedTeam}
@@ -765,7 +779,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                                         setProjectTrackMode(nextMode);
                                     }}
                                     options={[
-                                        { value: 'epic', label: statWords.parent },
+                                        { value: 'epic', label: rangeWords.parent },
                                         { value: 'team', label: 'Team' }
                                     ]}
                                 />
@@ -773,9 +787,9 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                         </div>
 
                         <div className="project-track-mode-title">
-                            {projectTrackMode === 'team' ? 'TEAM MODE' : `${statWords.parent.toUpperCase()} MODE`}
+                            {projectTrackMode === 'team' ? 'TEAM MODE' : `${rangeWords.parent.toUpperCase()} MODE`}
                         </div>
-                        {scopeLine}
+                        {rangeScopeLine}
                         {capacityNote}
                         {capacityKeyNotes}
 
@@ -796,9 +810,10 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                                 <h4>Story points per sprint</h4>
                                 <ProjectTrackSprintChart
                                     series={projectTrackSeries}
+                                    boundarySprintId={rangeEra?.boundarySprintId}
                                     resolveColor={resolveProjectTrackColor}
                                     caption={projectTrackMode === 'epic'
-                                        ? `Each ${lowerEntityWord(statWords.parent)} is attributed to its dominant sprint; all of its story points land in that sprint.`
+                                        ? `Each ${lowerEntityWord(rangeWords.parent)} is attributed to its dominant sprint; all of its story points land in that sprint.`
                                         : ''}
                                 />
                             </div>
@@ -808,7 +823,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                             <h4>{projectTrackMode === 'team' ? 'By team' : 'By assignee'}</h4>
                             <ProjectTrackBreakdownChart
                                 issueKind={parentKind}
-                                words={statWords}
+                                words={rangeWords}
                                 data={projectTrackBreakdown}
                                 resolveColor={resolveProjectTrackColor}
                                 jiraUrl={jiraUrl}
@@ -829,7 +844,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                                     <>
                                         {projectTrackPhaseData?.meta?.truncated && (
                                             <div className="project-track-phase-truncated">
-                                                Showing first {projectTrackPhaseData.meta.processedEpicCount} {lowerEntityWord(statWords.parents)} (truncated).
+                                                Showing first {projectTrackPhaseData.meta.processedEpicCount} {lowerEntityWord(rangeWords.parents)} (truncated).
                                             </div>
                                         )}
                                         <div className="project-track-phase-summary">
@@ -841,7 +856,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                                             )}
                                         </div>
                                         <ProjectTrackPhaseChart
-                                            words={statWords}
+                                            words={rangeWords}
                                             rows={projectTrackPhaseEpics}
                                             resolveColor={resolveProjectTrackColor}
                                             jiraUrl={jiraUrl}

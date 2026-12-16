@@ -43,6 +43,7 @@ const EXPECTED = {
         "excludedCapacitySprintOptions",
         "excludedCapacitySprintRange",
         "capacityKeyNotes",
+        "statsRangeEra",
         "effortSplitSprintLabel",
         "excludedCapacityEpicOptions",
         "projectTrackSeries",

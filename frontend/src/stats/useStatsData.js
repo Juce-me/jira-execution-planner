@@ -7,7 +7,7 @@ import { collapseCohortLineages } from './statsLineage.js';
 import { buildLocalStatsFromTasks, computePriorityWeighted, computeRate, getPriorityLabel } from './statsUtils.js';
 import { buildProjectTrackSprintSeries, summarizeProjectTrackTotals, buildProjectTrackBreakdownRows, buildProjectTrackColumnSplit, inScopeEpicKeys as projectTrackInScopeEpicKeys } from './projectTrackStats.js';
 import { summarizeTrackPhaseDurations } from './projectTrackPhaseStats.js';
-import { sprintInContext } from './statsScope.js';
+import { sprintRequestContext } from './statsScope.js';
 import { catalogContextKey } from '../workStructure/configurationContext.js';
 import { useActiveWorkContext } from '../workStructure/useActiveWorkContext.js';
 import { fetchExcludedCapacityStatsSource as requestExcludedCapacityStatsSource } from '../api/engApi.js';
@@ -367,8 +367,8 @@ export function useStatsDerivedB({
         isAllTeamsSelected, selectedSprint, selectedSprintInfo, selectedTeamSet,
         teamNameById, teamOptions, techProjectKeys
     } = scope;
-    // Selectors may narrow a source read only when the id belongs to the viewed configuration (mixed-era ranges).
-    const sprintScoped = id => sprintInContext((availableSprints || []).find(sprint => String(sprint?.id) === String(id)), workContext);
+    // Each Sprint's read carries its own quarter; other-era and non-canonical Sprints are unstamped (MRT034).
+    const sprintScoped = id => sprintRequestContext(availableSprints, id, workContext);
     const automaticCohortDataRef = React.useRef(null);
     const cohortQueryKeyRef = React.useRef(cohortQueryKey);
     cohortQueryKeyRef.current = cohortQueryKey;
@@ -705,7 +705,7 @@ export function useStatsDerivedB({
             if (!excludedCapacitySprintIds.includes(sprintId)) { automatic.settle([{ source: 'stats_excluded_capacity', status: 'denied', checkKind: 'unknown', coverage: 'unknown', requestStartedAtMs: 0 }]); return; } // Outside-range Sprint: deferred by policy; no read, no check, source settles quietly.
             const sprintKey = id => `sprint::${id}::${excludedCapacityScopedTeamSignature || 'all'}::department:${departmentAllocationKey}${statsWorkCatalogKey ? `::cfg:${statsWorkCatalogKey}` : ''}`;
             return runAutomaticStatsRead(automatic, 'stats_excluded_capacity', issueEditStateRef,
-                signal => requestExcludedCapacityStatsSource(BACKEND_URL, { sprintIds: [sprintId], teamIds: excludedCapacityScopedTeamIds, groupId: activeGroupId, refresh: true, signal, scoped: sprintScoped(sprintId) }),
+                signal => requestExcludedCapacityStatsSource(BACKEND_URL, { sprintIds: [sprintId], teamIds: excludedCapacityScopedTeamIds, groupId: activeGroupId, refresh: true, signal, context: sprintScoped(sprintId) }),
                 chunk => {
                     const chunks = excludedCapacitySprintIds.map(id => id === sprintId ? chunk : excludedCapacityCacheRef.current[sprintKey(id)]);
                     // A missing untouched chunk is not permission to shrink the held chart.
@@ -778,7 +778,7 @@ export function useStatsDerivedB({
                     groupId: activeGroupId,
                     refresh: forceRefresh,
                     signal: controller.signal,
-                    scoped: sprintScoped(sprintId)
+                    context: sprintScoped(sprintId)
                 });
                 if (!response.ok) {
                     const err = await response.json().catch(() => ({}));

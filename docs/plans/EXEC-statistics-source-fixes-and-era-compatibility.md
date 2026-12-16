@@ -249,6 +249,12 @@ Recorded 2026-12-16 on `2097db5b` (read-only; no decision changed, no operator q
 
 Every File Map path exists except `StatsUnavailableNote.jsx` (Create), checked with `rg --files`.
 
+## Execution status
+
+Baseline note: at `2097db5b`, `scripts/extraction_lint/run.sh` already exits 1 on ESLint's warning ratchet (102 warnings, maximum 101); owner budgets and the handle guard are clean. This plan does not change the ratchet; each task keeps the warning count at 102 and owner budgets at 0 problems.
+
+- **Task 1 (done).** `sprintRequestContext` (`statsScope.js`) picks the stamp from the catalog, id and viewed context; `fetchExcludedCapacityStatsSource` takes `context` and stamps `contextSelector(context)` (no ambient `stampBody`); both call sites pass it. Node: four new cases in `tests/test_work_structure_write_builders.js` (fail before: no selector; pass after), source guards 79/79 (the harness gains a no-context `contextSelector` stub). Backend: `AdmitSprintSourceOwnQuarterTests` (real `admit_sprint_source`, fake `snapshot_loader`) passes on unchanged server code, `tests.test_work_structure_catalogs` 33/33. `useStatsDerivedB` digest re-pinned (members unchanged).
+
 ## Validation
 
 **Round 1 (2026-12-16).** Three independent read-only reviewers, each given only this plan and the design: (1) source of truth and contracts, (2) verification quality, (3) UI, analytics and project rules. No Blocker. Every finding below was checked against source before it was applied.

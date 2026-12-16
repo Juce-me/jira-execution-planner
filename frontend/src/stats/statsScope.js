@@ -64,6 +64,15 @@ export function sprintInContext(sprint, context) {
     return Boolean(context && quarter && quarterInRange(quarter, context));
 }
 
+// The stamp one Sprint's source read carries: the viewed configuration with the Sprint's own exact catalog name as
+// `quarter` (MRT034). Other-era Sprints and non-canonical names are sent unstamped (null); the server admits them by id.
+export function sprintRequestContext(sprints, sprintId, context) {
+    const sprint = (Array.isArray(sprints) ? sprints : []).find(item => String(item?.id) === String(sprintId));
+    const name = sprint?.name;
+    if (!sprintInContext(sprint, context) || canonicalQuarter(name) !== name) return null;
+    return { ...context, quarter: name };
+}
+
 // Null Story Points display as 0 SP; the missing information is reported next to it, never discarded.
 export function displayStoryPoints(value) {
     const missing = value === null || value === undefined;

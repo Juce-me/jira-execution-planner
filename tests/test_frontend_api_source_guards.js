@@ -103,7 +103,7 @@ function loadApiModule(fileName, exportNames, dependencies = {}) {
         trackedFetch: (_apiSurface, url, options) => fetch(url, options),
         // Work-configuration context is absent in these wrappers' contract tests.
         runInWorkContext: (init, start) => start(init), stampParams: params => params, stampBody: body => body,
-        applyContextToParams: params => params,
+        applyContextToParams: params => params, contextSelector: () => ({}),
         // Own-key write stamping is a no-op while no configuration is active (unpromoted shapes stay byte-identical).
         stampWriteBody: body => body, stampWriteParams: params => params,
         isStaleWorkContextError: () => false, reportWorkContextStale: () => {}, workWriteErrorMessage: () => null,

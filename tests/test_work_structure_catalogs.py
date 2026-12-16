@@ -762,5 +762,47 @@ class ScopedStoreTests(unittest.TestCase):
         self.assertIsNone(store.snapshot('si1:a').payload)
 
 
+class AdmitSprintSourceOwnQuarterTests(unittest.TestCase):
+    """MRT034: the real ``admit_sprint_source`` admits a Sprint stamped with its own quarter in each era."""
+
+    def setUp(self):
+        from types import SimpleNamespace
+        from backend.routes import work_structure_routes as work_routes
+        self.work_routes = work_routes
+        self.legacy = SimpleNamespace(configuration_id='legacy', from_quarter=None, through_quarter='2026Q4',
+                                      sprint_identity='si:legacy')
+        self.delivery = SimpleNamespace(configuration_id='delivery', from_quarter='2027Q1', through_quarter=None,
+                                        sprint_identity='si:delivery')
+        catalogs = {
+            'si:legacy': [{'id': 102, 'name': '2026Q2'}, {'id': 103, 'name': '2026Q3'}, {'id': 104, 'name': '2026Q4'}],
+            'si:delivery': [{'id': 201, 'name': '2027Q1'}, {'id': 202, 'name': '2027Q2'}],
+        }
+        self.loader = lambda _auth, config: SimpleNamespace(payload=deepcopy(catalogs[config.sprint_identity]))
+
+    def admit(self, sprint_id, **selectors):
+        return self.work_routes.admit_sprint_source(
+            None, [self.legacy, self.delivery], sprint_id, snapshot_loader=self.loader, **selectors)
+
+    def test_each_era_admits_a_sprint_stamped_with_its_own_quarter(self):
+        for sprint_id, configuration_id, quarter in (
+                (102, 'legacy', '2026Q2'), (103, 'legacy', '2026Q3'), (104, 'legacy', '2026Q4'),
+                (201, 'delivery', '2027Q1'), (202, 'delivery', '2027Q2')):
+            with self.subTest(sprint=sprint_id):
+                config, row = self.admit(sprint_id, configuration_id=configuration_id, quarter=quarter)
+                self.assertEqual(config.configuration_id, configuration_id)
+                self.assertEqual(row['name'], quarter)
+
+    def test_the_viewed_quarter_of_another_sprint_is_still_rejected(self):
+        for sprint_id, configuration_id, viewed in ((102, 'legacy', '2026Q4'), (201, 'delivery', '2027Q2')):
+            with self.subTest(sprint=sprint_id):
+                with self.assertRaises(ws.WorkConfigError) as raised:
+                    self.admit(sprint_id, configuration_id=configuration_id, quarter=viewed)
+                self.assertEqual(raised.exception.code, 'sprint_catalog_mismatch')
+
+    def test_unstamped_ids_are_admitted_through_their_own_configuration(self):
+        self.assertEqual(self.admit(102)[0].configuration_id, 'legacy')
+        self.assertEqual(self.admit(201)[0].configuration_id, 'delivery')
+
+
 if __name__ == '__main__':
     unittest.main()

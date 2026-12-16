@@ -89,3 +89,39 @@ test('an enabled OAuth user sees EPM after one access read and Connections opens
     expect(connectionCalls(fixture.calls)).toEqual([]);
     expect(epmAccessCalls(fixture.calls)).toHaveLength(1);
 });
+
+test('Connections distinguishes saved access, draft visibility and private scope permission', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const fixture = await installDashboardFixture(page, {
+        ...enabledEpmOptions(), userCanEditEpmConfig: false, epmAccess: { state: 'denied' },
+    });
+    await page.goto(appBaseUrl, { waitUntil: 'networkidle' });
+    const dialog = await openConnectionsSettings(page);
+    const checkbox = dialog.getByRole('checkbox', { name: 'Enable EPM view' });
+    await expect(dialog.getByRole('button', { name: 'Configure EPM scope' })).toHaveCount(0);
+    await expect(dialog.locator('.user-connection-status')).toHaveText('No access');
+    await dialog.getByRole('button', { name: 'Field help' }).click();
+    await checkbox.focus();
+    await expect(dialog.locator('[data-field-help-row]')).toContainText('saved goals');
+    await checkbox.uncheck();
+    await expect(dialog.locator('.user-connection-status')).toHaveText('No access');
+    await expect(checkbox).toHaveAccessibleDescription(/keeps your saved EPM scope/);
+    expect(epmAccessCalls(fixture.calls)).toHaveLength(1);
+    await page.screenshot({ path: 'tmp/settings/connections.png' });
+    await dialog.getByRole('button', { name: 'Retry access check' }).click();
+    await expect.poll(() => epmAccessCalls(fixture.calls).length).toBe(2);
+    await expect(checkbox).not.toBeChecked();
+});
+
+test('Connections opens permitted EPM scope without losing the preference draft', async ({ page }) => {
+    await installDashboardFixture(page, { ...enabledEpmOptions(), userCanEditEpmConfig: true });
+    await page.goto(appBaseUrl, { waitUntil: 'networkidle' });
+    const dialog = await openConnectionsSettings(page);
+    const checkbox = dialog.getByRole('checkbox', { name: 'Enable EPM view' });
+    await checkbox.uncheck();
+    await dialog.getByRole('button', { name: 'Configure EPM scope' }).click();
+    await expect(dialog.getByRole('tab', { name: 'Scope', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await dialog.getByRole('button', { name: 'Connections', exact: true }).click();
+    await expect(checkbox).not.toBeChecked();
+    await expect(dialog.locator('.group-modal-dirty')).toBeVisible();
+});

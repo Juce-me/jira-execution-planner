@@ -98,16 +98,8 @@ async function mockSettings(page, overrides = {}) {
         if (overrides.projectError) {
             return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Synthetic failure' }) });
         }
-        if (overrides.projectDelay) {
-            return new Promise(resolve => {
-                setTimeout(() => {
-                    route.fulfill({
-                        status: 200,
-                        contentType: 'application/json',
-                        body: JSON.stringify({ projects: overrides.projects || homeProjects }),
-                    }).then(resolve);
-                }, overrides.projectDelay);
-            });
+        if (overrides.projectGate) {
+            return overrides.projectGate.then(() => route.fulfill({ json: { projects: homeProjects } }));
         }
         return route.fulfill({
             status: 200,
@@ -177,12 +169,20 @@ for (const viewport of viewports) {
             await page.screenshot({ path: `tmp/h4c/epm-settings-qa/${viewport.name}-projects-prerequisites.png`, fullPage: true });
         });
 
-        test.skip('projects loading skeleton', async ({ page }) => {
-            await mockSettings(page, { projectDelay: 800 });
+        test('projects loading skeleton', async ({ page }) => {
+            let release;
+            const projectGate = new Promise(resolve => { release = resolve; });
+            // Saved rows stay visible during refresh. Exercise the cold path with no prior rows.
+            await mockSettings(page, { config: { projects: {} }, projectGate });
             await openEpmSettings(page);
             await page.getByRole('tab', { name: 'Projects' }).click();
-            await expect(page.locator('.epm-project-skeleton-row').first()).toBeVisible();
-            await page.screenshot({ path: `tmp/h4c/epm-settings-qa/${viewport.name}-projects-loading.png`, fullPage: true });
+            try {
+                await expect(page.locator('.epm-project-skeleton-row').first()).toBeVisible();
+                await page.screenshot({ path: `tmp/h4c/epm-settings-qa/${viewport.name}-projects-loading.png`, fullPage: true });
+            } finally {
+                release();
+            }
+            await expect(page.locator('.epm-project-settings-row').first()).toBeVisible();
         });
 
         test('projects many rows and long labels', async ({ page }) => {
@@ -190,7 +190,7 @@ for (const viewport of viewports) {
             await openEpmSettings(page);
             await page.getByRole('tab', { name: 'Projects' }).click();
             await expect(page.getByRole('textbox', { name: 'Project name for Synthetic Project 18' })).toHaveValue('Synthetic Project 18');
-            await expect(page.getByText('No Jira label selected.').first()).toBeVisible();
+            await expect(page.getByRole('button', { name: 'Choose label' }).first()).toBeVisible();
             await expect(page.getByText('On track').first()).toBeVisible();
             await expect(page.getByText('Synthetic update').first()).toHaveCount(0);
             await page.screenshot({ path: `tmp/h4c/epm-settings-qa/${viewport.name}-projects-many-rows.png`, fullPage: true });
@@ -300,18 +300,18 @@ for (const viewport of viewports) {
             const rows = page.locator('.epm-project-settings-row');
             const rowCount = await rows.count();
             expect(rowCount).toBeGreaterThan(0);
-            // (a) Every row must have exactly one delete button with aria-label starting "Delete "
+            // (a) Every row must have exactly one applicable Hide or Delete action
             for (let i = 0; i < Math.min(rowCount, 5); i++) {
-                await expect(rows.nth(i).getByRole('button', { name: /^Delete / })).toHaveCount(1);
+                await expect(rows.nth(i).getByRole('button', { name: /^(Hide|Delete) / })).toHaveCount(1);
             }
             // (b) Delete an unlabeled Home row (row index 1, Home-discovered) — count drops by 1
             const initialCount = rowCount;
             const rowToDelete = rows.nth(1);
-            const deleteBtn = rowToDelete.getByRole('button', { name: /^Delete / });
+            const deleteBtn = rowToDelete.getByRole('button', { name: /^Hide / });
             await deleteBtn.click();
             await expect(rows).toHaveCount(initialCount - 1);
             // Section helper note about Jira Home must be visible
-            await expect(page.getByText(/Removing a Home-discovered project only hides it until the next refresh/)).toBeVisible();
+            await expect(page.getByText(/Hidden Home projects return on refresh/)).toBeVisible();
             await page.screenshot({ path: `tmp/h4c/epm-settings-qa/${viewport.name}-projects-home-row-deleted.png`, fullPage: true });
             // (c) Forced refresh via "Refresh from Jira Home" should restore the deleted Home row
             await page.getByRole('button', { name: 'Refresh from Jira Home' }).click();
@@ -329,3 +329,55 @@ for (const viewport of viewports) {
         });
     });
 }
+
+test('Field help follows hover and focus without shifting the editor or changing its draft', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await mockSettings(page);
+    await openEpmSettings(page);
+    const dialog = page.getByRole('dialog');
+    const toggle = dialog.getByRole('button', { name: 'Field help', exact: true });
+    const prefix = dialog.locator('[data-epm-scope-field="labelPrefix"]');
+    const clear = dialog.getByRole('button', { name: 'Clear main goal' });
+    const draft = await dialog.locator('.group-modal-dirty').allTextContents();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false', { timeout: 2000 });
+    await expect(prefix).toHaveAccessibleDescription(/exact Jira label/i);
+    await toggle.click();
+    const row = dialog.locator('[data-field-help-row]');
+    await expect(row).toBeVisible();
+    await prefix.hover();
+    await expect(row).toContainText('Label prefix');
+    const before = await prefix.boundingBox();
+    await clear.focus();
+    await expect(row).toContainText('Main goal');
+    await expect(prefix).toHaveValue(epmConfig.labelPrefix);
+    expect(await prefix.boundingBox()).toEqual(before);
+    await page.setViewportSize({ width: 610, height: 720 });
+    const editor = dialog.locator('.group-modal-content');
+    const hintLines = () => row.evaluate(node => {
+        const range = document.createRange();
+        range.selectNodeContents(node.lastChild);
+        return range.getClientRects().length;
+    });
+    await dialog.locator('[data-settings-help="cancel"]').focus();
+    await expect(row).toContainText('Close settings');
+    expect(await hintLines()).toBe(1);
+    const short = await editor.boundingBox();
+    const helpBox = await row.boundingBox();
+    await dialog.locator('[data-settings-help="epm"]').hover();
+    await expect(row).toContainText('only to you');
+    expect(await hintLines()).toBe(2);
+    expect(await editor.boundingBox()).toEqual(short);
+    expect(await row.boundingBox()).toEqual(helpBox);
+    expect(helpBox.y).toBeGreaterThanOrEqual(short.y + short.height - 1);
+    expect(helpBox.y + helpBox.height).toBeLessThanOrEqual((await dialog.locator('.group-modal-footer').boundingBox()).y + 1);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await dialog.getByRole('tab', { name: 'Projects' }).click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(row).not.toContainText('Main goal');
+    await dialog.getByRole('button', { name: 'Connections', exact: true }).click();
+    await expect(row).toContainText('Connections');
+    await dialog.getByRole('button', { name: 'EPM', exact: true }).click();
+    expect(await dialog.locator('.group-modal-dirty').allTextContents()).toEqual(draft);
+    await toggle.click();
+    await expect(row).toBeHidden();
+});

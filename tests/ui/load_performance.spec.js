@@ -164,7 +164,7 @@ test('real dashboard emits one measured load after both lanes and delayed depend
             scrollWidth: label.scrollWidth, clientWidth: label.clientWidth };
     }));
     expect(controls.map(control => control.label)).toEqual([
-        'Group', 'Surface', 'Scope', 'Sprint', 'Cache', 'Revision', 'Configuration cohort',
+        'Surface', 'Department', 'Scope', 'Sprint', 'Cache', 'Revision', 'Configuration cohort',
     ]);
     for (const control of controls) {
         expect(control.right).toBeLessThanOrEqual(control.groupRight);
@@ -224,10 +224,55 @@ test('component report omits the blank Sprint filter', async ({ page }) => {
     expect(query.get('sprintId')).toBeNull();
 });
 
+test('switching surfaces clears conflicting scope, cache, cohort and Sprint before fetching', async ({ page }) => {
+    const queries = [];
+    page.on('request', request => {
+        const url = new URL(request.url());
+        if (url.pathname === '/api/admin/performance') queries.push(Object.fromEntries(url.searchParams));
+    });
+    await openPanel(page, { ...payload, filters: {
+        ...payload.filters, surfaces: ['eng_sprint', 'eng_board', 'epm'],
+        scopeTypes: ['all_work', 'component', 'allocation', 'sprint', 'active', 'backlog', 'archived'],
+        cacheStates: ['hit', 'miss', 'mixed', 'unknown'], scopeCohortDigests: ['a'.repeat(64)],
+    } });
+    const field = key => page.locator(`#performance-${key}`);
+    await expect(page.locator('.performance-settings')).toHaveAttribute('aria-busy', 'false');
+    const choose = async (key, value) => {
+        if (!await field(key).isVisible()) await page.locator('.performance-more-filters summary').click();
+        const count = queries.length;
+        await field(key).selectOption(value);
+        await expect.poll(() => queries.length).toBe(count + 1);
+        await expect(page.locator('.performance-settings')).toHaveAttribute('aria-busy', 'false');
+        return queries.at(-1);
+    };
+    await choose('sprintId', '42');
+    expect(await choose('scopeType', 'component')).not.toHaveProperty('sprintId');
+    await expect(field('sprintId')).toHaveCount(0);
+    await choose('cacheState', 'mixed');
+    await choose('scopeCohortDigest', 'a'.repeat(64));
+    expect(await choose('scopeType', 'active')).toEqual({ scopeType: 'active' });
+    expect(await choose('surface', 'eng_board')).toEqual({ surface: 'eng_board' });
+    await expect(field('scopeType').locator('option')).toHaveText(['All', 'all_work', 'component', 'allocation', 'sprint']);
+    await choose('scopeType', 'sprint');
+    await choose('cacheState', 'mixed');
+    await choose('scopeCohortDigest', 'a'.repeat(64));
+    expect(await choose('surface', 'eng_sprint')).toEqual({ surface: 'eng_sprint' });
+    await expect(field('scopeType')).toHaveCount(0);
+    await expect(field('cacheState').locator('option')).toHaveText(['All', 'hit', 'miss', 'unknown']);
+    await expect(field('scopeCohortDigest')).toHaveCount(0);
+    await choose('surface', 'epm');
+    await expect(field('scopeType').locator('option')).toHaveText(['All', 'active', 'backlog', 'archived']);
+    await expect(field('cacheState')).toHaveCount(0);
+    await expect(field('scopeCohortDigest')).toHaveCount(0);
+});
+
 test('admin chart retains a 12-second spike and exposes scoped lane evidence', async ({ page }) => {
     await openPanel(page);
-    await expect(page.getByText('Contextual timings — completeness unverified.', { exact: false })).toBeVisible();
-    await page.getByLabel('Performance group', { exact: true }).selectOption('sample-group');
+    const note = page.getByText('Some loads could not be verified as complete.');
+    await expect(note).toBeHidden();
+    await page.getByText('Timing notes', { exact: true }).click();
+    await expect(note).toBeVisible();
+    await page.getByLabel('Performance department', { exact: true }).selectOption('sample-group');
     await expect(page.getByRole('heading', { name: 'Recent load evidence' })).toBeVisible();
     await page.locator('.performance-sample summary').click();
     await expect(page.getByText('First lane rendered: 1.50s')).toBeVisible();
@@ -259,7 +304,7 @@ for (const enabled of [true, false]) {
     test(`empty performance history is concise with collection ${enabled ? 'enabled' : 'disabled'}`, async ({ page }) => {
         await openPanel(page, { enabled, summary: { sampleCount: 0, eligibleCount: 0 }, samples: [], trend: [] });
         await expect(page.getByRole('status')).toHaveText(enabled
-            ? 'No loads recorded in this selection yet. Open ENG and refresh a group to collect a measurement.'
+            ? 'No loads recorded in this selection yet. Open ENG and refresh a Department to collect a measurement.'
             : 'Collection is paused or database storage is unavailable.');
         await expect(page.locator('.performance-summary')).toHaveCount(0);
         await expect(page.locator('.performance-settings p').filter({ hasText: 'Unknown' })).toHaveCount(0);
@@ -422,6 +467,33 @@ async function openCatchUpWeeks(page, viewport = { width: 1000, height: 1100 }, 
     await expect(page.getByRole('heading', { name: 'List loaded, by week' })).toBeVisible();
 }
 
+test('laptop settings fit both charts, results and legend with Field help open', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const state = await openMeasuredDashboard(page);
+    state.releaseDependencies();
+    await page.route('**/api/admin/performance?**', route => route.fulfill({ json: catchUpPayload }));
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
+    const dialog = page.getByRole('dialog').first();
+    await dialog.getByRole('button', { name: 'Admin', exact: true }).click();
+    await dialog.getByRole('tab', { name: 'Performance', exact: true }).click();
+    const help = dialog.getByRole('button', { name: 'Field help' });
+    if (await help.getAttribute('aria-expanded') === 'false') await help.click();
+    await dialog.locator('#performance-surface').selectOption('eng_sprint');
+    const copy = dialog.getByRole('button', { name: 'Copy latest results' });
+    await expect(copy).toBeEnabled();
+    await copy.focus();
+    await expect(dialog.locator('[data-field-help-row]')).toContainText('Copy latest results');
+    await expect(dialog.locator('.performance-period')).toHaveCount(2);
+    const charts = dialog.locator('.performance-week-svg');
+    await expect(charts).toHaveCount(2);
+    for (const element of [copy, dialog.locator('.performance-week-legend'), ...await dialog.locator('.performance-period').all(), ...await charts.all()]) {
+        await expect(element).toBeInViewport({ ratio: 1 });
+    }
+    const [first, second] = await charts.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
+    expect(first).toBe(second);
+    await page.screenshot({ path: path.join(root, 'tmp/load-performance/laptop-settings.png'), animations: 'disabled' });
+});
+
 test('Catch Up weekly view plots both durations as three lines per week', async ({ page }) => {
     await openCatchUpWeeks(page);
     for (const chart of ['listLoaded', 'fullyLoaded']) {
@@ -461,19 +533,25 @@ test('Catch Up series are told apart by colour and by shape, in the chart and in
     expect(swatches[2].transform).not.toBe('none');         // p95: diamond
 });
 
-test('Catch Up weekly charts and the blended-cohort notice follow the Surface', async ({ page }) => {
-    await openPanel(page, catchUpPayload);                                    // Surface "All": daily chart, legacy notice
-    await expect(page.locator('.performance-trend')).toBeVisible();
+test('mixed reports retain weekly timings without implying zero breaches or no successful observations', async ({ page }) => {
+    await openPanel(page, {
+        ...catchUpPayload,
+        summary: { ...catchUpPayload.summary, breachCount: 0, contextual: true, unknownCount: 0 },
+        trend: [{ date: '2026-09-08', avgMs: null, p95Ms: null, mixedCohorts: true }],
+    });
+    await expect(page.getByText('Aggregate timings and breach counts unavailable.', { exact: false })).toBeVisible();
+    await expect(page.locator('.performance-intro')).toContainText('Results combine different load conditions');
+    await expect(page.getByText(/0 loads above 4s|No successful non-capped loads|Contextual timings/)).toHaveCount(0);
     await expect(page.locator('.performance-week-svg[data-chart]')).toHaveCount(0);
-    await expect(page.getByText('Choose one surface, scope, cache, revision and configuration cohort', { exact: false })).toBeVisible();
     await page.getByLabel('Performance surface', { exact: true }).selectOption('eng_sprint');
     await expect(page.locator('.performance-week-svg[data-chart]')).toHaveCount(2);
-    await expect(page.getByText('Choose one surface, scope, cache, revision and configuration cohort', { exact: false })).toHaveCount(0);
+    await expect(page.locator('.performance-intro')).toContainText('Results combine different load conditions');
+    await expect(page.getByText(/0 loads above 4s|Aggregate timings and breach counts unavailable/)).toHaveCount(0);
 });
 
 test('Catch Up drops the legacy summary line and its disclosure, and keeps the counts line; Surface All keeps all three', async ({ page }) => {
     await page.setViewportSize({ width: 1000, height: 1100 });
-    await openPanel(page, catchUpPayload);                                    // Surface "All"
+    await openPanel(page, { ...catchUpPayload, summary: payload.summary });
     const summaryLine = page.locator('.performance-settings p').filter({ hasText: /^Average .* · p50 .* · p95 / });
     const disclosure = page.locator('.performance-settings summary').filter({ hasText: 'About these measurements' });
     const counts = page.getByText('5 loads above 4s · 1 errors · 1 cancelled · 2 capped · 21 completeness unverified', { exact: true });
@@ -487,7 +565,7 @@ test('Catch Up drops the legacy summary line and its disclosure, and keeps the c
     await expect(page.locator('.performance-summary')).toHaveCount(0);
     await expect(page.getByText('About these measurements')).toHaveCount(0);
     await expect(counts).toBeVisible();
-    await expect(page.getByText('Contextual timings — completeness unverified.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Some loads could not be verified as complete.')).toBeHidden();
 });
 
 test('Catch Up legend isolates one series in both charts, lines and markers, and a second press restores them', async ({ page }) => {
@@ -706,7 +784,7 @@ test('EPM weekly view charts both measurements, filters by project and stays ins
     await page.setViewportSize({ width: 1280, height: 900 });
     await openPanel(page, epmPayload);
     await page.getByLabel('Performance surface', { exact: true }).selectOption('epm');
-    await expect(page.getByLabel('Performance group', { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Performance department', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Projects listed, by week' })).toBeVisible();
     for (const chart of ['projectsListed', 'rollupLoaded']) {
         const svg = page.locator(`.performance-week-svg[data-chart="${chart}"]`);
@@ -736,8 +814,70 @@ test('EPM weekly view charts both measurements, filters by project and stays ins
     await page.getByLabel('Performance project', { exact: true }).selectOption('synthetic-a');
     expect(new URL((await filtered).url()).searchParams.get('surface')).toBe('epm');
     await page.getByLabel('Performance surface', { exact: true }).selectOption('eng_sprint');
-    await expect(page.getByLabel('Performance group', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Performance department', { exact: true })).toBeVisible();
     const cleared = page.waitForRequest(request => request.url().includes('/api/admin/performance') && !request.url().includes('projectId'));
     await page.getByLabel('Performance surface', { exact: true }).selectOption('');
     await cleared;
+});
+
+test('Board copy uses the latest filtered snapshot even after keyboard week selection and never refetches', async ({ page }) => {
+    let calls = 0;
+    page.on('request', request => { if (request.url().includes('/api/admin/performance')) calls++; });
+    await openBoardWeeks(page);
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: async text => { window.copiedReport = text; } },
+    }));
+    const first = page.locator('.performance-week-hit').first();
+    await first.focus();
+    await expect(page.locator('.performance-week-hover-bubble')).toContainText('Week of Oct 5');
+    await first.press('Enter');
+    await expect(page.locator('.performance-summary')).toContainText('Week of Oct 5:');
+    const before = calls;
+    const copy = page.getByRole('button', { name: 'Copy latest results' });
+    await copy.click();
+    await expect(copy).toHaveText('Copied');
+    const text = await page.evaluate(() => window.copiedReport);
+    expect(text).toContain('2026-10-21T13:41:00Z · success · 4.70s · wait 0.90s · index 1.80s');
+    expect(text).not.toMatch(/median|Week of|target|SLO/);
+    expect(text).not.toMatch(/sample-group|load-a|staging|rev-new/);
+    expect(calls).toBe(before);
+});
+
+test('clipboard refusal presents selected text and returns focus on Escape', async ({ page }) => {
+    await openCatchUpWeeks(page);
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: async () => { throw new Error('denied'); } },
+    }));
+    const copy = page.getByRole('button', { name: 'Copy latest results' });
+    await copy.click();
+    const fallback = page.getByLabel('Performance results to copy');
+    await expect(fallback).toBeFocused();
+    expect(await fallback.evaluate(node => node.readOnly && node.selectionStart === 0 && node.selectionEnd === node.value.length)).toBe(true);
+    await expect(fallback).toHaveValue(/Catch Up\n2026-09-08T12:00:00Z · success · 12.00s · first content 1.50s · cache miss · unverified/);
+    await fallback.press('Escape');
+    await expect(fallback).toHaveCount(0);
+    await expect(copy).toBeFocused();
+});
+
+test('pending clipboard and filter responses cannot restore a previous report or feedback', async ({ page }) => {
+    await openCatchUpWeeks(page);
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: () => new Promise(resolve => { window.finishCopy = resolve; }) },
+    }));
+    const copy = page.getByRole('button', { name: 'Copy latest results' });
+    await copy.click();
+    await expect(copy).toHaveText('Copying…');
+    let release;
+    const wait = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/admin/performance?**', async route => {
+        await wait;
+        await route.fulfill({ json: { enabled: true, summary: { sampleCount: 0 } } });
+    });
+    await page.getByLabel('Performance surface', { exact: true }).selectOption('eng_board');
+    await expect(copy).toBeDisabled();
+    await page.evaluate(() => window.finishCopy());
+    release();
+    await expect(page.getByText('No loads recorded', { exact: false })).toBeVisible();
+    await expect(copy).toBeDisabled();
+    await expect(copy).toHaveText('Copy latest results');
 });

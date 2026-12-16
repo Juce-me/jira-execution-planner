@@ -419,6 +419,9 @@ test('hotkey layer: Cmd/Ctrl+S saves unless on Connections or already saving, al
         assert.equal(event.prevented, 1);
         assert.deepEqual(log, [['saveAllSettings', { firstRunSession: null }]]);
     }
+    const confirm = await hotkey({ showGroupDiscardConfirm: true });
+    assert.equal(confirm.press({ key: 's', ctrlKey: true }).prevented, 1);
+    assert.deepEqual(confirm.log, []);
     const connections = await hotkey({ groupManageTab: 'connections' });
     assert.equal(connections.press({ key: 's', metaKey: true }).prevented, 1);
     assert.deepEqual(connections.log, []);
@@ -472,6 +475,7 @@ test('tab guard layer: redirects an ungranted EPM or shared tab to Teams, leaves
         const mod = await load();
         const calls = [];
         render(mod.useSettingsTabGuardEffects, {
+            adminAccessAvailable: true, performanceAdminAvailable: true,
             canEditEpmConfiguration: true, canEditSharedConfiguration: true, groupManageTab: 'teams', showGroupManage: true,
             setAdminSettingsTab: (value) => calls.push(['admin', value]), setDepartmentSettingsTab: (value) => calls.push(['department', value]), setGroupManageTab: (value) => calls.push(['tab', value]),
             ...inputs,
@@ -480,6 +484,8 @@ test('tab guard layer: redirects an ungranted EPM or shared tab to Teams, leaves
         mod.effects[effectIndex].fn();
         return { calls, mod };
     };
+    assert.deepEqual((await run({ groupManageTab: 'access', adminAccessAvailable: false })).calls, [['tab', 'scope']]);
+    assert.deepEqual((await run({ groupManageTab: 'performance', performanceAdminAvailable: false })).calls, [['tab', 'scope']]);
     assert.deepEqual((await run({ groupManageTab: 'epm', canEditEpmConfiguration: false })).calls, [['tab', 'teams']]);
     assert.deepEqual((await run({ groupManageTab: 'epm', canEditEpmConfiguration: true, canEditSharedConfiguration: false })).calls, []);
     for (const tab of ['scope', 'source', 'mapping', 'capacity', 'priorityWeights', 'access', 'performance']) {
@@ -489,7 +495,7 @@ test('tab guard layer: redirects an ungranted EPM or shared tab to Teams, leaves
     assert.deepEqual((await run({ groupManageTab: 'teams', canEditSharedConfiguration: false })).calls, []);
     assert.deepEqual((await run({ groupManageTab: 'epm', canEditEpmConfiguration: false, showGroupManage: false })).calls, [], 'a closed modal is never redirected');
     const mod = (await run({})).mod;
-    assert.deepEqual(mod.effects[0].deps, [true, true, true, 'teams']);
+    assert.deepEqual(mod.effects[0].deps, [true, true, true, 'teams', true, true]);
     assert.deepEqual(mod.effects[1].deps, ['teams']);
     assert.deepEqual((await run({ groupManageTab: 'mapping' }, 1)).calls, [['admin', 'mapping']]);
     assert.deepEqual((await run({ groupManageTab: 'boards' }, 1)).calls, [['department', 'boards']]);

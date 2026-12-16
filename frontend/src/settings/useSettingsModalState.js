@@ -377,7 +377,18 @@ export function useSettingsHotkeyEffect({
             const key = event.key;
             if ((event.metaKey || event.ctrlKey) && key.toLowerCase() === 's') {
                 event.preventDefault();
-                if (groupManageTab === 'connections' && !epmViewPreferenceDirty) return;
+                if (showGroupDiscardConfirm || (groupManageTab === 'connections' && !epmViewPreferenceDirty)) return;
+                // Limits commit on blur. Use the newly rendered Save handler after that commit.
+                if (event.target?.matches?.('.board-column-limits input')) {
+                    const dialog = event.target.closest('[data-settings-dialog]');
+                    event.target.blur();
+                    window.requestAnimationFrame(() => {
+                        if (dialog?.isConnected && !readPendingAuthenticationRequired() && !dialog.querySelector('.group-confirm-backdrop')) {
+                            dialog.querySelector('[data-settings-help="save"]:enabled')?.click();
+                        }
+                    });
+                    return;
+                }
                 if (!groupSaving && !epmConfigSaving && !epmViewPreferenceSaving) void saveAllSettings({
                     firstRunSession: firstRunConfigurationActive ? firstRunConfigurationSession : null,
                 });
@@ -411,6 +422,8 @@ export function useSettingsHotkeyEffect({
 }
 
 export function useSettingsTabGuardEffects({
+    adminAccessAvailable,
+    performanceAdminAvailable,
     canEditEpmConfiguration,
     canEditSharedConfiguration,
     groupManageTab,
@@ -429,8 +442,11 @@ export function useSettingsTabGuardEffects({
         }
         if (!canEditSharedConfiguration && SHARED_CONFIGURATION_TAB_IDS.has(groupManageTab)) {
             setGroupManageTab('teams');
+        } else if ((groupManageTab === 'access' && !adminAccessAvailable)
+            || (groupManageTab === 'performance' && !performanceAdminAvailable)) {
+            setGroupManageTab('scope');
         }
-    }, [showGroupManage, canEditSharedConfiguration, canEditEpmConfiguration, groupManageTab]);
+    }, [showGroupManage, canEditSharedConfiguration, canEditEpmConfiguration, groupManageTab, adminAccessAvailable, performanceAdminAvailable]);
     useEffect(() => {
         if (ADMIN_SETTINGS_TAB_IDS.has(groupManageTab)) {
             setAdminSettingsTab(groupManageTab);

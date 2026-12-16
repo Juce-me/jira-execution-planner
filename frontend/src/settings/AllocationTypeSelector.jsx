@@ -47,10 +47,8 @@ export default function AllocationTypeSelector({ backendUrl, group, savedWorkCon
         patch(previous => previous.length >= MAX_ALLOCATION_VALUES || previous.some(item => item.value === value) ? previous : [...previous, { value, type }]);
         setQuery(''); setOpen(false);
     };
-    const helper = source
-        ? "Initiative Allocation values defining this Department's DELIVERY Board, each Product or Tech; unmapped is No Allocation."
-        : bundleLoading ? '' : 'Ask an administrator to save the DELIVERY Allocation field in Project config → Field mapping to list its values.';
-    return <div className="group-projects-subsection" data-allocation-types>
+    const helper = source || bundleLoading ? '' : 'Ask an administrator to save the DELIVERY Allocation field in Project config → Field mapping to list its values.';
+    return <div className="group-projects-subsection" data-allocation-types data-settings-help="deptAllocation">
         <div className="team-selector-label">DELIVERY Allocation</div>
         {helper && <div className="group-field-helper">{helper}</div>}
         <div className="settings-two-col-grid">
@@ -63,6 +61,15 @@ export default function AllocationTypeSelector({ backendUrl, group, savedWorkCon
                     <div className="team-selector-label">{label}</div>
                     {listed.length === 0 ? <div className="team-selector-empty">{empty}</div> : <div className="selected-teams-list">
                         {listed.map(item => <div key={item.value} className={`selected-team-chip is-wrapping ${type}-chip`}>
+                            <button
+                                type="button"
+                                data-reclassify=""
+                                className={`project-type-btn ${type}`}
+                                aria-label={`Move ${item.value} to ${type === 'tech' ? 'Product' : 'Tech'}`}
+                                onClick={() => patch(previous => previous.map(current => current.value === item.value
+                                    ? { ...current, type: type === 'tech' ? 'product' : 'tech' }
+                                    : current))}
+                            >{label}</button>
                             <span className="team-name"><strong>{item.value}</strong></span>
                             <button className="remove-btn" type="button" title="Remove value" aria-label={`Remove ${type} value ${item.value}`} onClick={() => patch(previous => previous.filter(value => value.value !== item.value))}>&times;</button>
                         </div>)}
@@ -70,10 +77,17 @@ export default function AllocationTypeSelector({ backendUrl, group, savedWorkCon
                 </div>;
             })}
         </div>
-        {source && (atCap ? <div className="group-field-helper">{MAX_ALLOCATION_VALUES} of {MAX_ALLOCATION_VALUES} values selected.</div> : <div className="team-search-wrapper">
+        {source && (atCap ? <div className="group-field-helper">{MAX_ALLOCATION_VALUES} of {MAX_ALLOCATION_VALUES} values selected.</div> : <div className="team-search-wrapper"
+            onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
+            onKeyDown={event => {
+                if (event.key !== 'Escape' || !open) return;
+                event.preventDefault();
+                event.stopPropagation();
+                event.currentTarget.querySelector('input').focus();
+                setOpen(false);
+            }}>
             <input type="text" className="team-search-input" placeholder="Type to search Allocation values" aria-label="Search Allocation values" value={query} maxLength={255}
-                onChange={event => { setQuery(event.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onBlur={() => window.setTimeout(() => setOpen(false), 120)}
-                onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setOpen(false); } }} />
+                onChange={event => { setQuery(event.target.value); setOpen(true); }} onFocus={() => setOpen(true)} />
             {open && typed && <div className="team-search-results" onMouseDown={event => event.preventDefault()}>
                 {current.loading ? <div className="team-search-result-item is-empty">Searching Allocation values...</div> : options.length === 0 ? <div className="team-search-result-item is-empty">No values found</div> : options.map(option => <div key={option.value} className="team-search-result-item">
                     <span className="project-result-label"><strong>{option.value}</strong></span>

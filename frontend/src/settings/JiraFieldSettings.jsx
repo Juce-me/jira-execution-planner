@@ -157,7 +157,7 @@ export default function JiraFieldSettings(props) {
         priorityWeightsSum,
         resetPriorityWeightsDraft,
         priorityWeightsValidationError,
-        // Optional quarterly Project config props: omitted means the unchanged flat-editor markup.
+        // Optional quarterly Project config props: omitted means the flat editor.
         hierarchyMappings,
         extraFieldMappings,
         classificationMode,
@@ -179,13 +179,12 @@ export default function JiraFieldSettings(props) {
     const idSlot = id => (workMode ? <span className={`field-id-hint field-id-slot${showTechnicalFieldIds ? '' : ' is-hidden'}`} aria-hidden={!showTechnicalFieldIds || undefined} data-field-id-slot data-field-id={id || ''} /> : null);
     // The collapsed Project config preview is owned by the editor (`mappingPreviewOpen`).
     // Legacy Project classification stays administrator-owned.
-    const typeColumns = ({ items, keyOf, name, remove, noun, plural, removeTitle }) => ['product', 'tech'].map(type => {
+    const typeColumns = ({ items, keyOf, name, remove, noun, removeTitle }) => ['product', 'tech'].map(type => {
         const label = type === 'product' ? 'Product' : 'Tech';
         const typed = items.filter(item => item.type === type);
         return (
-            <div key={type} className="group-projects-subsection">
+            <div key={type} className="group-projects-subsection" data-settings-help="adminScope">
                 <div className="team-selector-label">{label}</div>
-                <div className="group-field-helper">{`${plural} counted as ${label} work in planning and stats.`}</div>
                 {typed.length === 0 ? (
                     <div className="team-selector-empty">{`No ${type} ${noun}s.`}</div>
                 ) : (
@@ -215,7 +214,7 @@ export default function JiraFieldSettings(props) {
                                         <div className="group-pane group-projects-pane-left group-single-pane" style={{ borderRight: 'none' }}>
                                             {!workMode && <div className="group-pane-tools group-pane-tools-right" style={{ padding: '0.8rem 1rem 0 1rem' }}>
                                                 <button
-                                                    className={`secondary compact ${showTechnicalFieldIds ? 'active' : ''}`}
+                                                    data-settings-help="adminIds" className={`secondary compact ${showTechnicalFieldIds ? 'active' : ''}`}
                                                     onClick={() => setShowTechnicalFieldIds((prev) => !prev)}
                                                     type="button"
                                                 >
@@ -223,13 +222,12 @@ export default function JiraFieldSettings(props) {
                                                 </button>
                                             </div>}
                                             <div className="group-projects-subsection" style={{padding: '12px 16px 0'}}>
-                                                <div className="group-pane-title">{workMode ? 'Sprint source' : 'Jira Source'}</div>
-                                                {!workMode && <div className="group-field-helper">Configure how sprint data is discovered and read from Jira.</div>}
+                                                <div className="group-pane-title">{workMode ? (props.sourceDraft ? 'Draft source · Save to apply' : 'Saved source') : 'Jira Source'}</div>
                                             </div>
                                             <div className="settings-two-col-grid settings-source-grid" style={{ padding: '12px 16px 12px' }}>
-                                                <div className="group-projects-subsection" style={{marginTop: 0}}>
+                                                <div data-settings-help="adminSprint" className="group-projects-subsection" style={{marginTop: 0}}>
                                                     <div className="team-selector-label">Sprint Field{requirementSuffix(sourceFieldHelpers, 'sprint')}</div>
-                                                    <div className="group-field-helper">{sourceFieldHelpers?.sprint ?? 'Used to determine which sprint each ticket belongs to.'}</div>{shareLine(sourceFieldHelpers, 'sprint')}
+                                                    {shareLine(sourceFieldHelpers, 'sprint')}
                                                     <div className="capacity-inline-row">{idSlot(sprintFieldIdDraft)}
                                                         {sprintFieldNameDraft ? (
                                                             <div className="selected-team-chip" title={sprintFieldIdDraft || ''}>
@@ -255,11 +253,8 @@ export default function JiraFieldSettings(props) {
                                                         )}
                                                     </div>
                                                 </div>
-                                                <div className="group-projects-subsection" style={{marginTop: 0}}>
+                                                <div data-settings-help={workMode ? 'adminBoard' : 'adminFlatBoard'} className="group-projects-subsection" style={{marginTop: 0}}>
                                                     <div className="team-selector-label">Sprint Board{workMode ? '' : ' (optional)'}</div>
-                                                    {Array.isArray(sourceFieldHelpers?.board)
-                                                        ? sourceFieldHelpers.board.map(line => <div key={line} className="group-field-helper">{line}</div>)
-                                                        : <div className="group-field-helper">{sourceFieldHelpers?.board ?? 'Used for faster sprint loading. If empty, the server falls back to env/default issue-based sprint discovery.'}</div>}
                                                     {!boardIdDraft && (
                                                         <div className="capacity-inline-row">
                                                             <div className="team-search-wrapper capacity-inline-search">
@@ -329,11 +324,8 @@ export default function JiraFieldSettings(props) {
                                         )}
                                         {groupManageTab === 'scope' && (
                                         <div className={`group-pane group-projects-pane-right group-single-pane ${groupManageTab === 'mapping' ? 'mapping-config-pane' : ''}`}>
-                                            <div className="group-pane-header group-projects-pane-header">
+                                            <div className="group-pane-header group-projects-pane-header" data-settings-help="adminScope">
                                                 <div className="group-pane-title">{workMode ? 'Jira projects' : 'Dashboard Projects'}</div>
-                                                {!workMode && <div className="group-projects-desc">
-                                                    {classificationMode === 'combined' ? 'Select which Jira projects to include in dashboard queries.' : 'Select which Jira projects to include in dashboard queries and assign each to Product or Tech for the planning split.'}
-                                                </div>}
                                                 <div className="team-search-wrapper">
                                                     <input
                                                         type="text"
@@ -390,7 +382,7 @@ export default function JiraFieldSettings(props) {
                                                     )}
                                                 </div>
                                                 </>) : <>
-                                                {typeColumns({ items: selectedProjectsDraft, keyOf: p => p.key, name: projectName, remove: removeProjectSelection, noun: 'project', plural: 'Projects', removeTitle: 'Remove project' })}
+                                                {typeColumns({ items: selectedProjectsDraft, keyOf: p => p.key, name: projectName, remove: removeProjectSelection, noun: 'project', removeTitle: 'Remove project' })}
                                                 </>}
                                                 </div>
                                             </div>
@@ -403,7 +395,7 @@ export default function JiraFieldSettings(props) {
                                             <div className="group-pane-tools group-pane-tools-right">
                                                 {!workMode && (groupManageTab === 'mapping' || groupManageTab === 'capacity') && (
                                                     <button
-                                                        className={`secondary compact ${showTechnicalFieldIds ? 'active' : ''}`}
+                                                        data-settings-help="adminIds" className={`secondary compact ${showTechnicalFieldIds ? 'active' : ''}`}
                                                         onClick={() => setShowTechnicalFieldIds((prev) => !prev)}
                                                         type="button"
                                                     >
@@ -413,7 +405,7 @@ export default function JiraFieldSettings(props) {
                                             </div>
                                             {groupManageTab === 'mapping' && (
                                             <>
-                                            <div className="mapping-preview-section group-config-card">
+                                            <div className="mapping-preview-section group-config-card" data-settings-help="adminPreview">
                                                 {workMode ? (
                                                     <div className="work-config-preview-line">
                                                         <div className="group-pane-title">{mappingPreviewLabels?.summary ?? 'Preview'}</div>
@@ -422,7 +414,6 @@ export default function JiraFieldSettings(props) {
                                                 ) : (
                                                     <>
                                                         <div className="group-pane-title">Preview</div>
-                                                        <div className="group-field-helper">{mappingPreviewLabels?.description ?? 'This is how a story will be shown with your current mapping.'}</div>
                                                     </>
                                                 )}
                                                 {(!workMode || previewOpen) && (() => {
@@ -566,17 +557,21 @@ export default function JiraFieldSettings(props) {
                                                 })()}
                                             </div>
                                             <div className="mapping-config-grid">
-                                            {hierarchyMappings ? hierarchyMappings.map(mapping => (
-                                                <MappingPickerRow key={mapping.key} mapping={mapping} kind="hierarchy" showTechnicalFieldIds={showTechnicalFieldIds} mappingHoverKey={mappingHoverKey} setMappingHoverKey={setMappingHoverKey} />
-                                            )) : (
+                                            {hierarchyMappings ? (
+                                                <div data-admin-hierarchy>
+                                                    <div className="group-pane-title">Issue hierarchy</div>
+                                                    {hierarchyMappings.map(mapping => (
+                                                        <MappingPickerRow key={mapping.key} mapping={mapping} kind="hierarchy" showTechnicalFieldIds={showTechnicalFieldIds} mappingHoverKey={mappingHoverKey} setMappingHoverKey={setMappingHoverKey} />
+                                                    ))}
+                                                </div>
+                                            ) : (
                                             <div
                                                 className={`group-projects-section group-config-card ${mappingHoverKey === 'issueType' ? 'is-linked-hover' : ''}`}
                                                 onMouseEnter={() => setMappingHoverKey('issueType')}
                                                 onMouseLeave={() => setMappingHoverKey(null)}
-                                                data-map-key="issueType"
+                                                data-settings-help="adminIssueType" data-map-key="issueType"
                                             >
                                                 <div className="group-pane-title">Issue Type</div>
-                                                <div className="group-field-helper">Only these issue types are loaded into the dashboard.</div>
                                                 <div className="capacity-inline-row">
                                                     {issueTypesDraft.length > 0 ? (
                                                         <div className="selected-team-chip issue-type-chip">
@@ -619,14 +614,14 @@ export default function JiraFieldSettings(props) {
                                                 )}
                                             </div>
                                             )}
+                                            {workMode && <div className="group-pane-title">Jira fields</div>}
                                             <div
                                                 className={`group-projects-subsection ${mappingHoverKey === 'parent' ? 'is-linked-hover' : ''}`}
                                                 onMouseEnter={() => setMappingHoverKey('parent')}
                                                 onMouseLeave={() => setMappingHoverKey(null)}
-                                                data-map-key="parent"
+                                                data-settings-help="adminParent" data-map-key="parent"
                                             >
                                                 <div className="team-selector-label">Parent Name Field{requirementSuffix(mappingFieldHelpers, 'parentName')}</div>
-                                                <div className="group-field-helper">{mappingFieldHelpers?.parentName ?? 'Field used to map stories back to their parent epic name.'}</div>
                                                 <div className="capacity-inline-row">{idSlot(parentNameFieldIdDraft)}
                                                     {parentNameFieldNameDraft ? (
                                                         <div className="selected-team-chip mapping-parent-chip" title={parentNameFieldIdDraft || ''}>
@@ -656,10 +651,10 @@ export default function JiraFieldSettings(props) {
                                                 className={`group-projects-subsection ${mappingHoverKey === 'storyPoints' ? 'is-linked-hover' : ''}`}
                                                 onMouseEnter={() => setMappingHoverKey('storyPoints')}
                                                 onMouseLeave={() => setMappingHoverKey(null)}
-                                                data-map-key="storyPoints"
+                                                data-settings-help="adminPoints" data-map-key="storyPoints"
                                             >
                                                 <div className="team-selector-label">Story Points Field{requirementSuffix(mappingFieldHelpers, 'storyPoints')}</div>
-                                                <div className="group-field-helper">{mappingFieldHelpers?.storyPoints ?? 'Field used for effort, velocity, and capacity comparisons.'}</div>{shareLine(mappingFieldHelpers, 'storyPoints')}
+                                                {shareLine(mappingFieldHelpers, 'storyPoints')}
                                                 <div className="capacity-inline-row">{idSlot(storyPointsFieldIdDraft)}
                                                     {storyPointsFieldNameDraft ? (
                                                         <div className="selected-team-chip mapping-sp-chip" title={storyPointsFieldIdDraft || ''}>
@@ -689,10 +684,10 @@ export default function JiraFieldSettings(props) {
                                                 className={`group-projects-subsection ${mappingHoverKey === 'team' ? 'is-linked-hover' : ''}`}
                                                 onMouseEnter={() => setMappingHoverKey('team')}
                                                 onMouseLeave={() => setMappingHoverKey(null)}
-                                                data-map-key="team"
+                                                data-settings-help="adminTeam" data-map-key="team"
                                             >
                                                 <div className="team-selector-label">Team Field{requirementSuffix(mappingFieldHelpers, 'team')}</div>
-                                                <div className="group-field-helper">{mappingFieldHelpers?.team ?? 'Field used to assign each ticket to a team.'}</div>{shareLine(mappingFieldHelpers, 'team')}
+                                                {shareLine(mappingFieldHelpers, 'team')}
                                                 <div className="capacity-inline-row">{idSlot(teamFieldIdDraft)}
                                                     {teamFieldNameDraft ? (
                                                         <div className="selected-team-chip mapping-team-chip" title={teamFieldIdDraft || ''}>
@@ -722,10 +717,9 @@ export default function JiraFieldSettings(props) {
                                             </div>
                                             <div
                                                 className="group-projects-subsection"
-                                                data-map-key="deliveryOwner"
+                                                data-settings-help="adminOwner" data-map-key="deliveryOwner"
                                             >
                                                 <div className="team-selector-label">Delivery Owner Field{requirementSuffix(mappingFieldHelpers, 'deliveryOwner')}</div>
-                                                <div className="group-field-helper">{mappingFieldHelpers?.deliveryOwner ?? 'Field naming the person accountable for delivering an epic.'}</div>
                                                 <div className="capacity-inline-row">{idSlot(deliveryOwnerFieldIdDraft)}
                                                     {deliveryOwnerFieldNameDraft ? (
                                                         <div className="selected-team-chip mapping-delivery-owner-chip" title={deliveryOwnerFieldIdDraft || ''}>
@@ -758,11 +752,9 @@ export default function JiraFieldSettings(props) {
                                             </>
                                             )}
                                             {groupManageTab === 'capacity' && (
-                                            <div className="group-projects-section group-config-card">
+                                            <div data-settings-help="adminCapacity" className="group-projects-section group-config-card">
                                                 <div className="group-pane-title">Capacity Project</div>
-                                                <div className="group-projects-desc">
-                                                    Select one Jira project that stores team capacity entries, and the numeric field used for estimated capacity (used by the <strong>Planning</strong> module).
-                                                </div>
+                                                <div className="group-field-helper">Select or clear both the project and numeric field.</div>
                                                 <div className="capacity-inline-row">
                                                     {capacityProjectDraft ? (
                                                         <div className="selected-team-chip">
@@ -800,9 +792,8 @@ export default function JiraFieldSettings(props) {
                                                     </div>
                                                     )}
                                                 </div>
-                                                <div className="group-projects-subsection">
+                                                <div data-settings-help="adminCapacityField" className="group-projects-subsection">
                                                     <div className="team-selector-label">Capacity Field</div>
-                                                    <div className="group-field-helper">Numeric field that stores each team capacity entry.</div>
                                                     <div className="capacity-inline-row">
                                                         {capacityFieldNameDraft ? (
                                                             <div className="selected-team-chip" title={capacityFieldIdDraft || ''}>
@@ -846,14 +837,12 @@ export default function JiraFieldSettings(props) {
                                             </div>
                                             )}
                                             {groupManageTab === 'priorityWeights' && (
-                                            <div className="group-projects-section group-config-card">
+                                            <div data-settings-help="adminWeights" className="group-projects-section group-config-card">
                                                 <div className="group-pane-title">Priority Weights</div>
                                                 <div className="group-field-helper">
-                                                    Used for the weighted delivery metric in Statistics. Source: <strong>{priorityWeightsSource}</strong>.
+                                                    Weight source · <strong>{priorityWeightsSource}</strong>
                                                 </div>
-                                                <div className="group-field-helper">
-                                                    Higher values increase the impact of that priority on weighted completion rate.
-                                                </div>
+
                                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1.25rem', alignItems: 'flex-start', marginTop: '0.35rem' }}>
                                                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', minWidth: '320px', flex: '0 1 420px' }}>
                                                         {(priorityWeightsDraft || []).map((row) => (
@@ -866,6 +855,7 @@ export default function JiraFieldSettings(props) {
                                                                     className="team-search-input"
                                                                     value={row.weight}
                                                                     onChange={(e) => updatePriorityWeightDraft(row.priority, e.target.value)}
+                                                                    aria-invalid={!Number.isFinite(Number(row.weight)) || Number(row.weight) < 0}
                                                                     aria-label={`${row.priority} weight`}
                                                                 />
                                                             </div>
@@ -877,7 +867,7 @@ export default function JiraFieldSettings(props) {
                                                             {priorityWeightsSum.toFixed(2)}
                                                         </div>
                                                         <div className="group-field-helper" style={{ marginTop: '0.25rem' }}>
-                                                            Recommended target: <strong>1.00</strong>
+                                                            Suggested total · <strong>1.00</strong>
                                                         </div>
                                                     </div>
                                                 </div>

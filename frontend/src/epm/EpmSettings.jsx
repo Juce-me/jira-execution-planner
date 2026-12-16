@@ -1,7 +1,7 @@
+import IconButton from '../ui/IconButton.jsx';
 import * as React from 'react';
 import { trackExternalLinkOpened } from '../analytics/analytics.js';
 import { buildJiraHomeLinkAnalytics } from '../analytics/externalLinks.js';
-import IconButton from '../ui/IconButton.jsx';
 import StatusPill from '../ui/StatusPill.jsx';
 import { getEpmSubGoalDisplayParts } from './epmProjectUtils.mjs';
 
@@ -106,7 +106,7 @@ export default function EpmSettings(props) {
                                         >
                                             <button
                                                 className={`group-modal-tab ${epmSettingsTab === 'scope' ? 'active' : ''}`}
-                                                onClick={() => setEpmSettingsTab('scope')}
+                                                data-settings-help="scope" onClick={() => setEpmSettingsTab('scope')}
                                                 role="tab"
                                                 aria-selected={epmSettingsTab === 'scope'}
                                                 aria-controls="epm-settings-scope-panel"
@@ -115,7 +115,7 @@ export default function EpmSettings(props) {
                                             >Scope</button>
                                             <button
                                                 className={`group-modal-tab ${epmSettingsTab === 'projects' ? 'active' : ''}`}
-                                                onClick={() => setEpmSettingsTab('projects')}
+                                                data-settings-help="projects" onClick={() => setEpmSettingsTab('projects')}
                                                 role="tab"
                                                 aria-selected={epmSettingsTab === 'projects'}
                                                 aria-controls="epm-settings-projects-panel"
@@ -131,11 +131,10 @@ export default function EpmSettings(props) {
                                                 aria-labelledby="epm-settings-scope-tab"
                                             >
                                                 <div className="group-pane-header" style={{ paddingLeft: 0, paddingRight: 0 }}>
-                                                    <div className="group-pane-title">EPM scope</div>
-                                                    <div className="group-pane-subtitle">Choose the Jira Home main goal, child goals, and label prefix used for EPM project mapping.</div>
+                                                    <div className="group-pane-title">EPM scope · Only you</div>
                                                 </div>
                                                 {workHierarchy && (
-                                                    <div className="group-config-card" data-epm-work-hierarchy={workHierarchy.quarter}>
+                                                    <div className="group-config-card" data-settings-help="hierarchy" data-epm-work-hierarchy={workHierarchy.quarter}>
                                                         <div className="team-selector-label">Work hierarchy for {workHierarchy.quarter}</div>
                                                         <div className="group-field-helper">
                                                             {workHierarchy.configurationName || 'This configuration'} uses the workspace hierarchy:
@@ -146,15 +145,15 @@ export default function EpmSettings(props) {
                                                 )}
                                                 <div className="group-config-card epm-scope-card">
                                                     <div className="epm-scope-card-row">
-                                                        <div className="group-projects-subsection">
+                                                        <div data-settings-help="site" className="group-projects-subsection">
                                                             <div className="team-selector-label">Atlassian site</div>
                                                             <div className="group-field-helper">
                                                                 {epmScopeMeta.cloudId
-                                                                    ? <>Detected from Jira tenant_info: <span className="epm-scope-cloud-id">{epmScopeMeta.cloudId}</span></>
-                                                                    : (epmScopeMeta.error || 'The Jira Home site will be detected automatically from your Atlassian credentials.')}
+                                                                    ? <>Detected from Jira <span className="epm-scope-cloud-id">{epmScopeMeta.cloudId}</span></>
+                                                                    : (epmScopeMeta.error || 'Waiting for Jira site detection…')}
                                                             </div>
                                                         </div>
-                                                        <div className="group-projects-subsection">
+                                                        <div data-settings-help="prefix" className="group-projects-subsection">
                                                             <div className="team-selector-label">Label prefix</div>
                                                             <input
                                                                 type="text"
@@ -162,13 +161,12 @@ export default function EpmSettings(props) {
                                                                 value={epmConfigDraft.labelPrefix ?? DEFAULT_EPM_LABEL_PREFIX}
                                                                 onChange={(event) => updateEpmLabelPrefixDraft(event.target.value)}
                                                                 placeholder={DEFAULT_EPM_LABEL_PREFIX}
-                                                                data-epm-scope-field="labelPrefix"
+                                                                aria-label="Label prefix" data-epm-scope-field="labelPrefix"
                                                             />
                                                         </div>
                                                     </div>
-                                                    <div className="group-projects-subsection">
+                                                    <div data-settings-help="root" className="group-projects-subsection">
                                                         <div className="team-selector-label">Main goal</div>
-                                                        <div className="group-field-helper">Choose the Jira Home main goal that contains the child goals used as EPM project scopes.</div>
                                                         {rootGoalDisplay && (
                                                             <div className="epm-scope-selected-chips">
                                                                 <div className="epm-scope-chip is-root" title={`${rootGoalDisplay.name}${rootGoalDisplay.key && rootGoalDisplay.name !== rootGoalDisplay.key ? ` (${rootGoalDisplay.key})` : ''}`}>
@@ -202,7 +200,7 @@ export default function EpmSettings(props) {
                                                                     onFocus={() => setEpmRootGoalOpen(true)}
                                                                     onBlur={() => { window.setTimeout(() => setEpmRootGoalOpen(false), 120); }}
                                                                     onKeyDown={handleEpmRootGoalSearchKeyDown}
-                                                                    placeholder={epmRootGoalsLoading ? 'Loading main goals...' : 'Search main goals...'}
+                                                                    aria-label="Search main goals" placeholder={epmRootGoalsLoading ? 'Loading main goals...' : 'Search main goals...'}
                                                                 />
                                                                 {showEpmRootGoalResults && (
                                                                     <div className="team-search-results" onMouseDown={(event) => event.preventDefault()}>
@@ -232,12 +230,12 @@ export default function EpmSettings(props) {
                                                             </div>
                                                         )}
                                                     </div>
-                                                    <div className="group-projects-subsection">
+                                                    <div data-settings-help="children" className="group-projects-subsection">
                                                         <div className="team-selector-label">Sub-goals</div>
                                                         <div className="group-field-helper">
                                                             {!epmConfigDraft.scope?.rootGoalKey
                                                                 ? 'Select a main goal before choosing sub-goals.'
-                                                                : 'Choose the Jira Home child goals that own direct EPM projects.'}
+                                                                : null}
                                                         </div>
                                                         {selectedEpmSubGoals.length > 0 && (
                                                             <div className="epm-scope-selected-chips">
@@ -281,7 +279,7 @@ export default function EpmSettings(props) {
                                                                 }}
                                                                 onBlur={() => { window.setTimeout(() => setEpmSubGoalOpen(false), 120); }}
                                                                 onKeyDown={handleEpmSubGoalSearchKeyDown}
-                                                                placeholder={epmSubGoalsLoading ? 'Loading sub-goals...' : 'Add sub-goal...'}
+                                                                aria-label="Add sub-goal" placeholder={epmSubGoalsLoading ? 'Loading sub-goals...' : 'Add sub-goal...'}
                                                                 disabled={!epmConfigDraft.scope?.rootGoalKey}
                                                                 data-epm-scope-field="subGoal"
                                                             />
@@ -325,10 +323,9 @@ export default function EpmSettings(props) {
                                                 <div className="group-pane-header" style={{ paddingLeft: 0, paddingRight: 0 }}>
                                                     <div className="group-pane-header-row">
                                                         <div>
-                                                            <div className="group-pane-title">EPM projects</div>
-                                                            <div className="group-pane-subtitle">Map Jira Home projects under the selected sub-goals and nested child goals to exact Jira labels.</div>
+                                                            <div className="group-pane-title">EPM projects · Only you</div>
                                                         </div>
-                                                        <div className="epm-projects-header-actions">
+                                                        <div data-settings-help="refresh" className="epm-projects-header-actions">
                                                             {canLoadEpmProjects && (
                                                                 <span className="group-modal-meta" aria-live="polite">
                                                                     {epmSettingsProjectsRefreshing
@@ -343,7 +340,7 @@ export default function EpmSettings(props) {
                                                             )}
                                                             <button
                                                                 className="secondary compact"
-                                                                onClick={() => { void ensureEpmSettingsProjectsLoaded({ forceRefresh: true }).catch(() => {}); }}
+                                                                data-settings-help="refresh" onClick={() => { void ensureEpmSettingsProjectsLoaded({ forceRefresh: true }).catch(() => {}); }}
                                                                 disabled={epmConfigLoading || epmConfigSaving || epmSettingsProjectsLoading || epmSettingsProjectsRefreshing || !canLoadEpmProjects}
                                                                 type="button"
                                                             >
@@ -352,9 +349,9 @@ export default function EpmSettings(props) {
                                                         </div>
                                                     </div>
                                                 </div>
-                                                <div className="epm-projects-scroll-region">
+                                                <div data-settings-help="projects" className="epm-projects-scroll-region">
                                                 {epmProjectPrerequisites.length > 0 && (
-                                                    <div className="epm-prerequisite-panel">
+                                                    <div data-settings-help="scope" className="epm-prerequisite-panel">
                                                         <div className="group-pane-title">Setup required</div>
                                                         <div className="group-pane-subtitle">Choose at least one Jira Home sub-goal and label prefix before loading project configuration.</div>
                                                         <div className="epm-prerequisite-actions">
@@ -372,7 +369,7 @@ export default function EpmSettings(props) {
                                                     </div>
                                                 )}
                                                 <div className="group-pane-tools" style={{ marginTop: '0.8rem', justifyContent: 'space-between', gap: '0.7rem' }}>
-                                                    <div className="epm-project-view-control" role="group" aria-label="EPM project view" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', flexWrap: 'wrap' }}>
+                                                    <div data-settings-help="projectView" className="epm-project-view-control" role="group" aria-label="EPM project view" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', flexWrap: 'wrap' }}>
                                                         {['current', 'archived', 'all'].map((view) => (
                                                             <button
                                                                 key={view}
@@ -380,7 +377,7 @@ export default function EpmSettings(props) {
                                                                 onClick={() => setEpmSettingsProjectView(view)}
                                                                 type="button"
                                                                 aria-pressed={epmSettingsProjectView === view}
-                                                                style={{ padding: '0.26rem 0.55rem', fontSize: '0.62rem' }}
+                                                                style={{ padding: '0.26rem 0.55rem' }}
                                                             >
                                                                 {view === 'current' ? 'Current' : view === 'archived' ? 'Archived' : 'All'}
                                                             </button>
@@ -388,7 +385,7 @@ export default function EpmSettings(props) {
                                                     </div>
                                                     <button
                                                         className="secondary compact"
-                                                        onClick={addCustomEpmProjectDraft}
+                                                        data-settings-help="custom" onClick={addCustomEpmProjectDraft}
                                                         type="button"
                                                     >
                                                         Add custom Project
@@ -405,12 +402,12 @@ export default function EpmSettings(props) {
                                                         <div className="epm-project-state-actions">
                                                             <button
                                                                 className="secondary compact"
-                                                                onClick={() => { void ensureEpmSettingsProjectsLoaded({ forceRefresh: true }).catch(() => {}); }}
+                                                                data-settings-help="refresh" onClick={() => { void ensureEpmSettingsProjectsLoaded({ forceRefresh: true }).catch(() => {}); }}
                                                                 type="button"
                                                             >Retry</button>
                                                             <button
                                                                 className="secondary compact"
-                                                                onClick={addCustomEpmProjectDraft}
+                                                                data-settings-help="custom" onClick={addCustomEpmProjectDraft}
                                                                 type="button"
                                                             >Add custom Project</button>
                                                         </div>
@@ -418,7 +415,7 @@ export default function EpmSettings(props) {
                                                 ) : epmSettingsProjectRows.length > 0 ? (
                                                     <>
                                                     <div className="group-field-helper" style={{ marginBottom: '0.5rem' }}>
-                                                        Removing a Home-discovered project only hides it until the next refresh. To remove it permanently, close, pause, or archive it in Jira Home.
+                                                        Hidden Home projects return on refresh.
                                                     </div>
                                                     <div className="epm-project-settings-table" role="table" aria-label="EPM project labels" style={{ display: 'grid', rowGap: 0 }}>
                                                         {epmSettingsProjectsError && (
@@ -426,18 +423,18 @@ export default function EpmSettings(props) {
                                                                 Failed to refresh: {epmSettingsProjectsError}
                                                                 <button
                                                                     className="secondary compact"
-                                                                    onClick={() => { void ensureEpmSettingsProjectsLoaded({ forceRefresh: true }).catch(() => {}); }}
+                                                                    data-settings-help="refresh" onClick={() => { void ensureEpmSettingsProjectsLoaded({ forceRefresh: true }).catch(() => {}); }}
                                                                     type="button"
                                                                 >Retry</button>
                                                             </div>
                                                         )}
-                                                        <div className="epm-project-table-header" role="row" style={{ display: 'grid', gridTemplateColumns: 'minmax(18rem, 1.35fr) 7rem minmax(18rem, 1fr) auto', alignItems: 'center', columnGap: '0.65rem', padding: '0.4rem 0', borderBottom: '1px solid rgba(148,163,184,0.24)' }}>
+                                                        <div data-settings-help="projects" className="epm-project-table-header" role="row" style={{ display: 'grid', gridTemplateColumns: 'minmax(18rem, 1.35fr) 7rem minmax(18rem, 1fr) 5rem', alignItems: 'center', columnGap: '0.65rem', padding: '0.4rem 0', borderBottom: '1px solid rgba(148,163,184,0.24)' }}>
                                                             <button
                                                                 className="epm-project-table-sort"
                                                                 onClick={() => setEpmSettingsProjectSort('name')}
                                                                 type="button"
                                                                 aria-pressed={epmSettingsProjectSort === 'name'}
-                                                                style={{ justifySelf: 'start', padding: 0, border: 0, background: 'transparent', color: 'var(--text-muted)', fontFamily: "'IBM Plex Mono', monospace", fontSize: '0.62rem', letterSpacing: '0.12em', textTransform: 'uppercase', cursor: 'pointer' }}
+                                                                style={{ justifySelf: 'start', padding: 0, border: 0, background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer' }}
                                                             >
                                                                 Project{epmSettingsProjectSort === 'name' ? ' ↑' : ''}
                                                             </button>
@@ -446,7 +443,7 @@ export default function EpmSettings(props) {
                                                                 onClick={() => setEpmSettingsProjectSort('status')}
                                                                 type="button"
                                                                 aria-pressed={epmSettingsProjectSort === 'status'}
-                                                                style={{ justifySelf: 'start', padding: 0, border: 0, background: 'transparent', color: 'var(--text-muted)', fontFamily: "'IBM Plex Mono', monospace", fontSize: '0.62rem', letterSpacing: '0.12em', textTransform: 'uppercase', cursor: 'pointer' }}
+                                                                style={{ justifySelf: 'start', padding: 0, border: 0, background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer' }}
                                                             >
                                                                 Status{epmSettingsProjectSort === 'status' ? ' ↑' : ''}
                                                             </button>
@@ -455,7 +452,7 @@ export default function EpmSettings(props) {
                                                                 onClick={() => setEpmSettingsProjectSort('label')}
                                                                 type="button"
                                                                 aria-pressed={epmSettingsProjectSort === 'label'}
-                                                                style={{ justifySelf: 'start', padding: 0, border: 0, background: 'transparent', color: 'var(--text-muted)', fontFamily: "'IBM Plex Mono', monospace", fontSize: '0.62rem', letterSpacing: '0.12em', textTransform: 'uppercase', cursor: 'pointer' }}
+                                                                style={{ justifySelf: 'start', padding: 0, border: 0, background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer' }}
                                                             >
                                                                 Jira label{epmSettingsProjectSort === 'label' ? ' ↑' : ''}
                                                             </button>
@@ -474,8 +471,8 @@ export default function EpmSettings(props) {
                                                                 requestEpmLabelFocus(project.id);
                                                             };
                                                             return (
-                                                                <div key={project.id} className="epm-project-settings-row" role="row" style={{ display: 'grid', gridTemplateColumns: 'minmax(18rem, 1.35fr) 7rem minmax(18rem, 1fr) auto', alignItems: 'center', columnGap: '0.65rem', rowGap: '0.35rem', padding: '0.55rem 0', borderBottom: '1px solid rgba(148,163,184,0.15)' }}>
-                                                                    <div className="epm-project-name-cell" role="cell" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', minWidth: 0, maxWidth: '100%' }}>
+                                                                <div key={project.id} className="epm-project-settings-row" role="row" style={{ display: 'grid', gridTemplateColumns: 'minmax(18rem, 1.35fr) 7rem minmax(18rem, 1fr) 5rem', alignItems: 'center', columnGap: '0.65rem', rowGap: '0.35rem', padding: '0.55rem 0', borderBottom: '1px solid rgba(148,163,184,0.15)' }}>
+                                                                    <div data-settings-help="projectName" className="epm-project-name-cell" role="cell" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', minWidth: 0, maxWidth: '100%' }}>
                                                                         <input
                                                                             type="text"
                                                                             className="team-search-input"
@@ -509,10 +506,10 @@ export default function EpmSettings(props) {
                                                                     </div>
                                                                     <div className="epm-project-status-cell" role="cell" style={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
                                                                         {projectStatus && (
-                                                                            <StatusPill className="epm-home-status-pill" title="Jira Home status" label={projectStatus} style={{ maxWidth: '100%', border: '1px solid var(--border)', borderRadius: '999px', padding: '0.16rem 0.45rem', fontFamily: "'IBM Plex Mono', monospace", fontSize: '0.58rem', letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--text-muted)', background: '#fbfaf7', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} />
+                                                                            <StatusPill className="epm-home-status-pill" title="Jira Home status" label={projectStatus} style={{ maxWidth: '100%', border: '1px solid var(--border)', borderRadius: '999px', padding: '0.16rem 0.45rem', fontSize: '12px', color: 'var(--text-muted)', background: '#fbfaf7', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} />
                                                                         )}
                                                                     </div>
-                                                                    <div className="epm-project-label-cell" role="cell" style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', minWidth: 0, maxWidth: '100%', flexWrap: 'wrap' }}>
+                                                                    <div data-settings-help="label" className="epm-project-label-cell" role="cell" style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', minWidth: 0, maxWidth: '100%', flexWrap: 'wrap' }}>
                                                                         {currentLabel ? (
                                                                             <div className="epm-label-selected-chip" title={currentLabel} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', minWidth: 0, maxWidth: '100%', border: '1px solid var(--border)', borderRadius: '999px', background: '#f8f9fa', padding: '0.18rem 0.25rem 0.18rem 0.55rem' }}>
                                                                                 <span className="team-name" style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.72rem' }}>{currentLabel}</span>
@@ -528,13 +525,12 @@ export default function EpmSettings(props) {
                                                                             </div>
                                                                         ) : (
                                                                             <div className="epm-label-choice-actions" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', minWidth: 0, flexWrap: 'wrap' }}>
-                                                                                <div className="group-field-helper" style={{ margin: 0, whiteSpace: 'nowrap' }}>No Jira label selected.</div>
                                                                                 {!isChangingLabel && (
                                                                                     <button
                                                                                         className="secondary compact"
                                                                                         onClick={openEpmLabelSearchFromButton}
                                                                                         type="button"
-                                                                                        style={{ padding: '0.22rem 0.55rem', fontSize: '0.62rem', whiteSpace: 'nowrap' }}
+                                                                                        style={{ padding: '0.22rem 0.55rem', whiteSpace: 'nowrap' }}
                                                                                     >
                                                                                         Choose label
                                                                                     </button>
@@ -552,7 +548,7 @@ export default function EpmSettings(props) {
                                                                                 type="text"
                                                                                 className="team-search-input"
                                                                                 ref={(node) => registerEpmLabelInput(project.id, node)}
-                                                                                placeholder={isSearching ? 'Searching labels...' : (showAllLabels ? 'Search all Jira labels…' : (epmLabelPrefixMask ? `Labels starting with ${epmLabelPrefixMask}…` : 'Search Jira labels...'))}
+                                                                                aria-label="Search Jira labels" placeholder={isSearching ? 'Searching labels...' : (showAllLabels ? 'Search all Jira labels…' : (epmLabelPrefixMask ? `Labels starting with ${epmLabelPrefixMask}…` : 'Search Jira labels...'))}
                                                                                 value={labelSearchQuery[rowKey] || ''}
                                                                                 onChange={(event) => {
                                                                                     const value = event.target.value;
@@ -595,15 +591,13 @@ export default function EpmSettings(props) {
                                                                         </div>
                                                                         )}
                                                                     </div>
-                                                                    <IconButton
+                                                                    <button className="secondary compact"
+                                                                        data-settings-help={project.homeProjectId ? 'hide' : 'remove'}
                                                                         onClick={() => deleteEpmProjectRow(project)}
                                                                         type="button"
                                                                         title={project.homeProjectId ? 'Hide until next refresh — close, pause, or archive it in Jira Home to remove it permanently.' : 'Delete project.'}
-                                                                        aria-label={`Delete ${project.displayName || project.homeName || project.name || project.id}`}
-                                                                        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '1.75rem', height: '1.75rem', flex: '0 0 auto', border: '1px solid var(--border)', borderRadius: '999px', background: '#fff', color: 'var(--text-muted)', fontSize: '1rem', lineHeight: 1, padding: 0, cursor: 'pointer' }}
-                                                                    >
-                                                                        &times;
-                                                                    </IconButton>
+                                                                        aria-label={`${project.homeProjectId ? 'Hide' : 'Delete'} ${project.displayName || project.homeName || project.name || project.id}`}
+                                                                    >{project.homeProjectId ? 'Hide' : 'Delete'}</button>
                                                                     {project.missingFromHomeFetch && (
                                                                         <div className="group-field-helper epm-project-row-warning" style={{ gridColumn: '1 / -1', margin: 0 }}>
                                                                             Not returned by latest Jira Home refresh.
@@ -620,12 +614,12 @@ export default function EpmSettings(props) {
                                                         <div className="epm-project-state-actions">
                                                             <button
                                                                 className="secondary compact"
-                                                                onClick={() => { void ensureEpmSettingsProjectsLoaded({ forceRefresh: true }).catch(() => {}); }}
+                                                                data-settings-help="refresh" onClick={() => { void ensureEpmSettingsProjectsLoaded({ forceRefresh: true }).catch(() => {}); }}
                                                                 type="button"
                                                             >Refresh</button>
                                                             <button
                                                                 className="secondary compact"
-                                                                onClick={addCustomEpmProjectDraft}
+                                                                data-settings-help="custom" onClick={addCustomEpmProjectDraft}
                                                                 type="button"
                                                             >Add custom Project</button>
                                                         </div>
@@ -641,7 +635,7 @@ export default function EpmSettings(props) {
                                                         <div className="epm-project-state-actions">
                                                             <button
                                                                 className="secondary compact"
-                                                                onClick={addCustomEpmProjectDraft}
+                                                                data-settings-help="custom" onClick={addCustomEpmProjectDraft}
                                                                 type="button"
                                                             >Add custom Project</button>
                                                         </div>
@@ -655,7 +649,7 @@ export default function EpmSettings(props) {
                                     </div>
                                     {epmLabelMenuAnchor && labelSearchOpen[epmLabelMenuAnchor.rowKey] && (
                                         <div
-                                            className="team-search-results epm-label-menu-layer"
+                                            data-settings-help="label" className="team-search-results epm-label-menu-layer"
                                             style={{
                                                 top: epmLabelMenuAnchor.top,
                                                 left: epmLabelMenuAnchor.left,

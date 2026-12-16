@@ -14,7 +14,7 @@ export const PHASES = [
 ];
 export const REFERENCES = [[2000, '2s target'], [4000, '4s SLO']];
 const CHART_WIDTH = 700;
-const CHART_HEIGHT = 316;
+const CHART_HEIGHT = 254;
 const PADDING = { left: 44, right: 92, top: 22, bottom: 60 };
 const PLOT_WIDTH = CHART_WIDTH - PADDING.left - PADDING.right;
 const PLOT_HEIGHT = CHART_HEIGHT - PADDING.top - PADDING.bottom;
@@ -48,13 +48,17 @@ function PerformanceWeekChart({ weeks, selectedWeek, onSelect }) {
     const y = value => PADDING.top + PLOT_HEIGHT - Math.max(0, Math.min(1, value / maximum)) * PLOT_HEIGHT;
     const ticks = [0, 1, 2, 3, 4].map(index => (maximum * index) / 4);
     const showBubble = (event, week) => {
+        const rect = event.type === 'focus' ? event.currentTarget.getBoundingClientRect() : null;
         const boundaryRect = event.currentTarget.ownerSVGElement?.closest?.('.performance-week-chart')?.getBoundingClientRect?.();
         const point = resolveFloatingHoverPosition({
-            x: event.clientX, y: event.clientY, boundaryRect, bubbleWidth: HOVER_BUBBLE_WIDTH,
+            x: rect ? rect.left + rect.width / 2 : event.clientX,
+            y: rect ? rect.top + rect.height / 2 : event.clientY,
+            boundaryRect, bubbleWidth: HOVER_BUBBLE_WIDTH,
             bubbleHeight: HOVER_BUBBLE_HEIGHT, edgeGutter: HOVER_EDGE_GUTTER, pointerGap: HOVER_POINTER_GAP,
         });
         setHovered({ week, ...point });
     };
+    const offset = Math.max(0, 16 - (y(2000) - y(4000))) / 2;
     const bubble = hovered ? <div className={`burnout-hover-bubble performance-week-hover-bubble is-${hovered.side || 'right'}`}
         style={{ left: `${hovered.x}px`, top: `${hovered.y}px` }}>
         <div className="burnout-hover-title">Week of {weekLabel(hovered.week.weekStart)} · {hovered.week.loads} loads</div>
@@ -65,8 +69,8 @@ function PerformanceWeekChart({ weeks, selectedWeek, onSelect }) {
         <div className="burnout-hover-row muted"><span>Median <strong>{seconds(hovered.week.medianMs)}</strong> · p95 <strong>{seconds(hovered.week.p95Ms)}</strong></span></div>
         <div className="burnout-hover-row muted"><span>Jira calls {count(hovered.week.medianJiraRequests)} · retries {count(hovered.week.retries)}</span></div>
     </div> : null;
-    return <div className="performance-week-chart" onMouseLeave={() => setHovered(null)}>
-        <svg className="performance-week-svg" viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`} role="img"
+    return <div className="performance-week-chart" data-settings-help="performanceBoard" onMouseLeave={() => setHovered(null)}>
+        <svg className="performance-week-svg" viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`} role="group"
             aria-label="Median time per phase of a Board load, by calendar week, with the weekly p95. Exact values follow in the table.">
             {ticks.map(tick => <g key={tick}>
                 <line x1={PADDING.left} x2={CHART_WIDTH - PADDING.right} y1={y(tick)} y2={y(tick)} className="performance-week-grid" />
@@ -74,7 +78,7 @@ function PerformanceWeekChart({ weeks, selectedWeek, onSelect }) {
             </g>)}
             {REFERENCES.map(([value, label]) => <g key={label} className="performance-reference">
                 <line x1={PADDING.left} x2={CHART_WIDTH - PADDING.right + 6} y1={y(value)} y2={y(value)} />
-                <text x={CHART_WIDTH - PADDING.right + 10} y={y(value) + 4} className="performance-week-tick">{label}</text>
+                <text x={CHART_WIDTH - PADDING.right + 10} y={y(value) + 4 + (value === 2000 ? offset : -offset)} className="performance-week-tick">{label}</text>
             </g>)}
             {weeks.map((week, index) => {
                 const x = PADDING.left + slot * index + (slot - barWidth) / 2;
@@ -97,7 +101,16 @@ function PerformanceWeekChart({ weeks, selectedWeek, onSelect }) {
                     <text x={center} y={CHART_HEIGHT - 8} textAnchor="middle" className="performance-week-tick">{week.loads} loads</text>
                     {selectedWeek === week.weekStart && <rect x={x - 6} y={PADDING.top - 4} width={barWidth + 12} height={PLOT_HEIGHT + 8} rx="4" className="performance-week-selection" />}
                     <rect x={PADDING.left + slot * index} y={PADDING.top - 8} width={slot} height={PLOT_HEIGHT + 12} className="performance-week-hit"
-                        data-week-hit={week.weekStart}
+                        data-week-hit={week.weekStart} tabIndex={0} role="button"
+                        aria-pressed={selectedWeek === week.weekStart}
+                        aria-label={`Week of ${weekLabel(week.weekStart)} · ${week.loads} loads · median ${seconds(week.medianMs)} · p95 ${seconds(week.p95Ms)}`}
+                        onFocus={event => showBubble(event, week)} onBlur={() => setHovered(null)}
+                        onKeyDown={event => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                onSelect(week.weekStart);
+                            }
+                        }}
                         onMouseEnter={event => showBubble(event, week)} onMouseMove={event => showBubble(event, week)}
                         onClick={event => { showBubble(event, week); onSelect(week.weekStart); }} />
                 </g>;
@@ -195,7 +208,7 @@ function BoardWeekSeries({ weeks, samples }) {
     const selectedWeek = weeks.find(week => week.weekStart === selected) || weeks[weeks.length - 1];
     if (!selectedWeek) return <p role="status">No complete Board loads with a phase breakdown in this selection yet.</p>;
     return <>
-        <p className="performance-summary">Week of {weekLabel(selectedWeek.weekStart)}{selectedWeek.partial ? ' (so far)' : ''}: median <strong>{seconds(selectedWeek.medianMs)}</strong> · p95 <strong>{seconds(selectedWeek.p95Ms)}</strong> · {selectedWeek.loads} loads · {selectedWeek.breachCount} above 4s · {selectedWeek.errors} errors · {selectedWeek.cancelled} cancelled</p>
+        <p className="performance-summary">Week of {weekLabel(selectedWeek.weekStart)}{selectedWeek.partial ? ' (so far)' : ''}: median <strong>{seconds(selectedWeek.medianMs)}</strong> · p95 <strong>{seconds(selectedWeek.p95Ms)}</strong> · {selectedWeek.loads} loads · {selectedWeek.breachCount} above 4s · {selectedWeek.errors} errors · {selectedWeek.cancelled} cancelled{selectedWeek.loads < 20 && ' · Preliminary'}</p>
         <h4>Where a Board load spends its time, by week</h4>
         <PerformanceWeekChart weeks={weeks} selectedWeek={selectedWeek.weekStart} onSelect={setSelected} />
         <p className="performance-note">{weeks.some(week => week.partial) ? '* current week, still filling. ' : ''}Columns stack each phase's median, so a column can differ slightly from the median load. The diamond is the week's p95 load.</p>

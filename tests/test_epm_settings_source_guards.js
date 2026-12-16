@@ -389,7 +389,7 @@ test('dashboard source includes the EPM settings tab and lazy-load flow', () => 
     assert.ok(epmSettingsUiSource.includes('Choose label'), 'Expected unlabeled rows to expose an explicit Choose label action');
     assert.ok(epmSettingsUiSource.includes('const isChangingLabel = Boolean(epmLabelChanging[rowKey]);'), 'Expected label search field to be gated behind explicit Change state');
     assert.ok(epmSettingsUiSource.includes('{isChangingLabel && ('), 'Expected label search field to render only after explicit Choose or Change');
-    assert.ok(epmSettingsUiSource.includes('No Jira label selected.'), 'Expected EPM empty Jira label state copy');
+    assert.ok(epmSettingsUiSource.includes("project.homeProjectId ? 'Hide' : 'Delete'"), 'Home rows are hidden temporarily, only custom projects can be deleted');
     assert.ok(epmSettingsUiSource.includes('placeholder={project.homeName || project.name || \'Project name\'}'), 'Expected name placeholder to default from the Home project name');
     assert.ok(epmSettingsHookSource.includes("name: String(row?.name ?? ''),"), 'Expected name field to be persisted exactly as typed');
     assert.ok(epmSettingsHookSource.includes("label: String(row?.label ?? ''),"), 'Expected label field to be persisted exactly as typed');
@@ -751,7 +751,7 @@ test('settings modal groups department and admin leaves behind local sub-tabs', 
     assert.ok(adminSettingsTabsSource.includes("['scope', 'Scope projects']"), 'Expected Scope Projects local admin tab');
     assert.ok(adminSettingsTabsSource.includes("['source', 'Jira source']"), 'Expected Jira Source local admin tab');
     assert.ok(adminSettingsTabsSource.includes("['mapping', 'Field mapping']"), 'Expected Field Mapping local admin tab');
-    assert.ok(adminSettingsTabsSource.includes("['capacity', 'Capacity']"), 'Expected Capacity local admin tab');
+    assert.ok(adminSettingsTabsSource.includes("['capacity', 'Capacity source']"), 'Expected Capacity local admin tab');
     assert.ok(adminSettingsTabsSource.includes("['priorityWeights', 'Priority weights']"), 'Expected Priority Weights local admin tab');
     assert.ok(adminSettingsTabsSource.includes("['access', 'Access']"), 'Expected Access local admin tab');
     assert.ok(departmentsTabSource.includes('aria-label="Departments settings sections"'), 'Expected accessible Departments sub-tab list');

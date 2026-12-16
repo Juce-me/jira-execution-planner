@@ -487,8 +487,8 @@ test('Department editor exposes one canonical row favorite and ordered preferenc
     assert.equal(source.includes('className="group-editor-name"'), false);
     assert.ok(source.includes('>♥</span>'));
     assert.ok(source.includes("{isDefault ? '♥' : '♡'}</button>"));
-    const preferenceIndex = source.indexOf('<div className="group-preference-row">');
-    const actionsIndex = source.indexOf('<div className="group-editor-actions">', preferenceIndex);
+    const preferenceIndex = source.indexOf('<div className="group-preference-row"');
+    const actionsIndex = source.indexOf('<div className="group-editor-actions"', preferenceIndex);
     const teamsIndex = source.indexOf('className="group-projects-subsection team-selector"', actionsIndex);
     assert.ok(preferenceIndex >= 0 && preferenceIndex < actionsIndex && actionsIndex < teamsIndex);
     assert.match(source.slice(actionsIndex, teamsIndex), /className="group-editor-actions"[\s\S]*>\s*Duplicate\s*<\/button>/);
@@ -500,7 +500,7 @@ test('Department Team search exposes the configuration onboarding destination on
     const source = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'src', 'settings', 'TeamGroupsSettings.jsx'), 'utf8');
     assert.match(
         source,
-        /<input\s+data-onboarding-target="configuration-team-add"\s+type="text"\s+className="team-search-input"/s,
+        /<input\s+aria-label="Search teams to add"\s+data-onboarding-target="configuration-team-add"\s+type="text"\s+className="team-search-input"/s,
     );
     assert.equal((source.match(/data-onboarding-target="configuration-team-add"/g) || []).length, 1);
     assert.match(

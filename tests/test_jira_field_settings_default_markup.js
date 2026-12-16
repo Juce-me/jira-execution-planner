@@ -6,7 +6,7 @@ const esbuild = require('esbuild');
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 
-// Pin the existing default renderer at 2ae8e47b. Quarterly opt-in props are deliberately
+// Pin the flat settings renderer with contextual help. Quarterly opt-in props are deliberately
 // absent: fixture assertions must not substitute for this production compatibility guard.
 const code = esbuild.buildSync({
     entryPoints: [path.join(__dirname, '../frontend/src/settings/JiraFieldSettings.jsx')],
@@ -33,9 +33,9 @@ const props = {
     projectSearchResults: [], issueTypeSearchResults: [], boardSearchResults: [],
 };
 const baseline = {
-    source: 'e259a4a19e1174db55fe825b72643a670fa0f78c7788884c5def91e3cb3779cd',
-    scope: '4ac4e5cae3a33f170f547bba0a20ee4fce753e9bc4978a809e05b9846069b647',
-    mapping: 'cb9bbdb2c0298d301d29aa0f14f607a34786c5f0c1695b3112744a42c09b1b70',
+    source: '6c264448330a54557057e9847580cc6f9d40675b500f0212567c5dfd1b34cc76',
+    scope: 'fc7f1e33fc6df752d85913de5bebda8a852e3904f7d9e7a9a931fcfd5db833b0',
+    mapping: '3b23aa6107be720475f1b56c168eb009db0f7f46fc385ce9c4ff3bb3b0dd27dd',
 };
 
 for (const tab of ['source', 'scope', 'mapping']) {
@@ -44,6 +44,7 @@ for (const tab of ['source', 'scope', 'mapping']) {
         assert.ok(html.length > 500, 'render the actual form, not an empty fragment');
         assert.equal(crypto.createHash('sha256').update(html).digest('hex'), baseline[tab],
             'Default production markup changed; review the rendered difference before updating this baseline.');
+        assert.match(html, /data-settings-help="admin/);
         assert.doesNotMatch(html, /data-mapping-key=|Not found in Jira|DELIVERY/);
     });
 }

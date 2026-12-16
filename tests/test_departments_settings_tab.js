@@ -35,7 +35,7 @@ async function buildContainer() {
                 contents: `const React = require('react');
 module.exports = function ${args.path}(props) {
     (globalThis.__stubProps = globalThis.__stubProps || {})['${args.path}'] = props;
-    return React.createElement('div', { 'data-stub': '${args.path}', 'data-keys': Object.keys(props).sort().join(',') });
+    return React.createElement('div', { 'data-stub': '${args.path}', 'data-keys': Object.keys(props).sort().join(',') }, props.children);
 };`,
             }));
         },
@@ -99,10 +99,10 @@ test('the sub-tab strip names the three Departments tabs and disables Department
     assert.doesNotMatch(teams, /id="department-settings-labels-tab"[^>]*title=/, 'the reason is visible text, never a title');
     assert.match(teams, /id="department-settings-labels-tab"[^>]*aria-describedby="department-labels-reason"/);
     assert.equal((teams.match(/id="department-labels-reason"/g) || []).length, 1);
-    assert.match(teams, /<span class="group-modal-meta"[^>]*id="department-labels-reason"[^>]*>Save a Department first<\/span>/);
+    assert.match(teams, /<span class="group-modal-meta"[^>]*id="department-labels-reason"[^>]*>Add a Department first<\/span>/);
     // The reason is a sibling of the tablist, not a child, and sits in the same tab bar row.
-    assert.match(teams, /<div class="work-config-tabbar"><div class="group-modal-tabs epm-settings-tabs" role="tablist"[\s\S]*?>Boards<\/button><\/div><span [^>]*id="department-labels-reason"/);
-    assert.ok(teams.includes('>Department setup<') && teams.includes('>Department labels<') && teams.includes('>Boards<'));
+    assert.match(teams, /<div class="work-config-tabbar"><div class="group-modal-tabs epm-settings-tabs" role="tablist"[\s\S]*?>Board<\/button><\/div><span [^>]*id="department-labels-reason"/);
+    assert.ok(teams.includes('>Setup<') && teams.includes('>Team labels<') && teams.includes('>Board<'));
     assert.ok(!teams.includes('>Team groups<') && !teams.includes('>Group labels<'));
     const enabled = (await render({ labelsTabEnabled: true })).markup;
     assert.doesNotMatch(enabled, /id="department-settings-labels-tab"[^>]*disabled=""/);
@@ -114,10 +114,10 @@ test('only the active panel mounts, and the Department setup panel forwards its 
     const teams = await render({ groupManageTab: 'teams' });
     assert.ok(teams.markup.includes('id="department-settings-teams-panel"') && !teams.markup.includes('id="department-settings-labels-panel"') && !teams.markup.includes('id="department-settings-boards-panel"'));
     const forwarded = Object.keys(teams.stubs.TeamGroupsSettings).sort();
-    const callSource = source.slice(source.indexOf('<TeamGroupsSettings'), source.indexOf('/>', source.indexOf('<TeamGroupsSettings')));
+    const callSource = source.slice(source.indexOf('<TeamGroupsSettings'), source.indexOf('selectDepartmentSettingsTab=', source.indexOf('<TeamGroupsSettings')));
     const expected = callSource.split('\n').map((line) => line.trim().replace(/,$/, '')).filter((line) => /^[A-Za-z_$][\w$]*$/.test(line)).sort();
-    assert.deepEqual(forwarded, expected);
-    assert.equal(forwarded.length, 95);
+    assert.deepEqual(forwarded, [...expected, "children", "selectDepartmentSettingsTab"].sort());
+    assert.equal(forwarded.length, 97);
     assert.equal(teams.stubs.TeamGroupsSettings.groupManageTab, 'teams');
     assert.equal(teams.stubs.FirstRunGroupConfigurationGuide, undefined, 'the guide stays hidden outside first-run');
 });
@@ -139,11 +139,10 @@ test('the first-run guide mounts inside the Department setup panel with its busy
 });
 
 test('the Department labels panel lists Departments and renders per-Team alias rows with the three-alias limit', async () => {
-    const { markup } = await render({ groupManageTab: 'labels' });
+    const { markup, stubs } = await render({ groupManageTab: 'labels' });
     assert.ok(markup.includes('id="department-settings-labels-panel"') && markup.includes('aria-labelledby="department-settings-labels-tab"'));
-    assert.match(markup, /group-list-item active[\s\S]*Alpha[\s\S]*2 Teams/);
-    assert.ok(markup.includes('<div class="group-pane-title">Departments</div>'), 'the left pane is titled Departments');
-    assert.ok(markup.includes('Choose a Department to map Jira labels per Team.'));
+    assert.equal(stubs.TeamGroupsSettings.filteredGroupDrafts[0].name, 'Alpha');
+    assert.ok(markup.includes('Up to three labels per Team · Any match'));
     assert.ok(!markup.includes('>Groups<') && !markup.includes('team group'), 'no group wording remains in the left pane');
     assert.ok(markup.includes('Remove one from Team t1') && markup.includes('Remove three from Team t1'));
     assert.ok(markup.includes('3 of 3 labels'), 'a Team at the alias limit shows the count instead of an add control');
@@ -155,8 +154,8 @@ test('the Department labels panel lists Departments and renders per-Team alias r
     assert.ok(noGroup.includes('Select a Department to edit its Team label mappings.'));
     const noTeams = (await render({ groupManageTab: 'labels', activeGroupDraft: { ...GROUP, teamIds: [] } })).markup;
     assert.ok(noTeams.includes('Add Teams in Department setup first, then return here to map labels.'));
-    const single = (await render({ groupManageTab: 'labels', filteredGroupDrafts: [{ ...GROUP, teamIds: ['t1'] }] })).markup;
-    assert.ok(single.includes('1 Team<'));
+    const single = (await render({ groupManageTab: 'labels', filteredGroupDrafts: [{ ...GROUP, teamIds: ['t1'] }] })).stubs.TeamGroupsSettings;
+    assert.equal(single.filteredGroupDrafts[0].teamIds.length, 1);
 });
 
 test('the Boards panel derives the group-board props from the saved board and projects only', async () => {
@@ -164,11 +163,20 @@ test('the Boards panel derives the group-board props from the saved board and pr
     const { markup, stubs } = await render({ groupManageTab: 'boards', updateGroupDraftBoard: (...args) => calls.push(args) });
     assert.ok(markup.includes('id="department-settings-boards-panel"'));
     const props = stubs.GroupBoardsTab;
-    assert.deepEqual(Object.keys(props).sort(), ['backendUrl', 'board', 'boardId', 'catalogScope', 'epicsByStatus', 'filteredGroupDrafts', 'groupManageTab', 'groupName', 'groupSearchQuery', 'onChange', 'projectScopeKey', 'random', 'setActiveGroupDraftId', 'setGroupSearchQuery', 'setShowGroupListMobile', 'showGroupListMobile', 'activeGroupDraft'].sort());
+    assert.deepEqual(Object.keys(props).sort(), ['backendUrl', 'board', 'boardId', 'catalogScope', 'epicsByStatus', 'groupName', 'sourceLabel', 'onChange', 'projectScopeKey', 'random', 'activeGroupDraft'].sort());
     assert.equal(props.backendUrl, 'http://example.test');
     assert.equal(props.boardId, '12', 'saved, not draft, board id');
     assert.equal(props.projectScopeKey, 'A,B', 'upper-cased, trimmed, blank-free and sorted project keys');
     assert.equal(props.groupName, 'Alpha');
+    assert.equal(props.sourceLabel, 'Jira board 12');
+    const scoped = await render({
+        groupManageTab: 'boards', workCatalogScope: { configurationId: 'current', quarter: '2027-Q1' },
+        savedWorkConfigurations: { configurations: [
+            { id: 'legacy', name: 'Previous', scope: { boardId: '99' } },
+            { id: 'current', name: 'Delivery', scope: {} },
+        ] },
+    });
+    assert.equal(scoped.stubs.GroupBoardsTab.sourceLabel, 'Delivery · 2027-Q1 · Jira board 99 · From Previous');
     assert.equal(props.board, GROUP.board);
     assert.equal(props.random, Math.random);
     props.onChange({ columns: ['x'] });

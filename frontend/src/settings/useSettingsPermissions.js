@@ -16,11 +16,11 @@ export function useSettingsPermissions({
     const [userCanEditEpmConfig, setUserCanEditEpmConfig] = useState(false);
     const [adminUserManagementAvailable, setAdminUserManagementAvailable] = useState(false);
     const [userIsToolAdmin, setUserIsToolAdmin] = useState(false);
-    const adminAccessAvailable = adminUserManagementAvailable && userIsToolAdmin;
+    const adminAccessAvailable = userCanEditSettings === true && adminUserManagementAvailable && userIsToolAdmin;
     const [environmentConfigExists, setEnvironmentConfigExists] = useState(false);
     const adminAccess = useAdminAccessSettings({
         backendUrl: BACKEND_URL,
-        available: adminUserManagementAvailable && userIsToolAdmin,
+        available: showGroupManage && adminAccessAvailable,
         active: showGroupManage && groupManageTab === 'access',
     });
     const canEditSharedConfiguration = userCanEditSettings === true;
@@ -34,8 +34,10 @@ export function useSettingsPermissions({
         setUserIsToolAdmin(config.userIsToolAdmin === true);
         setEnvironmentConfigExists(Boolean(config.environmentConfigExists || config.projectsConfigured));
     };
-    // The post-save refresh omits setUserIsToolAdmin (and, in loadConfig, the performance flag and Jira URL).
+    // The saved change may have removed the current user’s own administrator grant.
     const applySavePermissions = (config) => {
+        setUserIsToolAdmin(config.userIsToolAdmin === true);
+        setPerformanceAdminAvailable(config.performanceAdminAvailable === true);
         setSettingsAdminOnly(Boolean(config.settingsAdminOnly));
         setUserCanEditSettings(config.userCanEditSettings === true);
         setUserCanEditEpmConfig(config.userCanEditEpmConfig === true);

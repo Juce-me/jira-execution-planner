@@ -122,3 +122,221 @@
                 box-shadow: var(--hover-ring);
             }
         }
+
+/* The Admin rail shares the modal's available height. Only the active pane scrolls. */
+.group-modal-content:has(> [aria-label="Admin settings sections"]) {
+    display: grid;
+    grid-template-columns: 190px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow: hidden;
+}
+
+.group-modal-content > [aria-label="Admin settings sections"] {
+    grid-area: 1 / 1 / 3 / 2;
+    flex-direction: column;
+    align-items: stretch;
+    overflow-y: auto;
+    border-right: 1px solid var(--border);
+    border-bottom: 0;
+    padding: 1rem 0.75rem;
+    gap: 0.4rem;
+}
+
+.group-modal-content > [aria-label="Admin settings sections"] .group-modal-tab {
+    flex: none;
+    min-height: var(--control-height);
+    padding: 0.5rem;
+    text-align: left;
+}
+
+.group-modal-content > [id^="admin-settings-"][role="tabpanel"] {
+    grid-area: 2 / 2 / 3 / 3;
+    min-width: 0;
+}
+
+[data-settings-dialog] [id^="admin-settings-"][role="tabpanel"]:not([id="admin-settings-performance-panel"]) :is(.team-selector-label, .group-pane-title, .group-field-helper, .work-config-ids-control, .group-list-name-input, .group-list-select, .group-list-meta) {
+    font: inherit;
+    text-transform: none;
+    letter-spacing: normal;
+    line-height: 1.4;
+}
+
+[data-settings-dialog] [id^="admin-settings-"][role="tabpanel"]:not([id="admin-settings-performance-panel"]) .group-pane-title {
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.group-modal-content > .work-config-save-feedback {
+    grid-area: 1 / 2 / 2 / 3;
+}
+
+@media (min-width: 821px) {
+    #admin-settings-project-panel .work-config-editor {
+        flex-direction: column;
+    }
+
+    .work-config-editor > .group-pane-left {
+        width: 100%;
+        flex: none;
+        border-right: 0;
+        background: transparent;
+    }
+
+    .work-config-editor > .group-pane-left .group-pane-header {
+        display: none;
+    }
+
+    .work-config-editor > .group-pane-left .group-pane-list {
+        flex-direction: row;
+        flex: none;
+        overflow: visible;
+        padding: 0.65rem 1rem 0.35rem;
+        gap: 0.75rem;
+    }
+
+    .work-config-editor .group-list-item {
+        min-width: 0;
+        flex: 0 1 24rem;
+        padding: 0.2rem 0.6rem;
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .work-config-editor .group-list-name-input,
+    .work-config-editor .group-list-select {
+        min-height: 32px;
+        padding: 0.2rem;
+    }
+
+    .work-config-editor .group-list-meta {
+        white-space: normal;
+    }
+
+    .work-config-editor .work-config-right {
+        width: 100%;
+        flex: 1;
+    }
+}
+
+.work-config-editor .work-config-header {
+    padding: 0 1rem;
+}
+
+.work-config-editor .work-config-header-helper {
+    margin: 0;
+}
+
+.work-config-editor .work-config-tabbar {
+    background: transparent;
+}
+
+.work-config-editor .group-pane-tools:empty {
+    display: none;
+}
+
+.work-config-editor .mapping-preview-section {
+    margin: 0 0 0.45rem;
+    padding: 0;
+    border: 0;
+}
+
+.work-config-editor .mapping-config-grid {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    column-gap: 1rem;
+    row-gap: 0;
+}
+
+.work-config-editor [data-admin-hierarchy] {
+    grid-column: 1;
+    grid-row: 1 / span 7;
+    min-width: 0;
+}
+
+.work-config-editor .mapping-config-grid > :not([data-admin-hierarchy]) {
+    grid-column: 2;
+}
+
+.work-config-editor .mapping-config-grid .group-projects-subsection {
+    display: grid;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    align-items: center;
+    padding: 0.25rem 0;
+    border: 0;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    gap: 0.2rem 0.45rem;
+    min-width: 0;
+}
+
+.work-config-editor .mapping-config-grid .group-field-helper {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin: 0;
+}
+
+.work-config-editor .mapping-config-grid .capacity-inline-row {
+    min-width: 0;
+    align-items: center;
+    margin: 0;
+    justify-content: space-between;
+}
+
+.work-config-editor .mapping-config-grid .team-selector-label {
+    margin: 0;
+}
+
+.work-config-editor .mapping-config-grid .field-id-slot {
+    position: static;
+    order: 1;
+    max-width: 43%;
+    opacity: 1;
+    color: var(--text-secondary);
+}
+
+.work-config-editor .mapping-config-grid .field-id-slot:empty:not([data-field-id=""]) {
+    flex: 0 1 auto;
+}
+
+.work-config-editor .mapping-config-grid .selected-team-chip {
+    min-width: 0;
+    flex: 0 1 auto;
+    max-width: 100%;
+    padding-block: 0.12rem;
+}
+
+.work-config-editor .mapping-config-grid .team-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.work-config-editor .mapping-config-grid .team-search-results {
+    right: 0;
+    left: auto;
+    width: min(320px, 30vw);
+}
+
+#admin-settings-access-panel .admin-access-card,
+#admin-settings-access-panel .admin-access-row {
+    background: transparent;
+    border: 0;
+    padding: 0.4rem;
+}
+
+#admin-settings-access-panel .admin-access-row {
+    border-top: 1px solid var(--border);
+}
+
+@media (max-width: 1100px) {
+    .group-modal-content:has(> [aria-label="Admin settings sections"]) {
+        grid-template-columns: 160px minmax(0, 1fr);
+    }
+
+    .work-config-editor .mapping-config-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .work-config-editor .mapping-config-grid > :not([data-admin-hierarchy]),
+    .work-config-editor [data-admin-hierarchy] {
+        grid-column: auto;
+        grid-row: auto;
+    }
+}

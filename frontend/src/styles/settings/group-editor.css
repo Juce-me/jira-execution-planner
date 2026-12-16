@@ -45,21 +45,6 @@
             line-height: 1;
         }
 
-        .group-danger-zone {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 0.5rem;
-        }
-
-        .group-danger-title {
-            font-size: 0.7rem;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            color: #b42318;
-            font-family: 'IBM Plex Mono', monospace;
-        }
-
         .group-modal-row {
             display: flex;
             flex-direction: column;

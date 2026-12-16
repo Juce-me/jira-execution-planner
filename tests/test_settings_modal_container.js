@@ -95,7 +95,7 @@ test('passthrough props map one to one', async () => {
 });
 
 test('Connections tab: never dirty, no unsaved count, no validation messages or actions, Close label, no Test button', async () => {
-    const { props } = await modalProps({ groupManageTab: 'connections', isGroupDraftDirty: true, unsavedSectionsCount: 5, groupConfigValidationErrors: ['x'], workspaceConfigConflict: { savedSections: [] }, groupsConfigConflict: { current: {} } });
+    const { props } = await modalProps({ groupManageTab: 'connections', settingsShowsSave: false, isGroupDraftDirty: true, unsavedSectionsCount: 5, groupConfigValidationErrors: ['x'], workspaceConfigConflict: { savedSections: [] }, groupsConfigConflict: { current: {} } });
     assert.equal(props.isDirty, false);
     assert.equal(props.unsavedSectionsCount, 0);
     assert.deepEqual(props.validationMessages, []);
@@ -108,11 +108,11 @@ test('Connections tab: never dirty, no unsaved count, no validation messages or 
     assert.equal(other.cancelLabel, 'Cancel');
     const { props: clean } = await modalProps({ isGroupDraftDirty: false });
     assert.equal(clean.isDirty, false);
-    // A dirty private EPM view preference makes the Connections tab dirty and shows the unsaved count; other Connections state stays hidden.
+    // A dirty private EPM view preference makes the Connections tab dirty and shows the unsaved count; mixed drafts retain their validation messages.
     const { props: preferenceDirty } = await modalProps({ groupManageTab: 'connections', isGroupDraftDirty: true, epmViewPreferenceDirty: true, unsavedSectionsCount: 1, groupConfigValidationErrors: ['x'] });
     assert.equal(preferenceDirty.isDirty, true);
     assert.equal(preferenceDirty.unsavedSectionsCount, 1);
-    assert.deepEqual(preferenceDirty.validationMessages, []);
+    assert.deepEqual(preferenceDirty.validationMessages, ['x'], 'mixed edits keep their Save blockers visible');
     const { props: preferenceClean } = await modalProps({ groupManageTab: 'connections', isGroupDraftDirty: false, epmViewPreferenceDirty: true });
     assert.equal(preferenceClean.isDirty, false);
 });

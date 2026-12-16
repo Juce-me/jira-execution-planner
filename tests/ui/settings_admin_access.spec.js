@@ -179,6 +179,10 @@ test('OAuth account IDs back administrator selection and unified Save', async ({
     await expect(memberRow.getByRole('checkbox')).not.toBeChecked();
 
     await memberRow.getByRole('checkbox').check();
+    await dialog.getByRole('tab', { name: 'Scope projects' }).click();
+    await dialog.getByRole('tab', { name: 'Access' }).click();
+    await expect(memberRow.getByRole('checkbox')).toBeChecked();
+    expect(calls.filter(call => call.pathname === '/api/admin/users')).toHaveLength(1);
     await expect(dialog.getByRole('button', { name: /^Save$/ })).toBeEnabled();
     await dialog.screenshot({ path: screenshotPath, animations: 'disabled' });
     await dialog.getByRole('button', { name: /^Save$/ }).click();
@@ -186,6 +190,22 @@ test('OAuth account IDs back administrator selection and unified Save', async ({
     await expect.poll(() => calls.some(call => call.method === 'POST'
         && call.pathname === '/api/admin/users/db-user-member/admin-grant')).toBe(true);
     await expect(dialog).toBeHidden();
+});
+
+test('discarding an Access edit clears the directory draft on reopen', async ({ page }) => {
+    const calls = await installSettingsFixture(page);
+    const dialog = await openAccessTab(page);
+    const member = dialog.locator('[data-admin-account-id="account-member"]').getByRole('checkbox');
+    await member.check();
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Discard', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await page.getByRole('button', { name: 'Manage Departments' }).click();
+    await dialog.getByRole('button', { name: 'Admin', exact: true }).click();
+    await dialog.getByRole('tab', { name: 'Access' }).click();
+    await expect(member).not.toBeChecked();
+    expect(calls.filter(call => call.pathname === '/api/admin/users')).toHaveLength(2);
+    expect(calls.some(call => call.pathname.endsWith('/admin-grant'))).toBe(false);
 });
 
 test('collaborative settings hide Access and never load the user directory for a non-admin', async ({ page }) => {

@@ -29,7 +29,9 @@ test('Department picker renders only its Department classification', () => {
     assert.match(markup, /DELIVERY Allocation/);
     assert.match(markup, /Remove tech value Growth/);
     assert.doesNotMatch(markup, /Dormant/);
-    assert.ok(markup.includes(SOURCE_SENTENCE));
+    assert.ok(!markup.includes(SOURCE_SENTENCE));
+    assert.match(markup, /data-settings-help="deptAllocation"/);
+    assert.match(markup, /Move Growth to Product/);
 });
 
 test('with a saved source the search input is always visible, with no reveal button and no autoFocus', () => {

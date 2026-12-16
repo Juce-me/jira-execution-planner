@@ -94,8 +94,8 @@ test('EPM and Settings preserve inline fills, disabled footer and ordinary label
     await expect(dialog).toBeVisible();
     await surfaceHover(page, dialog.getByRole('button', { name: 'Save', exact: true }), testInfo, 'settings-disabled-save', { disabled: true });
     await dialog.getByRole('tab', { name: 'Projects', exact: true }).click();
-    const inlineDelete = dialog.getByRole('button', { name: 'Delete Connected Home Project', exact: true });
-    await expect(inlineDelete).toHaveAttribute('style', /background: rgb\(255, 255, 255\)/);
+    const inlineDelete = dialog.getByRole('button', { name: 'Hide Connected Home Project', exact: true });
+    await expect(inlineDelete).toHaveClass(/secondary compact/);
     await surfaceHover(page, inlineDelete, testInfo, 'settings-inline-filled-delete', { foundation: true });
     const add = dialog.getByRole('button', { name: 'Add custom Project', exact: true });
     await surfaceHover(page, add, testInfo, 'settings-secondary-add', { foundation: true });
@@ -433,11 +433,11 @@ test('disabled Settings Department labels tab retains resting muted text with no
     await page.getByRole('button', { name: /manage departments/i }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
-    const labels = dialog.getByRole('tab', { name: 'Department labels', exact: true });
+    const labels = dialog.getByRole('tab', { name: 'Team labels', exact: true });
     await expect(labels).toBeDisabled();
     // The reason is visible text beside the tablist, never a title.
-    await expect(dialog.locator('#department-labels-reason')).toHaveText('Save a Department first');
-    await expect(labels).toHaveAttribute('aria-describedby', 'department-labels-reason');
+    await expect(dialog.locator('#department-labels-reason')).toHaveText('Add a Department first');
+    await expect(labels).toHaveAttribute('aria-describedby', /\bdepartment-labels-reason\b/);
     await expect(labels).not.toHaveAttribute('title', /.+/);
     // The real inline style keeps the reason on one line, inside the tab bar and centred on the tab row.
     const reason = dialog.locator('#department-labels-reason');
@@ -477,7 +477,7 @@ test('disabled Settings Add column retains its border and text at the twelve-col
     await page.getByRole('button', { name: /manage departments/i }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
-    await dialog.getByRole('tab', { name: 'Boards', exact: true }).click();
+    await dialog.getByRole('tab', { name: 'Board', exact: true }).click();
     const add = dialog.getByRole('button', { name: '+ Add column', exact: true });
     await expect(add).toBeDisabled();
     await expect(add).toHaveAttribute('title', 'A board can have at most 12 columns.');
@@ -550,19 +550,19 @@ test('Settings mounted action kinds preserve selected, passive and Board control
     const dialog=page.getByRole('dialog');
     await dialog.getByRole('button',{name:'Departments',exact:true}).click();
     await hoverEvidence(page,dialog.locator('.group-modal-tab.active').first(),testInfo,'settings-selected-tab',{tab:true,selectedTab:true});
-    await hoverEvidence(page,dialog.getByRole('tab',{name:'Boards',exact:true}),testInfo,'settings-inactive-tab',{tab:true});
+    await hoverEvidence(page,dialog.getByRole('tab',{name:'Board',exact:true}),testInfo,'settings-inactive-tab',{tab:true});
     const passive=dialog.locator('div.group-list-item').first();
     const passiveEvidence=await hoverEvidence(page,passive,testInfo,'settings-passive-group-wrapper');
     if(process.env.JEP_HOVER_CAPTURE_ONLY!=='1') expect(passiveEvidence.hover).toEqual(passiveEvidence.rest);
     await hoverEvidence(page,dialog.locator('.group-list-select').first(),testInfo,'settings-group-inline-select',{underline:true});
     await hoverEvidence(page,dialog.locator('button.group-list-star[aria-pressed="false"]').first(),testInfo,'settings-group-star',{icon:true});
     await hoverEvidence(page,dialog.locator('button.group-list-star[aria-pressed="true"]').first(),testInfo,'settings-selected-group-star',{pill:true,selected:true,iconOnly:true});
-    await dialog.getByRole('tab',{name:'Department labels',exact:true}).click();
-    await hoverEvidence(page,dialog.locator('button.group-list-item:not(.active)').first(),testInfo,'settings-labels-inactive-group',{foundation:true,readableDescendants:true});
-    await dialog.getByRole('tab',{name:'Boards',exact:true}).click();
+    await dialog.getByRole('tab',{name:'Team labels',exact:true}).click();
+    await hoverEvidence(page,dialog.locator('.group-list-item:not(.active) .group-list-select').first(),testInfo,'settings-labels-inactive-group',{underline:true});
+    await dialog.getByRole('tab',{name:'Board',exact:true}).click();
     const first=dialog.locator('.board-column').first();
-    await hoverEvidence(page,dialog.locator('button.group-list-item.active').first(),testInfo,'settings-board-selected-group',{pill:true,selected:true,readableDescendants:true});
-    await hoverEvidence(page,dialog.locator('button.group-list-item:not(.active)').first(),testInfo,'settings-board-inactive-group',{foundation:true,readableDescendants:true});
+    await hoverEvidence(page,dialog.locator('div.group-list-item.active .group-list-star').first(),testInfo,'settings-board-selected-group',{pill:true,selected:true,iconOnly:true});
+    await hoverEvidence(page,dialog.locator('.group-list-item:not(.active) .group-list-select').first(),testInfo,'settings-board-inactive-group',{underline:true});
     for(const [selector,label] of [['.board-column-drag','drag'],['.board-column-star','star'],['.board-column-top .remove-btn','delete'],['.component-chip .remove-btn','status-remove'],['.chip-grip','grip']]) {
         const icon=await hoverEvidence(page,first.locator(selector).first(),testInfo,`settings-board-${label}`,{icon:true});
         if(process.env.JEP_HOVER_CAPTURE_ONLY!=='1' && ['drag','grip'].includes(label)) {
@@ -602,10 +602,10 @@ test('Settings mounted action kinds preserve selected, passive and Board control
     await expect(dialog.getByRole('button',{name:'Save',exact:true})).toBeEnabled();
     await hoverEvidence(page,dialog.getByRole('button',{name:'Save',exact:true}),testInfo,'settings-board-dirty-save',{foundation:true});
     await page.screenshot({path:`${evidenceDir(testInfo)}/settings-board-surface.png`,animations:'disabled'});
-    await dialog.locator('button.group-list-item.active').focus();
+    await dialog.locator('div.group-list-item.active .group-list-star').focus();
     // Safari uses Option+Tab to include native buttons in its default macOS tab order.
     await page.keyboard.press(browserName==='webkit' ? 'Alt+Tab' : 'Tab');
-    const focusedGroup=dialog.locator('button.group-list-item:not(.active)').first();
+    const focusedGroup=dialog.locator('.group-list-item:not(.active) .group-list-select').first();
     await expect(focusedGroup).toBeFocused();
     await expect(focusedGroup).toHaveCSS('background-color','rgb(247, 245, 240)');
     await expect(focusedGroup).toHaveCSS('color','rgb(26, 26, 26)');
@@ -747,7 +747,7 @@ test('Settings normal-user rights and Board loading preserve action and disabled
         const dialog=page.getByRole('dialog');
         await expect(dialog.getByRole('button',{name:'Admin',exact:true})).toHaveCount(0);
         await expect(dialog.getByRole('button',{name:'EPM',exact:true})).toHaveCount(0);
-        await dialog.getByRole('tab',{name:'Boards',exact:true}).click();
+        await dialog.getByRole('tab',{name:'Board',exact:true}).click();
         const reset=dialog.getByRole('button',{name:'Reset to default columns',exact:true});
         await expect(reset).toBeDisabled();
         await hoverEvidence(page,reset,testInfo,'settings-loading-reset-disabled',{disabled:true});
@@ -942,8 +942,7 @@ test('Scenario history native pending and recovery-confirmation actions preserve
     } finally {held.release();}
 });
 
-// All settings tab rows share the same border-only vocabulary.
-test('Settings tab rows keep underline hover without a boxed button frame',async({page},testInfo)=>{
+test('Settings tab rows keep stable hover with outlined top buttons and underlined child tabs',async({page},testInfo)=>{
     testInfo.setTimeout(90000);
     await installSurface(page,'catch-up');
     await page.getByRole('button',{name:'Manage Departments',exact:true}).click();
@@ -957,6 +956,10 @@ test('Settings tab rows keep underline hover without a boxed button frame',async
             const tabs=rows.nth(row).locator('.group-modal-tab');
             for(let index=0;index<await tabs.count();index++){
                 const tab=tabs.nth(index);const selected=await tab.evaluate(n=>n.classList.contains('active'));
+                if(row===0){
+                    await expect(tab).toHaveCSS('border-top-width','1px');
+                    await expect(tab).toHaveCSS('border-left-style','solid');
+                }
                 await hoverEvidence(page,tab,testInfo,`settings-tabs-${section}-${row}-${index}`,{tab:true,selectedTab:selected});
             }
         }

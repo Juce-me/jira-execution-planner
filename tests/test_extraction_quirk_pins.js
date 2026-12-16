@@ -80,7 +80,8 @@ test('Stats analytics call expressions retain the frozen baseline across the pla
 test('analytics call counts do not change when code moves between owner files', () => {
     const source = readOwnerSource(OWNERS, { anchor: 'trackScenarioAction(' });
     assert.equal(count(source, 'trackScenarioAction('), 18);
-    assert.equal(count(source, 'trackSettingsAction('), 33);
+    // Two new tab-change entry points, from Capacity source to Setup and Connections to Scope.
+    assert.equal(count(source, 'trackSettingsAction('), 35);
 });
 
 test('scheduleScenarioEdgeUpdate keeps its late-assignment quirk', () => {

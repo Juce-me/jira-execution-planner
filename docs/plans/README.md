@@ -27,6 +27,7 @@ Reviewed on 2026-11-24 against released `main` commit `19b05ee9`. The operator c
 
 ## Current Planning Work
 
+- [Settings redesign](DONE-settings-redesign.md) was completed on `feature/settings-redesign-review` with contextual help, Department and Board workflows, Admin diagnostics, Connections and private EPM settings.
 - [Planning capacity prefill across configurations](DONE-planning-capacity-prefill-cross-configuration.md): diagnose and repair cross-configuration previous-Sprint capacity lookup, Team ambiguity and refresh recovery.
 - [Shared Planning inclusion and clear controls #331](DONE-planning-shared-plan-331.md): prerequisite app-wide DB/OAuth-only retirement, then shared Department/Sprint inclusion, atomic review save, scoped projection, recovery, wording, Table inspection and real persistence/concurrency acceptance.
 - [Quarterly project configurations design](SUPPORT-quarterly-project-configurations-design.md): Settings hierarchy, component reuse, DB/OAuth-only quarterly configuration contracts, runnable mockup and accepted planning decisions.

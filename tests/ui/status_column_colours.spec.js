@@ -387,7 +387,7 @@ test('the focus-visible outline is the same flag on versus off', async ({ page }
 async function openBoardsSettings(page) {
     await page.getByRole('button', { name: /manage departments/i }).click();
     const dialog = page.getByRole('dialog').first();
-    await dialog.getByRole('tab', { name: 'Boards' }).click();
+    await dialog.getByRole('tab', { name: 'Board' }).click();
     await expect(page.locator('#department-settings-boards-panel')).toBeVisible();
     return dialog;
 }

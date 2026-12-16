@@ -99,42 +99,26 @@ async function captureFullPane(page, name) {
     await page.locator('.group-modal').screenshot({ path: path.join(screenshotDir, name) });
 }
 
-// The approved mockup's section heights (px) for the four sections Task 3 owns, measured with the same
-// stylesheet and fonts. The mounted editor may not be taller than the mockup in any of them.
-// Data is pinned at 99: with the Excluded section above it Data gets its divider and measures 98.45 px (the mockup's
-// 98.45 px rounds to 98), 0.05 px under the rounding step, so a one-pixel font-fallback difference would flip 98 to 99.
-const MOCKUP_SECTION_HEIGHT = { Department: 109, Teams: 163, Data: 99, Delete: 55 };
-
-async function ownedSectionHeights(page) {
-    return page.$$eval('fieldset.group-editor > .group-projects-subsection', (sections) => {
-        const heights = {};
-        sections.forEach((section) => {
-            const label = section.querySelector(':scope > .team-selector-label')?.textContent.trim().split(' ')[0]
-                || (section.querySelector('.group-danger-zone') ? 'Delete' : '');
-            if (['Department', 'Teams', 'Data', 'Delete'].includes(label)) heights[label] = Math.round(section.getBoundingClientRect().height);
-        });
-        return heights;
-    });
-}
-
 test.describe('Department editor fit', () => {
-    test('the regrouped Department, Teams, Data and Delete sections are no taller than the approved mockup at 1440x900 and 1280x720', async ({ context }) => {
+    test('the five Setup searches fit together without scrolling', async ({ context }) => {
         for (const viewport of VIEWPORTS) {
             const page = await context.newPage();
-            await openHarness(page, viewport);
-            const metrics = await paneMetrics(page);
-            const baseline = fixture.BASELINE_PANE_SCROLL_HEIGHT[viewport.width];
-            const heights = await ownedSectionHeights(page);
-            // eslint-disable-next-line no-console
-            console.log(`mounted ${viewport.width}x${viewport.height}: pane scrollHeight=${metrics.scrollHeight} clientHeight=${metrics.clientHeight} (baseline ${baseline}); sections ${JSON.stringify(heights)}`);
+            const department = fixture.referenceDepartment({
+                teamIds: fixture.REFERENCE_SELECTED_TEAM_IDS.slice(0, 4),
+                missingInfoComponents: fixture.REFERENCE_COMPONENTS.slice(0, 2),
+                excludedCapacityEpics: fixture.REFERENCE_EXCLUDED_KEYS.slice(0, 1),
+                adHocCapacityEpics: fixture.REFERENCE_AD_HOC_KEYS.slice(0, 1),
+            });
+            await openHarness(page, viewport, allocationEditorProps(department));
+            const help = page.locator('.group-modal > button[aria-expanded]');
+            if (await help.getAttribute('aria-expanded') === 'false') await help.click();
+            const searches = page.locator('fieldset.group-editor input.team-search-input');
+            await expect(searches).toHaveCount(5);
             await page.locator('.group-modal').screenshot({
                 path: path.join(screenshotDir, `mounted-${viewport.width}x${viewport.height}.png`),
             });
-            await captureFullPane(page, `mounted-full-${viewport.width}x${viewport.height}.png`);
-            expect(Object.keys(heights).sort()).toEqual(['Data', 'Delete', 'Department', 'Teams']);
-            Object.entries(MOCKUP_SECTION_HEIGHT).forEach(([name, mockupHeight]) => {
-                expect(heights[name], `${name} section height`).toBeLessThanOrEqual(mockupHeight);
-            });
+            for (const input of await searches.all()) await expect(input).toBeInViewport({ ratio: 1 });
+            const metrics = await paneMetrics(page);
             expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
             await page.close();
         }
@@ -208,7 +192,7 @@ const LONG_VALUE = 'Component-'.repeat(12);
 
 async function injectLongChips(page) {
     await page.evaluate((value) => {
-        const editor = document.querySelector('.group-editor');
+        const editor = document.querySelector('[data-settings-help="deptComponents"]');
         const list = document.createElement('div');
         list.className = 'selected-teams-list';
         list.setAttribute('data-test-wrapping-chips', '');
@@ -316,15 +300,15 @@ test.describe('Department editor styles', () => {
             const page = await context.newPage();
             await openHarness(page, viewport);
             const sections = await page.$$eval('fieldset.group-editor > .group-projects-subsection', (nodes) => nodes.map((node) => ({
-                label: node.querySelector(':scope > .team-selector-label')?.textContent.trim().split(' ')[0] || 'Delete',
+                label: node.querySelector('.team-selector-label')?.textContent.trim().split(' ')[0] || 'Delete',
                 top: getComputedStyle(node).borderTopWidth,
                 afterSection: node.previousElementSibling?.classList.contains('group-projects-subsection') === true,
             })));
-            expect(sections[0].label).toBe('Department');
+            expect(sections[0].label).toBe('Teams');
             expect(sections[0].top, 'no divider above the first section').toBe('0px');
-            expect(sections.at(-1).label).toBe('Delete');
+            expect(sections.at(-1).label).toBe('Components');
             expect(sections.at(-1).top).toBe('1px');
-            expect(sections.find((section) => section.label === 'Teams').top).toBe('1px');
+            expect(sections.find((section) => section.label === 'Teams').top).toBe('0px');
             sections.slice(1).filter((section) => section.afterSection).forEach((section) => {
                 expect(section.top, `${section.label} divider`).toBe('1px');
             });
@@ -337,7 +321,7 @@ test.describe('Department editor styles', () => {
             const page = await context.newPage();
             await openHarness(page, viewport);
             const heights = await page.evaluate(() => {
-                const inEditor = document.querySelector('.group-editor .group-visible-control');
+                const inEditor = document.querySelector('.group-pane-left .group-visible-control');
                 // The same shared control where it keeps its minimum: a bare page and the Board
                 // composer harness, whose wrapper is a plain `div.group-editor`.
                 const make = (host) => {
@@ -353,7 +337,7 @@ test.describe('Department editor styles', () => {
                 document.body.append(divEditor);
                 const boardComposerLike = make(divEditor);
                 return {
-                    inEditorTag: inEditor.closest('.group-editor').tagName,
+                    inEditorTag: inEditor.closest('.group-pane-left').tagName,
                     inEditor: inEditor.getBoundingClientRect().height,
                     inEditorMin: getComputedStyle(inEditor).minHeight,
                     bareMin: getComputedStyle(bare).minHeight,
@@ -374,7 +358,7 @@ test.describe('Department editor styles', () => {
 async function sentenceLines(page) {
     return page.$$eval(
         'fieldset.group-editor .group-field-helper, fieldset.group-editor .group-visible-helper, fieldset.group-editor .group-modal-meta, fieldset.group-editor .team-selector-empty',
-        (nodes) => nodes.filter((node) => node.textContent.trim()).map((node) => {
+        (nodes) => nodes.filter((node) => node.textContent.trim() && !node.closest('details:not([open])') && node.getClientRects().length).map((node) => {
             const range = document.createRange();
             range.selectNodeContents(node);
             const tops = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top)));
@@ -383,7 +367,6 @@ async function sentenceLines(page) {
             return {
                 text: node.textContent.trim().slice(0, 70),
                 lines: tops.size,
-                inDanger: Boolean(node.closest('.group-danger-zone')),
                 overflowsEditor: box.right > editor.right + 0.5,
             };
         }),
@@ -391,23 +374,18 @@ async function sentenceLines(page) {
 }
 
 test.describe('Department editor sections', () => {
-    test('every purpose sentence and tools line is one line and stays inside the editor at both viewports', async ({ context }) => {
+    test('every visible hint and tools line is one line and stays inside the editor at both viewports', async ({ context }) => {
         for (const viewport of VIEWPORTS) {
             const page = await context.newPage();
             await openHarness(page, viewport);
             const sentences = await sentenceLines(page);
             const texts = sentences.map((sentence) => sentence.text);
-            ['Only affects your own Department menu.', 'Creates a new Department with a copy of these settings.',
-                'Teams whose Jira work belongs to this Department. Maximum 12.', 'Search list: 12 Teams, cached 2 minutes ago.',
-                "Downloads this Department's saved settings.", "Replaces only this Department's settings draft; Save to persist."]
+            ['Shared Department', '12 Teams · cached 2 minutes ago', 'Inside total', 'Outside total']
                 .forEach((expected) => expect(texts.some((text) => text.startsWith(expected.slice(0, 40))), expected).toBe(true));
             sentences.forEach((sentence) => {
                 expect(sentence.overflowsEditor, sentence.text).toBe(false);
-                // The Delete sentence shares its row with the button and is the one recorded two-line text.
-                if (sentence.inDanger) expect(sentence.lines, sentence.text).toBeLessThanOrEqual(2);
             });
-            const wrapped = sentences.filter((sentence) => !sentence.inDanger && sentence.lines > 1).map((sentence) => sentence.text);
-            // Every Department, Teams, Components, Allocation, Ad Hoc, Excluded and Data sentence must be single-line.
+            const wrapped = sentences.filter((sentence) => sentence.lines > 1).map((sentence) => sentence.text);
             expect(wrapped, 'wrapped sentences').toEqual([]);
             const metrics = await paneMetrics(page);
             expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
@@ -530,7 +508,7 @@ test.describe('Department editor sections', () => {
             const page = await context.newPage();
             await openHarness(page, viewport, { sprintGated: true, loadingTeams: true });
             const teams = page.locator('fieldset.group-editor > .team-selector');
-            await expect(teams.getByText('Teams not in the selected Sprint are listed but cannot be added.')).toBeVisible();
+            await expect(teams.getByText('Only Teams in this Sprint can be added.')).toBeVisible();
             await expect(teams.getByText('Loading teams...')).toBeVisible();
             await expect(teams.locator('[title]:not(.remove-btn)')).toHaveCount(0);
             const metrics = await paneMetrics(page);
@@ -544,15 +522,17 @@ test.describe('Department editor sections', () => {
         }
     });
 
-    test('Import JSON is a visible row whose text area appears only after it is chosen', async ({ context }) => {
+    test('Import JSON is a More action whose text area appears only after it is chosen', async ({ context }) => {
         const page = await context.newPage();
         await openHarness(page, VIEWPORTS[0]);
+        await page.locator('[data-department-heading] summary').click();
         await expect(page.getByRole('button', { name: 'Export JSON' })).toBeVisible();
         await expect(page.getByRole('button', { name: 'Import JSON' })).toBeVisible();
         await expect(page.locator('fieldset.group-editor textarea')).toHaveCount(0);
         await page.close();
         const open = await context.newPage();
         await openHarness(open, VIEWPORTS[0], { showGroupImport: true });
+        await open.locator('[data-department-heading] summary').click();
         await expect(open.locator('fieldset.group-editor textarea')).toBeVisible();
         await expect(open.getByRole('button', { name: 'Apply Import' })).toBeVisible();
         await open.close();
@@ -561,14 +541,14 @@ test.describe('Department editor sections', () => {
 
 // Task 4 sections: Components, Ad Hoc capacity and Excluded capacity.
 const CAPACITY_SECTIONS = [
-    { heading: 'Components', chips: 4, helperStart: "Jira Components that scope this Department's" },
-    { heading: 'Ad Hoc capacity', chips: 7, helperStart: 'whose work is extra or urgent client needs' },
-    { heading: 'Excluded capacity', chips: 5, helperStart: "whose work is not counted in a Team's capacity" },
+    { heading: 'Components', chips: 4, helpKey: 'deptComponents' },
+    { heading: 'Ad Hoc capacity', chips: 7, helpKey: 'deptAdHoc' },
+    { heading: 'Excluded capacity', chips: 5, helpKey: 'deptExcluded' },
 ];
 
 function capacitySection(page, heading) {
     return page.locator('fieldset.group-editor > .group-projects-subsection', {
-        has: page.locator(':scope > .team-selector-label', { hasText: new RegExp(`^${heading}$`) }),
+        has: page.locator('.team-selector-label', { hasText: new RegExp(`^${heading}$`) }),
     });
 }
 
@@ -671,21 +651,15 @@ test.describe('Department editor Components, Ad Hoc and Excluded sections', () =
     });
 
     for (const parentPlural of ['Epics', 'Initiatives']) {
-        test(`each section shows its heading, purpose sentence, every chip and one search inside the editor (${parentPlural})`, async ({ context }) => {
+        test(`each section shows its heading, contextual help, every chip and one search inside the editor (${parentPlural})`, async ({ context }) => {
             for (const viewport of VIEWPORTS) {
                 const page = await context.newPage();
                 await openHarness(page, viewport, { entityNames: { parentPlural } });
-                for (const { heading, chips, helperStart } of CAPACITY_SECTIONS) {
+                for (const { heading, chips, helpKey } of CAPACITY_SECTIONS) {
                     const section = capacitySection(page, heading);
                     await expect(section, `${heading} is a direct child of the editor`).toHaveCount(1);
-                    await expect(section.locator(':scope > .team-selector-label')).toBeVisible();
-                    const helper = section.locator(':scope > .group-field-helper');
-                    await expect(helper, `${heading} purpose sentence`).toBeVisible();
-                    await expect(helper).toContainText(helperStart);
-                    if (heading !== 'Components') {
-                        await expect(helper).toContainText(parentPlural);
-                        await expect(helper).toContainText('Keys from the other era stay listed.');
-                    }
+                    await expect(section.locator('.team-selector-label')).toBeVisible();
+                    await expect(section).toHaveAttribute('data-settings-help', helpKey);
                     const geometry = await chipGeometry(section);
                     expect(geometry, `${heading} chip count`).toHaveLength(chips);
                     geometry.forEach((chip) => expect(chip, `${heading} chip`).toMatchObject({ visible: true, inside: true, clipped: false, wrapping: true }));
@@ -704,12 +678,12 @@ test.describe('Department editor Components, Ad Hoc and Excluded sections', () =
             }
         });
 
-        test(`the Ad Hoc and Excluded purpose sentences are one line (${parentPlural})`, async ({ context }) => {
+        test(`the Ad Hoc and Excluded capacity hints are one line (${parentPlural})`, async ({ context }) => {
             for (const viewport of VIEWPORTS) {
                 const page = await context.newPage();
                 await openHarness(page, viewport, { entityNames: { parentPlural } });
                 for (const heading of ['Ad Hoc capacity', 'Excluded capacity']) {
-                    const measured = await sectionLines(capacitySection(page, heading), ':scope > .group-field-helper');
+                    const measured = await sectionLines(capacitySection(page, heading), '[data-capacity-heading] .group-field-helper');
                     expect(measured.lines, `${heading} at ${viewport.width}`).toBe(1);
                     expect(measured.overflowsEditor).toBe(false);
                 }
@@ -717,30 +691,6 @@ test.describe('Department editor Components, Ad Hoc and Excluded sections', () =
             }
         });
     }
-
-    test('the Components purpose sentence is one line with either noun', async ({ context }) => {
-        for (const parentPlural of ['Epics', 'Initiatives']) {
-            for (const viewport of VIEWPORTS) {
-                const page = await context.newPage();
-                await openHarness(page, viewport, { entityNames: { parentPlural } });
-                const helper = capacitySection(page, 'Components').locator(':scope > .group-field-helper');
-                const measured = await sectionLines(capacitySection(page, 'Components'), ':scope > .group-field-helper');
-                const widths = await helper.evaluate((node) => {
-                    const clone = node.cloneNode(true);
-                    clone.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;width:auto;';
-                    node.parentNode.append(clone);
-                    const needed = Math.round(clone.getBoundingClientRect().width);
-                    clone.remove();
-                    return { needed, box: Math.round(node.getBoundingClientRect().width) };
-                });
-                // eslint-disable-next-line no-console
-                console.log(`Components helper ${viewport.width}x${viewport.height} ${parentPlural}: text ${widths.needed}px in a ${widths.box}px line`);
-                expect(measured.lines, `Components at ${viewport.width} with ${parentPlural}`).toBe(1);
-                expect(widths.needed).toBeLessThanOrEqual(widths.box);
-                await page.close();
-            }
-        }
-    });
 
     test('a 120-character Component, Ad Hoc key and Excluded key wrap inside the editor with no horizontal scroll', async ({ context }) => {
         const long = (prefix) => `${prefix}-`.repeat(40).slice(0, 120);
@@ -788,15 +738,15 @@ test.describe('Department editor Components, Ad Hoc and Excluded sections', () =
         }
     });
 
-    test('the divider now separates Data from the Excluded section above it and every capacity section from its neighbour', async ({ context }) => {
+    test('a divider separates every capacity section from its neighbour', async ({ context }) => {
         const page = await context.newPage();
         await openHarness(page, VIEWPORTS[0]);
         const tops = await page.$$eval('fieldset.group-editor > .group-projects-subsection', (nodes) => nodes.map((node) => ({
-            label: node.querySelector(':scope > .team-selector-label')?.textContent.trim().split(' ')[0] || 'Delete',
+            label: node.querySelector('.team-selector-label')?.textContent.trim().split(' ')[0] || 'Delete',
             top: getComputedStyle(node).borderTopWidth,
         })));
         const byLabel = Object.fromEntries(tops.map((entry) => [entry.label, entry.top]));
-        ['Components', 'Ad', 'Excluded', 'Data', 'Delete'].forEach((label) => expect(byLabel[label], `${label} divider`).toBe('1px'));
+        ['Components', 'Ad', 'Excluded', 'DELIVERY'].forEach((label) => expect(byLabel[label], `${label} divider`).toBe('1px'));
         await page.close();
     });
 
@@ -846,7 +796,6 @@ test.describe('Department editor Components, Ad Hoc and Excluded sections', () =
 });
 
 // Task 5 section: DELIVERY Allocation.
-const ALLOCATION_SOURCE_SENTENCE = "Initiative Allocation values defining this Department's DELIVERY Board, each Product or Tech; unmapped is No Allocation.";
 const ALLOCATION_ADMIN_SENTENCE = 'Ask an administrator to save the DELIVERY Allocation field in Project config → Field mapping to list its values.';
 
 function allocationEditorProps(department, extra = {}) {
@@ -888,31 +837,13 @@ async function allocationGeometry(page) {
 }
 
 test.describe('Department editor DELIVERY Allocation section', () => {
-    test('the saved-field purpose sentence is one line at 1440x900 and 1280x720', async ({ context }) => {
-        for (const viewport of VIEWPORTS) {
-            const page = await context.newPage();
-            await openHarness(page, viewport);
-            const measured = await page.locator('[data-allocation-types] > .group-field-helper').evaluate((node) => {
-                const clone = node.cloneNode(true);
-                Object.assign(clone.style, { whiteSpace: 'nowrap', display: 'inline-block', width: 'max-content', position: 'absolute' });
-                node.parentNode.append(clone);
-                const natural = clone.getBoundingClientRect().width;
-                clone.remove();
-                return { natural, available: node.getBoundingClientRect().width };
-            });
-            // eslint-disable-next-line no-console
-            console.log(`allocation sentence ${viewport.width}x${viewport.height}: ${measured.natural.toFixed(1)}px in a ${measured.available.toFixed(1)}px line`);
-            expect((await allocationGeometry(page)).helperLines, 'purpose sentence is one line').toBe(1);
-            await page.close();
-        }
-    });
-
-    test('with a saved field it shows the purpose text, always-visible search and Product beside Tech inside the editor', async ({ context }) => {
+    test('with a saved field it shows contextual help, always-visible search and Product beside Tech inside the editor', async ({ context }) => {
         for (const viewport of VIEWPORTS) {
             const page = await context.newPage();
             await openHarness(page, viewport);
             const geometry = await allocationGeometry(page);
-            expect(geometry.helperText).toBe(ALLOCATION_SOURCE_SENTENCE);
+            expect(geometry.helperText).toBeNull();
+            await expect(page.locator('[data-allocation-types]')).toHaveAttribute('data-settings-help', 'deptAllocation');
             expect(geometry.inputs).toBe(1);
             expect(geometry.revealButtons).toBe(0);
             expect(geometry.sideBySide, 'Product and Tech sit side by side').toBe(true);
@@ -1039,8 +970,8 @@ test.describe('Department tab strip', () => {
             console.log(`tab row ${viewport.width}x${viewport.height}: enabled bar height=${enabled.bar.height} disabled bar height=${disabled.bar.height}; tabs ${JSON.stringify(disabled.tabs.map((tab) => [Math.round(tab.left), Math.round(tab.right)]))}; reason ${JSON.stringify(disabled.reason)} lineHeight=${disabled.reasonLineHeight}`);
             await page.screenshot({ path: path.join(screenshotDir, `tab-row-disabled-${viewport.width}x${viewport.height}.png`), clip: { x: 0, y: 0, width: viewport.width, height: 260 } });
 
-            expect(disabled.tabTexts).toEqual(['Department setup', 'Department labels', 'Boards']);
-            expect(disabled.reasonText).toBe('Save a Department first');
+            expect(disabled.tabTexts).toEqual(['Setup', 'Team labels', 'Board']);
+            expect(disabled.reasonText).toBe('Add a Department first');
             expect(disabled.reasonInTablist, 'the reason is a sibling of the tablist').toBe(false);
             expect(disabled.labelsTab).toEqual({ disabled: true, describedBy: 'department-labels-reason', title: null });
             // One row: every tab shares a top, the reason is centred on the tab row and clear of the last tab on its right.
@@ -1109,7 +1040,7 @@ test.describe('First-run guide over the Department editor', () => {
                 expect(state.scrollWidth).toBeLessThanOrEqual(0);
                 if (step === 'components') {
                     await expect(guide.locator('.first-run-configuration-body')).toHaveText(COMPONENTS_SENTENCE);
-                    await expect(page.locator('fieldset.group-editor .group-field-helper', { hasText: COMPONENTS_SENTENCE }), 'the editor says the same sentence').toHaveCount(1);
+                    await expect(page.locator('fieldset.group-editor .group-field-helper', { hasText: COMPONENTS_SENTENCE }), 'the editor avoids duplicating the guide').toHaveCount(0);
                 }
                 if (index < steps.length - 1) await guide.getByRole('button', { name: /^Continue/ }).click();
             }

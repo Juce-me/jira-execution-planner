@@ -88,7 +88,7 @@ function promotedBundle({ delivery = {}, legacy = {}, promotionRevision = 6 } = 
 async function mockApp(page, {
     featureEnabled = true, promoted = false, revision = 3, bundle = virtualBundle(), typesDelay = 0, typesStatus = 200,
     types = TYPES, failPriorityOnce = false, summaries = [], analyticsEnabled = false,
-    allocationOptions = { options: [], source: null, complete: false }, sprintValues = null, departmentGroups = null, canEditSettings = true,
+    allocationOptions = { options: [], source: null, complete: false }, sprintValues = null, departmentGroups = null, canEditSettings = true, canEditBundle = canEditSettings,
 } = {}) {
     const state = { summaries: clone(summaries), afterWorkPost: null, promoted, revision, bundle: clone(bundle), calls: [], workPosts: [], priorityPosts: 0, conflictOnce: null, rejectRetired: false, typesStatus, typesRequests: 0 };
     state.groups = { version: 2, groups: departmentGroups || [{ id: 'platform', name: 'Platform', teamIds: ['team-platform'], allocationTypes: [] }], defaultGroupId: 'platform', configRevision: 2, source: 'workspace_db',
@@ -138,7 +138,7 @@ async function mockApp(page, {
             });
         }
         if (p === '/api/work-structure/config' && method === 'GET') {
-            return json({ workConfigurations: state.bundle, configRevision: state.revision, promoted: state.promoted, userCanEditSettings: canEditSettings, featureEnabled });
+            return json({ workConfigurations: state.bundle, configRevision: state.revision, promoted: state.promoted, userCanEditSettings: canEditBundle, featureEnabled });
         }
         if (p === '/api/work-structure/config' && method === 'POST') {
             state.workPosts.push(body);
@@ -249,7 +249,7 @@ const quiet = page => page.addStyleTag({ content: '*, *::before, *::after { anim
 test('first promotion: virtual bundle, inline rename, blank DELIVERY, one footer Save, whole-bundle first save', async ({ page }) => {
     const state = await mockApp(page);
     const dialog = await openSettings(page);
-    await expect(dialog.getByRole('tablist', { name: 'Admin settings sections' }).getByRole('tab')).toHaveText(['Project config', 'Capacity', 'Priority weights', 'Access']);
+    await expect(dialog.getByRole('tablist', { name: 'Admin settings sections' }).getByRole('tab')).toHaveText(['Project config', 'Capacity source', 'Priority weights', 'Access']);
     await projectTab(dialog);
     await expect(row(dialog, 'legacy')).toHaveClass(/active/);
     await expect(nested(dialog, 'Scope')).toHaveAttribute('aria-selected', 'true');
@@ -268,7 +268,7 @@ test('first promotion: virtual bundle, inline rename, blank DELIVERY, one footer
     await expect(dialog.locator('[data-field-share="sprint"]')).toContainText('Same as Legacy');
     await nested(dialog, 'Field mapping').click();
     await expect(dialog.locator('[data-field-share="storyPoints"]')).toContainText('Same as Legacy');
-    await expect(dialog.locator('[data-field-share="team"]')).toContainText('Team is one field for every configuration');
+    await expect(dialog.locator('[data-field-share="team"]')).toHaveText('Shared Edit in Legacy 2026');
     // Exactly one structural Save in the footer on every nested and upper tab.
     for (const name of ['Scope', 'Source', 'Field mapping']) { await nested(dialog, name).click(); await expect(saveButton(dialog)).toHaveCount(1); }
     await dialog.getByRole('tab', { name: 'Capacity' }).click();
@@ -547,7 +547,7 @@ test('range validation blocks Save with inline errors; names are unique', async 
 test('mount states: unpromoted+off keeps the flat editor; promoted+off is guidance only; enabled uses the editor', async ({ page }) => {
     const off = await mockApp(page, { featureEnabled: false });
     let dialog = await openSettings(page);
-    await expect(dialog.getByRole('tablist', { name: 'Admin settings sections' }).getByRole('tab')).toHaveText(['Scope projects', 'Jira source', 'Field mapping', 'Capacity', 'Priority weights', 'Access']);
+    await expect(dialog.getByRole('tablist', { name: 'Admin settings sections' }).getByRole('tab')).toHaveText(['Scope projects', 'Jira source', 'Field mapping', 'Capacity source', 'Priority weights', 'Access']);
     await expect(dialog.getByPlaceholder('Search projects to add...')).toBeVisible();
     expect(off.calls.filter(call => call.pathname === '/api/work-structure/config')).toHaveLength(0);
 });
@@ -555,11 +555,11 @@ test('mount states: unpromoted+off keeps the flat editor; promoted+off is guidan
 test('mount states: promoted+off never mounts the old forms and disables structural writes', async ({ page }) => {
     const state = await mockApp(page, { featureEnabled: false, promoted: true, revision: 6, bundle: promotedBundle() });
     const dialog = await openSettings(page);
-    await expect(dialog.getByRole('tablist', { name: 'Admin settings sections' }).getByRole('tab')).toHaveText(['Project config', 'Capacity', 'Priority weights', 'Access']);
+    await expect(dialog.getByRole('tablist', { name: 'Admin settings sections' }).getByRole('tab')).toHaveText(['Project config', 'Capacity source', 'Priority weights', 'Access']);
     await dialog.getByRole('tab', { name: 'Project config' }).click();
     await expect(dialog.locator('[data-work-config-unavailable]')).toContainText('Project configurations unavailable');
     await expect(dialog.getByPlaceholder('Search projects to add...')).toHaveCount(0);
-    await expect(dialog.getByText('Sprint Field')).toHaveCount(0);
+    await expect(dialog.locator('.team-selector-label', { hasText: 'Sprint Field' })).toHaveCount(0);
     await expect(dialog.locator('[data-work-config-editor]')).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: 'Test configuration' })).toHaveCount(0);
     await expect(saveButton(dialog)).toBeDisabled();
@@ -587,19 +587,54 @@ test('nested tab, search state and drafts survive upper tab round trips; Test re
     expect(state.calls.filter(call => call.pathname === '/api/test')).toHaveLength(0);
 });
 
-test('Departments are unchanged: the shared drawer rules do not touch their modal geometry', async ({ page }) => {
+test('a read-only project bundle locks names and captured filters as well as mapping fields', async ({ page }) => {
+    const bundle = promotedBundle({ legacy: { legacyIssueTypeNames: ['Story', 'Task'] } });
+    const state = await mockApp(page, { promoted: true, revision: 6, bundle, canEditBundle: false });
+    const dialog = await openSettings(page);
+    await projectTab(dialog);
+    await expect(dialog.getByLabel('Configuration name')).toBeDisabled();
+    await nested(dialog, 'Field mapping').click();
+    await expect(dialog.getByRole('button', { name: 'Change captured issue-type filter' })).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Remove story points field' })).toBeDisabled();
+    await expect(saveButton(dialog)).toBeDisabled();
+    expect(state.workPosts).toHaveLength(0);
+});
+
+test('Admin rail supports keyboard navigation and shortcuts to the owner of each setting', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await mockApp(page, { promoted: true, revision: 6, bundle: promotedBundle() });
+    const dialog = await openSettings(page);
+    await projectTab(dialog);
+    await nested(dialog, 'Project config').press('ArrowDown');
+    await expect(nested(dialog, 'Capacity source')).toBeFocused();
+    await dialog.getByRole('button', { name: /Edit exclusions in Department Setup/ }).click();
+    await expect(nested(dialog, 'Setup')).toHaveAttribute('aria-selected', 'true');
+    await dialog.getByRole('button', { name: 'Admin', exact: true }).click();
+    await projectTab(dialog);
+    await selectConfiguration(dialog, 'delivery');
+    await nested(dialog, 'Field mapping').click();
+    const hierarchy = await dialog.locator('[data-admin-hierarchy]').boundingBox();
+    const team = await dialog.locator('[data-map-key="team"]').boundingBox();
+    expect(hierarchy.x + hierarchy.width).toBeLessThanOrEqual(team.x);
+    await dialog.getByRole('button', { name: 'Edit in Legacy' }).click();
+    await expect(row(dialog, 'legacy')).toHaveClass(/active/);
+    await expect(nested(dialog, 'Field mapping')).toHaveAttribute('aria-selected', 'true');
+    await expect(saveButton(dialog)).toBeDisabled();
+});
+
+test('Departments and Admin keep the same modal geometry', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await mockApp(page, { promoted: true, revision: 6, bundle: promotedBundle() });
     const dialog = await openSettings(page);
     await dialog.getByRole('button', { name: 'Departments' }).click();
-    await expect(dialog.getByRole('tab', { name: 'Department setup' })).toBeVisible();
+    await expect(dialog.getByRole('tab', { name: 'Setup' })).toBeVisible();
     const departmentBox = await page.locator('.group-modal').boundingBox();
-    expect(Math.abs(departmentBox.width - 980)).toBeLessThan(1);
-    expect(departmentBox.height).toBeLessThanOrEqual(720 + 1);
+    expect(Math.abs(departmentBox.width - 1150)).toBeLessThan(1);
+    expect(departmentBox.height).toBeLessThanOrEqual(790 + 1);
     await dialog.getByRole('button', { name: 'Admin' }).click();
     await projectTab(dialog);
     const projectBox = await page.locator('.group-modal').boundingBox();
-    expect(Math.abs(projectBox.width - 980)).toBeLessThan(1);
+    expect(Math.abs(projectBox.width - 1150)).toBeLessThan(1);
 });
 
 for (const viewport of [{ width: 1024, height: 600 }]) {
@@ -682,7 +717,7 @@ for (const viewport of [{ width: 1024, height: 900 }]) {
             expect(topmost, `${label} is not covered`).toBe(true);
         };
         for (const name of ['Scope', 'Source', 'Field mapping']) await minimum(nested(dialog, name), `${name} tab`);
-        for (const name of ['Project config', 'Capacity', 'Priority weights']) await minimum(dialog.getByRole('tab', { name }), `${name} upper tab`);
+        for (const name of ['Project config', 'Capacity source', 'Priority weights']) await minimum(dialog.getByRole('tab', { name }), `${name} upper tab`);
         await chooseConfiguration(dialog, 'delivery', viewport.width <= 820);
         await nested(dialog, 'Scope').click();
         await minimum(dialog.getByRole('button', { name: 'Remove project PLAN' }), 'Remove project');
@@ -759,7 +794,9 @@ test('DELIVERY Field mapping labels the Allocation field "Allocation"', async ({
 test('Departments map Allocation with the existing picker; shared Save preserves Project config history', async ({ page }) => {
     await page.setViewportSize({ width: 1180, height: 760 });
     const bundle = allocationBundle();
-    const state = await mockApp(page, { promoted: true, revision: 6, bundle, allocationOptions: ALLOCATION_OPTIONS });
+    const sibling = { id: 'ops', name: 'Operations', teamIds: ['team-ops'], allocationTypes: [{ value: 'Growth', type: 'product' }] };
+    const departmentGroups = [{ id: 'platform', name: 'Platform', teamIds: ['team-platform'], allocationTypes: [] }, sibling];
+    const state = await mockApp(page, { promoted: true, revision: 6, bundle, allocationOptions: ALLOCATION_OPTIONS, departmentGroups });
     const dialog = await openSettings(page);
     await projectTab(dialog);
     await quiet(page);
@@ -808,6 +845,18 @@ test('Departments map Allocation with the existing picker; shared Save preserves
     await pane.locator('.team-search-result-item', { hasText: 'Platform' }).locator('button.project-type-btn.product').click();
     const productChip = allocationColumn(dialog, 'Product').locator('.selected-team-chip.product-chip', { hasText: 'Platform' });
     await expect(productChip).toHaveCount(1);
+    // Exercise the real control twice. Only this Department’s selected value can change.
+    const reclassify = techChip.locator('[data-reclassify]');
+    const before = await reclassify.boundingBox();
+    await reclassify.hover();
+    await quiet(page);
+    expect(await reclassify.boundingBox()).toEqual(before);
+    await reclassify.click();
+    await expect(techChip).toHaveCount(0);
+    await expect(productChip).toHaveCount(1);
+    await pane.getByRole('button', { name: 'Move Growth to Tech' }).click();
+    await expect(techChip).toHaveCount(1);
+    await expect(productChip).toHaveCount(1);
     // Already-mapped values are not offered again.
     await input.fill('Gro');
     await expect(pane.locator('.team-search-results .team-search-result-item', { hasText: 'Growth' })).toHaveCount(0);
@@ -819,7 +868,7 @@ test('Departments map Allocation with the existing picker; shared Save preserves
         await expect(chip.locator('button.remove-btn')).toHaveCount(1);
     }
     const classes = await dialog.locator('[data-allocation-types], [data-allocation-type]').evaluateAll(nodes => [...new Set(nodes.flatMap(node => [node, ...node.querySelectorAll('*')]).flatMap(node => [...node.classList]))].sort());
-    expect(classes.filter(name => !['group-field-helper', 'group-projects-subsection', 'is-wrapping', 'remove-btn', 'selected-team-chip', 'settings-two-col-grid', 'selected-teams-list', 'team-name', 'team-search-input', 'team-search-wrapper', 'team-selector-empty', 'team-selector-label', 'product-chip', 'tech-chip'].includes(name))).toEqual([]);
+    expect(classes.filter(name => !['group-field-helper', 'group-projects-subsection', 'is-wrapping', 'remove-btn', 'selected-team-chip', 'settings-two-col-grid', 'selected-teams-list', 'team-name', 'team-search-input', 'team-search-wrapper', 'team-selector-empty', 'team-selector-label', 'product-chip', 'tech-chip', 'project-type-btn', 'product', 'tech'].includes(name))).toEqual([]);
     await page.mouse.move(0, 0);
     await input.blur();
     await expect(input).toBeVisible();
@@ -835,6 +884,7 @@ test('Departments map Allocation with the existing picker; shared Save preserves
     await saveButton(dialog).click();
     await expect.poll(() => state.groupPosts).toBe(1);
     expect(state.groups.groups[0].allocationTypes).toEqual([{ value: 'Growth', type: 'tech' }]);
+    expect(state.groups.groups[1]).toMatchObject(sibling);
     expect(state.workPosts).toEqual([]);
     expect(state.bundle).toEqual(bundle);
     const reopened = await openSettings(page);
@@ -964,11 +1014,16 @@ test('same-named issue types are told apart by project, and the preview is one l
     expect((await section.boundingBox()).height).toBeGreaterThan(collapsed.height + 100);
     await section.getByRole('button', { name: 'Hide preview' }).click();
     await expect(section.locator('.epic-block')).toHaveCount(0);
-    // Sprint is named where its field lives: the Epic card points to Source, Source names the Sprint field and Board rules.
-    await expect(dialog.locator('[data-mapping-key="planningIssueTypeId"]')).toContainText('the Sprint field is set in Source');
+    const help = dialog.locator('[data-field-help-row]');
+    if (!await help.isVisible()) await dialog.getByRole('button', { name: 'Field help' }).click();
+    await dialog.locator('[data-mapping-key="planningIssueTypeId"]').hover();
+    await expect(help).toContainText('Select its Sprint field in Source');
     await nested(dialog, 'Source').click();
-    await expect(dialog.locator('.work-config-panel')).toContainText('No board: Sprints seen on this project’s issues.');
-    await expect(dialog.locator('.work-config-panel')).toContainText('Board set: also Sprints on that board.');
+    await dialog.locator('[data-settings-help="adminBoard"]').hover();
+    await expect(help).toContainText('A selected or inherited board supplies the Sprints');
+    await expect(dialog.getByText('Saved source', { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Remove sprint field' }).click();
+    await expect(dialog.getByText('Draft source · Save to apply')).toBeVisible();
 });
 
 test('each blocking issue is stated once at its field; the footer carries one count that opens the first issue', async ({ page }) => {
@@ -992,12 +1047,20 @@ test('each blocking issue is stated once at its field; the footer carries one co
     expect(text).toBeTruthy();
 });
 
-test('the one-time hint carries the live-data note, is dismissed for good, and the range is shown once', async ({ page }) => {
+test('the one-time live-data hint appears only on a changed configuration after a substantive edit', async ({ page }) => {
     await mockApp(page, { promoted: true, revision: 6, bundle: promotedBundle() });
     const dialog = await openSettings(page);
     await projectTab(dialog);
     await selectConfiguration(dialog, 'delivery');
-    await expect(dialog.locator('[data-work-config-hint]')).toContainText('past views read live Jira data');
+    const hint = dialog.locator('[data-work-config-hint]');
+    await expect(hint).toHaveCount(0);
+    await dialog.locator('.group-list-item.active input').first().fill('Renamed');
+    await expect(hint).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Remove From Sprint' }).click();
+    await expect(hint).toContainText('past views');
+    await selectConfiguration(dialog, 'legacy');
+    await expect(hint).toHaveCount(0);
+    await selectConfiguration(dialog, 'delivery');
     await expect(dialog.locator('.work-config-header')).not.toContainText('onward');
     await expect(dialog.getByText('configurations', { exact: false }).filter({ hasText: /^\d+ configurations$/ })).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Got it' }).click();
@@ -1104,11 +1167,11 @@ test('DELIVERY shares the Legacy Sprint, Story Points and Team fields; Sprint an
     await selectConfiguration(dialog, 'delivery');
     // Initial setup: nothing to pick; Legacy's fields show as DELIVERY's, marked shared.
     await nested(dialog, 'Source').click();
-    await expect(dialog.locator('[data-field-share="sprint"]')).toHaveText('Same as Legacy. Remove it to give DELIVERY its own field.');
+    await expect(dialog.locator('[data-field-share="sprint"]')).toHaveText('Same as Legacy');
     await nested(dialog, 'Field mapping').click();
     // Team: one field for every configuration, shown without remove or search.
     const teamRow = dialog.locator('[data-map-key="team"]');
-    await expect(teamRow.locator('[data-field-share="team"]')).toHaveText("Team is one field for every configuration: Legacy's.");
+    await expect(teamRow.locator('[data-field-share="team"]')).toContainText('Edit in Legacy');
     await expect(teamRow.locator('.mapping-team-chip')).toContainText('Team');
     await expect(teamRow.getByRole('button', { name: 'Remove team field' })).toHaveCount(0);
     await expect(teamRow.locator('.team-search-input')).toHaveCount(0);
@@ -1116,7 +1179,7 @@ test('DELIVERY shares the Legacy Sprint, Story Points and Team fields; Sprint an
     // Override: remove the shared Story Points value, pick DELIVERY's own field.
     const pointsRow = dialog.locator('[data-map-key="storyPoints"]');
     await pointsRow.getByRole('button', { name: 'Remove story points field' }).click();
-    await expect(pointsRow.locator('[data-field-share="storyPoints"]')).toContainText('DELIVERY uses its own field.');
+    await expect(pointsRow.locator('[data-field-share="storyPoints"]')).toContainText('Own field');
     await pickField(dialog, /Story Points Field/, 'Delivery', 'Delivery Owner');
     // Deliberate clear of the Sprint field: own and blank, which is missing rather than shared.
     await nested(dialog, 'Source').click();
@@ -1138,7 +1201,7 @@ test('DELIVERY shares the Legacy Sprint, Story Points and Team fields; Sprint an
     await nested(reopened, 'Field mapping').click();
     await expect(reopened.locator('[data-map-key="storyPoints"] .mapping-sp-chip')).toContainText('Delivery Owner');
     await nested(reopened, 'Source').click();
-    await expect(reopened.locator('[data-field-share="sprint"]')).toContainText('DELIVERY uses its own field.');
+    await expect(reopened.locator('[data-field-share="sprint"]')).toContainText('Own field');
     // Back to shared through the explicit action.
     await reopened.locator('[data-field-share="sprint"]').getByRole('button', { name: 'Same as Legacy' }).click();
     await expect(reopened.locator('[data-field-share="sprint"]')).toContainText('Same as Legacy');
@@ -1217,7 +1280,7 @@ test('Discard acknowledges uncaptured type names for the session: reopening asks
     await page.getByRole('button', { name: 'Manage Departments' }).click();
     const reopened = page.getByRole('dialog').first();
     await reopened.getByRole('button', { name: 'Departments' }).click();
-    await expect(reopened.getByRole('tab', { name: 'Department setup' })).toBeVisible();
+    await expect(reopened.getByRole('tab', { name: 'Setup' })).toBeVisible();
     await expect(saveButton(reopened)).toBeDisabled();
     await expect(reopened.locator('.group-modal-dirty')).toHaveCount(0);
     await expect(reopened.locator('[data-settings-save-note]')).toHaveCount(0);

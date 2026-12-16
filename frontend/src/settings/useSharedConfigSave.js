@@ -237,42 +237,51 @@ export function useSharedConfigSave({
     }, [canEditSharedConfiguration, canEditEpmConfiguration, workConfigDirty, movedDirty.projects, isPriorityWeightsDirty, movedDirty.board, isCapacityDraftDirty, movedDirty.issueTypes, isAdminAccessDirty, dirtyFieldConfigCount, flatStructural, isEpmConfigDirty, epmViewPreferenceDirty, groupDraft, groupDraftSignature, isGroupVisibilityDraftDirty]);
     const shouldValidateAdminSettings = canEditSharedConfiguration
         && ((ADMIN_SETTINGS_TAB_IDS.has(groupManageTab) && !['access', 'performance'].includes(groupManageTab)) || isCoreSharedConfigurationDraftDirty);
-    const groupConfigValidationErrors = React.useMemo(() => {
+    const { groupConfigValidationErrors, settingsValidationMessages } = React.useMemo(() => {
+        // Keep plain save errors for API outcomes. Route from the failing rule, never from parsed copy.
         const errors = [];
+        const targets = [];
+        const issue = (message, tab, field, groupId) => {
+            if (!firstRunConfigurationActive) targets[errors.length] = { tab, field, groupId };
+            errors.push(message);
+        };
         if (shouldValidateAdminSettings) {
             if (workConfigActive) {
                 // Shape, range, name and one-project errors block Save; incomplete mappings do not.
-                errors.push(...workConfig.validationMessages);
+                for (const message of workConfig.validationMessages) {
+                    if (message.onAction) targets[errors.length] = { tab: 'project', message };
+                    errors.push(message.text || message);
+                }
             } else if (flatStructural) {
                 if (!selectedProjectsDraft.length) {
-                    errors.push('Add at least one dashboard project before saving.');
+                    issue('Add at least one dashboard project before saving.', 'scope', 'adminScope');
                 }
                 if (!sprintFieldIdDraft) {
-                    errors.push('Sprint field is required.');
+                    issue('Sprint field is required.', 'source', 'adminSprint');
                 }
                 if (!parentNameFieldIdDraft) {
-                    errors.push('Parent name field is required.');
+                    issue('Parent name field is required.', 'mapping', 'adminParent');
                 }
                 if (!storyPointsFieldIdDraft) {
-                    errors.push('Story points field is required.');
+                    issue('Story points field is required.', 'mapping', 'adminPoints');
                 }
                 if (!teamFieldIdDraft) {
-                    errors.push('Team field is required.');
+                    issue('Team field is required.', 'mapping', 'adminTeam');
                 }
             }
             if (capacityProjectDraft && !capacityFieldIdDraft) {
-                errors.push('Capacity field is required when a capacity project is selected.');
+                issue('Capacity field is required when a capacity project is selected.', 'capacity', 'adminCapacityField');
             }
             if (!capacityProjectDraft && capacityFieldIdDraft) {
-                errors.push('Capacity project is required when a capacity field is selected.');
+                issue('Capacity project is required when a capacity field is selected.', 'capacity', 'adminCapacity');
             }
             if (priorityWeightsValidationError) {
-                errors.push(priorityWeightsValidationError);
+                issue(priorityWeightsValidationError, 'priorityWeights', 'adminWeights');
             }
         }
         (groupDraft?.groups || []).forEach(group => {
             const allocationError = validateAllocationTypes(group?.allocationTypes).error;
-            if (allocationError) errors.push(allocationError);
+            if (allocationError) issue(allocationError, 'teams', 'deptAllocation', group.id);
             const excluded = new Set((group?.excludedCapacityEpics || [])
                 .map(key => String(key || '').trim().toUpperCase())
                 .filter(Boolean));
@@ -281,7 +290,7 @@ export function useSharedConfigSave({
                 .filter(key => key && excluded.has(key));
             if (overlap.length) {
                 const groupName = String(group?.name || group?.id || 'Group').trim();
-                errors.push(`${groupName}: ${overlap[0]} cannot be both excluded capacity and Ad Hoc capacity.`);
+                issue(`${groupName}: ${overlap[0]} cannot be both excluded capacity and Ad Hoc capacity.`, 'teams', 'deptExcluded', group.id);
             }
         });
         const teamlessGroups = departmentsWithoutTeams(groupDraft?.groups, groupsConfig?.groups);
@@ -290,14 +299,35 @@ export function useSharedConfigSave({
         if (activeGroup && !groupHasScope(activeGroup) && !teamlessGroups.includes(activeGroup)) teamlessGroups.push(activeGroup);
         // First run has its own Team-required guide step and pending-Department validation.
         (firstRunConfigurationActive ? [] : teamlessGroups).forEach(group => {
-            errors.push(`Department "${String(group?.name || group?.id || 'Department').trim()}" must include at least one Team.`);
+            issue(`Department "${String(group?.name || group?.id || 'Department').trim()}" must include at least one Team.`, 'teams', 'deptTeams', group.id);
         });
         if (favoriteGroupValidationError && !firstRunConfigurationActive) {
-            errors.push(favoriteGroupValidationError);
+            issue(favoriteGroupValidationError, 'teams', 'deptFavorite');
         }
-        errors.push(...validatePresentGroupBoards(groupDraft?.groups));
-        return errors;
-    }, [shouldValidateAdminSettings, workConfigActive, flatStructural, workConfig?.validationMessages, selectedProjectsDraft, sprintFieldIdDraft, parentNameFieldIdDraft, storyPointsFieldIdDraft, teamFieldIdDraft, capacityProjectDraft, capacityFieldIdDraft, priorityWeightsValidationError, groupDraft, groupsConfig?.groups, activeGroupId, favoriteGroupValidationError, firstRunConfigurationActive]);
+        for (const group of groupDraft?.groups || []) {
+            for (const error of validatePresentGroupBoards([group])) issue(error, 'boards', 'deptBoard', group.id);
+        }
+        return {
+            groupConfigValidationErrors: errors,
+            settingsValidationMessages: errors.map((text, index) => {
+                const target = targets[index];
+                if (target?.message) {
+                    return { ...target.message, onAction: () => {
+                        setGroupManageTab(target.tab);
+                        target.message.onAction();
+                    } };
+                }
+                if (!target) return text;
+                return {
+                    text, actionLabel: 'Show field', field: target.field,
+                    onAction: () => {
+                        if (target.groupId) setActiveGroupDraftId(target.groupId);
+                        setGroupManageTab(target.tab);
+                    },
+                };
+            }),
+        };
+    }, [setActiveGroupDraftId, setGroupManageTab, shouldValidateAdminSettings, workConfigActive, flatStructural, workConfig?.validationMessages, selectedProjectsDraft, sprintFieldIdDraft, parentNameFieldIdDraft, storyPointsFieldIdDraft, teamFieldIdDraft, capacityProjectDraft, capacityFieldIdDraft, priorityWeightsValidationError, groupDraft, groupsConfig?.groups, activeGroupId, favoriteGroupValidationError, firstRunConfigurationActive]);
     const saveBlockedReason = React.useMemo(() => {
         if (groupSaving || epmConfigSaving) return 'Save in progress';
         if (firstRunConfigurationActive && !firstRunConfigurationSession.guideComplete) return 'Complete the configuration guide before saving';
@@ -1031,6 +1061,7 @@ export function useSharedConfigSave({
         applySharedConfigBootstrap,
         discardMineOnGroupsConfigConflict,
         groupConfigValidationErrors,
+        settingsValidationMessages,
         isGroupDraftDirty,
         keepMineOnGroupsConfigConflict,
         keepMineOnWorkspaceConfigConflict,

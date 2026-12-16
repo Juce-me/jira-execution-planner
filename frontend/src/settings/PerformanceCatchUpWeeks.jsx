@@ -25,20 +25,20 @@ const NOTES = {
 };
 const ABOUT = [
     'Weeks are UTC calendar weeks starting Monday. * marks a partial week: the current week is still filling, and the oldest week can begin before the 30-day window. Neither measurement includes the readiness check or alerts.',
-    'Each week blends every revision, cache state, Sprint and Group in the current selection; Cache hit shows how much of the week was served from cache. Use the Group, Sprint and Revision filters to compare like with like.',
+    'Each week blends every revision, cache state, Sprint and Department in the current selection. Cache hit shows the share of loads served from cache.',
     `Fewer than ${PRELIMINARY_LOADS} loads in a week is preliminary: its p95 is close to the slowest load.`,
     'With dependencies hidden or skipped, Fully loaded ends with the lists.',
 ];
-const CHART_WIDTH = 700;
+const CHART_WIDTH = 516;
 const CHART_HEIGHT = 260;
-const PADDING = { left: 44, right: 92, top: 22, bottom: 46 };
+const PADDING = { left: 48, right: 92, top: 22, bottom: 46 };
 const PLOT_WIDTH = CHART_WIDTH - PADDING.left - PADDING.right;
 const PLOT_HEIGHT = CHART_HEIGHT - PADDING.top - PADDING.bottom;
 const HOVER_EDGE_GUTTER = 12;
 const HOVER_POINTER_GAP = 12;
 const HOVER_BUBBLE_WIDTH = 260;
 const HOVER_BUBBLE_HEIGHT = 144;
-const REFERENCE_LABEL_GAP = 12;   // viewBox units between the two reference label baselines: more than the 9px tick text height
+const REFERENCE_LABEL_GAP = 16;   // Leave a full tick height between reference labels.
 
 const weekName = week => `${weekLabel(week.weekStart)}${week.partial ? '*' : ''}`;
 const share = value => Number.isFinite(value) ? `${Math.round(value * 100)}%` : 'Unknown';
@@ -56,6 +56,7 @@ function marker(series, x, y, value, className) {
 }
 
 export function PerformanceLineChart({ weeks, metric, isolated, config }) {
+    const [selected, selectWeek] = React.useState(null);
     const [hovered, setHovered] = React.useState(null);
     const values = weeks.flatMap(week => SERIES.map(series => valueOf(week, metric, series))).filter(value => value !== null);
     const maximum = niceMaximum(Math.max(...values));
@@ -75,9 +76,12 @@ export function PerformanceLineChart({ weeks, metric, isolated, config }) {
     const [targetBaseline, sloBaseline] = REFERENCES.map(([value]) => y(value) + 4);
     const nudge = Math.max(0, (REFERENCE_LABEL_GAP - (targetBaseline - sloBaseline)) / 2);
     const showBubble = (event, week) => {
+        const rect = event.type === 'focus' ? event.currentTarget.getBoundingClientRect() : null;
         const boundaryRect = event.currentTarget.ownerSVGElement?.closest?.('.performance-week-chart')?.getBoundingClientRect?.();
         const point = resolveFloatingHoverPosition({
-            x: event.clientX, y: event.clientY, boundaryRect, bubbleWidth: HOVER_BUBBLE_WIDTH,
+            x: rect ? rect.left + rect.width / 2 : event.clientX,
+            y: rect ? rect.top + rect.height / 2 : event.clientY,
+            boundaryRect, bubbleWidth: HOVER_BUBBLE_WIDTH,
             bubbleHeight: HOVER_BUBBLE_HEIGHT, edgeGutter: HOVER_EDGE_GUTTER, pointerGap: HOVER_POINTER_GAP,
         });
         setHovered({ week, ...point });
@@ -93,8 +97,15 @@ export function PerformanceLineChart({ weeks, metric, isolated, config }) {
         <div className="burnout-hover-row muted performance-week-counts"><span>{config.extras(hovered.week)}</span></div>
         {loads < PRELIMINARY_LOADS && <div className="burnout-hover-row muted"><span>Preliminary: fewer than {PRELIMINARY_LOADS} loads</span></div>}
     </div> : null;
+    const visible = hovered?.week || selected || weeks.findLast(week => week[metric.countKey] > 0);
     return <div className="performance-week-chart" onMouseLeave={() => setHovered(null)}>
-        <svg className="performance-week-svg" viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`} data-chart={metric.key} role="img"
+        <div className="performance-period">
+            <strong>{weekName(visible)} · {visible[metric.countKey]} loads</strong>
+            <span>Avg {seconds(visible[metric.key]?.avgMs)}</span>
+            <span>Median {seconds(visible[metric.key]?.medianMs)}</span>
+            <span>p95 {seconds(visible[metric.key]?.p95Ms)}</span>
+        </div>
+        <svg className="performance-week-svg" viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`} data-chart={metric.key} role="group"
             aria-label={`Weekly average, median and p95 of ${metric.title} time for ${config.label}. Exact values follow in the table.`}>
             {ticks.map(tick => <g key={tick}>
                 <line x1={PADDING.left} x2={CHART_WIDTH - PADDING.right} y1={y(tick)} y2={y(tick)} className="performance-week-grid" />
@@ -115,9 +126,18 @@ export function PerformanceLineChart({ weeks, metric, isolated, config }) {
                 <text x={center(index)} y={CHART_HEIGHT - 24} textAnchor="middle" className="performance-week-label">{weekName(week)}</text>
                 <text x={center(index)} y={CHART_HEIGHT - 8} textAnchor="middle" className="performance-week-tick">{`${week[metric.countKey]} loads`}</text>
                 <rect x={PADDING.left + slot * index} y={PADDING.top - 8} width={slot} height={PLOT_HEIGHT + 12} className="performance-week-hit"
-                    data-week-hit={week.weekStart}
+                    data-week-hit={week.weekStart} tabIndex={0} role="button"
+                    aria-label={`${metric.title} · ${weekName(week)} · ${week[metric.countKey]} loads · p95 ${seconds(week[metric.key]?.p95Ms)}`}
+                    aria-pressed={visible === week}
+                    onFocus={event => showBubble(event, week)} onBlur={() => setHovered(null)}
+                    onKeyDown={event => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            selectWeek(week);
+                        }
+                    }}
                     onMouseEnter={event => showBubble(event, week)} onMouseMove={event => showBubble(event, week)}
-                    onClick={event => showBubble(event, week)} />
+                    onClick={event => { selectWeek(week); showBubble(event, week); }} />
             </g>)}
         </svg>
         {bubble && typeof document !== 'undefined' && document.body ? createPortal(bubble, document.body) : bubble}
@@ -154,23 +174,26 @@ const CATCH_UP_CONFIG = {
 export function PerformanceWeeksView({ weeks, config }) {
     const [isolated, setIsolated] = React.useState(null);
     if (!weeks.length) return <p role="status">No {config.label} loads in this selection yet.</p>;
-    return <section aria-label={`${config.label} weekly load times`}>
+    return <section aria-label={`${config.label} weekly load times`} data-settings-help="performanceWeeks">
         <div className="burnout-legend performance-week-legend">
             {SERIES.map(series => <button type="button" key={series.key} aria-pressed={isolated === null || isolated === series.key}
                 className={`performance-week-legend-item${isolated && isolated !== series.key ? ' dimmed' : ''}`}
                 onClick={() => setIsolated(current => current === series.key ? null : series.key)}>
                 <i className={`burnout-color performance-phase is-${series.slug}`} />{series.label}
             </button>)}
+            <span>* Partial week · Under 20 loads is preliminary</span>
         </div>
-        {config.metrics.map(metric => <React.Fragment key={metric.key}>
-            <h4>{metric.title}, by week</h4>
-            <p className="performance-note">{config.notes[metric.key]}</p>
-            {weeks.some(week => week[metric.countKey] > 0)
-                ? <PerformanceLineChart weeks={weeks} metric={metric} isolated={isolated} config={config} />
-                : <p role="status" className="performance-note">No loads in this selection reached this measurement yet.</p>}
-        </React.Fragment>)}
+        <div className="performance-pair">
+            {config.metrics.map(metric => <div key={metric.key}>
+                <h4>{metric.title}, by week</h4>
+                {weeks.some(week => week[metric.countKey] > 0)
+                    ? <PerformanceLineChart weeks={weeks} metric={metric} isolated={isolated} config={config} />
+                    : <p role="status" className="performance-note">No loads in this selection reached this measurement yet.</p>}
+            </div>)}
+        </div>
         {config.table(weeks)}
         <details className="performance-methodology"><summary>About the weekly charts</summary>
+            {config.metrics.map(metric => <p key={metric.key}><strong>{metric.title} </strong>{config.notes[metric.key]}</p>)}
             {config.about.map(paragraph => <p key={paragraph}>{paragraph}</p>)}
         </details>
     </section>;

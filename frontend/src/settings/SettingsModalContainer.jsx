@@ -53,13 +53,13 @@ export default function SettingsModalContainer({
             isDirty={(groupManageTab !== 'connections' || epmViewPreferenceDirty === true) && isGroupDraftDirty}
             unsavedSectionsCount={groupManageTab !== 'connections' || epmViewPreferenceDirty === true ? unsavedSectionsCount : 0}
             onRequestClose={firstRunConfigurationActive ? () => {} : requestCloseGroupManage}
-            validationMessages={groupManageTab !== 'connections' ? [...workspaceConfigConflictMessages(workspaceConfigConflict), ...groupConfigConflictMessages(groupsConfigConflict, { isBoardDraftDirty: isGroupBoardDraftDirty, pending: { epm: canEditEpmConfiguration && isEpmConfigDirty, groupVisibility: isGroupVisibilityDraftDirty } }), ...((settingsSaveError || groupDraftError) && SHARED_CONFIGURATION_TAB_IDS.has(groupManageTab) && !workspaceConfigConflict && !groupsConfigConflict ? [settingsSaveError || groupDraftError] : []), ...groupConfigValidationErrors] : []}
-            validationActions={groupManageTab !== 'connections' && workspaceConfigConflict && !firstRunHasCommittedSection ? (
+            validationMessages={settingsShowsSave ? [...workspaceConfigConflictMessages(workspaceConfigConflict), ...groupConfigConflictMessages(groupsConfigConflict, { isBoardDraftDirty: isGroupBoardDraftDirty, pending: { epm: canEditEpmConfiguration && isEpmConfigDirty, groupVisibility: isGroupVisibilityDraftDirty } }), ...((settingsSaveError || groupDraftError) && SHARED_CONFIGURATION_TAB_IDS.has(groupManageTab) && !workspaceConfigConflict && !groupsConfigConflict ? [settingsSaveError || groupDraftError] : []), ...groupConfigValidationErrors] : []}
+            validationActions={settingsShowsSave && workspaceConfigConflict && !firstRunHasCommittedSection ? (
                 <div className="group-modal-button-row" data-testid="workspace-config-conflict-actions">
                     <button className="secondary compact" onClick={useLatestWorkspaceConfig} type="button">Use latest</button>
                     <button className="compact" onClick={keepMineOnWorkspaceConfigConflict} type="button">Keep mine</button>
                 </div>
-            ) : groupManageTab !== 'connections' && groupsConfigConflict && !firstRunHasCommittedSection ? (
+            ) : settingsShowsSave && groupsConfigConflict && !firstRunHasCommittedSection ? (
                 <div className="group-modal-button-row">
                     <button className="secondary compact" onClick={discardMineOnGroupsConfigConflict} type="button">Discard mine</button>
                     <button className="compact" onClick={keepMineOnGroupsConfigConflict} type="button">Keep mine</button>

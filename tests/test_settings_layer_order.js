@@ -15,7 +15,7 @@ const at = (needle, from = 0) => {
 const exportsOf = (file, fn) => {
     const source = fs.readFileSync(path.join(__dirname, '../frontend/src/settings', file), 'utf8');
     const start = source.indexOf(`export function ${fn}(`);
-    const returnStart = source.indexOf('    return {\n', start);
+    const returnStart = source.indexOf('\n    return {\n', start) + 1;
     return source.slice(returnStart + '    return {\n'.length, source.indexOf('\n    };', returnStart)).split('\n').map((line) => line.trim().replace(/,$/, '')).filter(Boolean);
 };
 

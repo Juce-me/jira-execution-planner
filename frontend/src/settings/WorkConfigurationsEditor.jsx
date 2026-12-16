@@ -4,7 +4,7 @@ import { searchBoards as requestBoardSearch, searchProjects as requestProjectSea
 import JiraFieldSettings from './JiraFieldSettings.jsx';
 import MappingPickerRow from './MappingPickerRow.jsx';
 import { buildFieldSettingsProps, FIELD_SLOTS } from './workConfigurationFormProps.js';
-import { DELIVERY_PROJECT_LIMIT_MESSAGE, MODEL_LEGACY, MODEL_RND, incompleteTabs, inheritedBoard, rangeLabel, refreshableSources, sourceCause, sprintValueOptions, typedSprintOption } from './workConfigurationModel.js';
+import { DELIVERY_PROJECT_LIMIT_MESSAGE, MODEL_LEGACY, MODEL_RND, effectiveEntry, entryById, incompleteTabs, inheritedBoard, isEntryDirty, rangeLabel, refreshableSources, sourceCause, sprintValueOptions, typedSprintOption } from './workConfigurationModel.js';
 
 const TABS = [['scope', 'Scope'], ['source', 'Source'], ['mapping', 'Field mapping']];
 const FIXED_BOUNDS = { [MODEL_LEGACY]: { fromQuarter: 'No start (all earlier Sprints)' }, [MODEL_RND]: { throughQuarter: 'No end' } };
@@ -64,7 +64,7 @@ function SprintRanges({ entry, errors, onPatch, sprintValues, onRetry, canEdit, 
     const savedSources = workConfig.promoted ? refreshableSources(workConfig.baseline?.configurations || []) : [];
     return (
         <div className="work-config-ranges">
-            <div className="work-config-ranges-head" data-sprint-refresh>
+            <div className="work-config-ranges-head" data-settings-help="adminRefresh" data-sprint-refresh>
                 <div className="team-selector-label">Sprints</div>
                 {savedSources.length > 0 && (
                     <button type="button" className="secondary compact" disabled={!canEdit || sprintRefresh.status === 'running'} onClick={workConfig.refreshSprintValues}>
@@ -84,7 +84,7 @@ function SprintRanges({ entry, errors, onPatch, sprintValues, onRetry, canEdit, 
                 {RANGE_ROWS.map(([key, label]) => {
                     const value = entry[key];
                     return (
-                        <div key={key} data-range-row={key}>
+                        <div key={key} data-range-row={key} data-settings-help="adminSprintRange">
                             {fixed[key] ? (
                                 <div className="group-projects-subsection">
                                     <div className="team-selector-label">{label}</div>
@@ -121,13 +121,14 @@ function SprintRanges({ entry, errors, onPatch, sprintValues, onRetry, canEdit, 
     );
 }
 
-function ConfigurationRow({ entry, isActive, error, onSelect, onPatch }) {
+function ConfigurationRow({ entry, isActive, canEdit, dirty, error, onSelect, onPatch }) {
     const focusValue = React.useRef('');
     return (
-        <div className={`group-list-item ${isActive ? 'active' : ''}`} data-work-config={entry.id} onClick={() => { if (!isActive) onSelect(entry.id); }}>
+        <div className={`group-list-item ${isActive ? 'active' : ''}`} data-work-config={entry.id} data-settings-help="adminConfiguration" onClick={() => { if (!isActive) onSelect(entry.id); }}>
             {isActive ? (
                 <input
                     className="group-list-name-input"
+                    disabled={!canEdit}
                     placeholder="Configuration name"
                     aria-label="Configuration name"
                     aria-invalid={Boolean(error) || undefined}
@@ -149,11 +150,19 @@ function ConfigurationRow({ entry, isActive, error, onSelect, onPatch }) {
             )}
             <div className="group-list-line group-list-meta-line">
                 <span className="group-list-dot">&middot;</span>
-                <span className="group-list-meta">{rangeLabel(entry)}</span>
+                <span className="group-list-meta">{rangeLabel(entry)}{dirty && ' · Edited'}</span>
             </div>
             {isActive && error && <span id={`${entry.id}-name-error`} className="group-list-name-error" role="alert" tabIndex={-1} data-work-config-issue>{error}</span>}
         </div>
     );
+}
+
+// Account for changes to a shared Sprint field or inherited board in another configuration.
+function sourceIdentity(entries, id) {
+    const entry = entries?.find(item => item.id === id);
+    if (!entry) return null;
+    const { scope, fields } = effectiveEntry(entries, entry);
+    return JSON.stringify([scope.boardId, scope.projects.map(project => project.key).sort(), fields.sprint?.fieldId]);
 }
 
 function EntryForm({ workConfig, entry, tab, BACKEND_URL, jiraProjects, loadingProjects, jiraFields, loadingFields, resolveProjectName }) {
@@ -209,8 +218,19 @@ function EntryForm({ workConfig, entry, tab, BACKEND_URL, jiraProjects, loadingP
         typeCatalog, hoverKey: hover, setHoverKey: setHover, requestRetire: setRetire,
         inheritedBoard: inherited ? { ...inherited, name: savedBoardName || '' } : null,
         entries: workConfig.entries,
+        editTeam: () => {
+            const donor = workConfig.entries.find(item => item.model === MODEL_LEGACY);
+            if (!donor) return;
+            workConfig.selectConfiguration(donor.id);
+            workConfig.setTab(donor.id, 'mapping');
+            window.requestAnimationFrame(() => document.getElementById('work-config-tab-mapping')?.focus());
+        },
         boardName: search.boardName || '',
     });
+    if (tab === 'source') {
+        props.sourceDraft = !workConfig.promoted || sourceIdentity(workConfig.entries, entry.id)
+            !== sourceIdentity(workConfig.baseline?.configurations, entry.id);
+    }
     props.mappingPreviewOpen = previewOpen;
     props.setMappingPreviewOpen = setPreviewOpen;
     // Shown while a project is being searched for; a refused add keeps the query, so it stays visible.
@@ -233,7 +253,7 @@ function EntryForm({ workConfig, entry, tab, BACKEND_URL, jiraProjects, loadingP
                     <div className="group-field-helper">{filter.length ? filter.join(', ') : 'All issue types (unrestricted)'}. This captured filter stays in effect until you explicitly change the mapping below.</div>
                     <div className="selected-team-chip">
                         <span className="team-name">{filter.length ? filter.join(', ') : 'All issue types'}</span>
-                        <button type="button" className="remove-btn" aria-label="Change captured issue-type filter" onClick={() => setRetire({ pendingType: null })}>&times;</button>
+                        <button type="button" className="remove-btn" disabled={!workConfig.userCanEdit} aria-label="Change captured issue-type filter" onClick={() => setRetire({ pendingType: null })}>&times;</button>
                     </div>
                 </div>
             )}
@@ -261,7 +281,7 @@ function EntryForm({ workConfig, entry, tab, BACKEND_URL, jiraProjects, loadingP
                         <p className="group-field-helper">This retires the captured {filter?.length ? filter.join(', ') : 'unrestricted'} filter for every Legacy sprint. Select the replacement Jira mapping after confirming.</p>
                         <div className="group-confirm-actions">
                             <button type="button" className="secondary compact" onClick={() => setRetire(null)}>Keep captured filter</button>
-                            <button type="button" className="compact" onClick={() => {
+                            <button type="button" className="compact" disabled={!workConfig.userCanEdit} onClick={() => {
                                 workConfig.patch(entry.id, { legacyIssueTypeNames: null, hierarchy: { planningIssueTypeId: retire.pendingType } });
                                 setRetire(null);
                             }}>Change mapping</button>
@@ -297,6 +317,8 @@ export default function WorkConfigurationsEditor({
             </section>
         );
     }
+    const saved = entryById(workConfig.baseline, entry.id);
+    const affectsSprints = workConfig.userCanEdit && saved && isEntryDirty(saved, { ...entry, name: saved.name });
     const tab = workConfig.tabFor(entry.id);
     const errors = workConfig.validation.errors;
     const incomplete = incompleteTabs(entry, errors[entry.id], { fields: loadingFields ? null : jiraFields }, workConfig.entries);
@@ -317,7 +339,7 @@ export default function WorkConfigurationsEditor({
                 </div>
                 <div className="group-pane-list">
                     {entries.map(item => (
-                        <ConfigurationRow key={item.id} entry={item} isActive={item.id === entry.id} error={errors[item.id]?.name} onSelect={workConfig.selectConfiguration} onPatch={workConfig.patch} />
+                        <ConfigurationRow key={item.id} entry={item} canEdit={workConfig.userCanEdit} dirty={workConfig.dirtyIds?.includes(item.id)} isActive={item.id === entry.id} error={errors[item.id]?.name} onSelect={workConfig.selectConfiguration} onPatch={workConfig.patch} />
                     ))}
                 </div>
             </aside>
@@ -326,21 +348,14 @@ export default function WorkConfigurationsEditor({
                     <button type="button" className="secondary compact" onClick={() => workConfig.setDrawerOpen(true)}>Configurations</button>
                     <span className="group-pane-mobile-title">{entry.name}</span>
                 </div>
-                {!hintDismissed && (
-                    <div className="work-config-header">
-                        <div className="group-field-helper work-config-header-helper" data-work-config-hint>
-                            <span>Changes apply to every Sprint in this range, and past views read live Jira data.</span>
-                            <button type="button" className="secondary compact" onClick={dismissHint}>Got it</button>
-                        </div>
-                    </div>
-                )}
+                {!workConfig.userCanEdit && <div className="work-config-note" role="status">Read only. You don’t have permission to change project configurations.</div>}
                 <div className="work-config-tabbar">
                     <nav className="group-modal-tabs epm-settings-tabs" role="tablist" aria-label="Configuration sections" onKeyDown={onTabKeys}>
                         {TABS.map(([key, label]) => (
-                            <button type="button" key={key} id={`work-config-tab-${key}`} className={`group-modal-tab ${tab === key ? 'active' : ''}`} role="tab" aria-selected={tab === key} aria-controls="work-config-panel" tabIndex={tab === key ? 0 : -1} data-incomplete={incomplete[key] || undefined} onClick={() => workConfig.setTab(entry.id, key)}>{label}{incomplete[key] && <span className="work-config-tab-flag" aria-hidden="true" />}</button>
+                            <button type="button" key={key} id={`work-config-tab-${key}`} className={`group-modal-tab ${tab === key ? 'active' : ''}`} role="tab" data-settings-help={{ scope: 'adminScope', source: 'adminSource', mapping: 'adminMapping' }[key]} aria-selected={tab === key} aria-controls="work-config-panel" tabIndex={tab === key ? 0 : -1} data-incomplete={incomplete[key] || undefined} onClick={() => workConfig.setTab(entry.id, key)}>{label}{incomplete[key] && <span className="work-config-tab-flag" aria-hidden="true" />}</button>
                         ))}
                     </nav>
-                    <label className="group-visible-control work-config-ids-control">
+                    <label className="group-visible-control work-config-ids-control" data-settings-help="adminIds">
                         <input type="checkbox" checked={workConfig.technicalIds} onChange={event => workConfig.setTechnicalIds(event.target.checked)} />
                         <span>Jira IDs</span>
                     </label>
@@ -354,6 +369,14 @@ export default function WorkConfigurationsEditor({
                     )}
                     <EntryForm key={`${entry.id}-${tab}`} {...{ workConfig, entry, tab, BACKEND_URL, jiraProjects, loadingProjects, jiraFields, loadingFields, resolveProjectName }} />
                 </div>
+                {!hintDismissed && affectsSprints && (
+                    <div className="work-config-header">
+                        <div className="group-field-helper work-config-header-helper" data-work-config-hint role="status">
+                            <span>Saving affects every Sprint in this range. Even past views use current Jira data.</span>
+                            <button type="button" className="secondary compact" onClick={dismissHint}>Got it</button>
+                        </div>
+                    </div>
+                )}
             </section>
         </div>
     );

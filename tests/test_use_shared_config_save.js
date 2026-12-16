@@ -17,7 +17,7 @@ const stateSource = hookSource.slice(hookSource.indexOf('export function useShar
 const mainSource = hookSource.slice(hookSource.indexOf('export function useSharedConfigSave({'));
 
 const STATE_RETURNS = ['acceptedBoardConfigRef', 'boardConfigReadGenerationRef', 'boardConfigSaveReadFenceRef', 'commitSharedConfigRevision', 'setSharedConfigReady', 'setSharedConfigRevision', 'setWorkspaceConfigConflict', 'settingsDraftSnapshotRef', 'sharedConfigReady', 'sharedConfigRevision', 'sharedConfigRevisionRef', 'workspaceConfigConflict'];
-const HOOK_RETURNS = ['applySharedConfigBootstrap', 'discardMineOnGroupsConfigConflict', 'groupConfigValidationErrors', 'isGroupDraftDirty', 'keepMineOnGroupsConfigConflict', 'keepMineOnWorkspaceConfigConflict', 'returnFromFirstRunConfigurationRecovery', 'saveAllSettings', 'saveBlockedReason', 'unsavedSectionsCount', 'useLatestWorkspaceConfig'];
+const HOOK_RETURNS = ['applySharedConfigBootstrap', 'discardMineOnGroupsConfigConflict', 'groupConfigValidationErrors', 'isGroupDraftDirty', 'keepMineOnGroupsConfigConflict', 'keepMineOnWorkspaceConfigConflict', 'returnFromFirstRunConfigurationRecovery', 'saveAllSettings', 'saveBlockedReason', 'settingsValidationMessages', 'unsavedSectionsCount', 'useLatestWorkspaceConfig'];
 // ST5 R4b passes closeGroupManage directly (it is declared before the hook call); R4c moves it into the modal layer,
 // which is called after this hook, so from then on it arrives through a handler-only getter.
 const CLOSE_VIA_GETTER = mainSource.includes('getCloseGroupManage');
@@ -187,7 +187,7 @@ async function mount(options) {
 const sequence = (log) => log.map((entry) => entry[0]);
 const before = (log, first, second) => { const a = sequence(log).indexOf(first); const b = sequence(log).indexOf(second); return a !== -1 && b !== -1 && a < b; };
 
-test('interface: 128 inputs, 11 returns, state layer 0 inputs and 12 returns, four getters', async () => {
+test('interface: 128 inputs, 12 returns, state layer 0 inputs and 12 returns, four getters', async () => {
     assert.equal(INPUT_NAMES.length, 128);
     for (const getter of GETTERS) assert.ok(INPUT_NAMES.includes(getter), getter);
     for (const forbidden of ['loadConfig', 'loadSprints', 'activeDepartmentSettingsTab', ...(CLOSE_VIA_GETTER ? ['closeGroupManage'] : ['getCloseGroupManage'])]) assert.equal(INPUT_NAMES.includes(forbidden), false, `${forbidden} is reached through a getter`);
@@ -411,6 +411,20 @@ test('aggregates: isGroupDraftDirty, unsavedSectionsCount and saveBlockedReason 
     }
     const basic = await mount({ overrides: { authMode: 'jira_basic', sharedConfigReady: false } });
     assert.equal(basic.hook.saveBlockedReason, '', 'the shared-config loading gate applies to OAuth only');
+});
+
+test('quarterly errors stay plain for save outcomes and route back to Project config for correction', async () => {
+    const calls = [];
+    const issue = { text: 'Invalid range', actionLabel: 'Show first', onAction: () => calls.push('focus') };
+    const { hook } = await mount({ overrides: {
+        groupManageTab: 'priorityWeights',
+        setGroupManageTab: tab => calls.push(tab),
+        workConfig: { active: true, dirty: true, validationMessages: [issue] },
+    } });
+    assert.equal(hook.saveBlockedReason, issue.text);
+    assert.deepEqual(hook.groupConfigValidationErrors, [issue.text]);
+    hook.settingsValidationMessages[0].onAction();
+    assert.deepEqual(calls, ['project', 'focus']);
 });
 
 test('validation errors: required admin fields, capacity pairing, Capacity/Ad Hoc overlap, favorite error outside first-run, board validation', async () => {

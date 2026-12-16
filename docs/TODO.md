@@ -8,6 +8,7 @@
   - Freshness and Share acceptance: real OS wake/BFCache/discard, live upstream cost and signed-in/private-window product acceptance are not established by this docs-only cleanup. See the [freshness](plans/DONE-dashboard-data-freshness-251.md) and [Share](plans/DONE-shareable-view-links-194.md) records; PR #287 repairs the cold-share interruption fixture without attesting those manual journeys.
 
 ## Config / Admin Follow-ups
+- [Settings redesign](plans/DONE-settings-redesign.md) acceptance follow-ups. Complete the matched fixture matrix at both desktop sizes, measure representative-user task times, check zoom and assistive technology, and walk through shared and private edits with two users in one workspace and a third in another.
 - Access model: config tabs/settings admin-only; group config remains editable for non-admin users
 
 ## Multi-user / SSO

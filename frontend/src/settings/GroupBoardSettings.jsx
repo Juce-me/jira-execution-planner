@@ -65,7 +65,7 @@ function boardScrollState(element) {
 }
 
 function boardColumnScrollStep(element) {
-    const column = element.querySelector('.board-column, .board-add-column');
+    const column = element.querySelector('.board-column');
     const gap = parseFloat(getComputedStyle(element).columnGap) || 0;
     return column ? column.getBoundingClientRect().width + gap : element.clientWidth * 0.8;
 }
@@ -116,6 +116,7 @@ export default function GroupBoardSettings(props) {
         boardId = '',
         projectScopeKey = '',
         catalogScope = null,
+        sourceLabel = '',
         groupName = '',
         epicsByStatus = {},
         onChange,
@@ -131,13 +132,14 @@ export default function GroupBoardSettings(props) {
     // `statuses` is the name list every rule here works in; `entries` keeps the catalog rows whole
     // for the shared default-column derivation.
     const [catalog, setCatalog] = React.useState({ state: 'loading', statuses: [], entries: [], code: '', message: '' });
+    const [catalogAttempt, setCatalogAttempt] = React.useState(0);
     const catalogRef = React.useRef(catalog);
     catalogRef.current = catalog;
     const [pickerColumnId, setPickerColumnId] = React.useState(null);
+    const [statusQuery, setStatusQuery] = React.useState('');
     const [colourColumnId, setColourColumnId] = React.useState(null);
     const [colourFocusIndex, setColourFocusIndex] = React.useState(0);
     const [boundDrafts, setBoundDrafts] = React.useState({});
-    const [boundErrors, setBoundErrors] = React.useState({});
     const [announcement, setAnnouncement] = React.useState('');
     const [dragKind, setDragKind] = React.useState(null);
     const [dropColumnId, setDropColumnId] = React.useState(null);
@@ -238,7 +240,6 @@ export default function GroupBoardSettings(props) {
         seeded.forEach((column) => usedIdsRef.current.add(column.id));
         setColumns(seeded);
         setBoundDrafts({});
-        setBoundErrors({});
         setPickerColumnId(null);
         setColourColumnId(null);
     }, [board]);
@@ -278,7 +279,7 @@ export default function GroupBoardSettings(props) {
                 });
             });
         return () => { cancelled = true; };
-    }, [backendUrl, boardId, projectScopeKey, catalogScopeKey(catalogScope)]);
+    }, [backendUrl, boardId, projectScopeKey, catalogScopeKey(catalogScope), catalogAttempt]);
 
     const commit = (next) => {
         setColumns(next);
@@ -292,7 +293,6 @@ export default function GroupBoardSettings(props) {
     const stale = staleColumnStatuses(columns, catalogStatuses);
     const staleSet = new Set(stale);
     const { errors } = validateComposerBoard(columns, retentionDaysRef.current);
-    const boundErrorMessages = Object.values(boundErrors).filter(Boolean);
 
     // Keyboard reorder must leave focus on the handle it was invoked from, and closing a picker
     // must not drop focus to <body> (§5.8, §10.1).
@@ -429,6 +429,10 @@ export default function GroupBoardSettings(props) {
     const addColumn = () => {
         const column = createColumn({ usedIds: usedIdsRef.current, random });
         usedIdsRef.current.add(column.id);
+        pendingFocusRef.current = () => {
+            const handle = handleElementsRef.current.get(column.id);
+            handle?.closest('.board-column')?.querySelector('.board-column-name')?.select();
+        };
         commit(insertColumnBeforeTerminal(columnsRef.current, column));
     };
     // *Reset to default columns* (§5.5's second fixture). The derivation itself lives in
@@ -436,30 +440,24 @@ export default function GroupBoardSettings(props) {
     // cannot produce different defaults — a second implementation here would be the defect this
     // action was deferred to avoid. Ids are freshly generated and recorded, never reused (§5.6).
     const resetToDefaultColumns = () => {
+        if (columns.length && !window.confirm('Replace this Department’s draft columns with the default layout?')) return;
         const derived = deriveDefaultBoardColumns(catalog.entries, { usedIds: usedIdsRef.current, random });
         if (!derived.length) return;
         derived.forEach((column) => usedIdsRef.current.add(column.id));
         setPickerColumnId(null);
         setColourColumnId(null);
         setBoundDrafts({});
-        setBoundErrors({});
         commit(derived);
         announce(`Reset to ${derived.length} default columns`);
     };
 
-    // A deleted column must not strand an unclearable Min/Max error: boundDrafts/boundErrors are
+    // A deleted column must not strand an unclearable Min/Max error: draft values are
     // keyed by column id, and with no input left to blur, only the delete itself can clear them.
     const deleteColumn = (columnId) => {
         if (pickerColumnId === columnId) setPickerColumnId(null);
         if (colourColumnId === columnId) setColourColumnId(null);
         setBoundDrafts((drafts) => {
             const next = { ...drafts };
-            delete next[`${columnId}:min`];
-            delete next[`${columnId}:max`];
-            return next;
-        });
-        setBoundErrors((current) => {
-            const next = { ...current };
             delete next[`${columnId}:min`];
             delete next[`${columnId}:max`];
             return next;
@@ -475,12 +473,8 @@ export default function GroupBoardSettings(props) {
             delete next[key];
             return next;
         });
-        // Named by column so the banner at the bottom (boundErrorMessages) can say which of
-        // several columns' inputs is wrong, not just show a bare, unattributed message.
-        const boundLabel = bound === 'min' ? 'Min' : 'Max';
-        const message = result.ok ? '' : `${column.name || 'This column'} ${boundLabel}: ${result.reason}`;
-        setBoundErrors((current) => ({ ...current, [key]: message }));
-        if (result.value !== column[bound]) updateColumn(column.id, { [bound]: result.value });
+        const value = result.ok ? result.value : raw;
+        if (value !== column[bound]) updateColumn(column.id, { [bound]: value });
     };
 
     /* ── Statuses ───────────────────────────────────────────────────────────────────────────── */
@@ -698,11 +692,12 @@ export default function GroupBoardSettings(props) {
     const renderColumn = (column, index) => {
         const epics = columnEpicCount(column, epicsByStatus);
         const breach = describeBreach(column, epics);
-        const minError = boundErrors[`${column.id}:min`];
-        const maxError = boundErrors[`${column.id}:max`];
-        const rangeInvalid = column.min != null && column.max != null && column.min > column.max;
+        const minError = parseBoundInput(column.min).reason;
+        const maxError = parseBoundInput(column.max).reason;
+        const rangeInvalid = !minError && !maxError && column.min != null && column.max != null && column.min > column.max;
         const pickerRows = pickerColumnId === column.id
             ? buildStatusPickerRows({ columns, columnId: column.id, statuses: catalogStatuses })
+                .filter(row => row.status.toLowerCase().includes(statusQuery.trim().toLowerCase()))
             : [];
         const className = [
             'board-column',
@@ -743,7 +738,7 @@ export default function GroupBoardSettings(props) {
                 <div className="board-column-top">
                     <button
                         type="button"
-                        className="board-column-drag"
+                        className="board-column-drag" data-settings-help="deptDrag"
                         title="Reorder column — or Alt+← / Alt+→"
                         aria-label={`Reorder ${column.name}`}
                         ref={(element) => {
@@ -757,7 +752,7 @@ export default function GroupBoardSettings(props) {
                     </button>
                     <button
                         type="button"
-                        className="board-column-colour"
+                        className="board-column-colour" data-settings-help="deptColour"
                         aria-label={`Colour for ${column.name}`}
                         aria-expanded={colourColumnId === column.id}
                         title={`Column colour — ${COLOUR_NAMES[column.colour] || column.colour}`}
@@ -775,7 +770,7 @@ export default function GroupBoardSettings(props) {
                     />
                     <button
                         type="button"
-                        className="board-column-star"
+                        className="board-column-star" data-settings-help="deptStar"
                         aria-pressed={column.star}
                         title={column.star
                             ? 'Opens focused and never folds — click to release'
@@ -811,7 +806,7 @@ export default function GroupBoardSettings(props) {
                                 aria-checked={colour === column.colour}
                                 aria-label={COLOUR_NAMES[colour] || colour}
                                 title={COLOUR_NAMES[colour] || colour}
-                                className="board-column-colour"
+                                className="board-column-colour" data-settings-help="deptColour"
                                 style={{ '--board-column-accent': colour }}
                                 tabIndex={colourIndex === colourFocusIndex ? 0 : -1}
                                 ref={(element) => { colourCellsRef.current[colourIndex] = element; }}
@@ -825,12 +820,13 @@ export default function GroupBoardSettings(props) {
                     A breach is a fact about the work, not the config, and is already signalled by
                     the border, the animated glow and the warning line below; folding it into .hot
                     here would make a valid configuration read as invalid input. */}
-                <div className="board-column-limits">
+                <div className="board-column-limits" data-settings-help="deptLimits">
                     <label>
                         Min
                         <input
                             inputMode="numeric"
                             className={minError || rangeInvalid ? 'hot' : ''}
+                            aria-invalid={Boolean(minError || rangeInvalid)}
                             title={minError || (rangeInvalid ? 'Min is above Max.' : '')}
                             placeholder="None"
                             aria-label={`${column.name} minimum epics`}
@@ -838,7 +834,6 @@ export default function GroupBoardSettings(props) {
                             onChange={(event) => {
                                 const value = event.target.value;
                                 setBoundDrafts((drafts) => ({ ...drafts, [`${column.id}:min`]: value }));
-                                setBoundErrors((current) => ({ ...current, [`${column.id}:min`]: '' }));
                             }}
                             onBlur={(event) => commitBound(column, 'min', event.target.value)}
                         />
@@ -848,6 +843,7 @@ export default function GroupBoardSettings(props) {
                         <input
                             inputMode="numeric"
                             className={maxError || rangeInvalid ? 'hot' : ''}
+                            aria-invalid={Boolean(maxError || rangeInvalid)}
                             title={maxError || (rangeInvalid ? 'Min is above Max.' : '')}
                             placeholder="None"
                             aria-label={`${column.name} maximum epics`}
@@ -855,7 +851,6 @@ export default function GroupBoardSettings(props) {
                             onChange={(event) => {
                                 const value = event.target.value;
                                 setBoundDrafts((drafts) => ({ ...drafts, [`${column.id}:max`]: value }));
-                                setBoundErrors((current) => ({ ...current, [`${column.id}:max`]: '' }));
                             }}
                             onBlur={(event) => commitBound(column, 'max', event.target.value)}
                         />
@@ -887,7 +882,7 @@ export default function GroupBoardSettings(props) {
                                 (remove) — a tabbable control with no keyboard action would be worse
                                 than none (D38). */}
                             <span
-                                className="chip-grip"
+                                className="chip-grip" data-settings-help="deptStatus"
                                 aria-hidden="true"
                                 onMouseDown={() => { pressedChipGripRef.current = status; }}
                             >
@@ -910,13 +905,16 @@ export default function GroupBoardSettings(props) {
 
                 <button
                     type="button"
-                    className="board-add-status"
+                    className="board-add-status" data-settings-help="deptStatus"
                     aria-expanded={pickerColumnId === column.id}
                     ref={(element) => {
                         if (element) addStatusElementsRef.current.set(column.id, element);
                         else addStatusElementsRef.current.delete(column.id);
                     }}
-                    onClick={() => setPickerColumnId(pickerColumnId === column.id ? null : column.id)}
+                    onClick={() => {
+                        setStatusQuery('');
+                        setPickerColumnId(pickerColumnId === column.id ? null : column.id);
+                    }}
                 >
                     + Add status
                 </button>
@@ -924,13 +922,30 @@ export default function GroupBoardSettings(props) {
                 {pickerColumnId === column.id && (
                     <div
                         className="board-pick"
+                        data-settings-help="deptStatus"
                         role="group"
                         aria-label={`Statuses to add to ${column.name}`}
                     >
+                        {catalog.state === 'ready' && (
+                            <input
+                                type="text"
+                                className="team-search-input"
+                                aria-label={`Search statuses for ${column.name}`}
+                                placeholder="Search statuses"
+                                value={statusQuery}
+                                onChange={event => setStatusQuery(event.target.value)}
+                                onKeyDown={event => {
+                                    if (event.key === 'Enter' && pickerRows.length) {
+                                        event.preventDefault();
+                                        assignStatus(pickerRows[0].status, column.id);
+                                    }
+                                }}
+                            />
+                        )}
                         {pickerRows.length === 0 && (
                             <span className="board-pick-empty">
                                 {catalog.state === 'ready'
-                                    ? 'Every status is already in this column.'
+                                    ? (statusQuery.trim() ? 'No matching statuses.' : 'Every status is already in this column.')
                                     : catalogUnavailableLine(catalog, 'there is nothing to add')}
                             </span>
                         )}
@@ -969,6 +984,7 @@ export default function GroupBoardSettings(props) {
 
     return (
         <div
+            data-settings-help="deptBoard"
             className={`group-board-composer${dragKind === 'status' ? ' is-dragging-status' : ''}`}
             // Every press clears both handle records first; the handle or grip under the pointer
             // then claims this one. Without this, a press on a grip that never became a drag
@@ -983,11 +999,9 @@ export default function GroupBoardSettings(props) {
                     {groupName ? `Board columns — ${groupName}` : 'Board columns'}
                 </label>
                 <span className="group-modal-meta">
-                    Put a status in a column with <b>+ Add status</b>, or drag its chip by the grip. Every status
-                    belongs to exactly one column; anything left over is shown in the first column (To Do) so
-                    no epic disappears. Min and Max only warn — they never block a transition or a save.
+                    {sourceLabel || (boardId ? `Jira board ${boardId}` : 'Set a Jira source in Admin or ask an administrator.')}
                 </span>
-                <div className="group-preference-row">
+                <div className="group-preference-row" data-settings-help="deptColours">
                     <label className="group-visible-control">
                         <input
                             type="checkbox"
@@ -1002,12 +1016,19 @@ export default function GroupBoardSettings(props) {
                         <span id={inheritHelperId} className="group-visible-helper">Add a column first.</span>
                     )}
                 </div>
-                {/* The asset puts this in a `.group-pane-tools` strip that production has no
-                    equivalent of, so it sits here instead — beside the columns it replaces, in the
-                    app's own `.group-modal-button-row` with the app's own button classes (D25). */}
                 <div className="group-modal-button-row board-columns-toolbar">
                     <button
+                        type="button"
+                        className="board-add-column compact" data-settings-help="deptColumn"
+                        disabled={columns.length >= MAX_BOARD_COLUMNS}
+                        title={columns.length >= MAX_BOARD_COLUMNS ? `A board can have at most ${MAX_BOARD_COLUMNS} columns.` : undefined}
+                        onClick={addColumn}
+                    >
+                        + Add column
+                    </button>
+                    <button
                         ref={resetColumnsButtonRef}
+                        data-settings-help="deptReset"
                         type="button"
                         className="secondary compact"
                         disabled={catalog.state !== 'ready' || !catalog.entries.length}
@@ -1066,15 +1087,6 @@ export default function GroupBoardSettings(props) {
                     onDrop={onColumnsDrop}
                 >
                     {columns.map(renderColumn)}
-                    <button
-                        type="button"
-                        className="board-add-column"
-                        disabled={columns.length >= MAX_BOARD_COLUMNS}
-                        title={columns.length >= MAX_BOARD_COLUMNS ? `A board can have at most ${MAX_BOARD_COLUMNS} columns.` : undefined}
-                        onClick={addColumn}
-                    >
-                        + Add column
-                    </button>
                 </div>
                 {!columns.length && (
                     <span className="group-modal-meta">
@@ -1086,10 +1098,10 @@ export default function GroupBoardSettings(props) {
             <div className="component-selector">
                 <label className="component-selector-label">Not in a column</label>
                 <span className="group-modal-meta">
-                    These render in the first column (To Do) until you place them. Drag one onto a column, or use that
-                    column&apos;s <b>+ Add status</b>. Dragging a chip back here removes it from its column.
+                    {columns.length ? `Shown in ${columns[0].name || 'the first column'} until assigned.` : 'Add a column to assign statuses.'}
                 </span>
                 <div
+                    data-settings-help="deptStatus"
                     className={`selected-components-list board-unmapped${poolIsDropTarget ? ' is-drop' : ''}`}
                     onDragEnter={onPoolDragOver}
                     onDragOver={onPoolDragOver}
@@ -1119,7 +1131,7 @@ export default function GroupBoardSettings(props) {
                             {/* Same pointer-only accelerator as the column chips above; a column's
                                 + Add status is the keyboard path back out of this pool (D38). */}
                             <span
-                                className="chip-grip"
+                                className="chip-grip" data-settings-help="deptStatus"
                                 aria-hidden="true"
                                 onMouseDown={() => { pressedChipGripRef.current = status; }}
                             >
@@ -1165,6 +1177,7 @@ export default function GroupBoardSettings(props) {
                 {catalog.state === 'error' && (
                     <div className="group-modal-warning">
                         {(CATALOG_MESSAGES[catalog.code] || defaultCatalogMessage)(catalog.message)}
+                        <button type="button" className="secondary compact" onClick={() => setCatalogAttempt(value => value + 1)}>Retry</button>
                     </div>
                 )}
                 {stale.length > 0 && (
@@ -1175,8 +1188,7 @@ export default function GroupBoardSettings(props) {
                 )}
                 {leftover.length > 0 && (
                     <div className="group-modal-warning">
-                        {leftover.length} status{leftover.length === 1 ? '' : 'es'} not in a column — shown in the
-                        first column (To Do).
+                        {leftover.length} status{leftover.length === 1 ? '' : 'es'} not in a column. Use Add status to assign them.
                     </div>
                 )}
                 {breachCount > 0 && (
@@ -1184,9 +1196,6 @@ export default function GroupBoardSettings(props) {
                         {breachCount} column{breachCount === 1 ? '' : 's'} outside Min/Max. Reported only; saving is
                         not blocked.
                     </div>
-                )}
-                {boundErrorMessages.length > 0 && (
-                    <div className="group-modal-warning">{boundErrorMessages[0]}</div>
                 )}
                 {catalog.state === 'ready' && !stale.length && !leftover.length && !breachCount && !errors.length && (
                     <span className="group-modal-meta">

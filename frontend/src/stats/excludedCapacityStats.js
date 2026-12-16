@@ -298,8 +298,17 @@ export function shouldStoreRangeResult(meta, requestedSprintIds) {
     return requested.every(id => loaded.has(id));
 }
 
+// A row copy tagged with the configuration owning its chunk's Sprint (plan Task 7); an unowned Sprint gets no tag.
+function withWorkOwner(issue, owner) {
+    if (!owner?.id) return issue;
+    return { ...issue, fields: { ...(issue?.fields || {}), workConfigurationId: String(owner.id), workModel: owner.model || null } };
+}
+
+// `options.ownerFor(sprintId)` names each chunk's owning configuration summary in a promoted workspace; rows are tagged on
+// copies before deduplication, so the kept (earliest Sprint) payload keeps its own tag. Without it rows stay untagged.
 export function mergeExcludedCapacityStatsSourceChunks(chunks, options = {}) {
     const issuesByKey = new Map();
+    const ownerFor = typeof options.ownerFor === 'function' ? options.ownerFor : null;
     const warnings = [];
     const warningSet = new Set();
     let queryPages = 0;
@@ -308,10 +317,11 @@ export function mergeExcludedCapacityStatsSourceChunks(chunks, options = {}) {
     const loadedSprintIds = [];
     const unavailableReasons = {};
     (chunks || []).filter(Boolean).forEach(chunk => {
+        const owner = ownerFor && chunk.meta?.sprintId != null ? ownerFor(String(chunk.meta.sprintId)) : null;
         (chunk.issues || []).forEach(issue => {
             const issueKey = normalizeKey(issue?.key || issue?.id || '');
             if (!issueKey) return;
-            issuesByKey.set(issueKey, mergeIssuePayload(issuesByKey.get(issueKey), issue));
+            issuesByKey.set(issueKey, mergeIssuePayload(issuesByKey.get(issueKey), withWorkOwner(issue, owner)));
         });
         const meta = chunk.meta || {};
         // A failed Sprint source is unavailable, which a loaded Sprint with no work (zero) is not.

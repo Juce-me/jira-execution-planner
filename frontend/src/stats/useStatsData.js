@@ -7,7 +7,7 @@ import { collapseCohortLineages } from './statsLineage.js';
 import { buildLocalStatsFromTasks, computePriorityWeighted, computeRate, getPriorityLabel } from './statsUtils.js';
 import { buildProjectTrackSprintSeries, summarizeProjectTrackTotals, buildProjectTrackBreakdownRows, buildProjectTrackColumnSplit, inScopeEpicKeys as projectTrackInScopeEpicKeys } from './projectTrackStats.js';
 import { summarizeTrackPhaseDurations } from './projectTrackPhaseStats.js';
-import { capacityKeyBatches, capacityKeyNote, keyListApplicability, mergeRangeSprintOptions, sprintRequestContext } from './statsScope.js';
+import { capacityKeyBatches, capacityKeyNote, keyListApplicability, mergeRangeSprintOptions, sprintOwner, sprintRequestContext } from './statsScope.js';
 import { rangeSiblingSources, readRangeSiblingCatalogs } from './statsRangeCatalogs.js';
 import { catalogContextKey, configurationForQuarter, quarterFromSprintName } from '../workStructure/configurationContext.js';
 import { fetchCapacityIssues } from '../api/jiraCatalogApi.js';
@@ -737,6 +737,11 @@ export function useStatsDerivedB({
     const excludedCapacitySprintIds = React.useMemo(() => {
         return excludedCapacitySprintRange.map(sprint => String(sprint.id)).filter(Boolean);
     }, [excludedCapacitySprintRange]);
+    // Each range Sprint's owning configuration (plan Task 7): merged rows are tagged with it in a promoted workspace only.
+    const rangeOwnerById = React.useMemo(() => new Map(workContext ? excludedCapacitySprintRange
+        .map(sprint => [String(sprint.id), sprintOwner(sprint, workSummaries)]).filter(([, owner]) => owner) : []),
+    [excludedCapacitySprintRange, workSummaries, workContext]);
+    const ownerFor = rangeOwnerById.size ? id => rangeOwnerById.get(String(id)) || null : undefined;
     const excludedCapacitySprintIdsSignature = React.useMemo(
         () => excludedCapacitySprintIds.join(','),
         [excludedCapacitySprintIds]
@@ -797,7 +802,7 @@ export function useStatsDerivedB({
                     const chunks = excludedCapacitySprintIds.map(id => id === sprintId ? chunk : excludedCapacityCacheRef.current[sprintKey(id)] && withChunkSprintId(excludedCapacityCacheRef.current[sprintKey(id)], id));
                     // A missing untouched chunk is not permission to shrink the held chart.
                     if (chunks.some(value => !value) || !excludedCapacitySprintIds.includes(sprintId)) return false;
-                    const data = mergeExcludedCapacityStatsSourceChunks(chunks, { loadedSprintCount: chunks.length, totalSprintCount: chunks.length });
+                    const data = mergeExcludedCapacityStatsSourceChunks(chunks, { loadedSprintCount: chunks.length, totalSprintCount: chunks.length, ownerFor });
                     automaticExcludedDataRef.current = { data, projectTrackMode, phaseFacets: JSON.stringify([projectTrackCapacitySide, projectTrackExcludeAdHoc, projectTrackExcludeExcludedCapacity]) };
                     excludedCapacityCacheRef.current[sprintKey(sprintId)] = chunk;
                     if (shouldStoreRangeResult(data.meta, excludedCapacitySprintIds)) excludedCapacityCacheRef.current[`range::${excludedCapacityQueryKey}`] = data;
@@ -908,7 +913,8 @@ export function useStatsDerivedB({
                         if (cancelled || !issueEditStateRef.current.isCurrentAggregateRead(readToken)) return;
                         setExcludedCapacityData(mergeExcludedCapacityStatsSourceChunks(chunks, {
                             loadedSprintCount: progressMeta.loadedSprintCount,
-                            totalSprintCount: progressMeta.totalSprintCount
+                            totalSprintCount: progressMeta.totalSprintCount,
+                            ownerFor
                         }));
                     }
                 });
@@ -916,7 +922,8 @@ export function useStatsDerivedB({
                 // Every Sprint failing keeps its reasons and recovery sentences; it is never a zero chart or a generic error.
                 const data = mergeExcludedCapacityStatsSourceChunks(result.chunks, {
                     loadedSprintCount: result.loadedSprintCount,
-                    totalSprintCount: excludedCapacitySprintIds.length
+                    totalSprintCount: excludedCapacitySprintIds.length,
+                    ownerFor
                 });
                 if (shouldStoreRangeResult(data.meta, excludedCapacitySprintIds)) excludedCapacityCacheRef.current[rangeCacheKey] = data;
                 setExcludedCapacityData(data);

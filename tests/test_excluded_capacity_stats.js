@@ -1024,3 +1024,28 @@ test('buildEpicTeamModeOverall counts parentless rows in loaded Sprints only', a
     assert.equal(buildEpicTeamModeOverall(tasks, { includeAllEpics: true, sprints, loadedSprintIds: [] }).parentlessCount, 0);
     assert.equal(buildEpicTeamModeOverall(tasks, { includeAllEpics: true, sprints }).totalPoints, 3, 'parentless rows stay out of the totals');
 });
+
+// Plan Task 7: each merged row carries the configuration owning its chunk's Sprint.
+test('merged rows carry their chunk owner (workConfigurationId, workModel) on copies; the kept duplicate payload keeps its tag', async () => {
+    const { mergeExcludedCapacityStatsSourceChunks } = await loadModule();
+    const owners = { 7: { id: 'legacy', model: 'legacy' }, 91: { id: 'delivery', model: 'rnd_2027' } };
+    const ownerFor = id => owners[id] || null;
+    const legacyRow = story({ key: 'SYN-1', epicKey: 'LEG-1', teamId: 't', sprintId: 7, sprintName: '2026Q4', points: 3 });
+    const sharedLegacy = story({ key: 'SYN-9', epicKey: 'LEG-2', teamId: 't', sprintId: 7, sprintName: '2026Q4', points: 2 });
+    const deliveryRow = story({ key: 'SYN-2', epicKey: 'INI-1', teamId: 't', sprintId: 91, sprintName: '2027Q1', points: 5 });
+    const sharedDelivery = story({ key: 'SYN-9', epicKey: 'INI-2', teamId: 't', sprintId: 91, sprintName: '2027Q1', points: 2 });
+    const legacyChunk = { issues: [legacyRow, sharedLegacy], meta: { sprintId: '7', warnings: [] } };
+    const deliveryChunk = { issues: [deliveryRow, sharedDelivery], meta: { sprintId: '91', warnings: [] } };
+    const unknownChunk = { issues: [story({ key: 'SYN-3', epicKey: 'X-1', teamId: 't', sprintId: 5, sprintName: 'Sprint 5', points: 1 })], meta: { sprintId: '5', warnings: [] } };
+    const merged = mergeExcludedCapacityStatsSourceChunks([legacyChunk, deliveryChunk, unknownChunk], { ownerFor });
+    const byKey = Object.fromEntries(merged.issues.map(issue => [issue.key, issue.fields]));
+    assert.deepEqual([byKey['SYN-1'].workConfigurationId, byKey['SYN-1'].workModel], ['legacy', 'legacy']);
+    assert.deepEqual([byKey['SYN-2'].workConfigurationId, byKey['SYN-2'].workModel], ['delivery', 'rnd_2027']);
+    assert.equal(byKey['SYN-9'].epicKey, 'LEG-2', 'the first (earliest Sprint) payload is kept, as before');
+    assert.equal(byKey['SYN-9'].workConfigurationId, 'legacy', 'the tag follows the kept payload');
+    assert.equal('workConfigurationId' in byKey['SYN-3'], false, 'an unowned Sprint gets no inferred tag');
+    assert.equal('workConfigurationId' in legacyRow.fields, false, 'cached source payloads are never mutated');
+    const untagged = mergeExcludedCapacityStatsSourceChunks([legacyChunk, deliveryChunk]);
+    assert.equal(untagged.issues.some(issue => 'workConfigurationId' in issue.fields), false, 'without an owner resolver (unpromoted) rows stay untagged');
+    assert.equal(untagged.issues[0], legacyRow, 'and untouched');
+});

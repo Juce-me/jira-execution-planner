@@ -1013,3 +1013,45 @@ test('key applicability looks up 100 keys once, 101 in two batches, nothing for 
         global.window = priorWindow;
     }
 });
+
+// Plan Task 7: rows are tagged with their Sprint's owning configuration by the manual load and by the automatic merge.
+test('mixed-era range: manual and automatic merges tag each row with its own configuration; other-era Sprints stay unstamped', async () => {
+    const { createStatsFreshnessAdapter } = await import('../frontend/src/dashboardFreshnessAdapters.js');
+    const { createDashboardFreshnessController } = await import('../frontend/src/dashboardFreshnessController.js');
+    const runtime = effectRuntime(), hooks = loadHooks({ reactRuntime: runtime.react }), value = automaticStatsInputs('excludedCapacity');
+    Object.assign(value, {
+        availableSprints: [{ id: '7', name: '2026Q4', startDate: '2026-10-01' }, { id: '91', name: '2027Q1', startDate: '2027-01-01' }],
+        excludedCapacityStartSprintId: '7', excludedCapacityEndSprintId: '91',
+        workContext: { id: 'legacy', revision: 3, quarter: '2026Q4', digest: 'dl', fromQuarter: null, throughQuarter: '2026Q4' },
+        workSummaries: [{ id: 'legacy', model: 'legacy', revision: 3, fromQuarter: null, throughQuarter: '2026Q4' },
+            { id: 'delivery', model: 'rnd_2027', revision: 2, fromQuarter: '2027Q1', throughQuarter: null }],
+    });
+    Object.assign(value.scope, { selectedSprint: '91', selectedSprintInfo: { name: '2027Q1' }, excludedEpicSet: new Set(['LEG-1']) });
+    let requests = [];
+    value.setExcludedCapacityData = data => { value.excludedCapacityData = data; };
+    const priorFetch = global.fetch, priorWindow = global.window;
+    global.window = { setTimeout: (fn, ms) => setTimeout(fn, ms === 120 ? 1 : ms), clearTimeout };
+    global.fetch = async (url, options) => {
+        const body = JSON.parse(options.body), sprint = body.sprintIds[0];
+        requests.push([sprint, body.quarter ?? null]);
+        const issue = { key: `SYN-${sprint}`, fields: { epicKey: sprint === '7' ? 'LEG-1' : 'INI-1', teamId: 'synthetic-team', customfield_10004: 2,
+            customfield_10101: [{ id: sprint, name: sprint === '7' ? '2026Q4' : '2027Q1' }] } };
+        return new Response(JSON.stringify({ data: { issues: [issue], meta: { warnings: [] } }, cached: false }));
+    };
+    const tags = () => Object.fromEntries(value.excludedCapacityData.issues.map(issue => [issue.key, [issue.fields.workConfigurationId, issue.fields.workModel]]));
+    let controller;
+    try {
+        runtime.render(() => hooks.useStatsDerivedB(value)); await nextStatsTick();
+        assert.deepEqual(requests.sort(), [['7', '2026Q4'], ['91', null]], 'the viewed era carries its own quarter; the other era is unstamped');
+        assert.deepEqual(tags(), { 'SYN-7': ['legacy', 'legacy'], 'SYN-91': ['delivery', 'rnd_2027'] });
+        requests = [];
+        const environment = { surface: 'stats', contextKey: 'synthetic-range', sessionEpoch: 0, focused: true, bootstrapReady: true, authReady: true };
+        const adapter = createStatsFreshnessAdapter(() => ({ statsView: value.statsView, automaticRefreshRef: value.automaticRefreshRef,
+            startStatsRefresh() { value.excludedCapacityRefreshNonce++; runtime.render(() => hooks.useStatsDerivedB(value)); } }), {});
+        controller = createDashboardFreshnessController({ readEnvironment: () => environment, readAdapter: () => adapter, notify() {}, now: Date.now });
+        await controller.request({ reason: 'long_return', absenceStartedAtMs: 0 });
+        assert.deepEqual(requests, [['91', null]], 'the automatic read refreshes the selected Sprint only');
+        assert.deepEqual(tags(), { 'SYN-7': ['legacy', 'legacy'], 'SYN-91': ['delivery', 'rnd_2027'] }, 'the automatic merge tags the fresh and the cached chunk alike');
+        assert.equal(value.issueEditStateRef.current.leases, 0);
+    } finally { controller?.dispose(); runtime.close(); global.fetch = priorFetch; global.window = priorWindow; }
+});

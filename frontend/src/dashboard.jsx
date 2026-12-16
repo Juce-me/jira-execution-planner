@@ -3573,16 +3573,16 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 }
             };
 
+            // ENG is provisional until the saved EPM view is admitted or falls back to ENG.
+            const restoringEpm = savedInitialViewRef.current === 'epm' && !restoredInitialEpmViewRef.current
+                && (!epmHomeReadReady || showEpmNavigation);
             useEffect(() => {
                 const recoveringPlan = Boolean(pendingPlanningAuthResumeRef.current);
                 if (!recoveringPlan && (selectedView !== 'eng' || isStatsSourceOnlyStatsView || boardScopeRequested || showMyTeam)) return;
+                if (!recoveringPlan && restoringEpm) return;
                 if (!sprintCatalogReady || sprintsLoading || !selectedSprintInfo) return;
                 // Load tasks when sprint changes (team is filtered client-side)
-                if (selectedSprint === null) {
-                    return;
-                }
-
-                // Wait for groups config to load before loading tasks
+                if (selectedSprint === null) return;
                 if (groupsLoading) {
                     return;
                 }
@@ -3666,7 +3666,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     groupLoadVersionRef.current += 1;
                     abortSprintFetches();
                 };
-            }, [selectedView, isStatsSourceOnlyStatsView, boardScopeRequested, showMyTeam, sprintCatalogReady || (sprintCatalogState.selectionPreserved && Boolean(selectedSprintInfo)), sprintsLoading, selectedSprint, selectedSprintInfo?.id, activeGroupId, activeGroupTeamIds.join('|'), activeGroupAllocationSignature, groupsLoading, groupPreferences.onboardingRequired, configRefreshNonce, authResumeStagedRevision, shareViewHold]);
+            }, [selectedView, isStatsSourceOnlyStatsView, boardScopeRequested, showMyTeam, sprintCatalogReady || (sprintCatalogState.selectionPreserved && Boolean(selectedSprintInfo)), sprintsLoading, selectedSprint, selectedSprintInfo?.id, activeGroupId, activeGroupTeamIds.join('|'), activeGroupAllocationSignature, restoringEpm, groupsLoading, groupPreferences.onboardingRequired, configRefreshNonce, authResumeStagedRevision, shareViewHold]);
 
             useEffect(() => {
                 if (groupsLoading || !groupPreferences.onboardingRequired) return;

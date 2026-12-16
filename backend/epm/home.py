@@ -2079,28 +2079,32 @@ def fetch_projects_for_goal(client: HomeOAuthGraphQLClient, goal_id: str, contex
     return [record for record in records if record is not None]
 
 
-def fetch_project_goals_for_sub_goal(client: HomeOAuthGraphQLClient, sub_goal: dict) -> list[dict]:
-    project_goals: list[dict] = []
-    queue: list[dict] = [sub_goal]
+def _iter_sub_goal_project_batches(client, sub_goal, home_auth, context):
+    queue = [sub_goal]
     seen_goal_ids: set[str] = set()
-    while queue and len(project_goals) < HOME_MAX_PROJECT_GOALS_PER_SCOPE:
-        goal = queue.pop(0)
-        goal_id = str((goal or {}).get("id") or "").strip()
-        if not goal_id or goal_id in seen_goal_ids:
-            continue
-        seen_goal_ids.add(goal_id)
-        project_goals.append(goal)
-        for child_goal in fetch_sub_goals(client, goal_id):
-            child_goal_id = str((child_goal or {}).get("id") or "").strip()
-            if child_goal_id and child_goal_id not in seen_goal_ids:
-                queue.append(child_goal)
+    # Each leased client updates its own headers. Share only the locked auth snapshot.
+    child_client = home_auth.client()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+        while queue and len(seen_goal_ids) < HOME_MAX_PROJECT_GOALS_PER_SCOPE:
+            goal = queue.pop(0)
+            goal_id = str((goal or {}).get("id") or "").strip()
+            if not goal_id or goal_id in seen_goal_ids:
+                continue
+            seen_goal_ids.add(goal_id)
+            # Both reads need only this goal's ID. Finish the pair before advancing.
+            children = executor.submit(fetch_sub_goals, child_client, goal_id)
+            projects = fetch_projects_for_goal(client, goal_id, context=context)
+            for child_goal in children.result():
+                child_goal_id = str((child_goal or {}).get("id") or "").strip()
+                if child_goal_id and child_goal_id not in seen_goal_ids:
+                    queue.append(child_goal)
+            yield projects
     if queue:
         logger.warning(
             "Home project-goal traversal for %s truncated at %d goals.",
             _normalize_goal_key((sub_goal or {}).get("key")) or str((sub_goal or {}).get("id") or "").strip(),
             HOME_MAX_PROJECT_GOALS_PER_SCOPE,
         )
-    return project_goals
 
 
 def fetch_latest_project_update(client: HomeOAuthGraphQLClient, project_id: str) -> list[dict]:
@@ -2170,12 +2174,7 @@ def fetch_epm_home_projects(epm_scope, context=None, home_auth=None):
             "key": sub_goal_key,
             "name": str(sub_goal.get("name") or "").strip(),
         }
-        for project_goal in fetch_project_goals_for_sub_goal(client, sub_goal):
-            projects = (
-                fetch_projects_for_goal(client, project_goal["id"], context=context)
-                if context is not None
-                else fetch_projects_for_goal(client, project_goal["id"])
-            )
+        for projects in _iter_sub_goal_project_batches(client, sub_goal, home_auth, context):
             for home_project in projects:
                 project_id = home_project.get("homeProjectId") or home_project.get("id")
                 if not project_id:

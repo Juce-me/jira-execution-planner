@@ -36,17 +36,17 @@ const epmProject = {
     matchState: 'home-linked',
 };
 
-async function mockDashboardLoad(page) {
+async function mockDashboardLoad(page, projectId = '') {
     const calls = [];
     await installDashboardShell(page);
-    await page.addInitScript(() => {
+    await page.addInitScript(selectedId => {
         window.localStorage.setItem('jira_dashboard_ui_prefs_v1', JSON.stringify({
             selectedView: 'epm',
             epmTab: 'active',
-            epmSelectedProjectId: '',
+            epmSelectedProjectId: selectedId,
             selectedSprint: 34625,
         }));
-    });
+    }, projectId);
     await page.route('**/api/**', route => {
         const url = new URL(route.request().url());
         calls.push(`${route.request().method()} ${url.pathname}`);
@@ -86,6 +86,7 @@ async function mockDashboardLoad(page) {
                 fallback: true,
             });
         }
+        if (url.pathname === '/api/epm/projects/home-1/rollup') return json({ emptyRollup: true });
         if (url.pathname === '/api/epm/projects') {
             return json({ projects: [epmProject] });
         }
@@ -110,3 +111,85 @@ test('EPM view loads saved config from initial user config without opening Setti
     expect(calls).not.toContain('GET /api/me/connections/home-token');
     await page.screenshot({ path: 'tmp/h4c/epm-initial-load-from-user-config.png', fullPage: true, animations: 'disabled' });
 });
+
+test('Home cards are usable while the single aggregate Jira request is pending', async ({ page }) => {
+    const calls = await mockDashboardLoad(page);
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/epm/projects/rollup/all*', async route => {
+        await pending;
+        await route.fallback();
+    });
+    const requested = page.waitForRequest('**/api/epm/projects/rollup/all*');
+    await page.goto(appBaseUrl);
+    await requested;
+    const board = page.locator('.epm-project-board');
+    try {
+        await page.screenshot({ path: 'tmp/h4c/epm-pending.png', animations: 'disabled' });
+        await expect(board.getByText(epmProject.name)).toBeVisible();
+        const toggle = board.getByRole('button', { name: /Show Jira rollup/ });
+        await toggle.click();
+        await expect(board.getByText('Loading Jira issues')).toBeVisible();
+        await expect(board.getByText('No issues in this scope.')).toHaveCount(0);
+    } finally {
+        release();
+    }
+    await expect(board.getByText('No issues in this scope.')).toBeVisible();
+    expect(calls.filter(call => call === 'GET /api/epm/projects/rollup/all')).toHaveLength(1);
+});
+
+test('saved single project fetches Jira once when Home metadata arrives', async ({ page }) => {
+    const calls = await mockDashboardLoad(page, 'home-1');
+    const sprintReady = page.waitForResponse('**/api/sprints*');
+    await page.route('**/api/epm/access*', async route => {
+        await sprintReady;
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        await route.fallback();
+    });
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/epm/projects/home-1/rollup*', async route => {
+        await pending;
+        await route.fallback();
+    });
+    const requested = page.waitForRequest('**/api/epm/projects/home-1/rollup*');
+    await page.goto(appBaseUrl);
+    await requested;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    release();
+    await expect(page.getByText('No Jira work found')).toBeVisible();
+    expect(calls.filter(call => call.endsWith('/rollup'))).toHaveLength(1);
+});
+
+for (const available of [true, false]) {
+    test(`saved EPM waits for access before starting ENG work (available=${available})`, async ({ page }) => {
+        const calls = await mockDashboardLoad(page);
+        const group = { id: 'platform', name: 'Platform', teamIds: ['team-platform'] };
+        await page.route('**/api/groups-config*', route => route.fulfill({ json: {
+            version: 1, groups: [group], defaultGroupId: group.id, source: 'workspace_db',
+            preferences: { customized: true, preferenceExists: true, onboardingRequired: false, onboardingDone: true,
+                visibleGroupIds: [group.id], activeGroupId: group.id, effectiveVisibleGroupIds: [group.id] },
+        } }));
+        let release;
+        const pending = new Promise(resolve => { release = resolve; });
+        await page.route('**/api/epm/access*', async route => {
+            await pending;
+            await route.fulfill({ json: { state: available ? 'available' : 'disabled', epmHomeReadAvailable: available } });
+        });
+        const engReads = () => calls.filter(call => /tasks-with-team-name|missing-info/.test(call));
+        await page.goto(appBaseUrl);
+        try {
+            await expect.poll(() => calls.includes('GET /api/sprints')).toBe(true);
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            expect(engReads()).toEqual([]);
+        } finally {
+            release();
+        }
+        if (available) {
+            await expect(page.locator('.epm-project-board-name')).toBeVisible();
+            expect(engReads()).toEqual([]);
+        } else {
+            await expect.poll(engReads).not.toEqual([]);
+        }
+    });
+}

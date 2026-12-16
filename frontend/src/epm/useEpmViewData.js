@@ -81,6 +81,7 @@ export function useEpmViewData({
         setEpmProjectsState(projects);
         setEpmProjectsAcceptedScope('');
     }, []);
+    const selectedRollupRef = useRef(null);
     const automaticProjectsRef = useRef(null);
     const automaticRollupScopeRef = useRef('');
     const explicitChecksRef = useRef([]);
@@ -131,9 +132,15 @@ export function useEpmViewData({
         });
     }, [visibleEpmProjects, epmProjectSearch]);
     const visibleEpmRollupBoards = React.useMemo(() => {
-        if (!Array.isArray(epmRollupBoards)) return epmRollupBoards;
-        return sortEpmRollupBoards(filterEpmRollupBoardsForSearch(epmRollupBoards, searchQuery), epmProjectSort);
-    }, [epmRollupBoards, epmProjectSort, searchQuery]);
+        let boards = epmRollupBoards;
+        if (epmRollupLoading) {
+            // Only preview accepted Home metadata. A previous scope's Jira data must stay hidden.
+            if (!epmProjectsLoaded || epmProjectsLoading || epmSelectedProjectId || epmTab === 'archived') return null;
+            boards = visibleEpmProjects.map(project => ({ project, tree: null }));
+        }
+        if (!Array.isArray(boards)) return boards;
+        return sortEpmRollupBoards(filterEpmRollupBoardsForSearch(boards, searchQuery), epmProjectSort);
+    }, [epmRollupBoards, epmProjectSort, searchQuery, epmRollupLoading, epmProjectsLoaded, epmProjectsLoading, epmSelectedProjectId, epmTab, visibleEpmProjects]);
     const invalidateEpmRollupRequest = React.useCallback(() => {
         epmRollupRequestIdRef.current += 1;
         setEpmProjectRollupLoadingIds(new Set());
@@ -516,6 +523,8 @@ export function useEpmViewData({
         }
         const nextVisibleProjects = filterEpmProjectsForTab(nextProjects, epmTab);
         const nextSelectedProject = nextVisibleProjects.find((project) => getEpmProjectIdentity(project) === epmSelectedProjectId) || null;
+        // The metadata commit also changes selectedEpmProject. This transaction owns its Jira read.
+        selectedRollupRef.current = { project: nextSelectedProject, scope: automaticScopeKey };
         await refreshEpmRollup(nextSelectedProject, epmSelectedProjectId);
         epmPendingMeasurementRef.current = null;
         return explicitChecksRef.current;
@@ -556,6 +565,9 @@ export function useEpmViewData({
     }, [selectedView, epmSelectedProjectId, selectedEpmProject, epmProjectsLoaded]);
 
     useEffect(() => {
+        const selectedRead = selectedRollupRef.current;
+        selectedRollupRef.current = null;
+        if (selectedEpmProject && selectedRead?.project === selectedEpmProject && selectedRead.scope === automaticScopeKey) return;
         if (automaticProjectsRef.current === epmProjects && automaticRollupScopeRef.current === automaticScopeKey) return;
         void refreshEpmRollup();
     }, [selectedView, epmConfigLoaded, hasSavedEpmScope, epmSelectedProjectId, selectedEpmProject, epmTab, runtimeEpmSubGoalKeys, selectedSprint, workContextKey]);

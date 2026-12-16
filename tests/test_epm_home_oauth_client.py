@@ -375,8 +375,9 @@ class TokenHandlingTests(DbStrictCase):
             revalidate=lambda c: revalidate_db_request_auth_context(c), load_session=load_session, monotonic=clock)
         self.home.project_pages = 4
 
-        def rotate(operation, count):
-            if operation == 'GoalProjects' and count == 3:
+        def rotate(operation, _count):
+            # SubGoals can arrive on either side of the first project page.
+            if operation == 'GoalProjects' and self.home.operations().count('GoalProjects') == 1:
                 self.rotate_token_version()
                 clock.advance(epm_home.HOME_AUTH_LEASE_SECONDS)
 

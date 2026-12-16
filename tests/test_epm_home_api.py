@@ -1,5 +1,6 @@
 """Pure Home shaping and strict OAuth provider-boundary contracts; all data is synthetic."""
 import json
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -333,6 +334,25 @@ class TestEpmHomeOAuthContracts(unittest.TestCase):
         self.assertEqual(found[0]['homeTags'], ['rnd_project_shared'])
         self.assertEqual(found[0]['latestUpdateSnippet'], 'Latest shared')
         self.assertEqual({call['operationName'] for call in self.calls}, {'GoalByKey', 'SubGoals', 'GoalProjects'})
+
+    def test_cold_discovery_overlaps_child_and_project_reads(self):
+        reads = threading.Barrier(2, timeout=5)
+
+        def responder(operation, variables):
+            if operation == 'GoalByKey':
+                return {'data': {'goals_byKey': {'id': 'child', 'key': 'CHILD-200'}}}
+            reads.wait()  # Neither read may depend on the other completing.
+            if operation == 'SubGoals':
+                children = [{'id': str(i)} for i in range(5)] if variables['goalId'] == 'child' else []
+                return {'data': {'goals_byId': {'subGoals': self.connection(children)}}}
+            self.assertEqual(operation, 'GoalProjects')
+            return {'data': {'goals_byId': {'projects': self.connection([self.project(variables['goalId'])])}}}
+
+        with self.provider(responder):
+            found = epm_home.fetch_epm_home_projects({'subGoalKey': 'child-200'}, home_auth=self.auth)
+        self.assertEqual([row['homeProjectId'] for row in found],
+                         ['project-child', 'project-0', 'project-1', 'project-2', 'project-3', 'project-4'])
+        self.assertEqual(len(self.calls), 13)
 
     def test_single_sub_goal_scope_without_root_uses_validated_cloud_and_enriched_rows(self):
         def responder(operation, variables):

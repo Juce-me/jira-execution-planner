@@ -48,7 +48,7 @@ RICE = (Reach x Impact x Confidence) / Effort
   - `canEditSharedConfiguration` in `settings/AdminSettingsContainer.jsx` was an unregistered prop before this work and is now an unused destructured prop still passed by the dashboard; remove it in its own change.
   - Startup ENG task requests before a saved EPM view resolves: with a saved EPM view the ENG Product and Tech task requests start before the view resolves to EPM (seen during T2 and T3, not investigated).
   - `useScenarioHistory` draft reads are not request-generation guarded (only `useScenarioDraft` is); the same stale-result class applies.
-- Statistics source fixes and era compatibility (2026-12-16, [plan](plans/EXEC-statistics-source-fixes-and-era-compatibility.md)):
+- Statistics source fixes and era compatibility (2026-12-16, [plan](plans/DONE-statistics-source-fixes-and-era-compatibility.md)):
   - Live check of a crossing range (Step 2, operator option A): in the local dashboard, a range 2026Q4–2027Q1 from either header quarter should report 2 of 2 Sprints loaded in Excluded Capacity and Mono vs Cross with one boundary note (numbers and pass flags only).
   - Operator replay pending: in the local dashboard, Excluded Capacity, Mono vs Cross and Project Track for 2026Q2–2026Q4 should each report 3 of 3 Sprints loaded (numbers only); then resolve MRT034.
   - Lineage live gates L1 (one authorized read of a DELIVERY Epic's linked Legacy Story stub: Relates, direction, hierarchyLevel 0, subtask false) and L2 (one known pair collapses to one Lead Times row with the plan's dates) are operator-run and pending; record numeric pass flags only.

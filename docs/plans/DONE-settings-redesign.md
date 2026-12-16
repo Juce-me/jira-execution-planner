@@ -1,6 +1,6 @@
 # Settings redesign implementation plan
 
-> **Status:** Done. Executed on `feature/settings-redesign-review`. The operator accepted the Settings changes and the full verification suite passed. The complete fixture matrix, representative-user timing, zoom, assistive technology and combined multi-user walkthrough remain unverified. See [follow-ups](../TODO.md).
+> **Status:** Done. Executed on `feature/settings-redesign-review` in [PR #387](https://github.com/Juce-me/jira-execution-planner/pull/387). The operator accepted the Settings changes and the full verification suite passed. The complete fixture matrix, representative-user timing, zoom, assistive technology and combined multi-user walkthrough remain unverified. See [follow-ups](../TODO.md).
 
 [Production differences](#differences-to-settle-before-coding) · [Interaction and help](#shared-interaction-contract) · [Save and recovery](#save-and-recovery-test-matrix) · [Implementation sequence](#implementation-sequence) · [Test map](#verification-and-release-criteria) · [Acceptance journeys](#acceptance-journeys)
 

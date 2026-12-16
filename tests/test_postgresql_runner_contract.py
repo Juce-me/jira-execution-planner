@@ -114,7 +114,7 @@ class GithubRunnerSourceContractTests(unittest.TestCase):
         self.assertIn("permissions:\n  contents: read", workflow)
         self.assertIn("timeout-minutes: 15", workflow)
         self.assertIn("cancel-in-progress: true", workflow)
-        self.assertIn(f"postgres:16-alpine@{POSTGRES_DIGEST}", workflow)
+        self.assertIn(f"image: mirror.gcr.io/library/postgres:16-alpine@{POSTGRES_DIGEST}", workflow)
         self.assertIn('"127.0.0.1:5432:5432"', workflow)
         self.assertIn('pg_isready -U jep -d jep_ci', workflow)
         self.assertIn("persist-credentials: false", workflow)

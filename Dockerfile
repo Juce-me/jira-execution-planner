@@ -1,4 +1,5 @@
-FROM node:20-bookworm-slim AS frontend-build
+ARG BASE_REGISTRY=docker.io/library
+FROM ${BASE_REGISTRY}/node:20-bookworm-slim AS frontend-build
 
 WORKDIR /app
 
@@ -10,7 +11,7 @@ COPY scripts/build_dashboard.mjs ./scripts/build_dashboard.mjs
 RUN npm run build
 
 
-FROM python:3.11-slim AS runtime
+FROM ${BASE_REGISTRY}/python:3.11-slim AS runtime
 
 ENV PYTHONUNBUFFERED=1 \
     PORT=5050 \

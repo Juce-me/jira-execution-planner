@@ -347,6 +347,8 @@ No live Cloud SQL verification is claimed by the unit test suite. A live claim
 requires a separately approved instance, identity, private network path, and TLS
 configuration.
 
+GitHub Actions uses `mirror.gcr.io/library` for the Node and Python base images and the digest-pinned PostgreSQL service. Local Docker builds default to `docker.io/library`.
+
 `PORT=5050` is the container/Gunicorn listener port. `SERVER_PORT` remains a local Flask compatibility setting for source-checkout runs. The Docker image defaults to `APP_BIND_HOST=0.0.0.0` and `ALLOW_NETWORK_BIND=true` so GCP service networking can reach Gunicorn; startup preflight still fails closed unless hosted OAuth sets `SESSION_COOKIE_SECURE=true`, a real `FLASK_SECRET_KEY`, and an explicit `APP_ALLOWED_ORIGINS` value matching the HTTPS origin.
 
 For migrations, use `RUN_DB_MIGRATIONS=true` only for a single-instance internal deployment where the app container is the agreed migration owner. For multi-replica deployments, run Alembic as a separate release job or init step before rolling out app replicas, and keep `RUN_DB_MIGRATIONS=false` on the web containers.

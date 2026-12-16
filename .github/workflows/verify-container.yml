@@ -16,4 +16,4 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build container image
-        run: docker build -t jira-execution-planner:test .
+        run: docker build --build-arg BASE_REGISTRY=mirror.gcr.io/library -t jira-execution-planner:test .

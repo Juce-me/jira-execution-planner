@@ -303,7 +303,10 @@ test('summarizeEffortTypeSplitTotals aggregates type shares for summary cards', 
         adHocPercent: 0.125,
         techPercent: 0.375,
         productPercent: 0.3,
-        productTotalPercent: 0.425
+        productTotalPercent: 0.425,
+        nonePoints: 0,
+        nonePercent: 0,
+        noAllocation: false
     });
 });
 
@@ -1048,4 +1051,45 @@ test('merged rows carry their chunk owner (workConfigurationId, workModel) on co
     const untagged = mergeExcludedCapacityStatsSourceChunks([legacyChunk, deliveryChunk]);
     assert.equal(untagged.issues.some(issue => 'workConfigurationId' in issue.fields), false, 'without an owner resolver (unpromoted) rows stay untagged');
     assert.equal(untagged.issues[0], legacyRow, 'and untouched');
+});
+
+// Plan Task 8: No Allocation follows the rows, not the viewed quarter, and the totals sum to 100%.
+test('effort split totals carry No Allocation when any row is DELIVERY, so the shares sum to 100%', async () => {
+    const { summarizeEffortTypeSplitTotals, buildEffortTypeSplitRows } = await loadModule();
+    const rows = [
+        { teamId: 'a', excludedCapacityPoints: 2, adHocPoints: 1, techPoints: 3, productPoints: 2, totalPoints: 10, nonePoints: 2 },
+        { teamId: 'b', excludedCapacityPoints: 0, adHocPoints: 0, techPoints: 1, productPoints: 2, totalPoints: 3 },
+    ];
+    const totals = summarizeEffortTypeSplitTotals(rows);
+    assert.equal(totals.noAllocation, true);
+    assert.equal(totals.nonePoints, 2);
+    assert.ok(Math.abs(totals.nonePercent - 2 / 13) < 0.01);
+    const sum = totals.excludedCapacityPercent + totals.productTotalPercent + totals.techPercent + totals.nonePercent;
+    assert.ok(Math.abs(sum - 1) < 0.01, `shares sum to 100% (got ${sum})`);
+    const legacy = summarizeEffortTypeSplitTotals([rows[1]]);
+    assert.equal(legacy.noAllocation, false);
+    assert.equal(legacy.nonePoints, 0);
+    const sprints = [{ id: 91, name: '2027Q1' }];
+    const tagged = story({ key: 'SYN-1', epicKey: 'INI-1', teamId: 't', sprintId: 91, sprintName: '2027Q1', points: 3 });
+    tagged.fields.workModel = 'rnd_2027';
+    assert.equal('nonePoints' in buildEffortTypeSplitRows([tagged], sprints)[0], true, 'a DELIVERY-tagged row opens the No Allocation bucket');
+    const untagged = story({ key: 'SYN-2', epicKey: 'LEG-1', teamId: 't', sprintId: 91, sprintName: '2027Q1', points: 3 });
+    assert.equal('nonePoints' in buildEffortTypeSplitRows([untagged], sprints)[0], false);
+});
+
+test('Mono vs Cross buckets each era by its own parent: Legacy Epic and DELIVERY Initiative per Sprint', async () => {
+    const { buildEpicTeamModeSprintRows } = await loadModule();
+    const sprints = [{ id: 7, name: '2026Q4' }, { id: 91, name: '2027Q1' }];
+    const row = (key, parent, team, sprintId, sprintName, model) => {
+        const issue = story({ key, epicKey: parent, teamId: team, sprintId, sprintName, points: 2 });
+        issue.fields.workModel = model;
+        return issue;
+    };
+    const tasks = [
+        row('SYN-1', 'LEG-1', 'a', 7, '2026Q4', 'legacy'), row('SYN-2', 'LEG-1', 'b', 7, '2026Q4', 'legacy'),
+        row('SYN-3', 'INI-1', 'a', 91, '2027Q1', 'rnd_2027'), row('SYN-4', 'INI-2', 'b', 91, '2027Q1', 'rnd_2027'),
+    ];
+    const rows = buildEpicTeamModeSprintRows(tasks, { sprints, includeAllEpics: true });
+    const bySprint = Object.fromEntries(rows.map(item => [item.sprintName, [item.crossPoints, item.monoPoints]]));
+    assert.deepEqual(bySprint, { '2026Q4': [4, 0], '2027Q1': [0, 4] }, 'the Legacy Epic spans two Teams; the two Initiatives each stay in one');
 });

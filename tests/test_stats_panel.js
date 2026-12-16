@@ -416,3 +416,19 @@ test('Excluded Capacity and Project Track state when a Department key list does 
     mono.stats.capacityKeyNotes = notes;
     assert.equal(render(mono).includes('data-stats-key-applicability'), false, 'Mono vs Cross does not use the Department lists');
 });
+
+// Plan Task 8: the range Effort Split shows No Allocation whenever its rows include DELIVERY work, whatever quarter is viewed.
+test('range Effort Split follows its rows: No Allocation copy, legend and share card in a Legacy-viewed range with DELIVERY rows', () => {
+    const withDelivery = rangeProps('excludedCapacity', { loaded: ['11', '12', '13'], reasons: {} });
+    Object.assign(withDelivery.stats, {
+        effortSplitTotals: { ...withDelivery.stats.effortSplitTotals, totalPoints: 10, nonePoints: 2, nonePercent: 0.2, noAllocation: true },
+        effortSplitRows: [{ teamId: 'a', teamName: 'A', totalPoints: 10, excludedCapacityPoints: 2, adHocPoints: 1, techPoints: 3, productPoints: 2, nonePoints: 2,
+            segments: {} }],
+    });
+    const text = textOf(render(withDelivery));
+    assert.ok(text.includes('Excluded Capacity, Ad Hoc, Product, Tech, and No Allocation'), 'subtitle names No Allocation');
+    assert.ok(text.includes('No Allocation Share'), 'a share card so the cards sum to 100%');
+    const legacyOnly = rangeProps('excludedCapacity', { loaded: ['11', '12', '13'], reasons: {} });
+    const legacyText = textOf(render(legacyOnly));
+    assert.equal(legacyText.includes('No Allocation'), false, 'a Legacy-only range keeps its four buckets');
+});

@@ -153,8 +153,12 @@ export function summarizeEffortTypeSplitTotals(rows) {
         const adHocPoints = Number(row?.adHocPoints || 0);
         const techPoints = Number(row?.techPoints || 0);
         const productPoints = Number(row?.productPoints || 0);
+        const nonePoints = Number(row?.nonePoints || 0);
         const rowTotal = Number(row?.totalPoints || 0)
-            || excludedCapacityPoints + adHocPoints + techPoints + productPoints;
+            || excludedCapacityPoints + adHocPoints + techPoints + productPoints + nonePoints;
+        // A DELIVERY row (it carries `nonePoints`) adds the No Allocation share, whatever quarter is viewed (plan Task 8).
+        if (row && 'nonePoints' in row) acc.noAllocation = true;
+        acc.nonePoints += nonePoints;
         acc.totalPoints += rowTotal;
         acc.excludedCapacityPoints += excludedCapacityPoints;
         acc.adHocPoints += adHocPoints;
@@ -166,9 +170,12 @@ export function summarizeEffortTypeSplitTotals(rows) {
         excludedCapacityPoints: 0,
         adHocPoints: 0,
         techPoints: 0,
-        productPoints: 0
+        productPoints: 0,
+        nonePoints: 0,
+        noAllocation: false
     });
     const totalPoints = roundMetric(totals.totalPoints);
+    const nonePoints = roundMetric(totals.nonePoints);
     const excludedCapacityPoints = roundMetric(totals.excludedCapacityPoints);
     const adHocPoints = roundMetric(totals.adHocPoints);
     const techPoints = roundMetric(totals.techPoints);
@@ -187,7 +194,10 @@ export function summarizeEffortTypeSplitTotals(rows) {
         adHocPercent: totalPoints > 0 ? roundMetric(adHocPoints / totalPoints) : 0,
         techPercent: totalPoints > 0 ? roundMetric(techPoints / totalPoints) : 0,
         productPercent: totalPoints > 0 ? roundMetric(productPoints / totalPoints) : 0,
-        productTotalPercent: totalPoints > 0 ? roundMetric(productTotalPoints / totalPoints) : 0
+        productTotalPercent: totalPoints > 0 ? roundMetric(productTotalPoints / totalPoints) : 0,
+        nonePoints,
+        nonePercent: totalPoints > 0 ? roundMetric(nonePoints / totalPoints) : 0,
+        noAllocation: totals.noAllocation
     };
 }
 
@@ -530,7 +540,8 @@ export function buildEffortTypeSplitRows(tasks, selectedSprints, options = {}) {
             name: String(team?.name || team?.id || 'Unknown Team').trim() || 'Unknown Team'
         }))
         .filter(team => team.id);
-    const delivery = (tasks || []).some(task => projectStamp(task));
+    // DELIVERY rows (Allocation stamp or the plan Task 7 tag) open the No Allocation bucket for the whole range.
+    const delivery = (tasks || []).some(task => projectStamp(task) || task?.fields?.workModel === 'rnd_2027');
     const emptyRow = (team) => ({
         teamId: team.id,
         teamName: team.name,

@@ -17,9 +17,11 @@ const HOVER_BUBBLE_HEIGHT = 88;
 
 const GROUP_LINE_COLOR = '#1f6feb';
 
+// A Sprint that did not load carries null values: it is a gap (no point, no hover target), never zero.
 function valueFor(point, metric) {
-    if (metric === 'storyPoints') return Number(point?.excludedPoints || 0);
-    return Number(point?.percent || 0);
+    const raw = metric === 'storyPoints' ? point?.excludedPoints : point?.percent;
+    if (point?.unavailable || raw === null) return null;
+    return Number(raw || 0);
 }
 
 function formatTick(value, metric, formatPercent, formatExcludedPoints) {
@@ -64,7 +66,8 @@ function ExcludedCapacityLineChart({
         const all = [];
         seriesList.forEach(item => {
             (item.points || []).forEach(point => {
-                all.push(valueFor(point, metric));
+                const value = valueFor(point, metric);
+                if (value !== null) all.push(value);
             });
         });
         const max = all.length ? Math.max(...all) : 0;
@@ -145,6 +148,7 @@ function ExcludedCapacityLineChart({
             const point = (entry.points || [])[pointIndex];
             if (!point) return;
             const value = valueFor(point, metric);
+            if (value === null) return;
             const y = yFor(value);
             const distance = Math.abs(y - localY);
             if (!nearest || distance < nearest.distance) {
@@ -244,12 +248,17 @@ function ExcludedCapacityLineChart({
                     const color = colorFor(entry);
                     const isIsolated = isolatedSeriesId === entry.seriesId;
                     const isDimmed = Boolean(isolatedSeriesId && !isIsolated);
+                    // The path breaks at a gap and starts a new segment after it.
+                    let open = false;
                     const path = (entry.points || [])
                         .map((point, idx) => {
-                            const x = xFor(idx);
-                            const y = yFor(valueFor(point, metric));
-                            return `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
+                            const value = valueFor(point, metric);
+                            if (value === null) { open = false; return ''; }
+                            const command = open ? 'L' : 'M';
+                            open = true;
+                            return `${command}${xFor(idx).toFixed(1)},${yFor(value).toFixed(1)}`;
                         })
+                        .filter(Boolean)
                         .join(' ');
                     return (
                         <g
@@ -260,6 +269,7 @@ function ExcludedCapacityLineChart({
                             <path d={path} stroke={color} fill="none" strokeWidth={isIsolated ? 2.5 : 2} />
                             {(entry.points || []).map((point, idx) => {
                                 const value = valueFor(point, metric);
+                                if (value === null) return null;
                                 return (
                                     <circle
                                         key={`${entry.seriesId}-${point.sprintId || idx}`}

@@ -948,3 +948,64 @@ test('without lineage the stats-source outputs are today\'s: the pair counts twi
     assert.deepEqual(classifyEpicTeamMode(plain, { sprints: [LINEAGE_SPRINTS[1]] }), { 'LEG-10::201': 'mono', 'DLV-10::201': 'mono', 'CTL-10::201': 'mono' });
     assert.equal(buildEpicTeamModeOverall(plain, { includeAllEpics: true, sprints: [LINEAGE_SPRINTS[1]] }).sharedPoints, 15);
 });
+
+// Plan EXEC-statistics-source-fixes-and-era-compatibility, Task 3: a failed or pending Sprint is a gap, never zero.
+const GAP_SPRINTS = [{ id: '301', name: '2026Q2' }, { id: '302', name: '2026Q3' }, { id: '303', name: '2026Q4' }, { id: '304', name: '2027Q1' }];
+const GAP_LOADED = ['301', '303', '304'];
+function historyStory(key, epicKey, teamId, points, history) {
+    return { key, fields: { epicKey, teamId, teamName: teamId, customfield_10004: points, projectKey: 'SYN',
+        customfield_10101: history.map(id => ({ id, name: GAP_SPRINTS.find(sprint => sprint.id === id).name })) } };
+}
+const GAP_TASKS = [
+    historyStory('SYN-1', 'EXC-1', 'team-a', 3, ['301']),
+    historyStory('SYN-2', 'EXC-1', 'team-b', 5, ['302', '303']), // failed first Sprint, loaded later Sprint
+    historyStory('SYN-3', 'PLAN-1', 'team-a', 2, ['303']),
+];
+
+test('gaps: per-Sprint series keep a failed Sprint\'s position with null values, and a loaded empty Sprint stays zero', async () => {
+    const { buildExcludedCapacityTimeSeries, buildExcludedCapacityLineSeries, buildEpicTeamCrossShareLineSeries, buildEpicTeamModeSprintRows } = await loadModule();
+    const options = { excludedEpicKeys: ['EXC-1'], teams: [{ id: 'team-a', name: 'team-a' }, { id: 'team-b', name: 'team-b' }], loadedSprintIds: GAP_LOADED };
+    const rows = buildExcludedCapacityTimeSeries(GAP_TASKS, GAP_SPRINTS, options);
+    assert.deepEqual(rows.filter(row => row.sprintId === '302').map(row => [row.totalPoints, row.excludedPoints, row.percent, row.unavailable]), [[null, null, null, true], [null, null, null, true]]);
+    assert.deepEqual(rows.filter(row => row.sprintId === '304').map(row => row.totalPoints), [0, 0], 'loaded empty Sprint is zero');
+    assert.equal(rows.find(row => row.sprintId === '303' && row.teamId === 'team-b').excludedPoints, 5);
+    for (const mode of ['group', 'teams']) {
+        const line = buildExcludedCapacityLineSeries(GAP_TASKS, GAP_SPRINTS, { ...options, mode });
+        assert.deepEqual(line.sprints.map(sprint => Boolean(sprint.unavailable)), [false, true, false, false]);
+        line.series.forEach(series => {
+            assert.equal(series.points.length, 4, `${mode}: position kept`);
+            assert.equal(series.points[1].totalPoints, null);
+            assert.equal(series.points[1].percent, null);
+            assert.equal(series.points[3].totalPoints, 0);
+        });
+    }
+    const cross = buildEpicTeamCrossShareLineSeries(GAP_TASKS, GAP_SPRINTS, options);
+    cross.series.forEach(series => { assert.equal(series.points[1].percent, null); assert.equal(series.points[3].percent, 0); });
+    const modeRows = buildEpicTeamModeSprintRows(GAP_TASKS, { includeAllEpics: true, sprints: GAP_SPRINTS, loadedSprintIds: GAP_LOADED });
+    assert.deepEqual(modeRows.map(row => row.unavailable === true), [false, true, false, false]);
+    assert.equal(modeRows[1].crossPercent, null);
+    assert.equal(modeRows[1].sharedPoints, null);
+    assert.equal(modeRows[3].sharedPoints, 0);
+});
+
+test('gaps: range totals count only loaded Sprints, placing a failed-first issue by its loaded Sprint', async () => {
+    const { buildEffortTypeSplitRows, summarizeEffortTypeSplitTotals, buildEpicTeamModeOverall, buildEpicTeamModeShare } = await loadModule();
+    const split = buildEffortTypeSplitRows(GAP_TASKS, GAP_SPRINTS, { excludedEpicKeys: ['EXC-1'], loadedSprintIds: GAP_LOADED });
+    assert.equal(summarizeEffortTypeSplitTotals(split).totalPoints, 10);
+    const overall = buildEpicTeamModeOverall(GAP_TASKS, { includeAllEpics: true, sprints: GAP_SPRINTS, loadedSprintIds: GAP_LOADED });
+    assert.equal(overall.sharedPoints, 10, 'SYN-2 counts in 2026Q4 only, never in the failed 2026Q3');
+    assert.equal(overall.crossPoints, 0);
+    const share = buildEpicTeamModeShare(GAP_TASKS, { includeAllEpics: true, sprints: GAP_SPRINTS, loadedSprintIds: GAP_LOADED });
+    assert.deepEqual(share.flatMap(row => row.sprintRows.map(item => item.sprintId)).sort(), ['301', '303', '303']);
+    const none = buildEpicTeamModeOverall(GAP_TASKS, { includeAllEpics: true, sprints: GAP_SPRINTS, loadedSprintIds: [] });
+    assert.equal(none.sharedPoints, 0, 'an empty loaded set admits nothing');
+    assert.deepEqual(buildEffortTypeSplitRows(GAP_TASKS, GAP_SPRINTS, { loadedSprintIds: [] }), []);
+});
+
+test('Sprint matcher: a numeric Sprint id token never matches a canonical Sprint name by substring', async () => {
+    const { buildExcludedCapacityTimeSeries } = await loadModule();
+    const task = { key: 'SYN-9', fields: { epicKey: 'EXC-1', teamId: 'team-a', customfield_10004: 4, customfield_10101: [{ id: '202', name: 'Other Sprint' }] } };
+    const rows = buildExcludedCapacityTimeSeries([task], [{ id: '999', name: '2026Q4' }, { id: '202', name: 'Other Sprint' }], { excludedEpicKeys: ['EXC-1'] });
+    assert.equal(rows.find(row => row.sprintId === '999').totalPoints, 0, 'id 202 is not inside "2026Q4"');
+    assert.equal(rows.find(row => row.sprintId === '202').totalPoints, 4);
+});

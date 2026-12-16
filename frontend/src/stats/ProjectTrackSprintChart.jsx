@@ -54,6 +54,8 @@ export default function ProjectTrackSprintChart({ series, resolveColor, caption 
     const tracks = Array.isArray(series?.tracks) ? series.tracks : [];
     const cells = series?.cells || {};
     const sprintLabels = series?.sprintLabels || {};
+    // Sprints whose source did not load: drawn as "Unavailable" with no bar, never a zero bar.
+    const unavailable = new Set(Array.isArray(series?.unavailable) ? series.unavailable : []);
     const sprintCount = sprints.length;
     const [hovered, setHovered] = React.useState(null);
 
@@ -147,10 +149,16 @@ export default function ProjectTrackSprintChart({ series, resolveColor, caption 
                 {sprints.map((id, index) => {
                     const col = cells[id] || {};
                     const label = sprintLabels[id] || id;
+                    const gap = unavailable.has(id);
                     let cumulative = 0;
                     return (
-                        <g key={id}>
-                            {tracks.map((track) => {
+                        <g key={id} data-sprint-unavailable={gap ? 'true' : undefined}>
+                            {gap && (
+                                <text x={centerX(index)} y={yFor(0) - 8} className="project-track-sprint-tick" textAnchor="middle">
+                                    Unavailable
+                                </text>
+                            )}
+                            {!gap && tracks.map((track) => {
                                 const value = col[track] || 0;
                                 if (value <= 0) return null;
                                 const yTop = yFor(cumulative + value);

@@ -267,3 +267,51 @@ test('Created Lead Times links collapsed lineage rows to Jira by their displayed
     assert.equal(plainHrefs.length, 2);
     plainHrefs.forEach(href => assert.match(href, /created >= "2026-01-01"/, 'without lineage rows the created-date JQL is unchanged'));
 });
+
+// Plan EXEC-statistics-source-fixes-and-era-compatibility, Task 3: unavailable Sprints are gaps in every chart.
+function loadComponent(file) {
+    const code = esbuild.buildSync({ entryPoints: [path.join(__dirname, '../frontend/src/stats', file)], bundle: true, write: false,
+        format: 'cjs', platform: 'node', external: ['react', 'react-dom'] }).outputFiles[0].text;
+    const module = { exports: {} };
+    new Function('module', 'exports', 'require', code)(module, module.exports, require);
+    return module.exports.default;
+}
+test('line chart: the path breaks at an unavailable Sprint, no circle there, and the axis ignores it', () => {
+    const Chart = loadComponent('ExcludedCapacityLineChart.jsx');
+    const sprints = ['A', 'B', 'C', 'D'].map(name => ({ sprintId: name, sprintName: name }));
+    const point = (name, percent) => (percent === null ? { sprintId: name, sprintName: name, totalPoints: null, excludedPoints: null, percent: null, unavailable: true }
+        : { sprintId: name, sprintName: name, totalPoints: 10, excludedPoints: percent * 10, percent });
+    const html = renderToString(React.createElement(Chart, { series: [{ seriesId: 't', label: 'T', points: [point('A', 0.2), point('B', null), point('C', 0.4), point('D', 0)] }],
+        sprints, metric: 'percent', mode: 'teams', formatPercent: value => `${Math.round(value * 100)}%`, formatExcludedPoints: String }));
+    const d = html.match(/<path d="([^"]+)"/)[1];
+    assert.equal((d.match(/M/g) || []).length, 2, 'two segments around the gap');
+    assert.equal((d.match(/L/g) || []).length, 1, 'C to D only');
+    assert.equal((html.match(/class="excluded-capacity-line-point"/g) || []).length, 3, 'no circle at the gap; the loaded zero keeps its circle');
+    assert.ok(html.includes('>44%<'), 'axis max is 1.1 x the largest loaded value, never a null');
+});
+test('Project Track Sprint chart labels an unavailable Sprint and draws no bar for it', () => {
+    const Chart = loadComponent('ProjectTrackSprintChart.jsx');
+    const html = renderToString(React.createElement(Chart, { series: { sprints: ['1', '2', '3'], unavailable: ['2'], tracks: ['Committed'],
+        cells: { 1: { Committed: 3 }, 3: { Committed: 5 } }, sprintLabels: { 1: '2026Q2', 2: '2026Q3', 3: '2026Q4' } }, resolveColor: () => '#000' }));
+    assert.equal((html.match(/class="project-track-sprint-segment"/g) || []).length, 2);
+    const gap = html.slice(html.indexOf('data-sprint-unavailable="true"'));
+    assert.ok(gap.startsWith('data-sprint-unavailable="true"'));
+    assert.ok(gap.slice(0, gap.indexOf('</g>')).includes('Unavailable'));
+    assert.equal(gap.slice(0, gap.indexOf('</g>')).includes('project-track-sprint-segment'), false);
+});
+test('Mono vs Cross footprint draws an unavailable Sprint with no fill, title or numbers', () => {
+    const props = panelProps('monoCrossShare');
+    Object.assign(props.stats, {
+        excludedCapacityModeOverall: { totalPoints: 10, monoPoints: 10, crossPoints: 0, sharedPoints: 10, crossPercent: 0 },
+        excludedCapacityModeSprintRows: [
+            { sprintId: '1', sprintName: '2026Q2', monoPoints: 10, crossPoints: 0, sharedPoints: 10, crossPercent: 0 },
+            { sprintId: '2', sprintName: '2026Q3', monoPoints: null, crossPoints: null, sharedPoints: null, crossPercent: null, unavailable: true },
+        ],
+        excludedCapacityModeTeamLineSeries: { series: [], sprints: [] },
+    });
+    const html = renderToString(React.createElement(loadPanel(), props));
+    const row = html.slice(html.indexOf('data-sprint-unavailable="true"'), html.indexOf('data-sprint-unavailable="true"') + 400);
+    assert.ok(row.includes('2026Q3') && row.includes('Unavailable'));
+    assert.equal(row.slice(0, row.indexOf('Unavailable')).includes('epic-mode-fill'), false);
+    assert.equal(/0\.0 cross|NaN|null/.test(row.slice(0, row.indexOf('Unavailable') + 30)), false);
+});

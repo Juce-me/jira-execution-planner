@@ -880,6 +880,12 @@ export function useStatsDerivedB({
     const excludedCapacityIssues = React.useMemo(() => {
         return Array.isArray(excludedCapacityData?.issues) ? excludedCapacityData.issues : [];
     }, [excludedCapacityData]);
+    // Only loaded Sprints count; failed and pending ones keep their position as gaps, never zeros.
+    const loadedSprintIds = Array.isArray(excludedCapacityData?.meta?.loadedSprintIds) ? excludedCapacityData.meta.loadedSprintIds : undefined;
+    const projectTrackSprintNames = React.useMemo(
+        () => Object.fromEntries(excludedCapacitySprintRange.map(sprint => [String(sprint.id), sprint.name || String(sprint.id)])),
+        [excludedCapacitySprintRange]
+    );
     // Project Track reuses the already-loaded stats-source stories and the shared
     // Excluded Capacity sprint range; no new fetch. Logic lives in projectTrackStats.js.
     const projectTrackSprintOrder = React.useMemo(
@@ -894,7 +900,9 @@ export function useStatsDerivedB({
         techProjectKeys,
         adHocEpicSet,
         excludedEpicSet,
-        sprintOrder: projectTrackSprintOrder
+        sprintOrder: projectTrackSprintOrder,
+        loadedSprintIds,
+        sprintNames: projectTrackSprintNames
     }), [
         projectTrackCapacitySide,
         projectTrackMode,
@@ -903,7 +911,9 @@ export function useStatsDerivedB({
         techProjectKeys,
         adHocEpicSet,
         excludedEpicSet,
-        projectTrackSprintOrder
+        projectTrackSprintOrder,
+        loadedSprintIds,
+        projectTrackSprintNames
     ]);
     const projectTrackSeries = React.useMemo(
         () => buildProjectTrackSprintSeries(excludedCapacityIssues, projectTrackOpts),
@@ -1055,9 +1065,11 @@ export function useStatsDerivedB({
             excludedEpicKeyFilters: excludedCapacityActiveFilters,
             adHocEpicKeys: Array.from(adHocEpicSet),
             teams: excludedCapacityTeams,
-            techProjectKeys: Array.from(techProjectKeys)
+            techProjectKeys: Array.from(techProjectKeys),
+            loadedSprintIds
         });
     }, [
+        loadedSprintIds,
         excludedCapacityIssues,
         excludedCapacitySprintRange,
         excludedCapacityEpicOptions,
@@ -1071,9 +1083,11 @@ export function useStatsDerivedB({
         return buildExcludedCapacityTimeSeries(excludedCapacityIssues, excludedCapacitySprintRange, {
             excludedEpicKeys: excludedCapacityEpicOptions,
             excludedEpicKeyFilters: excludedCapacityActiveFilters,
-            teams: excludedCapacityTeams
+            teams: excludedCapacityTeams,
+            loadedSprintIds
         });
     }, [
+        loadedSprintIds,
         excludedCapacityIssues,
         excludedCapacitySprintRange,
         excludedCapacityEpicOptions,
@@ -1086,9 +1100,11 @@ export function useStatsDerivedB({
             excludedEpicKeyFilters: excludedCapacityActiveFilters,
             teams: excludedCapacityTeams,
             mode: excludedCapacityChartMode,
-            groupName: activeGroup?.name || 'Group'
+            groupName: activeGroup?.name || 'Group',
+            loadedSprintIds
         });
     }, [
+        loadedSprintIds,
         excludedCapacityIssues,
         excludedCapacitySprintRange,
         excludedCapacityEpicOptions,
@@ -1101,9 +1117,11 @@ export function useStatsDerivedB({
         return buildEpicTeamModeOverall(excludedCapacityIssues, {
             includeAllEpics: true,
             sprints: excludedCapacitySprintRange,
-            teams: excludedCapacityTeams
+            teams: excludedCapacityTeams,
+            loadedSprintIds
         });
     }, [
+        loadedSprintIds,
         excludedCapacityIssues,
         excludedCapacitySprintRange,
         excludedCapacityTeams
@@ -1111,17 +1129,21 @@ export function useStatsDerivedB({
     const excludedCapacityModeSprintRows = React.useMemo(() => {
         return buildEpicTeamModeSprintRows(excludedCapacityIssues, {
             includeAllEpics: true,
-            sprints: excludedCapacitySprintRange
+            sprints: excludedCapacitySprintRange,
+            loadedSprintIds
         });
     }, [
+        loadedSprintIds,
         excludedCapacityIssues,
         excludedCapacitySprintRange
     ]);
     const excludedCapacityModeTeamLineSeries = React.useMemo(() => {
         return buildEpicTeamCrossShareLineSeries(excludedCapacityIssues, excludedCapacitySprintRange, {
-            teams: excludedCapacityTeams
+            teams: excludedCapacityTeams,
+            loadedSprintIds
         });
     }, [
+        loadedSprintIds,
         excludedCapacityIssues,
         excludedCapacitySprintRange,
         excludedCapacityTeams

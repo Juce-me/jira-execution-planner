@@ -390,3 +390,28 @@ test('without lineage the Project Track outputs are today\'s: the pair counts tw
   assert.deepEqual(buildProjectTrackBreakdownRows(tasks, { ...lineageOpts, mode: 'epic' }).rows.map((row) => row.epicKeysByTrack),
     [{ Flexible: ['LEG-10'] }, { Committed: ['DLV-10'] }]);
 });
+
+// Plan EXEC-statistics-source-fixes-and-era-compatibility, Task 3: Project Track counts only loaded Sprints.
+test('Project Track gaps: a failed Sprint keeps its position without a cell, and a failed-first story moves to its loaded Sprint', async () => {
+    const { buildProjectTrackSprintSeries, summarizeProjectTrackTotals, buildProjectTrackBreakdownRows, buildProjectTrackColumnSplit, inScopeEpicKeys } = await import('../frontend/src/stats/projectTrackStats.js');
+    const story = (key, epicKey, history, points, track = 'Committed') => ({ key, fields: { epicKey, epicStatus: 'In Progress', epicProjectTrack: track,
+        teamId: 'team-a', teamName: 'Team A', status: { name: 'To Do' }, customfield_10004: points, projectKey: 'SYN',
+        customfield_10101: history.map(id => ({ id, name: `Sprint ${id}` })) } });
+    const tasks = [story('SYN-1', 'EP-1', ['301'], 3), story('SYN-2', 'EP-2', ['302', '303'], 5, 'Flexible')];
+    const opts = { mode: 'team', capacitySide: 'both', sprintOrder: ['301', '302', '303'], loadedSprintIds: ['301', '303'], sprintNames: { 302: '2026Q3' } };
+    const series = buildProjectTrackSprintSeries(tasks, opts);
+    assert.deepEqual(series.sprints, ['301', '302', '303']);
+    assert.deepEqual(series.unavailable, ['302']);
+    assert.equal(series.cells['302'], undefined, 'no zero cell for the failed Sprint');
+    assert.equal(series.sprintLabels['302'], '2026Q3');
+    assert.equal(series.cells['303'].Flexible, 5);
+    assert.equal(summarizeProjectTrackTotals(series).total, 8);
+    assert.equal(buildProjectTrackBreakdownRows(tasks, opts).rows[0].total, 8);
+    assert.equal(buildProjectTrackColumnSplit(tasks, opts, []).all.Flexible['default-to-do'], 5);
+    assert.deepEqual(inScopeEpicKeys(tasks, { ...opts, mode: 'epic' }).sort(), ['EP-1', 'EP-2']);
+    const nothing = { ...opts, loadedSprintIds: [] };
+    assert.equal(summarizeProjectTrackTotals(buildProjectTrackSprintSeries(tasks, nothing)).total, 0, 'an empty loaded set admits nothing');
+    assert.deepEqual(inScopeEpicKeys(tasks, { ...nothing, mode: 'epic' }), []);
+    const before = buildProjectTrackSprintSeries(tasks, { ...opts, loadedSprintIds: undefined });
+    assert.equal(before.cells['302'].Flexible, 5, 'without loaded ids the first history entry decides, as before');
+});

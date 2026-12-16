@@ -620,7 +620,13 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                                         {[
                                             { ...excludedCapacityModeOverall, sprintName: 'Total', sprintId: 'overall' },
                                             ...excludedCapacityModeSprintRows
-                                        ].map(row => (
+                                        ].map(row => row.unavailable ? (
+                                            <div className="epic-mode-row" key={row.sprintId || row.sprintName} data-sprint-unavailable="true">
+                                                <div className="epic-mode-label">{row.sprintName}</div>
+                                                <div className="epic-mode-track" />
+                                                <div className="epic-mode-values"><span>Unavailable</span></div>
+                                            </div>
+                                        ) : (
                                             <div className="epic-mode-row" key={row.sprintId || row.sprintName}>
                                                 <div className="epic-mode-label">{row.sprintName}</div>
                                                 <div className="epic-mode-track">

@@ -47,6 +47,7 @@ const clone = value => JSON.parse(JSON.stringify(value));
 
 async function mockApp(page, {
     prefs = { selectedView: 'eng' }, deliveryMissing = [], deliverySprints = [], legacySprints = [{ id: 7, name: '2026Q4', state: 'active' }], statIssues = () => [], groupExtra = {},
+    canEditSettings = true, adminContacts = ['Pat Admin'], sourceRows = null,
 } = {}) {
     const state = {
         log: [], summaries: SUMMARIES(), missing: { legacy: [], delivery: deliveryMissing },
@@ -54,6 +55,8 @@ async function mockApp(page, {
         sprintDelay: {}, tasksDelay: 0, configRequests: 0, cohortDelay: 0,
         cohort: { legacy: [closedEpic('LEG', 1), closedEpic('LEG', 2)], delivery: [closedEpic('DLV', 1)] },
         epmRollup: id => (id === 'delivery' ? DELIVERY_ROLLUP : LEGACY_ROLLUP),
+        // Per-Sprint source replies (plan EXEC-statistics-source-fixes, Task 5): failures and delays by Sprint id.
+        source: { fail: {}, delay: {}, hold: {} },
     };
     await installDashboardShell(page);
     await page.route('**/frontend/dist/dashboard.js', route => route.fulfill({ status: 200, contentType: 'application/javascript', body: sourceDashboardJs }));
@@ -76,7 +79,7 @@ async function mockApp(page, {
             const shared = { version: 1, capacity: {}, statsPriorityWeights: [], epm: { version: 2, labelPrefix: 'rnd_project_', scope: { rootGoalKey: 'ROOT-100', subGoalKeys: ['CHILD-200'] }, projects: {} } };
             return json({
                 jiraUrl: 'https://jira.example', authMode: 'atlassian_oauth', projectsConfigured: true, settingsAdminOnly: false,
-                userCanEditSettings: true, userCanEditEpmConfig: true, epm: shared.epm, epmViewEnabled: true, epmHomeReadAvailable: true, adminContacts: ['Pat Admin'],
+                userCanEditSettings: canEditSettings, userCanEditEpmConfig: true, epm: shared.epm, epmViewEnabled: true, epmHomeReadAvailable: true, adminContacts,
                 viewConfig: { workspaceId: 'workspace-test', viewConfigId: 'view-test', view: { epm: shared.epm } },
                 sharedConfig: shared, sharedConfigRevision: 3,
                 workConfigurationsEnabled: true, workConfigurationsPromoted: true,
@@ -121,6 +124,17 @@ async function mockApp(page, {
             return json({ issues: rows, epics: {}, epicsInScope: [] });
         }
         if (p === '/api/stats/excluded-capacity-source') {
+            // The server rule (admit_sprint_source): a stamped quarter must equal the Sprint's own catalog name.
+            const sprintId = String((body?.sprintIds || [])[0] ?? '');
+            const sprint = [...state.catalogs.legacy, ...state.catalogs.delivery].find(item => String(item.id) === sprintId);
+            if (state.source.delay[sprintId]) await new Promise(resolve => setTimeout(resolve, state.source.delay[sprintId]));
+            if (state.source.hold[sprintId]) await state.source.hold[sprintId];
+            try {
+                if (body?.quarter && sprint && body.quarter !== sprint.name) return await json({ error: 'sprint_catalog_mismatch' }, 409);
+                const failure = state.source.fail[sprintId];
+                if (failure) return await route.fulfill({ status: failure.status, contentType: 'application/json', body: JSON.stringify(failure.body) });
+                if (sourceRows) return await json({ data: { issues: sourceRows(sprint), meta: { warnings: [], queryPages: 1, loadedSprintCount: 1, totalSprintCount: 1 } } });
+            } catch (error) { return undefined; }
             const sourceConfiguration = body?.configurationId || ((body?.sprintIds || []).map(String).includes('91') ? 'delivery' : 'legacy');
             return json({ data: { issues: statIssues(sourceConfiguration), meta: { warnings: [], queryPages: 1, loadedSprintCount: 1, totalSprintCount: 1 } } });
         }
@@ -396,4 +410,255 @@ test('DELIVERY Effort Split adds a No Allocation series last; Legacy keeps four'
     await expect(chart.locator('.effort-type-split-segment.product')).toBeVisible();
     await expect(chart.locator('.effort-type-split-legend button')).toHaveText(['Excluded Capacity', 'Ad Hoc', 'Product', 'Tech']);
     await expect(chart.locator('.effort-type-split-segment.none')).toHaveCount(0);
+});
+
+// Plan EXEC-statistics-source-fixes-and-era-compatibility, Task 5: every Sprint of a range is read under its own quarter,
+// and a Sprint that fails is a gap with a recovery sentence, never a zero. Synthetic keys only.
+const RANGE_SPRINTS = {
+    legacy: [{ id: 5, name: '2026Q2', state: 'closed' }, { id: 6, name: '2026Q3', state: 'closed' }, { id: 7, name: '2026Q4', state: 'active' }],
+    delivery: [{ id: 91, name: '2027Q1', state: 'closed' }, { id: 92, name: '2027Q2', state: 'active' }],
+};
+const rangeRow = (sprint, key, epicKey, teamId, teamName, points) => ({
+    id: `${sprint.id}${key.replace(/\D/g, '')}`, key: `${key}-${sprint.id}`, fields: {
+        summary: `Synthetic ${key}`, status: { name: 'Done' }, priority: { name: 'Medium' }, issuetype: { name: 'Story' }, customfield_10004: points,
+        epicKey, parentSummary: `Synthetic ${epicKey}`, projectKey: 'SRC', teamId, teamName, sprint: [sprint], customfield_10101: [sprint],
+    },
+});
+// Per Sprint: 2 SP under the excluded parent, 3 + 1 SP of two Teams under that Sprint's own parent (one cross bucket;
+// Project Track attributes each parent to one dominant Sprint, so every Sprint gets a bar).
+const rangeRows = sprint => (sprint ? [
+    rangeRow(sprint, 'SRC-1', 'SRC-900', 'team-platform', 'Platform Team', 2),
+    rangeRow(sprint, 'SRC-2', `SRC-${sprint.id}00`, 'team-platform', 'Platform Team', 3),
+    rangeRow(sprint, 'SRC-3', `SRC-${sprint.id}00`, 'team-ops', 'Ops Team', 1),
+] : []);
+const rangePrefs = (viewed, start, end, statsView = 'excludedCapacity') => ({ selectedView: 'eng', showStats: true, statsView, selectedSprint: viewed.id,
+    sprintName: viewed.name, selectedQuarter: viewed.name, excludedCapacityStartSprintId: String(start.id), excludedCapacityEndSprintId: String(end.id) });
+async function openRange(page, { era = 'legacy', viewed, start, end, statsView, prepare, viewport = { width: 1280, height: 900 }, ...options }) {
+    const sprints = RANGE_SPRINTS[era];
+    const state = await mockApp(page, {
+        prefs: rangePrefs(viewed || sprints[sprints.length - 1], start || sprints[0], end || sprints[sprints.length - 1], statsView),
+        legacySprints: RANGE_SPRINTS.legacy, deliverySprints: RANGE_SPRINTS.delivery, sourceRows: rangeRows,
+        groupExtra: { excludedCapacityEpics: ['SRC-900'] }, ...options,
+    });
+    if (prepare) prepare(state);
+    await page.setViewportSize(viewport);
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await quiet(page);
+    await expect(page.locator('.stats-view.open')).toBeVisible();
+    return state;
+}
+const sourceCalls = state => state.log.filter(call => call.pathname === '/api/stats/excluded-capacity-source');
+const openView = page => page.locator('.stats-view.open');
+const chooseView = (page, label) => page.locator('[aria-label="Statistics view"] [role="radio"]', { hasText: label }).click();
+const settledSources = async (page, state, count) => {
+    await expect.poll(() => sourceCalls(state).length).toBeGreaterThanOrEqual(count);
+    await quiesce(page, state, 400);
+};
+const firstSeries = page => openView(page).locator('.excluded-capacity-line-series').first();
+// Visible text of the open view, without hover titles: a raw failure code must never appear here.
+const visibleText = page => openView(page).evaluate(node => node.innerText);
+
+for (const scenario of [
+    { name: 'a three-quarter Legacy range viewed at its last quarter', era: 'legacy', expected: ['2026Q2', '2026Q3', '2026Q4'] },
+    { name: 'a two-quarter DELIVERY range viewed at its last quarter', era: 'delivery', expected: ['2027Q1', '2027Q2'] },
+    { name: 'a Legacy range that excludes the selected Sprint', era: 'legacy', end: RANGE_SPRINTS.legacy[1], expected: ['2026Q2', '2026Q3'] },
+]) {
+    test(`Excluded Capacity, Mono vs Cross and Project Track load every Sprint of ${scenario.name} under its own quarter`, async ({ page }) => {
+        const state = await openRange(page, { era: scenario.era, end: scenario.end });
+        await settledSources(page, state, scenario.expected.length);
+        const calls = sourceCalls(state);
+        const names = Object.fromEntries([...RANGE_SPRINTS.legacy, ...RANGE_SPRINTS.delivery].map(sprint => [String(sprint.id), sprint.name]));
+        expect(calls.map(call => names[String(call.body.sprintIds[0])]).sort()).toEqual(scenario.expected);
+        for (const call of calls) {
+            expect(call.body.sprintIds).toHaveLength(1);
+            expect(call.body.quarter).toBe(names[String(call.body.sprintIds[0])]);
+            expect(call.body.configurationId).toBe(scenario.era);
+        }
+        const count = scenario.expected.length;
+        await expect(openView(page).locator('[data-stats-unavailable-note]')).toHaveCount(0);
+        await expect(firstSeries(page).locator('.excluded-capacity-line-point')).toHaveCount(count);
+        await chooseView(page, 'Mono vs Cross');
+        await expect(openView(page).locator('.epic-mode-row')).toHaveCount(count + 1);
+        await expect(openView(page).locator('[data-sprint-unavailable]')).toHaveCount(0);
+        await expect(openView(page).locator('.stats-card', { hasText: 'Range' })).toContainText(`${count} of ${count} loaded`);
+        await chooseView(page, 'Project Track');
+        await expect(openView(page).locator('.project-track-sprint-svg')).toBeVisible();
+        await expect(openView(page).locator('[data-sprint-unavailable]')).toHaveCount(0);
+        await expect(openView(page).locator('.project-track-sprint-segment')).toHaveCount(count);
+        expect(sourceCalls(state)).toHaveLength(calls.length);
+    });
+}
+
+test('one failed Sprint is a gap with an administrator recovery sentence; re-entry reads only it and Refresh reads all', async ({ page }) => {
+    const state = await openRange(page, { prepare: s => { s.source.fail['6'] = { status: 409, body: { error: 'sprint_catalog_mismatch' } }; } });
+    await settledSources(page, state, 3);
+    const note = openView(page).locator('[data-stats-unavailable-note]');
+    await expect(note).toHaveText('Unavailable periods (not zero): 2026Q3');
+    const sentence = openView(page).locator('[data-stats-unavailable-sprint="6"]');
+    await expect(sentence).toHaveAttribute('title', 'sprint_catalog_mismatch');
+    await expect(sentence).toContainText('2026Q3: Use "Refresh tasks and sprints from Jira" in the header.');
+    await expect(sentence).toContainText('Settings → Admin → Project config → its configuration → Scope → "Refresh Sprint values"');
+    expect(await visibleText(page)).not.toContain('sprint_catalog_mismatch');
+    // The line breaks at the gap: two points, two path segments.
+    await expect(firstSeries(page).locator('.excluded-capacity-line-point')).toHaveCount(2);
+    expect(((await firstSeries(page).locator('path').getAttribute('d')).match(/M/g) || []).length).toBe(2);
+    await openView(page).screenshot({ path: path.join(shotDir, 'range-gap-excluded-capacity-laptop.png'), animations: 'disabled' });
+    // Settled note geometry: inside the panel, unclipped, above the chart.
+    const geometry = await page.evaluate(() => {
+        const view = document.querySelector('.stats-view.open');
+        const box = node => node.getBoundingClientRect();
+        const noteNode = view.querySelector('[data-stats-unavailable-note]');
+        const sentenceNode = view.querySelector('[data-stats-unavailable-sprint="6"]');
+        const chart = view.querySelector('.excluded-capacity-line-chart');
+        return { view: box(view).toJSON(), note: box(noteNode).toJSON(), sentence: box(sentenceNode).toJSON(), chartTop: box(chart).top,
+            clipped: [noteNode, sentenceNode].some(node => node.scrollWidth > node.clientWidth + 1) };
+    });
+    for (const rect of [geometry.note, geometry.sentence]) {
+        expect(rect.left).toBeGreaterThanOrEqual(geometry.view.left - 0.5);
+        expect(rect.right).toBeLessThanOrEqual(geometry.view.right + 0.5);
+        expect(rect.bottom).toBeLessThanOrEqual(geometry.chartTop + 0.5);
+    }
+    expect(geometry.clipped).toBe(false);
+    // Hover: nothing at the gap, the in-app readout on a loaded neighbour, pointer-positioned inside the chart.
+    const capture = openView(page).locator('.excluded-capacity-line-hover-capture').first();
+    await capture.evaluate(node => node.scrollIntoView({ block: 'center' }));
+    const plot = await capture.boundingBox();
+    const chartBox = await openView(page).locator('.excluded-capacity-line-chart').first().boundingBox();
+    const points = await firstSeries(page).locator('.excluded-capacity-line-point').evaluateAll(nodes => nodes.map(node => { const r = node.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }));
+    expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.getAttribute('class'), [points[0].x + 4, points[0].y - 6])).toBe('excluded-capacity-line-hover-capture');
+    await page.mouse.move(plot.x + plot.width / 2, points[0].y - 6);
+    await expect(page.locator('.excluded-capacity-line-hover-bubble')).toHaveCount(0);
+    for (const point of points) {
+        await page.mouse.move(point.x + (point === points[0] ? 4 : -4), point.y - 6);
+        const bubble = page.locator('.excluded-capacity-line-hover-bubble');
+        await expect(bubble).toBeVisible();
+        await expect(bubble).toContainText(point === points[0] ? '2026Q2' : '2026Q4');
+        const bubbleBox = await bubble.boundingBox();
+        expect(bubbleBox.x).toBeGreaterThanOrEqual(chartBox.x - 0.5);
+        expect(bubbleBox.x + bubbleBox.width).toBeLessThanOrEqual(chartBox.x + chartBox.width + 0.5);
+        expect(bubbleBox.y).toBeGreaterThanOrEqual(chartBox.y - 0.5);
+        expect(bubbleBox.y + bubbleBox.height).toBeLessThanOrEqual(chartBox.y + chartBox.height + 0.5);
+        expect(Math.abs((bubbleBox.x < point.x ? bubbleBox.x + bubbleBox.width : bubbleBox.x) - point.x)).toBeLessThan(40);
+    }
+    await page.mouse.move(0, 0);
+    // Mono vs Cross: the footprint gap, the loaded count and the same note.
+    await chooseView(page, 'Mono vs Cross');
+    const gapRow = openView(page).locator('.epic-mode-row[data-sprint-unavailable="true"]');
+    await expect(gapRow).toHaveCount(1);
+    await expect(gapRow).toContainText('2026Q3');
+    await expect(gapRow).toContainText('Unavailable');
+    await expect(gapRow.locator('.epic-mode-fill, [class*="epic-mode-fill"]')).toHaveCount(0);
+    await expect(openView(page).locator('.stats-card', { hasText: 'Range' })).toContainText('2 of 3 loaded');
+    await expect(openView(page).locator('[data-stats-unavailable-note]')).toHaveText('Unavailable periods (not zero): 2026Q3');
+    await openView(page).screenshot({ path: path.join(shotDir, 'range-gap-mono-vs-cross-laptop.png'), animations: 'disabled' });
+    // Project Track: a labelled gap with no bar.
+    await chooseView(page, 'Project Track');
+    const gapTick = openView(page).locator('g[data-sprint-unavailable="true"]');
+    await expect(gapTick).toHaveCount(1);
+    await expect(gapTick).toContainText('Unavailable');
+    await expect(gapTick.locator('.project-track-sprint-segment')).toHaveCount(0);
+    await expect(openView(page).locator('.project-track-sprint-segment')).toHaveCount(2);
+    await openView(page).screenshot({ path: path.join(shotDir, 'range-gap-project-track-laptop.png'), animations: 'disabled' });
+    // Re-entering a range view after the cause is fixed reads only the missing Sprint.
+    delete state.source.fail['6'];
+    const before = sourceCalls(state).length;
+    await chooseView(page, 'Lead Times');
+    await chooseView(page, 'Excluded Capacity');
+    await expect.poll(() => sourceCalls(state).length).toBe(before + 1);
+    await quiesce(page, state, 400);
+    expect(sourceCalls(state).slice(before).map(call => String(call.body.sprintIds[0]))).toEqual(['6']);
+    expect(sourceCalls(state).slice(before)[0].body.quarter).toBe('2026Q3');
+    await expect(openView(page).locator('[data-stats-unavailable-note]')).toHaveCount(0);
+    await expect(firstSeries(page).locator('.excluded-capacity-line-point')).toHaveCount(3);
+    // The header Refresh reads every Sprint again, with refresh: true.
+    const beforeRefresh = sourceCalls(state).length;
+    await page.locator('button[aria-label="Refresh tasks and sprints from Jira"]').click();
+    await expect.poll(() => sourceCalls(state).length).toBeGreaterThanOrEqual(beforeRefresh + 3);
+    await quiesce(page, state, 400);
+    const refreshed = sourceCalls(state).slice(beforeRefresh);
+    expect(refreshed.map(call => String(call.body.sprintIds[0])).sort()).toEqual(['5', '6', '7']);
+    for (const call of refreshed) expect(call.body.refresh).toBe(true);
+});
+
+test('for a reader who cannot edit settings the sentence names the administrators to ask', async ({ page }) => {
+    const fail = s => { s.source.fail['6'] = { status: 409, body: { error: 'sprint_catalog_mismatch' } }; };
+    const state = await openRange(page, { canEditSettings: false, adminContacts: ['Pat Admin'], prepare: fail });
+    await settledSources(page, state, 3);
+    const sentence = openView(page).locator('[data-stats-unavailable-sprint="6"]');
+    await expect(sentence).toContainText('ask an administrator (Pat Admin) to refresh Sprint values for its configuration in Settings → Admin → Project config.');
+    await expect(sentence).not.toContainText('→ Scope →');
+});
+
+test('with no administrator contacts the sentence says to ask your administrator (wide desktop)', async ({ page }) => {
+    const fail = s => { s.source.fail['6'] = { status: 409, body: { error: 'sprint_catalog_mismatch' } }; };
+    const state = await openRange(page, { canEditSettings: false, adminContacts: [], prepare: fail, viewport: { width: 1728, height: 1000 } });
+    await settledSources(page, state, 3);
+    await expect(openView(page).locator('[data-stats-unavailable-sprint="6"]')).toContainText('ask your administrator to refresh Sprint values');
+    await openView(page).screenshot({ path: path.join(shotDir, 'range-gap-excluded-capacity-wide-no-contacts.png'), animations: 'disabled' });
+    const wide = await page.evaluate(() => {
+        const view = document.querySelector('.stats-view.open').getBoundingClientRect();
+        const nodes = [...document.querySelectorAll('.stats-view.open [data-stats-unavailable-note], .stats-view.open [data-stats-unavailable-sprint]')];
+        return nodes.map(node => ({ inside: node.getBoundingClientRect().right <= view.right + 0.5, clipped: node.scrollWidth > node.clientWidth + 1 }));
+    });
+    expect(wide).toEqual([{ inside: true, clipped: false }, { inside: true, clipped: false }]);
+});
+
+test('every Sprint failing hides the totals and keeps a reason per Sprint', async ({ page }) => {
+    const jiraDown = { status: 500, body: { error: 'Failed to fetch excluded-capacity stats source' } };
+    const state = await openRange(page, { prepare: s => { ['5', '6', '7'].forEach(id => { s.source.fail[id] = jiraDown; }); } });
+    await settledSources(page, state, 3);
+    await expect(openView(page).locator('[data-stats-unavailable-sprint]')).toHaveCount(3);
+    await expect(openView(page).locator('[data-stats-unavailable-sprint="5"]')).toContainText('Jira did not answer.');
+    await expect(openView(page).locator('[data-stats-unavailable-sprint="5"]')).toHaveAttribute('title', 'jira_unavailable');
+    await expect(openView(page).locator('.excluded-capacity-summary')).toHaveCount(0);
+    await expect(openView(page).locator('.cohort-empty')).toHaveCount(0);
+    expect(await visibleText(page)).not.toContain('Failed to fetch');
+    await chooseView(page, 'Mono vs Cross');
+    await expect(openView(page).locator('.stats-card')).toHaveCount(1);
+    await expect(openView(page).locator('.stats-card')).toContainText('0 of 3 loaded');
+    await expect(openView(page).locator('.cohort-empty')).toHaveCount(0);
+});
+
+test('one failed Sprint can be the whole range', async ({ page }) => {
+    const state = await openRange(page, { start: RANGE_SPRINTS.legacy[1], end: RANGE_SPRINTS.legacy[1], prepare: s => { s.source.fail['6'] = { status: 503, body: { error: 'sprint_catalog_pending' } }; } });
+    await settledSources(page, state, 1);
+    await expect(openView(page).locator('[data-stats-unavailable-note]')).toHaveText('Unavailable periods (not zero): 2026Q3');
+    await expect(openView(page).locator('[data-stats-unavailable-sprint="6"]')).toContainText('Its Sprint list is still being prepared.');
+    await expect(openView(page).locator('.excluded-capacity-summary')).toHaveCount(0);
+});
+
+test('a pending Sprint shows the loaded count and no failure sentence', async ({ page }) => {
+    let release;
+    const state = await openRange(page, { prepare: s => { s.source.hold['7'] = new Promise(resolve => { release = resolve; }); } });
+    await expect.poll(() => sourceCalls(state).length).toBe(3);
+    await expect(openView(page).locator('.stats-note', { hasText: 'Loading excluded capacity analytics' })).toContainText('(2/3 sprints)');
+    await expect(openView(page).locator('[data-stats-unavailable-sprint]')).toHaveCount(0);
+    await expect(openView(page).locator('[data-stats-unavailable-note]')).toHaveCount(0);
+    release();
+    await quiesce(page, state, 400);
+    await expect(firstSeries(page).locator('.excluded-capacity-line-point')).toHaveCount(3);
+});
+
+test('a timed-out Sprint says to narrow the range and retry', async ({ page }) => {
+    await page.clock.install();
+    let release;
+    const state = await openRange(page, { prepare: s => { s.source.hold['6'] = new Promise(resolve => { release = resolve; }); } });
+    await expect.poll(() => sourceCalls(state).length).toBe(3);
+    await page.clock.runFor(31000);
+    const sentence = openView(page).locator('[data-stats-unavailable-sprint="6"]');
+    await expect(sentence).toContainText('The request timed out. Narrow the range');
+    await expect(sentence).toHaveAttribute('title', 'timeout');
+    release();
+});
+
+test('expired authentication on a Sprint read locks the app instead of showing a Sprint failure', async ({ page }) => {
+    await page.addInitScript(() => {
+        window.__authRequiredEvents = [];
+        window.addEventListener('jep:authentication-required', event => window.__authRequiredEvents.push(event.detail));
+    });
+    const state = await openRange(page, { prepare: s => { s.source.fail['6'] = { status: 401, body: { loginUrl: '/login?reason=session_expired' } }; } });
+    await page.route('**/api/auth/refresh', route => route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ loginUrl: '/login?reason=session_expired' }) }));
+    await expect.poll(() => page.evaluate(() => window.__authRequiredEvents.length)).toBeGreaterThanOrEqual(1);
+    expect(sourceCalls(state).length).toBeGreaterThanOrEqual(1);
+    await expect(page.locator('[data-stats-unavailable-sprint="6"]')).toHaveCount(0);
 });

@@ -15378,7 +15378,7 @@
         "useStatsDerivedB",
         "useStatsDerivedC"
       ],
-      "lineCeiling": 1570,
+      "lineCeiling": 1750,
       "interfaces": [
         {
           "exportName": "useStatsDerivedA",
@@ -15667,7 +15667,8 @@
             "statsWorkCatalogKey",
             "trackApiResult",
             "workContext",
-            "workSummaries"
+            "workSummaries",
+            "sprintBrowserContextId"
           ],
           "returnNames": [
             "clearExcludedCapacityEpicSelection",
@@ -15847,14 +15848,15 @@
             "statsWorkCatalogKey",
             "trackApiResult",
             "workContext",
-            "workSummaries"
+            "workSummaries",
+            "sprintBrowserContextId"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 129,
+          "expandedInputCount": 130,
           "returnCount": 46,
           "propCount": 0,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 129,
+          "expandedInputCeiling": 130,
           "returnCeiling": 46,
           "propCeiling": 0,
           "unresolved": [
@@ -15879,7 +15881,7 @@
             "forwarded input workContext"
           ],
           "inventory": {
-            "sourceDigest": "d5cd7b46a27b2d45ca9faeed6a98c6aafc0bbc737d91b185000b558ef4e51b1e",
+            "sourceDigest": "a5e2fb9bfda34aab4d499fe4d25f6229dfd28ff6bd482ee73714c80abecef58c",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
@@ -16010,9 +16012,10 @@
               "statsWorkCatalogKey",
               "trackApiResult",
               "workContext",
-              "workSummaries"
+              "workSummaries",
+              "sprintBrowserContextId"
             ],
-            "rationale": "BACKEND_URL is forwarded only as the existing API wrapper base URL. cohortCacheRef.current indexes cohortQueryKey; excludedCapacityCacheRef.current indexes progressive scoped sprint keys; projectTrackPhaseCacheRef.current indexes projectTrackPhaseSignature. Cached payload aliases are checked for presence and passed unchanged to existing setters or merge helpers. node aliases the dropdown DOM ref and only calls contains(event.target); forceRefresh aliases a boolean ref. Forwarded sprint ids, isolated team and selected epic keys retain the existing helper argument and setter contracts. All asynchronous callbacks and abort/generation guards are unchanged. Task 3 reviewed change: unchanged bindings/aliases except removal of panel-owned burnoutChartRef/pointer and exact scroll effect; retained memo/fetch/cache ownership unchanged. Task 10 (#251) reviewed change: automaticRefreshRef is a ref read at fetch time and never a dependency; it supplies the automatic job (job.shouldApply) and the explicit-refresh recorder, and held data is kept on failure. Issue #262 reviewed change: single-Team summary derives one boolean from the existing scoped Team ids; cache, forwarded inputs, effects and dynamic-bag reads are unchanged. Lead Times modes Task 4 reviewed change: the Assignee filter members (cohortAssigneeFilter, setCohortAssigneeFilter) are removed with their effect; every other binding, alias, cache index and forwarded input is unchanged. Lead Times modes Task 6 reviewed change: cohortMode, the closed quarters and cohortLastN are plain inputs; cohortData.meta.mode is read once to decide whether the data belongs to the current mode (cohortModeData aliases cohortData or null); the request body is built by buildCohortRequest from the same inputs; no other binding, cache index or forwarded input changes. Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext/workScope/work-setup data read by the same consumers. Re-reviewed 2026-11-10: useStatsDerivedB reads activeGroup.allocationTypes only to partition existing range/chunk caches and retire reads when the saved Department mapping changes; existing input and return names stay unchanged. Re-reviewed 2026-12-16 (Statistics source fixes, Task 3): excludedCapacityData.meta.loadedSprintIds is read to mark unloaded Sprints as chart gaps. Re-reviewed 2026-12-16 (Task 10): workSummaries names each range Sprint's owning configuration for the key-applicability lookup (fetchCapacityIssues through BACKEND_URL); capacityKeyNotes returns its statements."
+            "rationale": "BACKEND_URL is forwarded only as the existing API wrapper base URL. cohortCacheRef.current indexes cohortQueryKey; excludedCapacityCacheRef.current indexes progressive scoped sprint keys; projectTrackPhaseCacheRef.current indexes projectTrackPhaseSignature. Cached payload aliases are checked for presence and passed unchanged to existing setters or merge helpers. node aliases the dropdown DOM ref and only calls contains(event.target); forceRefresh aliases a boolean ref. Forwarded sprint ids, isolated team and selected epic keys retain the existing helper argument and setter contracts. All asynchronous callbacks and abort/generation guards are unchanged. Task 3 reviewed change: unchanged bindings/aliases except removal of panel-owned burnoutChartRef/pointer and exact scroll effect; retained memo/fetch/cache ownership unchanged. Task 10 (#251) reviewed change: automaticRefreshRef is a ref read at fetch time and never a dependency; it supplies the automatic job (job.shouldApply) and the explicit-refresh recorder, and held data is kept on failure. Issue #262 reviewed change: single-Team summary derives one boolean from the existing scoped Team ids; cache, forwarded inputs, effects and dynamic-bag reads are unchanged. Lead Times modes Task 4 reviewed change: the Assignee filter members (cohortAssigneeFilter, setCohortAssigneeFilter) are removed with their effect; every other binding, alias, cache index and forwarded input is unchanged. Lead Times modes Task 6 reviewed change: cohortMode, the closed quarters and cohortLastN are plain inputs; cohortData.meta.mode is read once to decide whether the data belongs to the current mode (cohortModeData aliases cohortData or null); the request body is built by buildCohortRequest from the same inputs; no other binding, cache index or forwarded input changes. Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext/workScope/work-setup data read by the same consumers. Re-reviewed 2026-11-10: useStatsDerivedB reads activeGroup.allocationTypes only to partition existing range/chunk caches and retire reads when the saved Department mapping changes; existing input and return names stay unchanged. Re-reviewed 2026-12-16 (Statistics source fixes, Task 3): excludedCapacityData.meta.loadedSprintIds is read to mark unloaded Sprints as chart gaps. Re-reviewed 2026-12-16 (Task 10): workSummaries names each range Sprint's owning configuration for the key-applicability lookup (fetchCapacityIssues through BACKEND_URL); capacityKeyNotes returns its statements. sprintBrowserContextId is the viewed Sprint catalog's browser context id, read only to validate the other configurations' catalogs for the range pickers (plan Step 2, option A)."
           },
           "callers": [
             {

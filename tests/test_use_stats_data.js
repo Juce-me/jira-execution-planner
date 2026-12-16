@@ -209,14 +209,15 @@ const EFFECT_DEPS = [
     "[showStats, statsView, cohortMode, cohortStartQuarter, cohortEndQuarter, cohortClosedStartQuarter, cohortClosedEndQuarter, cohortQueryKey, cohortScopedTeamSignature, burnoutScopedTeamSignature, activeGroupMissingComponents, adHocEpicSignature, groupPreferences.onboardingRequired, adminSettingsGate.status, issuePeopleStatsRevision, statsWorkCatalogKey, cohortSetupBlocked]",
     "[cohortProjectFilter, cohortProjectOptions, cohortAwaitingMode]",
     "[cohortGridModel, cohortSelectedRow, cohortAwaitingMode]",
-    "[ excludedCapacitySprintOptions, excludedCapacityDefaultRange, excludedCapacityStartSprintId, excludedCapacityEndSprintId ]",
+    // Plan Step 2 (option A): a chosen other-configuration Sprint is kept while its catalog is still being read.
+    "[ excludedCapacitySprintOptions, excludedCapacityDefaultRange, excludedCapacityStartSprintId, excludedCapacityEndSprintId, rangeCatalogs.pending ]",
     "[ showStats, statsView, excludedCapacityQueryKey, excludedCapacitySprintIdsSignature, excludedCapacityScopedTeamSignature, excludedCapacityEpicOptions, adHocEpicSignature, activeGroupId, activeGroupTeamIds.length, excludedCapacityRefreshNonce, groupPreferences.onboardingRequired, adminSettingsGate.status ]",
     "[ showStats, statsView, projectTrackMode, projectTrackPhaseSignature, statsWorkCatalogKey, ]",
     "[excludedCapacitySelectedEpicKeys, excludedCapacityEpicOptions]",
     "[excludedCapacitySelectedEpicKeys, excludedCapacityEpicOptions]",
     "[statsView, excludedCapacityChartMode, excludedCapacityIsolatedTeam, excludedCapacityIsolatedSeries]",
     "[excludedCapacityEpicDropdownOpen]",
-    // Plan Task 10: the lazy key-applicability lookup.
+    // Plan Task 10: the lazy key-applicability lookup; plan Step 2 (option A): the lazy range-catalog read (same dependencies).
     "[active, backendUrl, signature, refreshNonce]",
 ];
 function loadHooks({ exposeAutomatic = false, reactRuntime = null } = {}) {
@@ -257,9 +258,10 @@ for (const layer of ['A','B','C']) test('Statistics layer '+layer+' preserves it
     if(layer==='B') {assert.deepEqual(result.excludedCapacitySprintRange,[]);assert.equal(result.effortSplitSprintLabel,'No sprint range selected');}
     if(layer==='C') {assert.equal(result.canRenderStatsPanel,false);assert.equal(result.isLeadTimesFocusMode,false);}
 });
-test('Statistics layers preserve all fifteen retained effect dependencies and remain separate', () => {
+test('Statistics layers preserve all sixteen retained effect dependencies and remain separate', () => {
     const source=fs.readFileSync(path.join(__dirname,'../frontend/src/stats/useStatsData.js'),'utf8');
-    assert.equal((source.match(/useEffect\(\(\) =>/g)||[]).length,15);
+    assert.equal((source.match(/useEffect\(\(\) =>/g)||[]).length,16);
+    assert.equal(source.replace(/\s+/g,' ').split('[active, backendUrl, signature, refreshNonce]').length - 1, 2, 'key lookup and range catalogs');
     for(const dep of EFFECT_DEPS) assert.ok(source.replace(/\s+/g,' ').includes(dep), 'Missing frozen dependency '+dep);
     for(const layer of ['A','B','C']) assert.equal((source.match(new RegExp('useStatsDerived'+layer+'\\(', 'g'))||[]).length,1);
     assert.ok(source.includes('perfCountersRef.current.statsBuild'));

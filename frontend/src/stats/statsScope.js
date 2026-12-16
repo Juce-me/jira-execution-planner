@@ -1,7 +1,7 @@
 // Pure labels for the work-configuration scope a statistics view answers for. No view claims that Story
 // Points of different configurations are equivalent; each names its own quarter, model and role words.
 
-import { canonicalQuarter, quarterFromSprintName, quarterInRange } from '../workStructure/configurationContext.js';
+import { canonicalQuarter, configurationForQuarter, quarterFromSprintName, quarterInRange } from '../workStructure/configurationContext.js';
 import { WORK_MODEL_LEGACY, isCombinedWorkModel, resolveEntityNames } from '../eng/engWorkModel.js';
 
 // Role words the grouping parent and its child carry, from EntityNames (a model string or null resolves to its defaults).
@@ -149,4 +149,76 @@ export function capacityKeyNote({ state, list, summary }) {
 export function displayStoryPoints(value) {
     const missing = value === null || value === undefined;
     return { text: `${missing ? 0 : value} SP`, missing };
+}
+
+// Range picker Sprints (plan Step 2, option A): the viewed catalog plus each validated sibling catalog, one row per id,
+// the viewed row winning. Without sibling rows the viewed array is returned as is.
+export function mergeRangeSprintOptions(viewed, siblingLists) {
+    const base = Array.isArray(viewed) ? viewed : [];
+    const extra = (Array.isArray(siblingLists) ? siblingLists : []).flatMap(list => (Array.isArray(list) ? list : []));
+    if (!extra.length) return base;
+    const seen = new Set(base.map(item => String(item?.id)));
+    const added = extra.filter((item) => {
+        const id = String(item?.id);
+        if (item?.id == null || seen.has(id)) return false;
+        seen.add(id);
+        return true;
+    });
+    return added.length ? [...base, ...added] : base;
+}
+
+// The configuration owning a Sprint by its quarter name (`configurationForQuarter`); null for a non-canonical name.
+export const sprintOwner = (sprint, summaries) => configurationForQuarter(summaries || [], quarterFromSprintName(sprint?.name));
+
+// Range Sprints (chronological) grouped into consecutive runs of one owner: [{ summary, sprintIds, firstName, lastName }].
+export function rangeEraSegments(rangeSprints, summaries) {
+    const segments = [];
+    (Array.isArray(rangeSprints) ? rangeSprints : []).forEach((sprint) => {
+        const summary = sprintOwner(sprint, summaries);
+        const last = segments[segments.length - 1];
+        const name = String(sprint?.name ?? sprint?.id ?? '');
+        if (last && (last.summary?.id ?? null) === (summary?.id ?? null)) {
+            last.sprintIds.push(String(sprint?.id));
+            last.lastName = name;
+        } else {
+            segments.push({ summary, sprintIds: [String(sprint?.id)], firstName: name, lastName: name });
+        }
+    });
+    return segments;
+}
+
+const crossing = segments => Array.isArray(segments) && segments.length > 1 && segments.every(segment => segment.summary);
+const segmentNames = segment => resolveEntityNames(segment.summary.model || null, segment.summary.roleTypes ?? null, null, segment.summary.digest ?? null);
+const segmentLabel = segment => String(segment.summary?.name || '').trim() || 'this configuration';
+
+// "2026Q4 · Legacy → 2027Q2 · DELIVERY" for a range crossing configurations; null otherwise.
+export function rangeEraLabel(segments) {
+    if (!crossing(segments)) return null;
+    const first = segments[0];
+    const last = segments[segments.length - 1];
+    return `${first.lastName} · ${segmentLabel(first)} → ${last.lastName} · ${segmentLabel(last)}`;
+}
+
+// One sentence naming where each configuration's Sprints start and end, and that points are summed as recorded.
+export function rangeBoundaryNote(segments) {
+    if (!crossing(segments)) return null;
+    const parts = segments.map((segment, index) => {
+        const where = index === 0 ? `${segment.lastName} and earlier`
+            : index === segments.length - 1 ? `${segment.firstName} and later`
+                : `${segment.firstName} to ${segment.lastName}`;
+        return `${where}: ${segmentLabel(segment)}, ${segmentNames(segment).childPlural}`;
+    });
+    return `${parts.join(' · ')}. Points are summed as recorded.`;
+}
+
+// The role words of a single-owner range (EntityNames), independent of the header quarter; null when crossing or ownerless.
+export function rangeRoleWords(segments) {
+    if (!Array.isArray(segments) || segments.length !== 1 || !segments[0].summary) return null;
+    return segmentNames(segments[0]);
+}
+
+// The parent word controls use for a range: the owner's plural, both for a crossing range ("Epics / Initiatives"), else null.
+export function rangeParentPlural(segments) {
+    if (crossing(segments)) return [...new Set(segments.map(segment => segmentNames(segment).parentPlural))].join(' / ');
+    return rangeRoleWords(segments)?.parentPlural || null;
 }

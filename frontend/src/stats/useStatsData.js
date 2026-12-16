@@ -7,11 +7,12 @@ import { collapseCohortLineages } from './statsLineage.js';
 import { buildLocalStatsFromTasks, computePriorityWeighted, computeRate, getPriorityLabel } from './statsUtils.js';
 import { buildProjectTrackSprintSeries, summarizeProjectTrackTotals, buildProjectTrackBreakdownRows, buildProjectTrackColumnSplit, inScopeEpicKeys as projectTrackInScopeEpicKeys } from './projectTrackStats.js';
 import { summarizeTrackPhaseDurations } from './projectTrackPhaseStats.js';
-import { capacityKeyBatches, capacityKeyNote, keyListApplicability, sprintRequestContext } from './statsScope.js';
+import { capacityKeyBatches, capacityKeyNote, keyListApplicability, mergeRangeSprintOptions, sprintRequestContext } from './statsScope.js';
+import { rangeSiblingSources, readRangeSiblingCatalogs } from './statsRangeCatalogs.js';
 import { catalogContextKey, configurationForQuarter, quarterFromSprintName } from '../workStructure/configurationContext.js';
 import { fetchCapacityIssues } from '../api/jiraCatalogApi.js';
 import { useActiveWorkContext } from '../workStructure/useActiveWorkContext.js';
-import { fetchExcludedCapacityStatsSource as requestExcludedCapacityStatsSource } from '../api/engApi.js';
+import { fetchExcludedCapacityStatsSource as requestExcludedCapacityStatsSource, fetchSprints as requestSprints } from '../api/engApi.js';
 import { fetchBurnoutStats as requestBurnoutStats, fetchEpicCohortStats as requestEpicCohortStats, fetchProjectTrackPhaseDurations as requestProjectTrackPhaseDurations } from '../api/statsApi.js';
 
 // Automatic acquisitions keep payloads private until the aggregate edit fence and job both accept them.
@@ -384,6 +385,41 @@ function useCapacityKeyApplicability({ active, backendUrl, groupId, excludedKeys
     }, [active, batches, signature, result, owners, excludedKeys, adHocKeys]);
 }
 
+// The other configurations' Sprint catalogs for the range pickers (plan Step 2, option A): read only while a range view is
+// open in a promoted workspace, never at startup; a complete result is kept until the header Refresh. `pending` is true
+// until this signature has an answer, so a saved or shared range Sprint of another configuration is not reset meanwhile.
+function useStatsRangeCatalogs({ active, backendUrl, summaries, currentContext, browserContextId, refreshNonce }) {
+    const cacheRef = React.useRef({ nonce: refreshNonce, lists: new Map() });
+    const [result, setResult] = React.useState({ signature: '', lists: [] });
+    const sources = React.useMemo(() => rangeSiblingSources(summaries, currentContext), [summaries, currentContext]);
+    const signature = sources.length && browserContextId
+        ? [browserContextId, ...sources.map(context => (context ? catalogContextKey(context) : 'none'))].join('\n') : '';
+    useEffect(() => {
+        if (!active || !signature) return undefined;
+        if (cacheRef.current.nonce !== refreshNonce) cacheRef.current = { nonce: refreshNonce, lists: new Map() };
+        const cached = cacheRef.current.lists.get(signature);
+        if (cached) { setResult({ signature, lists: cached }); return undefined; }
+        const controller = new AbortController();
+        readRangeSiblingCatalogs({ sources, browserContextId, signal: controller.signal,
+            read: (context, options) => requestSprints(backendUrl, { context, signal: options.signal }) })
+            .then((results) => {
+                if (controller.signal.aborted) return;
+                const lists = results.filter(item => item.status === 'ready').map(item => item.sprints);
+                if (results.every(item => item.status === 'ready')) cacheRef.current.lists.set(signature, lists);
+                setResult({ signature, lists });
+            })
+            .catch((error) => {
+                if (controller.signal.aborted || error?.name === 'AbortError' || isAuthenticationRequiredError(error)) return;
+                setResult({ signature, lists: [] });
+            });
+        return () => controller.abort();
+    }, [active, backendUrl, signature, refreshNonce]);
+    return React.useMemo(() => (result.signature === signature
+        ? { lists: result.lists, pending: false }
+        : { lists: EMPTY_RANGE_LISTS, pending: Boolean(signature) }), [result, signature]);
+}
+const EMPTY_RANGE_LISTS = Object.freeze([]);
+
 export function useStatsDerivedB({
     scope, automaticRefreshRef, BACKEND_URL, EMPTY_ARRAY, EXCLUDED_CAPACITY_STATS_SOURCE_CONCURRENCY,
     activeGroup, activeGroupAdHocCapacityEpics, activeGroupMissingComponents, activeGroupTeamIds,
@@ -402,7 +438,7 @@ export function useStatsDerivedB({
     setExcludedCapacityData, setExcludedCapacityEndSprintId, setExcludedCapacityEpicDropdownOpen, setExcludedCapacityError,
     setExcludedCapacityIsolatedTeam, setExcludedCapacityLoading, setExcludedCapacitySelectedEpicKeys, setExcludedCapacityStartSprintId,
     setProjectTrackPhaseData, setProjectTrackPhaseError, setProjectTrackPhaseLoading, showStats,
-    statsView, trackApiResult, statsWorkCatalogKey = '', cohortSetupBlocked = false, workContext = null, workSummaries = EMPTY_ARRAY
+    statsView, trackApiResult, statsWorkCatalogKey = '', cohortSetupBlocked = false, workContext = null, workSummaries = EMPTY_ARRAY, sprintBrowserContextId = ''
 }) {
     const {
         activeGroupId, adHocEpicSet, adHocEpicSignature, excludedEpicSet,
@@ -656,19 +692,26 @@ export function useStatsDerivedB({
         }
     }, [cohortGridModel, cohortSelectedRow, cohortAwaitingMode]);
 
+    const rangeCatalogs = useStatsRangeCatalogs({
+        active: Boolean(showStats && (statsView === 'excludedCapacity' || statsView === 'monoCrossShare' || statsView === 'projectTrack')),
+        backendUrl: BACKEND_URL, summaries: workSummaries, currentContext: workContext, browserContextId: sprintBrowserContextId,
+        refreshNonce: excludedCapacityRefreshNonce,
+    });
     const excludedCapacitySprintOptions = React.useMemo(() => {
-        return sortSprintsNewestFirst(availableSprints);
-    }, [availableSprints]);
+        return sortSprintsNewestFirst(mergeRangeSprintOptions(availableSprints, rangeCatalogs.lists));
+    }, [availableSprints, rangeCatalogs.lists]);
     const excludedCapacityDefaultRange = React.useMemo(() => {
         return buildDefaultExcludedCapacityRange(excludedCapacitySprintOptions, selectedSprint);
     }, [excludedCapacitySprintOptions, selectedSprint]);
     useEffect(() => {
         if (!excludedCapacitySprintOptions.length) return;
         const validIds = new Set(excludedCapacitySprintOptions.map(sprint => String(sprint.id)));
-        const nextStart = validIds.has(String(excludedCapacityStartSprintId))
+        // A chosen Sprint may belong to a configuration whose catalog is still being read: keep it until that answer.
+        const keep = id => validIds.has(String(id)) || (rangeCatalogs.pending && Boolean(id));
+        const nextStart = keep(excludedCapacityStartSprintId)
             ? excludedCapacityStartSprintId
             : excludedCapacityDefaultRange.startSprintId;
-        const nextEnd = validIds.has(String(excludedCapacityEndSprintId))
+        const nextEnd = keep(excludedCapacityEndSprintId)
             ? excludedCapacityEndSprintId
             : excludedCapacityDefaultRange.endSprintId;
         if (nextStart && nextStart !== excludedCapacityStartSprintId) {
@@ -681,7 +724,8 @@ export function useStatsDerivedB({
         excludedCapacitySprintOptions,
         excludedCapacityDefaultRange,
         excludedCapacityStartSprintId,
-        excludedCapacityEndSprintId
+        excludedCapacityEndSprintId,
+        rangeCatalogs.pending
     ]);
     const excludedCapacitySprintRange = React.useMemo(() => {
         return getSprintRange(
@@ -770,6 +814,7 @@ export function useStatsDerivedB({
             setExcludedCapacityLoading(false);
             return;
         }
+        if (!excludedCapacitySprintIds.length && rangeCatalogs.pending) { setExcludedCapacityError(''); setExcludedCapacityLoading(true); return; }
         if (!excludedCapacitySprintIds.length) {
             setExcludedCapacityData(null);
             setExcludedCapacityError('Select a sprint range for excluded capacity analytics.');

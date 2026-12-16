@@ -1,6 +1,6 @@
 # Statistics Source Fixes and Legacy ↔ DELIVERY Range Compatibility: Implementation Plan
 
-> **Status:** Done (2026-12-16). Executed on branch `feature/statistics-fixes-and-delivery-compat` (code head `f70ff10b`); Tasks 0–16 implemented, Step 2 with the operator's option A (per-configuration range catalogs read lazily in range views). Not verified live, recorded in [`docs/TODO.md`](../TODO.md): the Task 5 operator replay (2026Q2–2026Q4, 3 of 3 loaded per view), the crossing-range live check (2026Q4–2027Q1 from either header quarter, 2 of 2 loaded, one boundary note), and lineage Gates L1/L2 (Task 14); [MRT034](../postmortem/MRT034-stats-range-stamped-with-viewed-quarter.md) stays Open until the replay passes. Revised after review of `84423621` (see Validation). Execution and live evidence pending. Implementation plan for [SUPPORT-statistics-source-fixes-and-era-compatibility-design.md](SUPPORT-statistics-source-fixes-and-era-compatibility-design.md) (the contract; decisions Q1–Q5 recorded there; deviations listed under "Deviations from the design"), on `feature/statistics-fixes-and-delivery-compat`. Postmortem: [MRT034](../postmortem/MRT034-stats-range-stamped-with-viewed-quarter.md). Related: [EXEC-stats-lineage-migration.md](EXEC-stats-lineage-migration.md) (its Task 0 live probe and Task 6 latency run stay owned there; this plan records the probe result it gates on).
+> **Status:** Done (2026-12-16). Executed on branch `feature/statistics-fixes-and-delivery-compat` (code head `f70ff10b`); Tasks 0–16 implemented, Step 2 with the operator's option A (per-configuration range catalogs read lazily in range views). Merged in [#386](https://github.com/Juce-me/jira-execution-planner/pull/386). Live checks passed on 2026-12-16 (operator-run, read-only, pass flags only): the Task 5 replay (2026Q2–2026Q4, 3 of 3 loaded per view), the crossing-range check (2026Q4–2027Q1 from either header quarter, 2 of 2 loaded, one boundary note) and lineage Gates L1/L2 (Task 14); [MRT034](../postmortem/MRT034-stats-range-stamped-with-viewed-quarter.md) is resolved. Revised after review of `84423621` (see Validation). Implementation plan for [SUPPORT-statistics-source-fixes-and-era-compatibility-design.md](SUPPORT-statistics-source-fixes-and-era-compatibility-design.md) (the contract; decisions Q1–Q5 recorded there; deviations listed under "Deviations from the design"), on `feature/statistics-fixes-and-delivery-compat`. Postmortem: [MRT034](../postmortem/MRT034-stats-range-stamped-with-viewed-quarter.md). Related: [EXEC-stats-lineage-migration.md](EXEC-stats-lineage-migration.md) (its Task 0 live probe and Task 6 latency run stay owned there; this plan records the probe result it gates on).
 
 
 ## Outcome
@@ -9,7 +9,7 @@ Implemented with changes. The shipped code, tests and current product docs are t
 
 ## Current Accuracy
 
-Accurate for goals, tasks and verification as executed, with the live items in the status note still open. The last full `make verify` result is recorded under Execution status, Task 16.
+Accurate for goals, tasks and verification as executed; the live checks in the status note passed. The last full `make verify` result is recorded under Execution status, Task 16.
 
 ## Goal
 

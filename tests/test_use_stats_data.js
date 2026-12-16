@@ -1055,3 +1055,62 @@ test('mixed-era range: manual and automatic merges tag each row with its own con
         assert.equal(value.issueEditStateRef.current.leases, 0);
     } finally { controller?.dispose(); runtime.close(); global.fetch = priorFetch; global.window = priorWindow; }
 });
+
+// Plan Task 9: Project Track phase durations ask each owning configuration once, only after the range has settled.
+test('mixed-era phase durations: one stamped request per configuration after the range settles; a failed part caches nothing', async () => {
+    const runtime = effectRuntime(), hooks = loadHooks({ reactRuntime: runtime.react }), value = automaticStatsInputs('projectTrack');
+    const LEGACY_SUMMARY = { id: 'legacy', model: 'legacy', revision: 3, digest: 'dl', fromQuarter: null, throughQuarter: '2026Q4' };
+    const DELIVERY_SUMMARY = { id: 'delivery', model: 'rnd_2027', revision: 2, digest: 'dd', fromQuarter: '2027Q1', throughQuarter: null };
+    Object.assign(value, {
+        availableSprints: [{ id: '7', name: '2026Q4', startDate: '2026-10-01' }, { id: '91', name: '2027Q1', startDate: '2027-01-01' }],
+        excludedCapacityStartSprintId: '7', excludedCapacityEndSprintId: '91', projectTrackMode: 'epic', projectTrackCapacitySide: 'both',
+        workContext: { id: 'legacy', revision: 3, quarter: '2026Q4', digest: 'dl', fromQuarter: null, throughQuarter: '2026Q4' },
+        workSummaries: [LEGACY_SUMMARY, DELIVERY_SUMMARY], projectTrackPhaseCacheRef: { current: {} }, projectTrackPhaseAbortRef: { current: null },
+    });
+    Object.assign(value.scope, { selectedSprint: '91', selectedSprintInfo: { name: '2027Q1' }, adHocEpicSet: new Set(['AH-1']) });
+    let phase = [], phaseData = 'unset', phaseError = '', failDelivery = false;
+    value.setExcludedCapacityData = data => { value.excludedCapacityData = data; };
+    value.setProjectTrackPhaseData = data => { phaseData = data; };
+    value.setProjectTrackPhaseError = error => { phaseError = error; };
+    const priorFetch = global.fetch, priorWindow = global.window;
+    global.window = { setTimeout: (fn, ms) => setTimeout(fn, ms === 120 ? 1 : ms), clearTimeout };
+    global.fetch = async (url, options) => {
+        const body = JSON.parse(options.body);
+        if (String(url).includes('project-track-phase-durations')) {
+            phase.push([body.configurationId, body.quarter, body.configurationRevision, body.epicKeys]);
+            if (failDelivery && body.configurationId === 'delivery') return new Response('{}', { status: 500 });
+            return new Response(JSON.stringify({ epics: body.epicKeys.map(key => ({ key })), meta: { truncated: body.configurationId === 'delivery', processedEpicCount: body.epicKeys.length, warnings: [] } }));
+        }
+        const sprint = body.sprintIds[0];
+        const issue = { key: `SYN-${sprint}`, fields: { epicKey: sprint === '7' ? 'LEG-1' : 'INI-1', teamId: 'synthetic-team', customfield_10004: 2,
+            customfield_10101: [{ id: sprint, name: sprint === '7' ? '2026Q4' : '2027Q1' }] } };
+        return new Response(JSON.stringify({ data: { issues: [issue], meta: { warnings: [] } }, cached: false }));
+    };
+    try {
+        // A progressive (unsettled) source result asks for nothing.
+        value.excludedCapacityData = { issues: [{ key: 'SYN-7', fields: { epicKey: 'LEG-1', workConfigurationId: 'legacy', customfield_10101: [{ id: '7', name: '2026Q4' }] } }],
+            meta: { loadedSprintIds: ['7'], unavailableSprintIds: [], totalSprintCount: 2, loadedSprintCount: 1, warnings: [] } };
+        const pendingSource = global.fetch; global.fetch = async (url, options) => new Promise((resolve, reject) => options.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))));
+        runtime.render(() => hooks.useStatsDerivedB(value)); await nextStatsTick();
+        assert.deepEqual(phase, [], 'no phase request before the range settles');
+        global.fetch = pendingSource; runtime.close();
+        const fresh = effectRuntime(), freshHooks = loadHooks({ reactRuntime: fresh.react });
+        value.excludedCapacityData = null;
+        fresh.render(() => freshHooks.useStatsDerivedB(value)); await nextStatsTick();
+        fresh.render(() => freshHooks.useStatsDerivedB(value)); await nextStatsTick();
+        assert.deepEqual(phase, [['legacy', '2026Q4', '3', ['LEG-1']], ['delivery', '2027Q1', '2', ['INI-1']]]);
+        assert.deepEqual(JSON.parse(JSON.stringify(phaseData)), { epics: [{ key: 'LEG-1' }, { key: 'INI-1' }], meta: { truncated: true, processedEpicCount: 2, warnings: [] } });
+        const cachedKeys = Object.keys(value.projectTrackPhaseCacheRef.current);
+        assert.equal(cachedKeys.length, 1);
+        // A DELIVERY revision change re-asks both parts; its failure shows the error and caches no combined result.
+        phase = []; failDelivery = true;
+        value.workSummaries = [LEGACY_SUMMARY, { ...DELIVERY_SUMMARY, revision: 3 }];
+        fresh.render(() => freshHooks.useStatsDerivedB(value)); await nextStatsTick();
+        fresh.render(() => freshHooks.useStatsDerivedB(value)); await nextStatsTick();
+        assert.ok(phase.some(item => item[0] === 'delivery' && item[2] === '3'), 'the new revision is stamped');
+        assert.ok(phaseError.length > 0);
+        assert.equal(phaseData, null);
+        assert.deepEqual(Object.keys(value.projectTrackPhaseCacheRef.current), cachedKeys, 'nothing new is cached for a failed part');
+        fresh.close();
+    } finally { runtime.close(); global.fetch = priorFetch; global.window = priorWindow; }
+});

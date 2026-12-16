@@ -107,6 +107,9 @@ test('Project Track key-only requests carry the selected quarter/configuration',
     requests.setActiveWorkContext(DELIVERY);
     await api.fetchProjectTrackPhaseDurations('http://backend', { epicKeys: ['A-1'], refresh: true });
     assert.deepEqual({ ...body }, { epicKeys: ['A-1'], refresh: true, configurationId: 'delivery', configurationRevision: '2', quarter: '2027Q1', configurationDigest: 'dd' });
+    // Plan Task 9: an explicit range context wins over the viewed one, so each configuration's part names its own.
+    await api.fetchProjectTrackPhaseDurations('http://backend', { epicKeys: ['L-1'], context: LEGACY_Q3 });
+    assert.deepEqual({ ...body }, { epicKeys: ['L-1'], configurationId: 'legacy', configurationRevision: '3', quarter: '2026Q3', configurationDigest: 'dl' });
     requests.setActiveWorkContext(null);
 });
 

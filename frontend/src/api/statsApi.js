@@ -1,5 +1,5 @@
 import { trackedFetch } from './http.js';
-import { sameCatalogContext } from '../workStructure/configurationContext.js';
+import { contextBody, sameCatalogContext } from '../workStructure/configurationContext.js';
 import { getActiveWorkContext, runInWorkContext, stampBody } from '../workStructure/requestContext.js';
 
 // Lead Times answers per configuration, not per viewed quarter: a quarter change inside one unchanged
@@ -30,10 +30,14 @@ export const fetchBurnoutStats = (backendUrl, payload, { signal, suppressAbortRe
 export const fetchEpicCohortStats = (backendUrl, payload, { signal, suppressAbortResult = false } = {}) =>
     runInCatalogContext({}, () => trackedFetch('stats_source', `${backendUrl}/api/stats/epic-cohort`, statsPostOptions(payload, signal), { featureName: 'stats', suppressAbortResult }));
 
-export const fetchProjectTrackPhaseDurations = (backendUrl, { epicKeys = [], refresh = false, signal } = {}) =>
+// Without `context` the body carries the viewed context (unpromoted: none); a Statistics range names each configuration's
+// own context explicitly, one request per configuration (plan Task 9).
+export const fetchProjectTrackPhaseDurations = (backendUrl, { epicKeys = [], refresh = false, signal, context } = {}) =>
     runInWorkContext({ signal }, next => trackedFetch(
         'stats_source',
         `${backendUrl}/api/stats/project-track-phase-durations`,
-        statsPostOptions(stampBody({ epicKeys, ...(refresh ? { refresh: true } : {}) }), next.signal),
+        statsPostOptions(context === undefined
+            ? stampBody({ epicKeys, ...(refresh ? { refresh: true } : {}) })
+            : { epicKeys, ...(refresh ? { refresh: true } : {}), ...contextBody(context) }, next.signal),
         { featureName: 'stats' }
     ));

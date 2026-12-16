@@ -720,13 +720,9 @@ for (const scenario of [
             else { expect('quarter' in call.body).toBe(false); expect('configurationId' in call.body).toBe(false); }
         }
         await expect(openView(page).locator('[data-stats-unavailable-note]')).toHaveCount(0);
-        // One scope line naming each era's last Sprint and both units, independent of the header; one boundary note; one divider
-        // that never takes the pointer.
-        await expect(openView(page).locator('[data-stats-work-scope="range"]')).toHaveCount(1);
-        await expect(openView(page).locator('[data-stats-work-scope="range"]')).toHaveText(`Range ${scenario.label} · Stories / Epics grouped by Epic / Initiative`);
-        const note = openView(page).locator('[data-stats-era-boundary]');
-        await expect(note).toHaveCount(1);
-        await expect(note).toContainText('Points are summed as recorded.');
+        const notes = openView(page).locator('[data-stats-work-scope], [data-stats-era-boundary], [data-stats-key-applicability]');
+        await expect(notes).toHaveCount(0);
+        await expect(openView(page).getByText('No Allocation Share')).toHaveCount(0);
         const divider = openView(page).locator('.excluded-capacity-line-chart [data-stats-era-divider]');
         await expect(divider).toHaveCount(1);
         expect(await divider.evaluate(node => getComputedStyle(node).pointerEvents)).toBe('none');
@@ -754,22 +750,13 @@ for (const scenario of [
             expect(box.y + box.height).toBeLessThanOrEqual(chartBox.y + chartBox.height + 0.5);
         }
         await page.mouse.move(0, 0);
-        // Settled geometry: the scope line and the note stay inside the panel, unclipped, above the chart.
-        const geometry = await page.evaluate(() => {
-            const view = document.querySelector('.stats-view.open');
-            const box = node => node.getBoundingClientRect();
-            const nodes = [view.querySelector('[data-stats-work-scope="range"]'), view.querySelector('[data-stats-era-boundary]')];
-            const chartTop = box(view.querySelector('.excluded-capacity-line-chart')).top;
-            return nodes.map(node => ({ inside: box(node).left >= box(view).left - 0.5 && box(node).right <= box(view).right + 0.5,
-                above: box(node).bottom <= chartTop + 0.5, clipped: node.scrollWidth > node.clientWidth + 1 }));
-        });
-        expect(geometry).toEqual([{ inside: true, above: true, clipped: false }, { inside: true, above: true, clipped: false }]);
         await openView(page).screenshot({ path: path.join(shotDir, `range-mixed-${scenario.era}-excluded-capacity-${scenario.shot}.png`), animations: 'disabled' });
-        // Mono vs Cross: one row per Sprint plus the total, all loaded, the same note.
+        // Mono vs Cross retains the range explanation.
         await chooseView(page, 'Mono vs Cross');
         await expect(openView(page).locator('.epic-mode-row')).toHaveCount(total + 1);
         await expect(openView(page).locator('.stats-card', { hasText: 'Range' })).toContainText(`${total} of ${total} loaded`);
-        await expect(openView(page).locator('[data-stats-era-boundary]')).toHaveCount(1);
+        await expect(openView(page).locator('[data-stats-work-scope="range"]')).toHaveText(`Range ${scenario.label} · Stories / Epics grouped by Epic / Initiative`);
+        await expect(openView(page).locator('[data-stats-era-boundary]')).toContainText('Points are summed as recorded.');
         await openView(page).screenshot({ path: path.join(shotDir, `range-mixed-${scenario.era}-mono-vs-cross-${scenario.shot}.png`), animations: 'disabled' });
         // Project Track (Epic mode): one divider, and one phase request per configuration owning parents, each with its own stamp.
         await chooseView(page, 'Project Track');
@@ -784,6 +771,20 @@ for (const scenario of [
             expect(body.epicKeys.length).toBeGreaterThan(0);
         }
         expect(new Set(phases.flatMap(body => body.epicKeys)).size).toBe(phases.reduce((sum, body) => sum + body.epicKeys.length, 0));
+        await expect(notes).toHaveCount(0);
+        const controls = openView(page).locator('.project-track-controls');
+        await expect(controls.getByRole('radio', { name: 'Epic / Initiative' })).toBeChecked();
+        await page.evaluate(() => document.fonts.ready);
+        const groups = await controls.locator(':scope > .stats-control-group').evaluateAll(nodes => nodes.map(node => {
+            const { bottom, left, right } = node.getBoundingClientRect();
+            return { bottom, left, right };
+        }));
+        expect(groups).toHaveLength(4);
+        for (const [index, group] of groups.entries()) {
+            expect(group.bottom).toBeCloseTo(groups[0].bottom, 0);
+            if (index) expect(group.left).toBeGreaterThan(groups[index - 1].right);
+        }
+        await page.evaluate(() => window.scrollTo(0, 0));
         await openView(page).screenshot({ path: path.join(shotDir, `range-mixed-${scenario.era}-project-track-${scenario.shot}.png`), animations: 'disabled' });
         // Neither the views nor the scope switch read a Sprint again.
         expect(sourceCalls(state)).toHaveLength(total);

@@ -428,6 +428,8 @@ test('range Effort Split follows its rows: No Allocation copy, legend and share 
     const text = textOf(render(withDelivery));
     assert.ok(text.includes('Excluded Capacity, Ad Hoc, Product, Tech, and No Allocation'), 'subtitle names No Allocation');
     assert.ok(text.includes('No Allocation Share'), 'a share card so the cards sum to 100%');
+    Object.assign(withDelivery.stats.effortSplitTotals, { nonePoints: 0, nonePercent: 0 });
+    assert.equal(textOf(render(withDelivery)).includes('No Allocation Share'), false);
     const legacyOnly = rangeProps('excludedCapacity', { loaded: ['11', '12', '13'], reasons: {} });
     const legacyText = textOf(render(legacyOnly));
     assert.equal(legacyText.includes('No Allocation'), false, 'a Legacy-only range keeps its four buckets');
@@ -446,16 +448,17 @@ function eraProps(view, era) {
         excludedCapacityData: { issues: [], meta: { loadedSprintIds: ['7', '91', '92'], unavailableSprintIds: [], unavailableReasons: {}, loadedSprintCount: 3, totalSprintCount: 3, warnings: [] } } });
     return props;
 }
-for (const view of ['excludedCapacity', 'monoCrossShare', 'projectTrack']) {
-    test(`${view}: a crossing range names both eras once, with one boundary note and range role words`, () => {
-        const html = render(eraProps(view, crossEra));
-        const text = textOf(html);
-        assert.equal((html.match(/data-stats-era-boundary="true"/g) || []).length, 1);
-        assert.ok(text.includes('Range 2026Q4 · Legacy → 2027Q2 · DELIVERY · Stories / Epics grouped by Epic / Initiative'));
-        assert.ok(text.includes(crossEra.note));
-        assert.equal(text.includes('Quarter 2026Q4 · Legacy'), false, 'the header quarter does not describe the range');
-    });
-}
+test('mixed capacity views omit repeated range and key notes while Mono vs Cross keeps its explanation', () => {
+    for (const view of ['excludedCapacity', 'projectTrack']) {
+        const props = eraProps(view, crossEra);
+        props.stats.capacityKeyNotes = [{ id: 'delivery:adHoc', state: 'does_not_apply', text: 'No Ad Hoc capacity key' }];
+        assert.doesNotMatch(render(props), /data-stats-(work-scope|era-boundary|key-applicability)/);
+    }
+    const html = render(eraProps('monoCrossShare', crossEra));
+    assert.equal((html.match(/data-stats-era-boundary="true"/g) || []).length, 1);
+    assert.ok(textOf(html).includes('Range 2026Q4 · Legacy → 2027Q2 · DELIVERY · Stories / Epics grouped by Epic / Initiative'));
+    assert.ok(textOf(html).includes(crossEra.note));
+});
 test('controls naming the parent use both words for a crossing range and the owner\'s for an opposite-era range', () => {
     assert.ok(textOf(render(eraProps('excludedCapacity', crossEra))).includes('Excluded Epics / Initiatives'));
     const deliveryOnly = { label: null, note: null, crossing: false, viewed: false, boundarySprintId: null, ownerLabel: 'DELIVERY', firstName: '2027Q1', lastName: '2027Q2',

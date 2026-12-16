@@ -504,7 +504,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                                 <div className="stat-value">{formatPercent(effortSplitTotals.techPercent)}</div>
                                 <div className="stats-note">Approximate, story-point based</div>
                             </div>
-                            {effortSplitTotals.noAllocation && <div className="stats-card">
+                            {effortSplitTotals.noAllocation && effortSplitTotals.nonePoints > 0 && <div className="stats-card">
                                 <h4>No Allocation Share</h4>
                                 <div className="stat-value">{formatPercent(effortSplitTotals.nonePercent)}</div>
                                 <div className="stats-note">Approximate, story-point based</div>
@@ -519,9 +519,9 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                         {excludedCapacityError && effortSplitTotals.totalPoints === 0 && (
                             <div className="stats-note cohort-error">{excludedCapacityError}</div>
                         )}
-                        {rangeScopeLine}
+                        {!rangeEra?.crossing && rangeScopeLine}
                         {capacityNote}
-                        {capacityKeyNotes}
+                        {!rangeEra?.crossing && capacityKeyNotes}
                         {!excludedCapacityError && excludedCapacityWarnings.length > 0 && (
                             <div className="cohort-warnings">
                                 {excludedCapacityWarnings.map((warning, index) => (
@@ -786,12 +786,9 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                             </div>
                         </div>
 
-                        <div className="project-track-mode-title">
-                            {projectTrackMode === 'team' ? 'TEAM MODE' : `${rangeWords.parent.toUpperCase()} MODE`}
-                        </div>
-                        {rangeScopeLine}
+                        {!rangeEra?.crossing && rangeScopeLine}
                         {capacityNote}
-                        {capacityKeyNotes}
+                        {!rangeEra?.crossing && capacityKeyNotes}
 
                         {(projectTrackMode !== 'team' || !projectTrackSingleTeam) && (
                             <div className="stats-card project-track-card">

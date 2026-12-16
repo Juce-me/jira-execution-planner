@@ -345,7 +345,7 @@ export function useStatsDerivedA({
 }
 
 // Whether each Department key list (Excluded, Ad Hoc capacity) can apply to each configuration owning a range Sprint.
-// One lazy lookup of the key union, in sequential batches of at most 100, only in active promoted Excluded Capacity and
+// One lazy lookup of the key union, in sequential batches of at most 100, only in active single-configuration promoted Excluded Capacity and
 // Project Track ranges; a complete result (every key typed) is cached for the mounted session by Department and list
 // signature; a failed or incomplete one is not, so re-entry or Refresh retries it. Plan Task 10.
 function useCapacityKeyApplicability({ active, backendUrl, groupId, excludedKeys, adHocKeys, owners, refreshNonce }) {
@@ -1332,7 +1332,7 @@ export function useStatsDerivedB({
         ? describeRangeEra(rangeEraSegments(excludedCapacitySprintRange, workSummaries), workContext.id) : null),
     [excludedCapacitySprintRange, workSummaries, workContext]);
     const capacityKeyNotes = useCapacityKeyApplicability({
-        active: Boolean(showStats && workContext && (workSummaries || []).length && (statsView === 'excludedCapacity' || statsView === 'projectTrack')),
+        active: Boolean(showStats && workContext && !statsRangeEra?.crossing && (workSummaries || []).length && (statsView === 'excludedCapacity' || statsView === 'projectTrack')),
         backendUrl: BACKEND_URL, groupId: activeGroupId, excludedKeys: excludedEpicSet, adHocKeys: adHocEpicSet, owners: rangeOwners,
         refreshNonce: excludedCapacityRefreshNonce,
     });

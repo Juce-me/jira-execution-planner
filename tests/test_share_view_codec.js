@@ -83,7 +83,7 @@ test('exports match the binding interface', () => {
     const keysByMode = Object.fromEntries(Object.entries(plain(defaults.SHARE_VIEW_KEYS_BY_MODE)).map(([mode, keys]) => [mode, keys.filter((key) => key !== 'find')]));
     assert.deepEqual(keysByMode, {
         'catch-up': ['teams', 'status', 'priority', 'track', 'lanes', 'alloc', 'initiatives', 'sort', 'alerts', 'alertTeam', 'focus'],
-        planning: ['teams', 'status', 'priority', 'track', 'lanes', 'alloc', 'layout', 'rows', 'initiatives', 'sort', 'focus'],
+        planning: ['teams', 'status', 'priority', 'track', 'lanes', 'alloc', 'layout', 'rows', 'psort', 'initiatives', 'sort', 'focus'],
         board: ['scope', 'bpriority', 'bprojects', 'bassignee', 'btrack', 'bcolumn', 'focus'],
         statistics: ['teams', 'stats', 'from', 'to', 'lead', 'n', 'lproject', 'lexclude', 'lstatus', 'lgroupby'],
         'my-team': ['team'],
@@ -94,7 +94,7 @@ test('exports match the binding interface', () => {
         mode: 'mode', scope: 'mode', layout: 'mode', rows: 'mode', stats: 'mode', from: 'mode', to: 'mode', lead: 'mode', n: 'mode',
         lproject: 'filters', lexclude: 'filters', lstatus: 'filters', lgroupby: 'filters',
         teams: 'teams', team: 'teams',
-        status: 'filters', priority: 'filters', track: 'filters', lanes: 'filters', alloc: 'filters', initiatives: 'filters', sort: 'filters',
+        status: 'filters', priority: 'filters', track: 'filters', lanes: 'filters', alloc: 'filters', initiatives: 'filters', sort: 'filters', psort: 'filters',
         bpriority: 'filters', bprojects: 'filters', bassignee: 'filters', btrack: 'filters', bcolumn: 'filters',
         alerts: 'focus', alertTeam: 'focus', epic: 'focus', story: 'focus',
     });
@@ -1425,4 +1425,66 @@ test('test_team_key_stays_rejected_on_catch_up_planning_board_and_statistics_lin
         }
     }
     assert.equal(stripShareViewParams('?v=1&mode=my-team&team=t-1&keep=2'), '?keep=2', 'strip removes the team key');
+});
+
+// --- Planning table column sort (`psort`, #379) ---------------------------------------------------------------------------------
+test('psort: ordered column criteria decode and encode, Planning only', () => {
+    const query = '?v=1&mode=planning&group=g&sprint=4182&rows=stories&psort=priority:desc,storyPoints:asc,col%3Ax:asc';
+    const decoded = codec.decodeShareView(query);
+    assert.equal(decoded.kind, 'ok');
+    const criteria = [{ columnId: 'priority', direction: 'desc' }, { columnId: 'storyPoints', direction: 'asc' }, { columnId: 'col:x', direction: 'asc' }];
+    assert.deepEqual(plain(decoded.state.psort), criteria);
+    assert.deepEqual(plain(decoded.reported), []);
+    const encoded = codec.encodeShareView({ version: 1, mode: 'planning', group: 'g', sprint: '4182', rows: 'story', psort: criteria });
+    assert.equal(encoded.ok, true);
+    assert.equal(encoded.query, 'v=1&mode=planning&group=g&sprint=4182&rows=stories&psort=priority:desc,storyPoints:asc,col%3Ax:asc');
+    const other = codec.encodeShareView({ version: 1, mode: 'catch-up', group: 'g', sprint: '4182', psort: criteria });
+    assert.equal(other.query.includes('psort'), false);
+    const list = codec.encodeShareView({ version: 1, mode: 'planning', layout: 'list', group: 'g', sprint: '4182', psort: criteria });
+    assert.equal(list.query.includes('psort'), false);
+});
+
+test('psort: an empty sort writes nothing and an invalid one is reported, never applied', () => {
+    assert.equal(codec.encodeShareView({ version: 1, mode: 'planning', group: 'g', sprint: '4182', psort: [] }).query.includes('psort'), false);
+    const invalid = ['', 'priority', 'priority:up', ':asc', 'a:asc,a:desc', 'a:asc,b:asc,c:asc,d:asc,e:asc,f:asc', 'a:asc,,b:asc', 'a%20:asc%'];
+    for (const raw of invalid) {
+        const decoded = codec.decodeShareView(`?v=1&mode=planning&group=g&sprint=4182&psort=${raw}`);
+        assert.equal(decoded.kind, 'ok', raw);
+        assert.equal(Object.hasOwn(decoded.state, 'psort'), false, raw);
+        assert.deepEqual(plain(decoded.reported), ['filters'], raw);
+    }
+    for (const bad of [[{ columnId: 'a', direction: 'up' }], [{ columnId: 'a', direction: 'asc' }, { columnId: 'a', direction: 'desc' }], 'x', [{ direction: 'asc' }]]) {
+        assert.deepEqual(plain(codec.encodeShareView({ version: 1, mode: 'planning', group: 'g', sprint: '4182', psort: bad }).dropped), ['psort']);
+    }
+});
+
+test('psort: is the first thing dropped with sort when the query is over the cap', () => {
+    const long = Array.from({ length: 5 }, (_, i) => ({ columnId: `c${i}`.padEnd(250, 'z'), direction: 'asc' }));
+    const teams = Array.from({ length: 5 }, (_, i) => `t${i}`.padEnd(250, 'y'));
+    const result = codec.encodeShareView({ version: 1, mode: 'planning', group: 'g', sprint: '4182', teams, psort: long });
+    assert.equal(result.ok, true);
+    assert.deepEqual(plain(result.dropped), ['psort']);
+});
+
+test('psort: ids with encoded separators, dots and prototype names round trip, and equivalent encodings count as one column', () => {
+    const criteria = [{ columnId: 'a,b', direction: 'asc' }, { columnId: 'x.y.z', direction: 'desc' }, { columnId: '__proto__', direction: 'asc' }, { columnId: 'constructor', direction: 'desc' }];
+    const encoded = codec.encodeShareView({ version: 1, mode: 'planning', group: 'g', sprint: '4182', psort: criteria });
+    assert.equal(encoded.ok, true);
+    const decoded = codec.decodeShareView(`?${encoded.query}`);
+    assert.deepEqual(plain(decoded.state.psort), criteria);
+    assert.deepEqual(Object.keys(decoded.state.psort[0]), ['columnId', 'direction']);
+    const twice = codec.decodeShareView('?v=1&mode=planning&group=g&sprint=4182&psort=a:asc,%61:desc');
+    assert.equal(Object.hasOwn(twice.state, 'psort'), false);
+    assert.deepEqual(plain(twice.reported), ['filters']);
+});
+
+test('psort: over the cap, search text is dropped before the sort', () => {
+    const long = Array.from({ length: 5 }, (_, i) => ({ columnId: `c${i}`.padEnd(250, 'z'), direction: 'asc' }));
+    const teams = Array.from({ length: 5 }, (_, i) => `t${i}`.padEnd(250, 'y'));
+    const result = codec.encodeShareView({ version: 1, mode: 'planning', group: 'g', sprint: '4182', teams, find: 'search text', psort: long });
+    assert.equal(result.ok, true);
+    assert.deepEqual(plain(result.dropped), ['find', 'psort']);
+    const short = codec.encodeShareView({ version: 1, mode: 'planning', group: 'g', sprint: '4182', teams: teams.slice(0, 4).map((team) => team.slice(0, 230)), find: 'x'.repeat(100), psort: long.slice(0, 2) });
+    assert.deepEqual(plain(short.dropped), ['find']);
+    assert.equal(short.query.includes('psort='), true);
 });

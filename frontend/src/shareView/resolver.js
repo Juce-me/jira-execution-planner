@@ -294,6 +294,9 @@ export function buildShareViewFieldPlan(state, scope, ctx = {}) {
         take('find', 'lanes');
         if (scope.mode === 'planning') {
             apply.rows = planningRows(state);
+            // A link always seeds the sort: its own, or none (absent key = default, never the recipient's remembered sort).
+            // An old List link (layout=list) never carried one and the encoder omits it there too.
+            apply.psort = state.psort !== undefined && linkValue(state, 'layout') !== 'list' ? state.psort : [];
         } else {
             take('initiatives', 'sort');
             apply.alerts = resolveAlerts(state.alerts);

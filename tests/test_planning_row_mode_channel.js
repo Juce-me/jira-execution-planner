@@ -157,3 +157,18 @@ test('a remembered Epics collapses an open strip on remount exactly as a chosen 
     assert.equal(calls.collapses, 1);
     assert.deepEqual(calls.switches, [], 'the remembered rows stay Epics');
 });
+
+test('the remembered table sort is kept for each Department group, so returning to a group restores its own sort (#379)', async () => {
+    const channel = await load();
+    channel.resetPlanningRowModeForTests();
+    const a = [{ columnId: 'summary', direction: 'asc' }];
+    const b = [{ columnId: 'priority', direction: 'desc' }];
+    channel.rememberPlanningSort('grp-a', a);
+    channel.rememberPlanningSort('grp-b', b);
+    assert.deepEqual(channel.getRememberedPlanningSort('grp-a'), a);
+    assert.deepEqual(channel.getRememberedPlanningSort('grp-b'), b);
+    channel.rememberPlanningSort('grp-b', []);
+    assert.deepEqual(channel.getRememberedPlanningSort('grp-b'), [], 'a cleared sort is remembered as empty');
+    assert.deepEqual(channel.getRememberedPlanningSort('grp-a'), a, 'another group does not overwrite it');
+    assert.equal(channel.getRememberedPlanningSort('grp-c'), null);
+});

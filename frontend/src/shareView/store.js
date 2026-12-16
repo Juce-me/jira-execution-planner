@@ -21,6 +21,7 @@ const ROW_MODES = new Set(['epic', 'story']);
 const listeners = new Set();
 let scopeCommitted = false;
 let planningRowMode = null;
+let planningSort = null;
 
 const isActive = (phase) => phase === PENDING || phase === RUNNING;
 
@@ -80,6 +81,18 @@ export function setPendingPlanningRowMode(mode) {
     planningRowMode = ROW_MODES.has(mode) ? mode : null;
 }
 
+// The Planning table's column sort is local state too, so a link seeds it the same way: once, for the next mount.
+export function setPendingPlanningSort(criteria) {
+    // An empty list is a seed too: a link without a sort opens unsorted, whatever the recipient had sorted.
+    planningSort = Array.isArray(criteria) ? criteria.map(({ columnId, direction }) => ({ columnId, direction })) : null;
+}
+
+export function takeInitialPlanningSort() {
+    const criteria = planningSort;
+    planningSort = null;
+    return criteria;
+}
+
 // Whether the next mount has a seed, without taking it (the table counts a link's rows as chosen, #323).
 export const peekInitialPlanningRowMode = () => planningRowMode;
 
@@ -93,6 +106,7 @@ export function resetShareViewForTests() {
     listeners.clear();
     scopeCommitted = false;
     planningRowMode = null;
+    planningSort = null;
     snapshot = emptySnapshot();
 }
 

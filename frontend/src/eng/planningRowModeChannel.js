@@ -8,9 +8,19 @@ let mode = null;
 let chosen = false;
 let remembered = null;
 let switchRows = null;
+let sort = null;
 const listeners = new Set();
 
 export const getPlanningRowMode = () => mode;
+
+// The sort the mounted table shows (visible columns only), for a view link; null when none is mounted.
+export const getPlanningSort = () => sort;
+// A data reload unmounts the table, so the sort the user chose is remembered in session memory like the rows choice, per Department group
+// (column ids belong to a group). The raw criteria are kept, including ones on a column the current rows do not show.
+const rememberedSort = new Map();
+export const getRememberedPlanningSort = groupId => rememberedSort.get(String(groupId)) ?? null;
+export const rememberPlanningSort = (groupId, criteria) => { if (Array.isArray(criteria)) rememberedSort.set(String(groupId), criteria); else rememberedSort.delete(String(groupId)); };
+export const publishPlanningSort = next => { sort = Array.isArray(next) ? next : null; };
 
 export const getRememberedPlanningRowMode = () => remembered;
 export const rememberPlanningRowMode = next => { remembered = next === 'epic' || next === 'story' ? next : null; };
@@ -67,5 +77,7 @@ export function resetPlanningRowModeForTests() {
     chosen = false;
     remembered = null;
     switchRows = null;
+    sort = null;
+    rememberedSort.clear();
     listeners.clear();
 }

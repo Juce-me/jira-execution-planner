@@ -226,6 +226,34 @@ test('a consumed same-scope Planning recovery capsule applies Teams and facets w
     assert.deepEqual(rig.store.log.at(-1), ['finish', 'done', []]);
 });
 
+test('the Planning sort is seeded with the rows at Stage C, an empty seed when the link names none, and an abort clears both (#379)', () => {
+    const psort = [{ columnId: 'summary', direction: 'desc' }, { columnId: 'storyPoints', direction: 'asc' }];
+    const planning = { ...LINK, mode: 'planning', group: 'grp-a', sprint: '41', layout: 'table', rows: 'story' };
+    const seededAtC = link => {
+        const rig = createRig({ link });
+        const { module: store } = rig.store;
+        rig.tick(); rig.tick(); rig.tick();
+        assert.equal(store.takeInitialPlanningSort(), null, 'nothing is seeded before Stage C');
+        finishLoad(rig, { group: 'grp-a', sprint: 41 });
+        rig.tick();
+        return { rows: store.takeInitialPlanningRowMode(), sort: store.takeInitialPlanningSort(), again: store.takeInitialPlanningSort() };
+    };
+    const named = seededAtC({ ...planning, psort });
+    assert.equal(named.rows, 'story');
+    assert.deepEqual(JSON.parse(JSON.stringify(named.sort)), psort);
+    assert.equal(named.again, null, 'the seed is consumed once');
+    assert.deepEqual(JSON.parse(JSON.stringify(seededAtC(planning).sort)), [], 'a link without a sort seeds an empty one, which outranks the remembered sort');
+
+    // The group disappears between Stage B and Stage C: the controller must not leave a seed for a later mount.
+    const rig = createRig({ link: { ...planning, psort } });
+    rig.tick(); rig.tick(); rig.tick();
+    finishLoad(rig, { group: 'grp-a', sprint: 41 });
+    rig.o.visibleControlGroups = rig.o.visibleControlGroups.filter(group => group.id !== 'grp-a');
+    for (let step = 0; step < 3; step += 1) rig.tick();
+    assert.equal(rig.store.module.takeInitialPlanningSort(), null);
+    assert.equal(rig.store.module.takeInitialPlanningRowMode(), null);
+});
+
 test('a recipient whose saved view is EPM waits for the EPM Home read readiness, then lands in ENG without the one-shot restore', () => {
     const rig = createRig({ link: LINK, options: { savedViewIsEpm: true, epmHomeReadReady: false } });
     rig.tick();

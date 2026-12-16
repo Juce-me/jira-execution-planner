@@ -264,7 +264,7 @@ zeros (12, 12.5); totals stay exact across visible rows, and values stored earli
 more decimals still read and total exactly;
 blank values are distinct from zero. Heading clicks cycle ascending, descending
 and off; Shift-click adds up to five ordered sort criteria, and the position number
-shows only with two or more criteria. Custom changes remain local until Save review.
+shows only with two or more criteria. Custom changes remain local until Save review. The active sort travels in a shared view link (`psort`, see [shareable-view-links](shareable-view-links.md)); a recipient's table opens sorted by it.
 
 Dirty drafts survive filter, mode and layout changes. Sprint and Department group changes
 require Save, Discard or Stay (the dialog says "before changing Sprint or group"), including the group

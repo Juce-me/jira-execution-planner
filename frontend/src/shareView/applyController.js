@@ -1,6 +1,6 @@
 import {
     SHARE_VIEW_PHASES, beginShareViewStage, finishShareView, getShareViewSnapshot,
-    markShareViewScopeCommitted, setPendingPlanningRowMode,
+    markShareViewScopeCommitted, setPendingPlanningRowMode, setPendingPlanningSort,
 } from './store.js';
 import { SHARE_VIEW_ALERT_KEYS, SHARE_VIEW_KEYS_BY_MODE, SHARE_VIEW_MY_TEAM_MODE } from './viewDefaults.js';
 import {
@@ -144,7 +144,7 @@ function runStageB(o, state, scope) {
         o.setEngBoardFilterSelection(apply.boardFilters);
         o.setBoardView(apply.boardColumn ? { fromLink: true, focusedId: apply.boardColumn } : null);
     }
-    return { reported, rows: has(apply, 'rows') ? apply.rows : null };
+    return { reported, rows: has(apply, 'rows') ? apply.rows : null, sort: has(apply, 'psort') ? apply.psort : null };
 }
 
 // A scope-changing link left the Team carry-forward for the hydrate effect to consume; this only corrects what it did not set.
@@ -192,6 +192,7 @@ export function createApplyController({ readOptions, now = clock }) {
     let locked = null;
     let resolved = null;
     let planningRows = null;
+    let planningSort = null;
     let pendingTrack = null;
     let trackQueued = false;
     let scopeGuard = null, scopeApproval = null;
@@ -305,11 +306,12 @@ export function createApplyController({ readOptions, now = clock }) {
         // The Planning table is unmounted by the first ENG load, which the hold delays until after Stage B, so its Epics/Stories
         // rows are seeded once that load is done. The seed comes first: the table remounts when Stage C begins (a key on the table).
         if (action.stage === 'C' && planningRows) { setPendingPlanningRowMode(planningRows); planningRows = null; }
+        if (action.stage === 'C' && planningSort) { setPendingPlanningSort(planningSort); planningSort = null; }
         beginShareViewStage(action.stage);
         const replanned = action.stage === 'A' ? resolved : resolveApplyPlan(o, state);
         // A My Team scope change re-keys the sibling catalogs; while they answer again, the plan locked at Stage A stands.
         const fresh = replanned.pending ? resolved : replanned;
-        if (!fresh.ok) { abort(fresh.categories); return false; }
+        if (!fresh.ok) { setPendingPlanningRowMode(null); setPendingPlanningSort(null); abort(fresh.categories); return false; }
         addReported(fresh.reported);
         if (action.stage === 'A') {
             locked = { target: targetOf(fresh.scope), mode: fresh.scope.mode, team: fresh.myTeam?.team ?? null };
@@ -318,6 +320,7 @@ export function createApplyController({ readOptions, now = clock }) {
             const applied = runStageB(o, state, fresh.scope);
             addReported(applied.reported);
             planningRows = applied.rows;
+            planningSort = applied.sort;
         } else if (action.stage === 'C') {
             if (action.part === 'teams') runStageCTeams(o, fresh);
             else addReported(runStageCFacets(o, state, fresh.scope.mode));

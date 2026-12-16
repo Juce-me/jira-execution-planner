@@ -399,15 +399,25 @@ test('alerts: off hides the panel, none collapses all, and a category the sprint
 
 test('Planning plan: Planning is the table only, so a link applies its rows and never a layout, initiatives or sort', () => {
     const table = planFor({ mode: 'planning', initiatives: true, sort: 'status' });
-    assert.deepEqual(table, { apply: { find: '', lanes: SHARE_VIEW_DEFAULTS.lanes, rows: SHARE_VIEW_DEFAULTS.rows }, reported: [] });
+    assert.deepEqual(table, { apply: { find: '', lanes: SHARE_VIEW_DEFAULTS.lanes, rows: SHARE_VIEW_DEFAULTS.rows, psort: [] }, reported: [] });
     assert.deepEqual(planFor({ mode: 'planning', layout: 'table', rows: 'story' }).apply.rows, 'story');
+});
+
+test('Planning plan: a link that names a table sort applies it, and one that does not seeds an empty sort (#379)', () => {
+    const psort = [{ columnId: 'priority', direction: 'desc' }, { columnId: 'storyPoints', direction: 'asc' }];
+    assert.deepEqual(planFor({ mode: 'planning', rows: 'story', psort }).apply.psort, psort);
+    // No sort in the link means no sort: the empty seed overrides whatever the recipient had sorted.
+    assert.deepEqual(planFor({ mode: 'planning' }).apply.psort, []);
+    assert.equal(Object.hasOwn(planFor({ mode: 'catch-up', psort }).apply, 'psort'), false);
+    // The retired List layout carried no table sort, so an old List link never applies one.
+    assert.deepEqual(planFor({ mode: 'planning', layout: 'list', psort }).apply.psort, []);
 });
 
 // Planning List is retired (#323, G2 2026-11-06): an old List link opens the table; its rows follow the focus kind so the focus is kept.
 test('Planning plan: an old List link with Sprint, Team and Story focus opens the table on Story rows and keeps the focus', () => {
     const story = { kind: 'story', key: 'DEMO-34' };
     const old = { mode: 'planning', sprint: '4183', teams: ['t2'], layout: 'list', initiatives: true, sort: 'status', find: 'x', focus: story };
-    assert.deepEqual(planFor(old), { apply: { find: 'x', lanes: SHARE_VIEW_DEFAULTS.lanes, rows: 'story' }, reported: [] });
+    assert.deepEqual(planFor(old), { apply: { find: 'x', lanes: SHARE_VIEW_DEFAULTS.lanes, rows: 'story', psort: [] }, reported: [] });
     assert.deepEqual(resolveShareViewFocus(link(old), 'planning'), story);
     assert.equal(scopeFor(old).sprint.id, 4183);
     assert.deepEqual(resolveShareViewTeams(link(old), GROUP).teams, ['t2']);

@@ -497,6 +497,21 @@ test('the picker is never dead and orders orphans first', async ({ page }) => {
     expect(rows.slice(1).every((row) => row.includes('|from '))).toBe(true);
 });
 
+test('search filters Jira statuses and Enter moves one status to its new column', async ({ page }) => {
+    await openComposer(page);
+    const first = page.locator('.board-column').first();
+    await first.locator('.board-add-status').click();
+    const search = first.getByRole('textbox', { name: /Search statuses/ });
+    await search.fill('not a status');
+    await expect(first.locator('.board-pick-empty')).toHaveText('No matching statuses.');
+    await search.fill('reLEA');
+    await expect(first.locator('.board-pick .component-chip')).toHaveCount(1);
+    await search.press('Enter');
+    await expect(first.locator('.board-add-status')).toBeFocused();
+    expect(await chipStatuses(page, 0)).toEqual(['To Do', 'Release']);
+    expect(await chipStatuses(page, 5)).toEqual(['In Progress']);
+});
+
 test('the picker scrolls inside itself instead of stretching the row', async ({ page }) => {
     await openComposer(page);
     const rowHeightBefore = await page.locator('.board-columns').evaluate((node) => node.getBoundingClientRect().height);
@@ -937,7 +952,7 @@ test('a whole number in range is accepted, 0 included', async ({ page }) => {
     expect((await boardState(page)).columns[0].min).toBe(9999);
 });
 
-test('abc reverts on blur and never becomes 0', async ({ page }) => {
+test('abc blocks Save until corrected and never becomes 0', async ({ page }) => {
     await openComposer(page);
     // Column 3 ("Accepted in Q", max 12) does not breach — 7 epics is within its max — so on this
     // column .hot can only come from the rejected input. Assert it is false first; the sibling test
@@ -946,9 +961,13 @@ test('abc reverts on blur and never becomes 0', async ({ page }) => {
     await expect(input).not.toHaveClass(/hot/);
     await input.fill('abc');
     await input.blur();
-    await expect(input).toHaveValue('12');
+    await expect(input).toHaveValue('abc');
+    await expect(page.locator('#harness-save')).toBeDisabled();
     await expect(input).toHaveClass(/hot/);
     expect(await input.getAttribute('title')).toMatch(/whole number/);
+    await input.fill('12');
+    await input.blur();
+    await expect(page.locator('#harness-save')).toBeEnabled();
     expect((await boardState(page)).columns[3].max).toBe(12);
 });
 
@@ -969,14 +988,14 @@ test('a breaching column marks the column, never its Min/Max input', async ({ pa
     await expect(await maxInput(page, 5)).not.toHaveClass(/hot/);
 });
 
-test('5x, -3, 1.5 and 10000 all revert rather than coercing', async ({ page }) => {
+test('5x, -3, 1.5 and 10000 all block Save without coercion', async ({ page }) => {
     await openComposer(page);
     const input = await minInput(page, 1);
     for (const raw of ['5x', '-3', '1.5', '10000']) {
         await input.fill(raw);
         await input.blur();
-        await expect(input, `${raw} must revert`).toHaveValue('15');
-        expect((await boardState(page)).columns[1].min, `${raw} must not change the model`).toBe(15);
+        await expect(input).toHaveValue(raw);
+        await expect(page.locator('#harness-save')).toBeDisabled();
     }
     expect(await input.getAttribute('title')).toMatch(/9999/);
 });
@@ -1015,14 +1034,14 @@ test('deleting a column with an unresolved Min/Max error clears the warning, not
     const input = column.locator('.board-column-limits input').first();
     await input.fill('abc');
     await input.blur();
-    const warning = page.locator('.group-board-composer .group-modal-warning').filter({ hasText: /whole number/ });
+    const warning = page.locator('.group-modal-validation').filter({ hasText: /whole number/ });
     await expect(warning).toHaveCount(1);
     await expect(warning).toContainText('Analysis'); // names the column, not a bare message
 
     await column.locator('.remove-btn[title="Delete column"]').click();
     // With no input left to blur, only the delete itself can clear this — otherwise it would
     // warn for the rest of the session about a column that no longer exists.
-    await expect(page.locator('.group-board-composer .group-modal-warning').filter({ hasText: /whole number/ }))
+    await expect(page.locator('.group-modal-validation').filter({ hasText: /whole number/ }))
         .toHaveCount(0);
 });
 
@@ -1191,6 +1210,7 @@ test('Reset to default columns replaces the columns with the name-based default'
     expect(await columnNames(page)).toHaveLength(7);
     const before = (await boardState(page)).columns.map((column) => column.id);
 
+    page.once('dialog', dialog => dialog.accept());
     await page.getByRole('button', { name: 'Reset to default columns' }).click();
 
     expect(await columnNames(page)).toEqual(
@@ -1263,6 +1283,7 @@ test('the flag survives column add, edit, delete and Reset to default columns', 
     expect(await flagged()).toBe(true);
     await page.locator('.board-column .remove-btn[title="Delete column"]').last().click();
     expect(await flagged()).toBe(true);
+    page.once('dialog', dialog => dialog.accept());
     await page.getByRole('button', { name: 'Reset to default columns' }).click();
     expect(await flagged()).toBe(true);
     await expect(inheritCheckbox(page)).toBeChecked();

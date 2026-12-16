@@ -7,6 +7,7 @@ export function useAdminAccessSettings({ backendUrl, available, active }) {
     const [loading, setLoading] = React.useState(false);
     const [error, setError] = React.useState('');
     const [selectedUserIds, setSelectedUserIds] = React.useState([]);
+    const session = React.useRef(0);
     const baselineRef = React.useRef('[]');
     const selectedSignature = React.useMemo(
         () => JSON.stringify([...selectedUserIds].sort()),
@@ -14,29 +15,50 @@ export function useAdminAccessSettings({ backendUrl, available, active }) {
     );
     const isDirty = available && selectedSignature !== baselineRef.current;
 
-    const applyUsers = React.useCallback((nextUsers) => {
+    const applyUsers = React.useCallback((nextUsers, submitted) => {
         const normalizedUsers = Array.isArray(nextUsers) ? nextUsers : [];
         const selectedIds = normalizedUsers
             .filter(user => user.accountType === 'admin')
             .map(user => user.id)
             .sort();
         setUsers(normalizedUsers);
-        setSelectedUserIds(selectedIds);
+        // A later edit must survive the response to an earlier Save.
+        setSelectedUserIds(current => submitted && current !== submitted ? current : selectedIds);
         baselineRef.current = JSON.stringify(selectedIds);
         return normalizedUsers;
     }, []);
 
+    // Closing or losing access ends the directory session. Switching tabs keeps its pending edits.
+    React.useLayoutEffect(() => {
+        if (!available) {
+            applyUsers([]);
+            setLoading(false);
+            setError('');
+        }
+        return () => { session.current += 1; };
+    }, [available, applyUsers, backendUrl]);
+
+    const hasPendingEdits = React.useEffectEvent(() => isDirty);
     React.useEffect(() => {
-        if (!available || !active) return;
+        if (!available || !active || hasPendingEdits()) return;
+        let cancelled = false;
+        const requestSession = session.current;
+        const current = () => !cancelled && requestSession === session.current;
         setLoading(true);
         setError('');
         fetchAdminUsers(backendUrl)
-            .then(payload => applyUsers(payload.users))
-            .catch(loadError => {
-                if (isAuthenticationRequiredError(loadError)) return;
-                setError(loadError?.message || 'Failed to load administrators.');
+            .then(payload => {
+                if (current()) applyUsers(payload.users);
             })
-            .finally(() => setLoading(false));
+            .catch(loadError => {
+                if (!current()) return;
+                applyUsers([]);
+                if (!isAuthenticationRequiredError(loadError)) {
+                    setError(loadError?.message || 'Failed to load administrators.');
+                }
+            })
+            .finally(() => { if (current()) setLoading(false); });
+        return () => { cancelled = true; };
     }, [active, applyUsers, available, backendUrl]);
 
     const toggleUser = React.useCallback((userId) => {
@@ -45,17 +67,19 @@ export function useAdminAccessSettings({ backendUrl, available, active }) {
             : [...current, userId].sort());
     }, []);
 
+    const saveSession = session.current;
     const save = React.useCallback(async () => {
-        if (!isDirty) return;
+        if (!isDirty || saveSession !== session.current) return;
         const baselineIds = new Set(JSON.parse(baselineRef.current || '[]'));
         const selectedIds = new Set(selectedUserIds);
         const changes = users
             .filter(user => baselineIds.has(user.id) !== selectedIds.has(user.id))
             .map(user => ({ userId: user.id, isAdmin: selectedIds.has(user.id) }));
         const results = await saveAdminMembership(backendUrl, changes);
+        if (saveSession !== session.current) return;
         const updatedById = new Map(results.map(result => [result?.user?.id, result?.user]));
-        applyUsers(users.map(user => updatedById.get(user.id) || user));
-    }, [applyUsers, backendUrl, isDirty, selectedUserIds, users]);
+        applyUsers(users.map(user => updatedById.get(user.id) || user), selectedUserIds);
+    }, [applyUsers, backendUrl, isDirty, saveSession, selectedUserIds, users]);
 
     return { users, loading, error, selectedUserIds, isDirty, toggleUser, save };
 }
@@ -80,15 +104,15 @@ export default function AdminAccessSettings(props) {
     const selectedIds = new Set(selectedAdminUserIds || []);
     return (
         <div className="admin-access-settings">
-            <div className="admin-access-card">
+            <div className="admin-access-card" data-settings-help="adminAccess">
                 <h2 className="group-pane-title">App administrators</h2>
                 <div className="group-field-helper">
-                    Select administrators from users who have signed in with Atlassian. Display details come from OAuth; authorization uses the Atlassian account ID.
+                    Saving grants administrator access to checked accounts and removes it from unchecked accounts.
                 </div>
                 {adminUsersError && <div className="admin-access-error" role="alert">{adminUsersError}</div>}
                 {adminUsersLoading ? (
                     <div className="group-pane-empty">Loading Atlassian users...</div>
-                ) : adminUsers.length === 0 ? (
+                ) : adminUsersError ? null : adminUsers.length === 0 ? (
                     <div className="group-pane-empty">No OAuth users have signed in yet.</div>
                 ) : (
                     <div className="admin-access-list">
@@ -115,7 +139,7 @@ export default function AdminAccessSettings(props) {
                                         <code>{user.externalSubject}</code>
                                     </span>
                                     <span className={`user-connection-status ${isSelected ? 'success' : ''}`}>
-                                        {isSelected ? 'Administrator' : 'User'}
+                                        {isDisabled ? 'Inactive' : isSelected ? 'Administrator' : 'User'}
                                     </span>
                                 </label>
                             );

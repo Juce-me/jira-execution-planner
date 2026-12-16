@@ -102,6 +102,15 @@ function normalizeBound(value) {
     return null;
 }
 
+// Invalid text stays in the unsaved draft across Department and tab switches.
+// validateComposerBoard blocks the write until the user corrects or clears it.
+function draftBound(value) {
+    if (value == null) return null;
+    if (typeof value !== 'string' && typeof value !== 'number') return 'Invalid';
+    const result = parseBoundInput(value);
+    return result.ok ? result.value : String(value);
+}
+
 // Parsed on blur, never on a keystroke: parsing mid-type turns `12` into `1` then `12` and fights
 // the caret. `Math.max(0, parseInt(raw, 10) || 0)` — the handler used elsewhere in the app — turns
 // `abc` into a silent, meaningful `0` the user never typed, and 0 is a legitimate Min.
@@ -249,7 +258,7 @@ export function columnEpicCount(column, epicsByStatus = {}) {
 }
 
 export function describeBreach(column, epicCount) {
-    if (!column.statuses.length) return null;
+    if (!column.statuses.length || typeof column.min === 'string' || typeof column.max === 'string') return null;
     if (column.max != null && epicCount > column.max) {
         return { dir: 'over', by: epicCount - column.max, limit: column.max };
     }
@@ -321,7 +330,11 @@ export function validateComposerBoard(columns = [], doneEpicRetentionDays = DEFA
             errors.push(`${label} has no statuses. Add a status or delete the column.`);
         }
 
-        if (column.min != null && column.max != null && column.min > column.max) {
+        const min = draftBound(column.min);
+        const max = draftBound(column.max);
+        if (typeof min === 'string') errors.push(`${label} Min: ${parseBoundInput(min).reason}`);
+        if (typeof max === 'string') errors.push(`${label} Max: ${parseBoundInput(max).reason}`);
+        if (typeof min === 'number' && typeof max === 'number' && min > max) {
             errors.push(`${label} has a min above its max.`);
         }
 
@@ -371,8 +384,8 @@ export function toStoredBoard(columns = [], doneEpicRetentionDays = DEFAULT_DONE
             statuses: column.statuses.slice(),
             colour: coerceColour(column.colour),
             star: Boolean(column.star),
-            min: normalizeBound(column.min),
-            max: normalizeBound(column.max),
+            min: draftBound(column.min),
+            max: draftBound(column.max),
         })),
         doneEpicRetentionDays,
         ...(inheritColumnColours === true ? { inheritColumnColours: true } : {}),
@@ -428,8 +441,8 @@ export function fromStoredBoard(board, { random = Math.random } = {}) {
             name: String(column.name || ''),
             colour: coerceColour(column.colour),
             star: Boolean(column.star),
-            min: normalizeBound(column.min),
-            max: normalizeBound(column.max),
+            min: draftBound(column.min),
+            max: draftBound(column.max),
             // Filtered to strings, not merely sliced: a non-string entry (an object, in
             // particular) reaches <StatusPill label={status}> unchanged and React throws
             // rendering it as a child, one hop past what this guard alone can stop at.

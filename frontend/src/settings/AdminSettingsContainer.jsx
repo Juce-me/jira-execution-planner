@@ -94,6 +94,7 @@ export default function AdminSettingsContainer({
     resolveCapacityProjectName,
     resolveProjectName,
     selectAdminSettingsTab,
+    onOpenDepartmentSetup,
     selectedProjectsDraft,
     setBoardIdDraft,
     setBoardNameDraft,
@@ -205,7 +206,7 @@ export default function AdminSettingsContainer({
         ) : groupManageTab === 'performance' ? (
         performanceAdminAvailable ? <PerformanceSettings backendUrl={BACKEND_URL} /> : null
         ) : groupManageTab === 'access' ? (
-        <AdminAccessSettings
+        adminAccessAvailable === true ? <AdminAccessSettings
             {...{
                 authMode,
                 adminUserManagementAvailable,
@@ -215,7 +216,7 @@ export default function AdminSettingsContainer({
                 selectedAdminUserIds: adminAccess.selectedUserIds,
                 onToggleAdminUser: adminAccess.toggleUser,
             }}
-        />
+        /> : null
         ) : (
         <JiraFieldSettings
             {...{
@@ -373,6 +374,11 @@ export default function AdminSettingsContainer({
                 priorityWeightsValidationError,
             }}
         />
+        )}
+        {activeAdminTab === 'capacity' && onOpenDepartmentSetup && (
+            <div className="work-config-note" data-settings-help="adminCapacity">
+                <button type="button" className="secondary compact" onClick={onOpenDepartmentSetup}>Edit exclusions in Department Setup →</button>
+            </div>
         )}
         </div>
         </>

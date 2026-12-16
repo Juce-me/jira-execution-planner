@@ -759,9 +759,11 @@ for (const viewport of viewports) {
                 }
                 expect(m.pill.left).toBeGreaterThanOrEqual(m.title.right - eps); // status never overlaps the heading
                 expect(m.labelText.left).toBeGreaterThanOrEqual(m.checkbox.right - eps);
-                expect(m.helper.top).toBeGreaterThanOrEqual(m.labelText.bottom - eps);
+                if (flags.dirty) expect(m.helper).not.toBeNull();
+                if (m.helper) expect(m.helper.top).toBeGreaterThanOrEqual(m.labelText.bottom - eps);
+                await expect(epmCheckbox(dialog)).toHaveAccessibleDescription(/Atlassian sign-in/);
                 expect(m.labelHeight).toBeGreaterThanOrEqual(44 - eps); // touch target, tap works everywhere
-                if (m.copy) expect(m.copy.top).toBeGreaterThanOrEqual(m.helper.bottom - eps);
+                if (m.copy) expect(m.copy.top).toBeGreaterThanOrEqual((m.helper || m.labelText).bottom - eps);
                 if (flags.link) {
                     expect(m.link).not.toBeNull();
                     expect(m.link.left).toBeGreaterThanOrEqual(m.epm.left - eps);
@@ -772,7 +774,7 @@ for (const viewport of viewports) {
                 }
 
                 if (flags.dirty) {
-                    // Dirty Connections: badge in the header, footer Save inside the modal and clear of the content.
+                    // Dirty Connections: badge in the footer, footer Save inside the modal and clear of the content.
                     expect(m.badge).not.toBeNull();
                     expect(m.badge.right).toBeLessThanOrEqual(m.modal.right + eps);
                     expect(m.save).not.toBeNull();

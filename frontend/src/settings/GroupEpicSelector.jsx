@@ -5,6 +5,7 @@ import WorkTypeGlyph from '../issues/WorkTypeGlyph.jsx';
 export default function GroupEpicSelector({
     label,
     helper = '',
+    helpKey,
     placeholder = 'Search by key or summary...',
     noResultsText = 'No results found',
     selectedEpics = [],
@@ -25,9 +26,11 @@ export default function GroupEpicSelector({
 }) {
     const selected = Array.isArray(selectedEpics) ? selectedEpics : [];
     return (
-        <div className="group-projects-subsection">
-            <div className="team-selector-label">{label}</div>
-            {helper ? <div className="group-field-helper">{helper}</div> : null}
+        <div className="group-projects-subsection" data-settings-help={helpKey}>
+            <div data-capacity-heading="">
+                <div className="team-selector-label">{label}</div>
+                {helper && <div className="group-field-helper">{helper}</div>}
+            </div>
             {selected.length > 0 ? (
                 <div className="selected-teams-list">
                     {selected.map((epicKey, index) => {
@@ -71,6 +74,7 @@ export default function GroupEpicSelector({
                 <input
                     type="text"
                     className="team-search-input"
+                    aria-label={label}
                     placeholder={placeholder}
                     value={searchQuery}
                     onChange={(event) => onSearchChange(event.target.value)}

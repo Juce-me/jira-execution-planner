@@ -180,7 +180,7 @@ test('Catch Up weekly view draws average, median and p95 lines for list and full
         'Counts a load even when its dependency request failed or it was cancelled afterwards. Measured from the start of the data requests; downloading and starting the app is not included.',
         'Time until the issue lists and the requested dependencies have loaded and painted. Successful loads only.',
         'Weeks are UTC calendar weeks starting Monday. * marks a partial week: the current week is still filling, and the oldest week can begin before the 30-day window. Neither measurement includes the readiness check or alerts.',
-        'Each week blends every revision, cache state, Sprint and Group in the current selection; Cache hit shows how much of the week was served from cache. Use the Group, Sprint and Revision filters to compare like with like.',
+        'Each week blends every revision, cache state, Sprint and Department in the current selection. Cache hit shows the share of loads served from cache.',
         'Fewer than 20 loads in a week is preliminary: its p95 is close to the slowest load.',
         'With dependencies hidden or skipped, Fully loaded ends with the lists.']) assert.ok(html.includes(copy), copy);
 });
@@ -198,8 +198,10 @@ test('each chart plots its own metric under its own heading, weeks in order', ()
     assert.ok(full.includes('12 loads') && full.includes('4 loads') && !full.includes('14 loads'), 'the full chart labels full loads');
     const listNote = 'Time until the issue list arrives: the single DELIVERY list, or the slower of the Product and Tech lists.';
     const fullNote = 'Time until the issue lists and the requested dependencies have loaded and painted.';
-    assert.ok(html.indexOf('List loaded, by week') < html.indexOf(listNote) && html.indexOf(listNote) < html.indexOf(list), 'the list note sits under the list heading');
-    assert.ok(html.indexOf('Fully loaded, by week') < html.indexOf(fullNote) && html.indexOf(fullNote) < html.indexOf(full), 'the full note sits under the full heading');
+    const about = html.slice(html.indexOf('About the weekly charts'));
+    assert.ok(about.includes(listNote) && about.includes(fullNote), 'the methodology disclosure preserves both explanations');
+    assert.match(html, /Oct 19 · 5 loads[\s\S]*Avg 1\.00s[\s\S]*Median 0\.90s[\s\S]*p95 1\.50s/);
+    assert.match(html, /Oct 19 · 4 loads[\s\S]*Avg 2\.00s[\s\S]*Median 1\.80s[\s\S]*p95 2\.50s/);
     for (const svg of [list, full]) for (const series of ['avgMs', 'medianMs', 'p95Ms']) {
         const xs = points(svg).filter(point => point.series === series).map(point => point.x);
         assert.ok(xs.every((x, index) => index === 0 || x > xs[index - 1]), `${series} weeks run left to right`);
@@ -336,4 +338,85 @@ test('EPM weekly view names the selected project, tolerates empty data and never
     assert.match(noRollups, /No loads in this selection reached this measurement yet/);
     const source = require('node:fs').readFileSync('frontend/src/settings/PerformanceEpmWeeks.jsx', 'utf8');
     assert.doesNotMatch(source, /dataLayer|analytics|fetch\(|api\//);
+});
+
+const copyBundle = buildSync({ entryPoints: ['frontend/src/settings/performanceCopy.js'], bundle: true,
+    platform: 'node', format: 'cjs', write: false });
+const copyModule = { exports: {} };
+new Function('module', copyBundle.outputFiles[0].text)(copyModule);
+const { formatPerformanceCopy } = copyModule.exports;
+const copyData = { enabled: true, summary: { sampleCount: 6, eligibleCount: 3, errorCount: 1, cancelledCount: 1,
+    cappedCount: 1, unknownCount: 0, avgMs: 300, p50Ms: 200, p95Ms: 600 } };
+
+test('copy omits disabled and empty reports and uses the latest eligible day or overall summary', () => {
+    for (const data of [null, { ...copyData, enabled: false }, { enabled: true, summary: { sampleCount: 0 } }])
+        assert.equal(formatPerformanceCopy(data, {}), '');
+    assert.match(formatPerformanceCopy(copyData, {}), /Overall · 6 observations · 3 loads .*average 0\.30s/);
+    const trend = [{ date: '2026-10-12', sampleCount: 3, eligibleCount: 2, avgMs: 500, p95Ms: 700 }, { date: '2026-10-13', sampleCount: 1 }];
+    const copied = formatPerformanceCopy({ ...copyData, trend }, {});
+    assert.match(copied, /2026-10-12 · 3 observations .*median Unknown · p95 0\.70s/);
+    assert.doesNotMatch(copied, /Latest observations/);
+});
+
+test('mixed cohorts alone do not mark complete observations as unverified', () => {
+    const summary = { ...copyData.summary, mixedCohorts: true, contextual: true, unknownCount: 0,
+        avgMs: null, p50Ms: null, p95Ms: null };
+    const text = formatPerformanceCopy({ ...copyData, summary }, {});
+    assert.match(text, /Mixed cohorts/);
+    assert.doesNotMatch(text, /Completeness unverified/);
+    assert.match(formatPerformanceCopy({ ...copyData, summary: { ...summary, unknownCount: 1 } }, {}), /Completeness unverified/);
+});
+
+test('Board copy preserves separate scope periods and medians without inventing weekly means', () => {
+    const row = { loads: 2, medianMs: 2000, p95Ms: 2200, phases: phases(100, 200, 300, 400) };
+    const weekly = { mixedScopes: true, splits: [
+        { scopeType: 'component', weeks: [{ ...row, weekStart: '2026-10-05' }, { ...row, weekStart: '2026-10-12', partial: true }] },
+        { scopeType: 'allocation', weeks: [{ ...row, weekStart: '2026-09-28' }] },
+    ] };
+    const text = formatPerformanceCopy({ ...copyData, weekly }, { surface: 'eng_board' });
+    assert.match(text, /Component · Week of 2026-10-12 \(partial\).*median 2\.00s/);
+    assert.match(text, /Allocation · Week of 2026-09-28/);
+    assert.match(text, /index 0\.20s/);
+    assert.doesNotMatch(text, /average|10-05/);
+});
+
+test('Catch Up copy treats a newer list-only observation independently of the last full week', () => {
+    const weeks = [catchWeek('2026-10-12'), catchWeek('2026-10-19', { loads: 0, fullyLoaded: none })];
+    const text = formatPerformanceCopy({ ...copyData, catchUpWeekly: { weeks } }, { surface: 'eng_sprint' });
+    assert.match(text, /List loaded · Week of 2026-10-19 · 14 loads/);
+    assert.match(text, /Fully loaded · Week of 2026-10-12 · 12 loads/);
+});
+
+test('project report copies only selected lane durations and skips raw labels and internal values', () => {
+    const samples = [{ surface: 'epm', groupId: 'private', recordedAt: '2026-10-19T13:00:00+02:00', outcome: 'success',
+        durationMs: 9999, lanes: [{ project: 'private-other', durationMs: 9999 }, { project: 'private-selected', durationMs: 100 }] }];
+    const text = formatPerformanceCopy({ ...copyData, samples, epmWeekly: { weeks: [
+        { weekStart: '2026-10-19', listLoads: 0, loads: 1, rollupLoaded: metric(100, 100, 100) },
+    ] } }, { surface: 'epm', projectId: 'private-selected', scopeType: 'active' });
+    assert.equal(text, 'EPM · Selected project · Active\n2026-10-19T11:00:00Z · success · project rollup 0.10s');
+    assert.doesNotMatch(text, /private|10\.00s/);
+});
+
+test('copy allowlist never exports names, identifiers, private payloads or unrecognized values', () => {
+    const samples = [4, 1, 2, 5, 6, 3].map(h => ({ recordedAt: '2026-10-12T0' + h + ':00:00Z', durationMs: h * 1000,
+        surface: 'private', outcome: h === 6 ? 'error' : 'private', loadId: 'private', metadata: { secrets: 'private' } }));
+    const text = formatPerformanceCopy({ ...copyData, samples, contextual: true, samplesTruncated: true }, {
+        groupId: 'private', sprintId: 'private', scopeCohortDigest: 'private', revision: 'private', cacheState: 'hit',
+    });
+    assert.match(text, /Cache Hit/);
+    assert.doesNotMatch(text, /truncated|target|SLO|observations|All|preliminary/);
+    assert.doesNotMatch(text, /private/);
+    assert.deepEqual(text.split('\n').slice(-5).map(s => s.slice(-5)), ['6.00s', '5.00s', '4.00s', '3.00s', '2.00s']);
+    assert.deepEqual(samples.map(s => s.durationMs), [4000, 1000, 2000, 5000, 6000, 3000]);
+});
+
+test('Catch Up copies only recent load evidence and uses the slower received lane for list timing', () => {
+    const lane = { durationMs: 480, payloadBytes: 120, cacheState: 'hit', completeness: 'complete' };
+    const sample = { surface: 'eng_sprint', recordedAt: '2026-10-10T12:00:00Z', durationMs: 1550, outcome: 'success',
+        firstContentMs: 300, dependencyDurationMs: 900, lanes: [{ ...lane, project: 'product' }, { ...lane, project: 'tech', durationMs: 570 }] };
+    const copy = row => formatPerformanceCopy({ ...copyData, samples: [row] }, { surface: 'eng_sprint' });
+    assert.equal(copy(sample), 'Catch Up\n2026-10-10T12:00:00Z · success · 1.55s · list 0.57s · dependencies 0.90s · cache hit');
+    const incomplete = copy({ ...sample, outcome: 'error', lanes: [{ ...lane, project: 'all', completeness: 'capped' }] });
+    assert.match(incomplete, /error .*first content 0.30s.*capped/);
+    assert.doesNotMatch(incomplete, /list /);
 });

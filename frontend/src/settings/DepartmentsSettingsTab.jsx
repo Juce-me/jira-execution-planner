@@ -1,10 +1,10 @@
 import * as React from 'react';
 
 import FirstRunGroupConfigurationGuide from './FirstRunGroupConfigurationGuide.jsx';
-import { groupHasScope } from './groupConfigUtils.js';
+import { inheritedBoard } from './workConfigurationModel.js';
 import GroupBoardsTab from './GroupBoardsTab.jsx';
 import TeamGroupsSettings from './TeamGroupsSettings.jsx';
-import { TEAM_LABEL_ALIAS_LIMIT, normalizeTeamLabelAliases } from './groupConfigUtils.js';
+import { groupHasScope, TEAM_LABEL_ALIAS_LIMIT, normalizeTeamLabelAliases } from './groupConfigUtils.js';
 import { getLabelRowKey } from './labelRowKey.js';
 
 export default function DepartmentsSettingsTab({
@@ -148,6 +148,16 @@ export default function DepartmentsSettingsTab({
         .filter(Boolean)
         .sort()
         .join(',');
+    const savedEntries = savedWorkConfigurations?.configurations || [];
+    const source = savedEntries.find(entry => entry.id === workCatalogScope?.configurationId);
+    const inherited = source && inheritedBoard(savedEntries, source.id);
+    const sourceBoardId = workCatalogScope?.configurationId ? source?.scope?.boardId || inherited?.boardId : boardId;
+    const sourceLabel = [
+        source?.name || workCatalogScope?.configurationId,
+        workCatalogScope?.quarter,
+        sourceBoardId ? `Jira board ${sourceBoardId}` : 'Set a Jira source in Admin or ask an administrator.',
+        inherited && `From ${inherited.fromName || inherited.fromId}`,
+    ].filter(Boolean).join(' · ');
     const groupName = activeGroupDraft?.name || '';
     const onChange = (nextBoard) => {
         if (activeGroupDraft) updateGroupDraftBoard(activeGroupDraft.id, nextBoard);
@@ -170,7 +180,8 @@ export default function DepartmentsSettingsTab({
                 aria-controls="department-settings-teams-panel"
                 id="department-settings-teams-tab"
                 type="button"
-            >Department setup</button>
+                data-settings-help="deptSetup"
+            >Setup</button>
             <button
                 className={`group-modal-tab ${groupManageTab === 'labels' ? 'active' : ''}`}
                 onClick={() => selectDepartmentSettingsTab('labels')}
@@ -181,7 +192,8 @@ export default function DepartmentsSettingsTab({
                 type="button"
                 disabled={!labelsTabEnabled}
                 aria-describedby={labelsTabEnabled ? undefined : 'department-labels-reason'}
-            >Department labels</button>
+                data-settings-help="deptLabels"
+            >Team labels</button>
             <button
                 className={`group-modal-tab ${groupManageTab === 'boards' ? 'active' : ''}`}
                 onClick={() => selectDepartmentSettingsTab('boards')}
@@ -190,21 +202,21 @@ export default function DepartmentsSettingsTab({
                 aria-controls="department-settings-boards-panel"
                 id="department-settings-boards-tab"
                 type="button"
-            >Boards</button>
+                data-settings-help="deptBoard"
+            >Board</button>
         </div>
         {!labelsTabEnabled && (
             <span
                 className="group-modal-meta"
                 id="department-labels-reason"
                 style={{ alignSelf: 'center', flexShrink: 0, padding: '0 0.9rem', whiteSpace: 'nowrap' }}
-            >Save a Department first</span>
+            >Add a Department first</span>
         )}
         </div>
-        {groupManageTab === 'teams' && (
         <div
-            id="department-settings-teams-panel"
+            id={`department-settings-${groupManageTab}-panel`}
             role="tabpanel"
-            aria-labelledby="department-settings-teams-tab"
+            aria-labelledby={`department-settings-${groupManageTab}-tab`}
         >
         <TeamGroupsSettings
             {...{
@@ -304,77 +316,13 @@ export default function DepartmentsSettingsTab({
                 removeGroupDraft,
                 firstRunConfigurationActive,
             }}
-        />
-        {!firstRunConfigurationActive && activeGroupDraft && !groupHasScope(activeGroupDraft) && (
-            <FirstRunGroupConfigurationGuide
-                step="teams"
-                teamRequired
-                entityNames={entityNames}
-                group={activeGroupDraft}
-                groups={groupDraft?.groups || []}
-                interactionReady={teamCatalogReady}
-            />
-        )}
-        {firstRunConfigurationGuideVisible && (
-            <FirstRunGroupConfigurationGuide
-                step={firstRunConfigurationSession.guideStep}
-                entityNames={entityNames}
-                group={activeGroupDraft}
-                groups={groupDraft?.groups || []}
-                onBack={backFirstRunConfigurationGuide}
-                onContinue={advanceFirstRunConfigurationGuide}
-                onCancel={cancelFirstRunConfiguration}
-                onRetry={retryFirstRunConfiguration}
-                onReturn={returnFromFirstRunConfigurationRecovery}
-                status={firstRunConfigurationSession.status}
-                interactionReady={teamCatalogReady}
-                busy={firstRunConfigurationSession.status === 'saving_sections'
-                    || (firstRunConfigurationSession.status === 'preference_pending' && !firstRunConfigurationSession.error)}
-                error={firstRunConfigurationSession.error}
-            />
-        )}
-        </div>
-        )}
-        {groupManageTab === 'labels' && (
-        <div
-            id="department-settings-labels-panel"
-            role="tabpanel"
-            aria-labelledby="department-settings-labels-tab"
+            selectDepartmentSettingsTab={selectDepartmentSettingsTab}
         >
-        <div className="group-modal-body group-modal-split">
-            <div className="group-pane group-list-pane">
+            {groupManageTab === 'labels' && (
+            <div className="group-pane group-editor-pane" data-settings-help="deptLabels">
                 <div className="group-pane-header">
-                    <div className="group-pane-title">Departments</div>
-                    <div className="group-pane-subtitle">Choose a Department to map Jira labels per Team.</div>
-                </div>
-                <div className="group-pane-list">
-                    {(filteredGroupDrafts || []).map((group) => {
-                        const isActive = activeGroupDraft?.id === group.id;
-                        const teamCount = (group.teamIds || []).length;
-                        return (
-                            <button
-                                key={`label-group-${group.id}`}
-                                className={`group-list-item ${isActive ? 'active' : ''}`}
-                                onClick={() => {
-                                    setActiveGroupDraftId(group.id);
-                                    setShowGroupListMobile(false);
-                                }}
-                                type="button"
-                            >
-                                <div className="group-list-line">
-                                    <span className="group-list-name">{group.name || 'Untitled Department'}</span>
-                                    <span className="group-list-dot">·</span>
-                                    <span className="group-list-meta">{teamCount} {teamCount !== 1 ? 'Teams' : 'Team'}</span>
-                                </div>
-                            </button>
-                        );
-                    })}
-                </div>
-            </div>
-            <div className="group-pane group-editor-pane">
-                <div className="group-pane-header">
-                    <div className="group-pane-title">Team labels</div>
-                    <div className="group-pane-subtitle">Map up to three Jira Epic labels per Team; any of them matches the Team. Use labels only this Team applies.</div>
+                    <div className="group-pane-title">{groupName || 'Team labels'}</div>
+                    <div className="group-pane-subtitle">Up to three labels per Team · Any match</div>
                 </div>
                 {!activeGroupDraft ? (
                     <div className="group-pane-empty">Select a Department to edit its Team label mappings.</div>
@@ -405,7 +353,11 @@ export default function DepartmentsSettingsTab({
                                                             <span className="team-name">{alias}</span>
                                                             <button
                                                                 className="remove-btn"
-                                                                onClick={() => removeTeamLabelFromGroup(activeGroupDraft.id, teamId, alias)}
+                                                                onClick={(event) => {
+                                                                    const row = event.currentTarget.closest('.team-label-row');
+                                                                    removeTeamLabelFromGroup(activeGroupDraft.id, teamId, alias);
+                                                                    requestAnimationFrame(() => row?.querySelector('.team-label-add, .team-search-input')?.focus());
+                                                                }}
                                                                 type="button"
                                                                 title="Remove label"
                                                                 aria-label={`Remove ${alias} from ${teamName}`}
@@ -490,38 +442,58 @@ export default function DepartmentsSettingsTab({
                     </div>
                 )}
             </div>
-        </div>
-        </div>
+            )}
+            {groupManageTab === 'boards' && (
+                <GroupBoardsTab
+                    {...{
+                        activeGroupDraft,
+                        board,
+                        backendUrl,
+                        boardId,
+                        projectScopeKey,
+                        catalogScope: workCatalogScope || null,
+                        groupName,
+                        sourceLabel,
+                        epicsByStatus,
+                        onChange,
+                        random,
+                    }}
+                />
+            )}
+        </TeamGroupsSettings>
+        {groupManageTab === 'teams' && (
+        <>
+        {!firstRunConfigurationActive && activeGroupDraft && !groupHasScope(activeGroupDraft) && (
+            <FirstRunGroupConfigurationGuide
+                step="teams"
+                teamRequired
+                entityNames={entityNames}
+                group={activeGroupDraft}
+                groups={groupDraft?.groups || []}
+                interactionReady={teamCatalogReady}
+            />
         )}
-        {groupManageTab === 'boards' && (
-        <div
-            id="department-settings-boards-panel"
-            role="tabpanel"
-            aria-labelledby="department-settings-boards-tab"
-        >
-        <GroupBoardsTab
-            {...{
-                groupManageTab,
-                filteredGroupDrafts,
-                activeGroupDraft,
-                groupSearchQuery,
-                setGroupSearchQuery,
-                setActiveGroupDraftId,
-                showGroupListMobile,
-                setShowGroupListMobile,
-                board,
-                backendUrl,
-                boardId,
-                projectScopeKey,
-                catalogScope: workCatalogScope || null,
-                groupName,
-                epicsByStatus,
-                onChange,
-                random,
-            }}
-        />
-        </div>
+        {firstRunConfigurationGuideVisible && (
+            <FirstRunGroupConfigurationGuide
+                step={firstRunConfigurationSession.guideStep}
+                entityNames={entityNames}
+                group={activeGroupDraft}
+                groups={groupDraft?.groups || []}
+                onBack={backFirstRunConfigurationGuide}
+                onContinue={advanceFirstRunConfigurationGuide}
+                onCancel={cancelFirstRunConfiguration}
+                onRetry={retryFirstRunConfiguration}
+                onReturn={returnFromFirstRunConfigurationRecovery}
+                status={firstRunConfigurationSession.status}
+                interactionReady={teamCatalogReady}
+                busy={firstRunConfigurationSession.status === 'saving_sections'
+                    || (firstRunConfigurationSession.status === 'preference_pending' && !firstRunConfigurationSession.error)}
+                error={firstRunConfigurationSession.error}
+            />
         )}
+        </>
+        )}
+        </div>
         </>
     );
 }

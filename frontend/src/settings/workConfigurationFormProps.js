@@ -9,7 +9,6 @@ import {
     isSharedField,
     DELIVERY_PROJECT_LIMIT_MESSAGE,
     describeHierarchyRow,
-    hierarchyLabels,
     slotsFor,
 } from './workConfigurationModel.js';
 
@@ -36,15 +35,13 @@ export function buildFieldSettingsProps({
     entry, tab, search = {}, setSearch, patch, refs, technicalIds, setTechnicalIds,
     jiraFields, loadingFields, jiraProjects, loadingProjects, projectResults, projectLoading,
     boardResults, boardLoading, resolveProjectName, addProject, removeProject,
-    typeCatalog, hoverKey, setHoverKey, requestRetire, boardName, inheritedBoard = null, entries = [],
+    typeCatalog, hoverKey, setHoverKey, requestRetire, editTeam, boardName, inheritedBoard = null, entries = [],
 }) {
     const id = entry.id;
     const model = entry.model;
     const rnd = model === MODEL_RND;
     const get = (key, fallback) => search[key] ?? fallback;
     const set = (key, fallback) => value => setSearch(id, key, previous => resolve(value, previous ?? fallback));
-    const parentName = rnd ? 'initiative' : 'epic';
-    const childName = rnd ? 'Epic' : 'Story';
     const parentLabel = rnd ? 'Initiative' : 'Epic';
     // A shared DELIVERY mapping shows Legacy's field (removing it starts DELIVERY's own, blank); an own mapping offers
     // the way back. Both lines ride on the existing helper objects, keyed by field name.
@@ -55,10 +52,10 @@ export function buildFieldSettingsProps({
             const donor = legacyEntry?.fields?.[name] || BLANK_FIELD;
             const donorName = legacyEntry?.name || 'Legacy';
             share[name] = ALWAYS_SHARED_FIELDS.includes(name)
-                ? { text: `Team is one field for every configuration: ${donorName}'s${donor.fieldId ? '' : ', not set there yet'}.`, locked: true }
+                ? { text: donor.fieldId ? 'Shared' : 'Not set', locked: true, actionLabel: `Edit in ${donorName}`, onShare: editTeam }
                 : isSharedField(entry, name)
-                ? { text: `Same as ${donorName}${donor.fieldId ? '' : ' (not set there)'}. Remove it to give ${entry.name || 'this configuration'} its own field.` }
-                : { text: `${entry.name || 'This configuration'} uses its own field.`, actionLabel: `Same as ${donorName}`, onShare: () => patch(id, { fields: { [name]: { mode: FIELD_MODE_SHARED } } }) };
+                ? { text: `Same as ${donorName}${donor.fieldId ? '' : ' (not set there)'}` }
+                : { text: 'Own field', actionLabel: `Same as ${donorName}`, onShare: () => patch(id, { fields: { [name]: { mode: FIELD_MODE_SHARED } } }) };
         }
     }
     const shown = name => (isSharedField(entry, name) ? (legacyEntry?.fields?.[name] || BLANK_FIELD) : (entry.fields[name] || BLANK_FIELD));
@@ -74,8 +71,6 @@ export function buildFieldSettingsProps({
         mappingHoverKey: hoverKey,
         setMappingHoverKey: setHoverKey,
         sourceFieldHelpers: {
-            sprint: 'Where each work item\u2019s Sprint is read, for every issue type.',
-            board: ['No board: Sprints seen on this project\u2019s issues.', 'Board set: also Sprints on that board.'],
             requirement: { sprint: 'required' },
             inheritedBoard,
             share,
@@ -172,7 +167,6 @@ export function buildFieldSettingsProps({
 
     // Hierarchy rows: loading / error / resolved / unresolved states come from describeHierarchyRow.
     const catalogState = typeCatalog.state;
-    const labels = hierarchyLabels(model);
     const legacyFilter = model === MODEL_LEGACY && Array.isArray(entry.legacyIssueTypeNames) ? entry.legacyIssueTypeNames : null;
     const typeById = Object.fromEntries((typeCatalog.types || []).map(type => [type.id, type]));
     const rows = slotsFor(model).map((slot, index) => describeHierarchyRow({ entry, slot, index, types: typeCatalog.types || [], catalogState }));
@@ -200,8 +194,7 @@ export function buildFieldSettingsProps({
             disabled: !selected && catalogState !== 'ready',
             placeholder: !selected && catalogState !== 'ready' ? (catalogState === 'unscoped' ? 'Save a Jira project first' : catalogState === 'loading' ? 'Loading issue types…' : 'Issue types unavailable') : undefined,
             status: row.status,
-            helper: index === 0 ? (retiresFilter && legacyFilter.length === 1 ? 'Captured filter: stays in effect until you change it.' : `Story Points and Team are read from this ${labels[0]}; the Sprint field is set in Source.`)
-                : index === 1 ? 'Totals its child issues using the existing calculation rules.' : 'Jira parent context.',
+            helper: retiresFilter && legacyFilter.length === 1 ? 'Captured filter stays in effect until changed.' : null,
             onSelect: option => (retiresFilter ? requestRetire({ pendingType: option.id }) : patch(id, { hierarchy: { [slot]: option.id } })),
             onRemove: () => (retiresFilter ? requestRetire({ pendingType: null }) : patch(id, { hierarchy: { [slot]: null } })),
             previewKey: index === 0 ? 'issueType' : index === 1 ? 'parent' : undefined,
@@ -211,11 +204,10 @@ export function buildFieldSettingsProps({
     const parentId = entry.hierarchy.parentIssueTypeId;
     const child = capturedMatches[0] || (planningId ? typeById[planningId] : null);
     const parent = parentId ? typeById[parentId] : null;
-    const fieldMapping = (key, name, label, helper) => ({
+    const fieldMapping = (key, name, label) => ({
         key,
         label,
         optional: true,
-        helper,
         selected: entry.fields[name]?.fieldId ? { id: entry.fields[name].fieldId, name: withFieldStatus(entry.fields[name].fieldName || entry.fields[name].fieldId, entry.fields[name].fieldId, jiraFields, loadingFields) } : null,
         options: jiraFields || [],
         onSelect: option => patch(id, { fields: { [name]: { fieldId: option.id, fieldName: option.name } } }),
@@ -225,8 +217,8 @@ export function buildFieldSettingsProps({
         hierarchyMappings,
         issueTypesDraft: child ? [child.name] : (legacyFilter || []),
         extraFieldMappings: [
-            fieldMapping('projectTrackField', 'projectTrack', 'Project Track', `Jira field on the ${parent?.name || parentLabel}.`),
-            ...(rnd ? [fieldMapping('allocationField', 'allocation', 'Allocation', 'Initiative Allocation determines Department Product/Tech classification. Configure values in Departments.')] : []),
+            fieldMapping('projectTrackField', 'projectTrack', 'Project Track'),
+            ...(rnd ? [fieldMapping('allocationField', 'allocation', 'Allocation')] : []),
         ],
         mappingPreviewLabels: {
             childType: child?.name || 'Unmapped issue type',
@@ -238,13 +230,8 @@ export function buildFieldSettingsProps({
             parentIconUrl: parent?.iconUrl || undefined,
             childIconUrl: child?.iconUrl || undefined,
             summary: child ? `${child.name} under ${parent?.name || 'an unmapped parent'}` : 'Mapping incomplete',
-            description: child ? `Preview of ${child.name} under ${parent?.name || 'an unmapped parent'}.` : 'Incomplete mapping. Save is allowed; dependent views need configuration.',
         },
         mappingFieldHelpers: {
-            parentName: `Field used to name the parent ${parent?.name || parentName}.`,
-            storyPoints: `Estimate on the ${child?.name || childName}; rollups use the existing rules.`,
-            team: `Team on the ${child?.name || childName}.`,
-            deliveryOwner: `Delivery owner on the ${parent?.name || parentName}.`,
             requirement: REQUIREMENT[model],
             share,
         },

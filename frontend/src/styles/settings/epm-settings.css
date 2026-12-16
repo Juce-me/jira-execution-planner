@@ -219,3 +219,33 @@
                 box-shadow: none;
             }
         }
+
+[data-settings-dialog] .epm-settings-tab-panel :is(.group-pane-title, .team-selector-label, .group-field-helper) {
+    font: inherit;
+    text-transform: none;
+    letter-spacing: normal;
+    line-height: 1.4;
+}
+[data-settings-dialog] .epm-settings-tab-panel .group-pane-title { font-size: 16px; font-weight: 600; }
+[data-settings-dialog] .epm-settings-tab-panel .team-selector-label { font-weight: 600; }
+#epm-settings-scope-panel {
+    width: min(840px, 100%);
+    margin-inline: auto;
+    padding: 18px 24px;
+}
+#epm-settings-scope-panel .epm-scope-card-row { display: contents; }
+#epm-settings-scope-panel .epm-scope-card { padding: 0 20px; gap: 0; }
+#epm-settings-scope-panel .group-projects-subsection {
+    display: grid;
+    grid-template-columns: minmax(110px, 24%) minmax(0, 1fr);
+    gap: 6px;
+    align-items: center;
+    border-top: 1px solid var(--border);
+    padding: 18px 0;
+}
+#epm-settings-scope-panel [data-settings-help="site"] { border: 0; }
+#epm-settings-scope-panel .group-projects-subsection > :not(.team-selector-label) { grid-column: 2; margin: 0; }
+#epm-settings-scope-panel .group-field-helper:empty { display: none; }
+#epm-settings-scope-panel :is(.epm-scope-chip, .epm-scope-cloud-id) { font-size: 14px; }
+#epm-settings-projects-panel { padding-inline: 24px; }
+#epm-settings-projects-panel .epm-project-table-sort { font: inherit; font-weight: 600; text-transform: none; letter-spacing: normal; }

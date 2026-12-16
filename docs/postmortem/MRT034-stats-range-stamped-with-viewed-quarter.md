@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-16
 **Severity**: High
-**Status**: Open; fix implemented on `feature/statistics-fixes-and-delivery-compat` (`a7becc7c`, `11407ded`, `fd1172f7`, `f7dc4104`, `349a8633`) and verified by client, backend and Chromium tests; awaiting the operator's read-only replay of the reported range before it is resolved (design: [`SUPPORT-statistics-source-fixes-and-era-compatibility-design.md`](../plans/SUPPORT-statistics-source-fixes-and-era-compatibility-design.md))
+**Status**: Resolved (2026-12-16); fix implemented on `feature/statistics-fixes-and-delivery-compat` (`a7becc7c`, `11407ded`, `fd1172f7`, `f7dc4104`, `349a8633`), merged in [#386](https://github.com/Juce-me/jira-execution-planner/pull/386), verified by client, backend and Chromium tests and by the operator's read-only replay of the reported range (3 of 3 Sprints loaded per view) (design: [`SUPPORT-statistics-source-fixes-and-era-compatibility-design.md`](../plans/SUPPORT-statistics-source-fixes-and-era-compatibility-design.md))
 **Author**: Team
 
 ## Impact
@@ -59,7 +59,7 @@ Done: the reproduction and the read-only probe above; with the fix, `tests/test_
 - [x] Send each Sprint's own quarter in range requests (design section 1; `a7becc7c`).
 - [x] Shared unavailable-periods note and gaps in Mono vs Cross (design section 2; `fd1172f7`, `f7dc4104`).
 - [x] Add the client, backend and Chromium regressions (`a7becc7c`, `349a8633`).
-- [ ] Replay the reported range in the local dashboard after the fix and update this postmortem's status.
+- [x] Replay the reported range in the local dashboard after the fix and update this postmortem's status.
 
 ## Related Issues
 

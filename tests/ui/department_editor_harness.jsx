@@ -36,7 +36,7 @@ function Harness() {
                     role="tablist"
                     aria-label="Departments settings sections"
                 >
-                    <button className="group-modal-tab active" role="tab" aria-selected="true" type="button">Department setup</button>
+                    <button className="group-modal-tab active" role="tab" aria-selected="true" type="button">Setup</button>
                     <button
                         className="group-modal-tab"
                         role="tab"
@@ -44,15 +44,15 @@ function Harness() {
                         type="button"
                         disabled={!labelsTabEnabled}
                         aria-describedby={labelsTabEnabled ? undefined : 'department-labels-reason'}
-                    >Department labels</button>
-                    <button className="group-modal-tab" role="tab" aria-selected="false" type="button">Boards</button>
+                    >Team labels</button>
+                    <button className="group-modal-tab" role="tab" aria-selected="false" type="button">Board</button>
                 </div>
                 {!labelsTabEnabled && (
                     <span
                         className="group-modal-meta"
                         id="department-labels-reason"
                         style={{ alignSelf: 'center', flexShrink: 0, padding: '0 0.9rem', whiteSpace: 'nowrap' }}
-                    >Save a Department first</span>
+                    >Add a Department first</span>
                 )}
             </div>
             <div id="department-settings-teams-panel" role="tabpanel">

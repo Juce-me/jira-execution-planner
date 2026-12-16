@@ -133,7 +133,7 @@ test('edit flags derive from the explicit true only (state seeded with every gra
     assert.equal(metadataOnly.canEditSharedConfiguration, false);
 });
 
-test('bootstrap writes the six cells in order with exact coercions; the save refresh omits the tool-admin write', async () => {
+test('bootstrap and save refresh apply strict tool-admin grants', async () => {
     const config = { settingsAdminOnly: 0, userCanEditSettings: true, userCanEditEpmConfig: true, adminUserManagementAvailable: true, userIsToolAdmin: true, environmentConfigExists: 0, projectsConfigured: 1 };
     const boot = await instantiate();
     render(boot.hook, baseInput).applyBootstrapPermissions(config);
@@ -144,6 +144,7 @@ test('bootstrap writes the six cells in order with exact coercions; the save ref
     const save = await instantiate();
     render(save.hook, baseInput).applySavePermissions(config);
     assert.deepEqual(save.writes, [
+        ['userIsToolAdmin', true], ['performanceAdminAvailable', false],
         ['settingsAdminOnly', false], ['userCanEditSettings', true], ['userCanEditEpmConfig', true],
         ['adminUserManagementAvailable', true], ['environmentConfigExists', true],
     ]);
@@ -155,6 +156,7 @@ test('bootstrap writes the six cells in order with exact coercions; the save ref
     // environmentConfigExists keeps the legacy projectsConfigured fallback.
     const legacy = await instantiate();
     render(legacy.hook, baseInput).applySavePermissions({ projectsConfigured: true });
+    assert.equal(legacy.writes.find(([name]) => name === 'userIsToolAdmin')[1], false);
     assert.equal(legacy.writes.find(([name]) => name === 'environmentConfigExists')[1], true);
 });
 
@@ -166,16 +168,21 @@ test('adminAccessAvailable truth table and the access-hook arguments', async () 
         [true, true, true, true],
     ];
     for (const [management, toolAdmin, available, loadable] of table) {
-        const { hook, adminAccessCalls } = await instantiate({ adminUserManagementAvailable: management, userIsToolAdmin: toolAdmin });
+        const { hook, adminAccessCalls } = await instantiate({ userCanEditSettings: true, adminUserManagementAvailable: management, userIsToolAdmin: toolAdmin });
         const result = render(hook, { BACKEND_URL: 'http://backend.test', groupManageTab: 'access', showGroupManage: true });
         assert.equal(result.adminAccessAvailable, available, `available ${management}/${toolAdmin}`);
         assert.equal(adminAccessCalls.length, 1);
         assert.deepEqual(adminAccessCalls[0], { backendUrl: 'http://backend.test', available: loadable, active: true });
         assert.deepEqual(result.adminAccess, { stub: true });
     }
-    const closed = await instantiate({ adminUserManagementAvailable: true, userIsToolAdmin: true });
+    const revoked = await instantiate({ adminUserManagementAvailable: true, userIsToolAdmin: true });
+    const result = render(revoked.hook, { BACKEND_URL: 'x', groupManageTab: 'access', showGroupManage: true });
+    assert.equal(result.adminAccessAvailable, false);
+    assert.equal(revoked.adminAccessCalls[0].available, false);
+    const closed = await instantiate({ userCanEditSettings: true, adminUserManagementAvailable: true, userIsToolAdmin: true });
     render(closed.hook, { BACKEND_URL: 'x', groupManageTab: 'access', showGroupManage: false });
     assert.equal(closed.adminAccessCalls[0].active, false);
+    assert.equal(closed.adminAccessCalls[0].available, false);
     const otherTab = await instantiate({ adminUserManagementAvailable: true, userIsToolAdmin: true });
     render(otherTab.hook, { BACKEND_URL: 'x', groupManageTab: 'scope', showGroupManage: true });
     assert.equal(otherTab.adminAccessCalls[0].active, false);
@@ -198,11 +205,10 @@ test('the performance flag setter is returned for the loadConfig site that stays
     const result = render(hook, baseInput);
     result.setPerformanceAdminAvailable(true);
     assert.deepEqual(writes, [['performanceAdminAvailable', true]]);
-    for (const applier of [result.applyBootstrapPermissions, result.applySavePermissions]) {
+    for (const flag of [true, false, 1, 'true', undefined]) {
         const probe = await instantiate();
-        render(probe.hook, baseInput);
-        applier({});
-        assert.equal(probe.writes.some(([name]) => name === 'performanceAdminAvailable'), false, 'appliers never write the performance flag');
+        render(probe.hook, baseInput).applySavePermissions({ performanceAdminAvailable: flag });
+        assert.equal(probe.writes.find(([name]) => name === 'performanceAdminAvailable')[1], flag === true);
     }
     assert.equal(/setPerformanceAdminAvailable\(config\.performanceAdminAvailable === true\);/.test(dashboardSource), true, 'the write before completeAuthRecovery stays in loadConfig');
 });

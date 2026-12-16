@@ -41,3 +41,16 @@
             background: #fffbeb;
             color: #92400e;
         }
+
+[data-settings-dialog] .user-connections-settings .group-pane-list {
+    max-width: 800px;
+    margin: 16px auto;
+}
+[data-settings-dialog] .user-connection-card { padding: 22px; }
+[data-settings-dialog] .user-connection-card :is(.group-pane-title, .group-visible-control, .group-visible-helper) {
+    font: inherit;
+    text-transform: none;
+    letter-spacing: normal;
+}
+[data-settings-dialog] .user-connection-card .group-pane-title { font-size: 16px; font-weight: 600; }
+[data-settings-dialog] .user-connection-card .group-pane-tools { margin-top: 16px; }

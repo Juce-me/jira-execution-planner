@@ -32,6 +32,7 @@ export default function MappingPickerRow({ mapping, kind = 'field', showTechnica
             className={`group-projects-subsection${hoverKey && mappingHoverKey === hoverKey ? ' is-linked-hover' : ''}`}
             data-map-key={hoverKey || mapping.key}
             data-mapping-key={mapping.key}
+            data-settings-help={kind === 'sprint' ? 'adminSprintRange' : mapping.key}
             data-mapping-status={mapping.status || undefined}
             onMouseEnter={hoverKey ? () => setMappingHoverKey(hoverKey) : undefined}
             onMouseLeave={hoverKey ? () => setMappingHoverKey(null) : undefined}

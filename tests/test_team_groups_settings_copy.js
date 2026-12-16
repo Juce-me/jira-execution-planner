@@ -43,12 +43,12 @@ function visibleText(markup) {
 
 const count = (haystack, needle) => haystack.split(needle).length - 1;
 
-// Chips are counted above the Components section, which owns the chips after it: Team chips wrap like theirs.
-const teamChipCount = (markup) => count(markup.slice(0, markup.indexOf('data-first-run-guide-target="components"')), 'class="selected-team-chip is-wrapping"');
+// Chips are counted before the capacity pickers.
+const teamChipCount = (markup) => count(markup.slice(0, markup.indexOf('data-settings-help="deptExcluded"')), 'class="selected-team-chip is-wrapping"');
 
 test('the regrouped sections drop the Advanced disclosure, the Configure board block and the title-only hints', async () => {
     const markup = await render();
-    assert.doesNotMatch(markup, /<details/);
+    assert.match(markup, /<details data-settings-help="deptMore"><summary>More/);
     assert.doesNotMatch(markup, /group-advanced/);
     assert.doesNotMatch(visibleText(markup), /Configure board/);
     assert.doesNotMatch(markup, /Scoped to sprint/);
@@ -58,17 +58,17 @@ test('the regrouped sections drop the Advanced disclosure, the Configure board b
 
 test('the Department section says what the visibility and Duplicate controls affect', async () => {
     const text = visibleText(await render());
-    assert.ok(text.includes('Show in Department selector'));
-    assert.ok(text.includes('Only affects your own Department menu.'));
-    assert.ok(text.includes('Creates a new Department with a copy of these settings.'));
+    assert.ok(text.includes('Show in my Department selector'));
+    assert.ok(!text.includes('Only affects your own Department menu.'));
+    assert.ok(!text.includes('Creates a new Department with a copy of these settings.'));
     assert.ok(!visibleText(await render({ personalGroupPreferencesEnabled: false })).includes('Only affects your own Department menu.'));
 });
 
-test('the favorite Department keeps its recorded always-shown helper beside the new one', async () => {
+test('the favorite Department keeps its recorded always-shown helper', async () => {
     const { fixture } = await load();
     const text = visibleText(await render({ favoriteGroupDraftId: fixture.REFERENCE_DEPARTMENT_ID }));
     assert.ok(text.includes('Favorite Departments are always shown.'));
-    assert.ok(text.includes('Only affects your own Department menu.'));
+    assert.ok(!text.includes('Only affects your own Department menu.'));
 });
 
 test('a Department without Teams shows why its heart is disabled; Components alone are not a scope', async () => {
@@ -92,12 +92,12 @@ test('a Department without Teams shows why its heart is disabled; Components alo
     assert.equal(count(visibleText(markupScoped), 'Add a Team first'), 1);
 });
 
-test('the Teams section names its purpose, count, search list and every selected Team', async () => {
+test('the Teams section shows its count, search list and every selected Team', async () => {
     const markup = await render();
     const text = visibleText(markup);
     assert.ok(text.includes('Teams 8 of 12'));
-    assert.ok(text.includes('Teams whose Jira work belongs to this Department. Maximum 12.'));
-    assert.ok(text.includes('Search list: 12 Teams, cached 2 minutes ago. Teams already used by another Department are not offered.'));
+    assert.ok(!text.includes('Teams whose Jira work belongs to this Department. Maximum 12.'));
+    assert.ok(text.includes('12 Teams · cached 2 minutes ago'));
     assert.equal(teamChipCount(markup), 8, 'every selected Team shows as a chip');
     assert.equal(count(markup, 'data-first-run-guide-target="teams"'), 1);
     assert.equal(count(markup, 'data-onboarding-target="configuration-team-add"'), 1);
@@ -109,19 +109,19 @@ test('Refresh teams renders once inside the Teams section, or at the pane top wh
     const active = await render({ firstRunConfigurationActive: true });
     assert.equal(count(active, 'aria-label="Refresh teams"'), 1);
     assert.equal(count(active, 'data-first-run-guide-allow="teams"'), 1);
-    assert.equal(count(visibleText(active), 'Search list:'), 1);
+    assert.equal(count(visibleText(active), '12 Teams ·'), 1);
     const inSection = active.indexOf('data-first-run-guide-target="teams"');
     assert.ok(active.indexOf('aria-label="Refresh teams"') > inSection, 'with a Department the tools line sits inside the Teams section');
 
     const none = await render({ activeGroupDraft: null, groupDraft: { groups: [], defaultGroupId: '' }, filteredGroupDrafts: [] });
     assert.equal(count(none, 'aria-label="Refresh teams"'), 1);
-    assert.equal(count(visibleText(none), 'Search list:'), 1);
+    assert.equal(count(visibleText(none), '12 Teams ·'), 1);
     assert.equal(count(none, 'data-first-run-guide-target="teams"'), 0);
     assert.ok(fixture.REFERENCE_TEAMS.length === 12);
 });
 
 test('the Sprint-gated sentence shows only when the Team list is Sprint-gated', async () => {
-    const sentence = 'Teams not in the selected Sprint are listed but cannot be added.';
+    const sentence = 'Only Teams in this Sprint can be added.';
     assert.ok(!visibleText(await render()).includes(sentence));
     assert.ok(visibleText(await render({ sprintGated: true })).includes(sentence));
 });
@@ -175,14 +175,14 @@ test('exactly 12 Teams replace the search input with the cap sentence and hide n
     assert.ok(!text.includes('Limit reached'));
 });
 
-test('the empty Teams text names Components, and Allocation values only where that section is shown', async () => {
+test('the empty Teams text requires a Team regardless of Components and Allocation', async () => {
     const { fixture } = await load();
     const empty = fixture.referenceDepartment({ teamIds: [], missingInfoComponents: [], allocationTypes: [] });
     const base = { activeGroupDraft: empty, filteredGroupDrafts: [empty], groupDraft: { groups: [empty], defaultGroupId: '' } };
     const shown = visibleText(await render({ ...base, promoted: true }));
-    assert.ok(shown.includes("Add Teams or Components to scope this Department's work or DELIVERY Allocation values"));
+    assert.ok(shown.includes("Add at least one Team."));
     const hidden = visibleText(await render({ ...base, promoted: false }));
-    assert.ok(hidden.includes("Add Teams or Components to scope this Department's work"));
+    assert.ok(hidden.includes("Add at least one Team."));
     assert.ok(!hidden.includes('DELIVERY Allocation values'));
     const saved = fixture.referenceDepartment({
         teamIds: [], missingInfoComponents: [], allocationTypes: [{ value: 'Operations', type: 'tech' }],
@@ -190,8 +190,8 @@ test('the empty Teams text names Components, and Allocation values only where th
     const savedText = visibleText(await render({
         activeGroupDraft: saved, filteredGroupDrafts: [saved], groupDraft: { groups: [saved], defaultGroupId: '' }, promoted: false,
     }));
-    assert.ok(savedText.includes("Add Teams or Components to scope this Department's work or DELIVERY Allocation values"),
-        'saved Allocation values keep the section, and its sentence, in view');
+    assert.ok(savedText.includes("Add at least one Team."),
+        'saved Allocation values still require a Team');
 });
 
 test('the DELIVERY Allocation section renders for a promoted workspace or when the Department holds values', async () => {
@@ -232,13 +232,13 @@ test('the unavailable Team list names the Refresh button in the same section', a
     assert.ok(text.includes('No Teams available. Load tasks first or use Refresh teams above.'));
 });
 
-test('Export JSON and Import JSON are always visible, and Import reveals its text area', async () => {
+test('Export JSON and Import JSON are available under More, and Import reveals its text area', async () => {
     const closed = await render();
     const closedText = visibleText(closed);
     assert.ok(closedText.includes('Export JSON'));
-    assert.ok(closedText.includes("Downloads this Department's saved settings."));
+    assert.match(closed, /data-settings-help="deptExport"/);
     assert.ok(closedText.includes('Import JSON'));
-    assert.ok(closedText.includes("Replaces only this Department's settings draft; Save to persist."));
+    assert.match(closed, /data-settings-help="deptImport"/);
     assert.doesNotMatch(closed, /<textarea/);
     assert.ok(!closedText.includes('Apply Import'));
     const open = await render({ showGroupImport: true });
@@ -246,33 +246,19 @@ test('Export JSON and Import JSON are always visible, and Import reveals its tex
     assert.ok(visibleText(open).includes('Apply Import'));
 });
 
-test('Delete Department states what Save does and the id-keyed review data caveat', async () => {
-    const text = visibleText(await render());
-    assert.ok(text.includes('Danger zone'));
-    assert.ok(text.includes('Delete Department'));
-    assert.ok(text.includes("Delete applies when you Save. A Department added later that receives the same internal id reattaches this one's Sprint review data; archiving its review columns avoids that."));
-});
-
-test('the editor sections are direct children of the editor in the designed order', async () => {
+test('More has four actions without static descriptions or a danger banner', async () => {
     const markup = await render();
-    const order = ['>Department<', '>Teams 8 of 12<', 'data-first-run-guide-target="components"', '>Data<', '>Danger zone<'];
-    const positions = order.map((needle) => markup.indexOf(needle));
-    positions.forEach((position, index) => assert.ok(position >= 0, `${order[index]} renders`));
-    assert.deepEqual([...positions].sort((a, b) => a - b), positions, 'Department, Teams, Components, Data, Delete in order');
+    const menu = markup.match(/<details data-settings-help="deptMore">.*?<\/details>/s)[0];
+    assert.deepEqual([...menu.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map(match => match[1]),
+        ['Duplicate', 'Export JSON', 'Import JSON', 'Delete Department']);
+    assert.doesNotMatch(menu, /Danger zone|group-field-helper/);
 });
 
-// Task 4 sections: Components, Ad Hoc capacity and Excluded capacity.
-const COMPONENTS_HELPER = (parent) => `Jira Components that scope this Department's ${parent}: Missing Information, Lead Times, and the Legacy Board (Boards tab).`;
-const AD_HOC_HELPER = (parent) => `${parent} whose work is extra or urgent client needs, tracked as its own category inside capacity. Keys from the other era stay listed.`;
-const EXCLUDED_HELPER = (parent) => `${parent} whose work is not counted in a Team's capacity: mandatory quarter activities, operations and management. Keys from the other era stay listed.`;
-
-test('Components, Ad Hoc and Excluded name their purpose with the configured parent name', async () => {
-    for (const parentPlural of ['Epics', 'Initiatives']) {
-        const text = visibleText(await render({ entityNames: { parentPlural } }));
-        assert.ok(text.includes(COMPONENTS_HELPER(parentPlural)), `Components helper for ${parentPlural}`);
-        assert.ok(text.includes(AD_HOC_HELPER(parentPlural)), `Ad Hoc helper for ${parentPlural}`);
-        assert.ok(text.includes(EXCLUDED_HELPER(parentPlural)), `Excluded helper for ${parentPlural}`);
-    }
+test('Components and both capacity rows use contextual help and retain the effect on totals', async () => {
+    const normal = await render();
+    for (const key of ['deptComponents', 'deptExcluded', 'deptAdHoc']) assert.ok(normal.includes(`data-settings-help="${key}"`));
+    assert.match(normal, /Inside total/);
+    assert.match(normal, /Outside total/);
     const markup = await render({ entityNames: { parentPlural: 'Initiatives' } });
     const text = visibleText(markup);
     assert.ok(text.includes('Components'));
@@ -287,7 +273,7 @@ test('Components, Ad Hoc and Excluded name their purpose with the configured par
 test('the three pickers use the shared picker classes inside the editor and none of the old ones', async () => {
     const markup = await render({ entityNames: { parentPlural: 'Initiatives' } });
     assert.doesNotMatch(markup, /component-chip|component-search|component-selector|selected-components-list|component-name/);
-    assert.match(markup, /<div class="group-projects-subsection" data-first-run-guide-target="components" tabindex="-1">/);
+    assert.match(markup, /<div class="group-projects-subsection" data-settings-help="deptComponents" data-first-run-guide-target="components" tabindex="-1">/);
     assert.equal(count(markup, 'data-first-run-guide-target="components"'), 1);
     assert.ok(count(markup, 'class="selected-team-chip is-wrapping"') >= 4 + 7 + 5, 'Components, Ad Hoc and Excluded chips all wrap');
     assert.match(markup, /placeholder="Search Components to add\.\.\."/);
@@ -348,7 +334,7 @@ test('Ad Hoc and Excluded no-results text names the configured parent', async ()
 
 test('the Components, Ad Hoc and Excluded sections are direct children in the designed order', async () => {
     const markup = await render();
-    const order = ['>Teams 8 of 12<', '>Components<', '>DELIVERY Allocation<', '>Ad Hoc capacity<', '>Excluded capacity<', '>Data<', '>Danger zone<'];
+    const order = ['>More<', '>Delete Department<', '>Teams 8 of 12<', '>Excluded capacity<', '>Ad Hoc capacity<', '>DELIVERY Allocation<', '>Components<'];
     const positions = order.map((needle) => markup.indexOf(needle));
     positions.forEach((position, index) => assert.ok(position >= 0, `${order[index]} renders`));
     assert.deepEqual([...positions].sort((a, b) => a - b), positions);

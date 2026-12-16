@@ -2121,7 +2121,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             const {
                 applySharedConfigBootstrap,
                 discardMineOnGroupsConfigConflict,
-                groupConfigValidationErrors,
+                settingsValidationMessages: groupConfigValidationErrors,
                 isGroupDraftDirty,
                 keepMineOnGroupsConfigConflict,
                 keepMineOnWorkspaceConfigConflict,
@@ -2470,6 +2470,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             });
 
             useSettingsTabGuardEffects({
+                adminAccessAvailable, performanceAdminAvailable,
                 canEditEpmConfiguration,
                 canEditSharedConfiguration,
                 groupManageTab,
@@ -7182,22 +7183,21 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                         >
                                 {groupManageTab === 'connections' && (
                                 <UserConnectionsSettings
-                                    epmViewPreference={{
-                                        checked: epmViewPreference.checked,
-                                        onChange: epmViewPreference.setChecked,
-                                        saving: epmViewPreference.saving,
-                                        error: epmViewPreference.error,
-                                        savedEnabled: epmViewPreference.savedEnabled,
-                                        access: epmAccess || (epmCapabilities?.viewEnabled && !epmCapabilities?.homeReadAvailable
-                                            ? { state: 'scope_missing', loginUrl: epmCapabilities?.loginUrl || '' }
-                                            : null),
-                                        loginUrl: epmCapabilities?.loginUrl || '',
-                                    }}
+                                    onRetry={refreshEpmAccess}
+                                    onOpenScope={canEditEpmConfiguration ? () => {
+                                        trackSettingsAction('epm', 'tab_change');
+                                        setEpmSettingsTab('scope');
+                                        setGroupManageTab('epm');
+                                    } : null}
+                                    epmViewPreference={{ ...epmViewPreference, onChange: epmViewPreference.setChecked,
+                                        access: epmAccess, loginUrl: epmCapabilities?.loginUrl || '',
+                                        missingScope: epmCapabilities?.viewEnabled && !epmCapabilities?.homeReadAvailable }}
                                 />
                                 )}
                                 {ADMIN_SETTINGS_TAB_IDS.has(groupManageTab) && (
                                 <LazyViewBoundary load={loadAdminSettingsView} fallback={adminSettingsLoadingFallback}>
                                 {AdminSettingsContainer => <AdminSettingsContainer
+                                    onOpenDepartmentSetup={() => { trackSettingsAction('departments', 'tab_change'); selectDepartmentSettingsTab('teams'); }}
                                     BACKEND_URL={BACKEND_URL}
                                     workConfig={workConfig}
                                     workConfigMode={workConfigMode}

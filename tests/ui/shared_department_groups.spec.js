@@ -630,8 +630,8 @@ test('Task 9 writes settled Department and Settings onboarding screenshots', asy
     await settings.locator('.group-list-item', { hasText: 'Growth' }).click();
     await settings.locator('.group-list-item.active').getByRole('button', { name: 'Set Growth as your favorite Department' }).click();
     await expect(settings.locator('.group-list-item.active').getByRole('button', { name: 'Growth is your favorite Department' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(settings.getByRole('checkbox', { name: 'Show in Department selector' })).toBeDisabled();
-    await expect(settings.locator('.group-visible-helper')).toHaveCount(2);
+    await expect(settings.getByRole('checkbox', { name: /Show in (my )?Department selector/ })).toBeDisabled();
+    await expect(settings.locator('.group-visible-helper')).toHaveCount(1);
     await expect(settings.locator('.group-visible-favorite-helper')).toHaveText('Favorite Departments are always shown.');
     await captureSettledOnboardingScreenshot(page, 'first-run-preferences-desktop.png');
 
@@ -1003,7 +1003,7 @@ test('duplicate existing Department stages one cleaned copy and preserves its so
     await expect(settings.locator('.group-list-item')).toHaveCount(2);
     await expect(settings.locator('.group-list-item:has(input[placeholder="Department name"])')).toHaveCount(1);
     await expect(settings.getByText('Teams 0 of 12')).toBeVisible();
-    await expect(settings.getByText("Add Teams or Components to scope this Department's work")).toBeVisible();
+    await expect(settings.getByText("Add at least one Team.")).toBeVisible();
     await expect(settings.getByPlaceholder('Search teams to add...')).toBeVisible();
     await expect(settings.getByText('Backend', { exact: true })).toHaveCount(0);
     const sourceRow = settings.locator('.group-list-item', { hasText: 'Source', hasNotText: 'Source Copy' });
@@ -1324,7 +1324,7 @@ test('first-run Add Department opens the anchored configuration guide and Cancel
     await expect(settingsDialog.locator('[role="tab"][inert]')).toHaveCount(3);
     await expect(settingsDialog.getByText('Easiest way to get started: duplicate an existing Department, then adjust its Teams.')).toBeVisible();
     await expect(settingsDialog.getByRole('button', { name: /favorite group/ })).toHaveCount(0);
-    await expect(settingsDialog.getByRole('checkbox', { name: 'Show in Department selector' })).toHaveCount(0);
+    await expect(settingsDialog.getByRole('checkbox', { name: /Show in (my )?Department selector/ })).toHaveCount(0);
     await expect(settingsDialog.getByRole('button', { name: 'Run onboarding again' })).toHaveCount(0);
     await captureDomParity(page, 'first-run-guide', '.group-modal');
     await expect(firstRunDialog).toHaveCount(0);
@@ -1509,11 +1509,11 @@ test('first-run preferences favorite reuses the active row slot and keeps the ed
     await page.keyboard.press('Shift+Tab');
     await expect(favoriteTarget).toBeFocused();
 
-    const departmentSection = editor.locator(':scope > .group-projects-subsection').first();
+    const departmentSection = page.locator('[data-departments] .group-pane-left');
     const preference = departmentSection.locator(':scope > .group-preference-row');
-    const actions = departmentSection.locator(':scope > .group-editor-actions');
+    const actions = editor.locator('[data-department-heading]');
     await expect(editor.locator(':scope > .group-editor-header')).toHaveCount(0);
-    await expect(departmentSection.locator(':scope > .group-preference-row + .group-editor-actions')).toHaveCount(1);
+    await expect(preference).toHaveCount(1);
     const duplicateButton = actions.locator('button', { hasText: 'Duplicate' });
     await expect(duplicateButton).toHaveCount(1);
     await expect(duplicateButton).toHaveAttribute('type', 'button');
@@ -1522,12 +1522,10 @@ test('first-run preferences favorite reuses the active row slot and keeps the ed
     await expect(visibilityStatus).toHaveAttribute('aria-label', 'Show in Department selector, checked. Favorite Departments are always shown');
     await expect(preference.locator('.group-visible-favorite-helper')).toHaveText('Favorite Departments are always shown.');
 
-    await expectTextBearingGeometry(visibilityStatus, editor);
-    const helperGeometry = await expectTextBearingGeometry(preference.locator('.group-visible-favorite-helper'), editor);
-    const duplicateGeometry = await expectTextBearingGeometry(duplicateButton, editor);
-    const rowLefts = await Promise.all([preference, actions].map(locator => locator.evaluate(node => node.getBoundingClientRect().left)));
-    expect(Math.max(...rowLefts) - Math.min(...rowLefts)).toBeLessThanOrEqual(1);
-    expect(helperGeometry.bottom).toBeLessThanOrEqual(duplicateGeometry.top);
+    await expectTextBearingGeometry(visibilityStatus, departmentSection);
+    await expectTextBearingGeometry(preference.locator('.group-visible-favorite-helper'), departmentSection);
+    await expectTextBearingGeometry(actions.locator('summary'), editor);
+    expect((await preference.boundingBox()).x).toBeLessThan((await actions.boundingBox()).x);
 
     await captureSettledDepartmentScreenshot(page, 'department-row-favorite-first-run.png');
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -1564,7 +1562,7 @@ test('first-run no-groups configuration recovers from validation, saves a team g
     await guide.getByRole('button', { name: 'Continue', exact: true }).click();
     await guide.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(settingsDialog.getByRole('button', { name: /favorite group/ })).toHaveCount(0);
-    await expect(settingsDialog.getByRole('checkbox', { name: 'Show in Department selector' })).toHaveCount(0);
+    await expect(settingsDialog.getByRole('checkbox', { name: /Show in (my )?Department selector/ })).toHaveCount(0);
     await expect(settingsDialog.getByRole('button', { name: 'Save' })).toBeEnabled();
     const saveButton = settingsDialog.getByRole('button', { name: 'Save' });
     await saveButton.evaluate((button) => {
@@ -1667,7 +1665,7 @@ test('first-run shared board validation keeps configuration open until corrected
     const settingsDialog = page.locator('.group-modal');
     await expect(settingsDialog.locator('.group-modal-validation')).toHaveCount(0);
     await finishFirstRunConfigurationGuide(page);
-    await settingsDialog.getByRole('tab', { name: 'Boards' }).click();
+    await settingsDialog.getByRole('tab', { name: 'Board' }).click();
     await settingsDialog.getByRole('button', { name: 'Delete column Ready' }).click();
     await expect(settingsDialog.locator('.group-modal-validation')).toContainText('Platform Copy: A board needs at least one column.');
     await page.keyboard.press('Control+S');
@@ -2723,23 +2721,21 @@ test('personal favorite star is separate from shared default and temporary group
 
     await rows.nth(3).click();
     await expect(dialog.locator('.group-list-item.active .group-list-star')).toHaveAccessibleName('Components is your favorite Department');
-    await expect(dialog.getByRole('checkbox', { name: 'Show in Department selector' })).toBeDisabled();
-    await expect(dialog.locator('.group-visible-helper')).toHaveCount(2);
+    await expect(dialog.getByRole('checkbox', { name: /Show in (my )?Department selector/ })).toBeDisabled();
+    await expect(dialog.locator('.group-visible-helper')).toHaveCount(1);
     await expect(dialog.locator('.group-visible-favorite-helper')).toHaveText('Favorite Departments are always shown.');
     await expect(dialog.getByText('Controls whether this Department appears in the dashboard Department menu.')).toHaveCount(0);
 
-    const departmentSection = editor.locator(':scope > .group-projects-subsection').first();
+    const departmentSection = page.locator('[data-departments] .group-pane-left');
     const preference = departmentSection.locator(':scope > .group-preference-row');
-    const actions = departmentSection.locator(':scope > .group-editor-actions');
+    const actions = editor.locator('[data-department-heading]');
     await expect(editor.locator(':scope > .group-editor-header')).toHaveCount(0);
-    await expect(departmentSection.locator(':scope > .group-preference-row + .group-editor-actions')).toHaveCount(1);
-    await expect(actions.getByRole('button', { name: 'Duplicate', exact: true })).toHaveCount(1);
-    await expectTextBearingGeometry(preference.locator('.group-visible-control > span'), editor);
-    const helperGeometry = await expectTextBearingGeometry(preference.locator('.group-visible-favorite-helper'), editor);
-    const duplicateGeometry = await expectTextBearingGeometry(actions.getByRole('button', { name: 'Duplicate', exact: true }), editor);
-    const rowLefts = await Promise.all([preference, actions].map(locator => locator.evaluate(node => node.getBoundingClientRect().left)));
-    expect(Math.max(...rowLefts) - Math.min(...rowLefts)).toBeLessThanOrEqual(1);
-    expect(helperGeometry.bottom).toBeLessThanOrEqual(duplicateGeometry.top);
+    await expect(preference).toHaveCount(1);
+    await expect(actions.getByRole('button', { name: 'Duplicate', exact: true, includeHidden: true })).toHaveCount(1);
+    await expectTextBearingGeometry(preference.locator('.group-visible-control > span'), departmentSection);
+    await expectTextBearingGeometry(preference.locator('.group-visible-favorite-helper'), departmentSection);
+    await expectTextBearingGeometry(actions.locator('summary'), editor);
+    expect((await preference.boundingBox()).x).toBeLessThan((await actions.boundingBox()).x);
     await captureSettledDepartmentScreenshot(page, 'department-editor-preferences-desktop.png');
 
     await dialog.getByRole('button', { name: 'Save' }).click();
@@ -3035,11 +3031,11 @@ test('department group editor keeps save visible when selected group content ove
 
     const dialog = page.locator('.group-modal');
     await expect(dialog.locator('.group-modal-tab.active', { hasText: 'Departments' })).toBeVisible();
-    await expect(dialog.getByRole('tab', { name: 'Department setup' })).toHaveAttribute('aria-selected', 'true');
+    await expect(dialog.getByRole('tab', { name: 'Setup' })).toHaveAttribute('aria-selected', 'true');
 
     const saveButton = dialog.getByRole('button', { name: 'Save' });
     await dialog.getByPlaceholder('Department name').fill('Bidswitch updated');
-    await expect(dialog.getByText(/Unsaved changes/)).toBeVisible();
+    await expect(dialog.locator('.group-modal-dirty', { hasText: /Unsaved changes/ })).toBeVisible();
     await expect(saveButton).toBeEnabled();
 
     const paneScrollable = await dialog.locator('.group-pane-right').evaluate((node) => (
@@ -3095,7 +3091,7 @@ test('department group editor saves an added Ad Hoc capacity epic while preservi
     await page.getByRole('button', { name: 'Manage Departments' }).click();
 
     const dialog = page.locator('.group-modal');
-    await expect(dialog.getByRole('tab', { name: 'Department setup' })).toHaveAttribute('aria-selected', 'true');
+    await expect(dialog.getByRole('tab', { name: 'Setup' })).toHaveAttribute('aria-selected', 'true');
 
     const adHocSelector = dialog.locator('fieldset.group-editor > .group-projects-subsection', {
         has: page.getByText('Ad Hoc capacity', { exact: true }),
@@ -3134,7 +3130,7 @@ test('department group editor blocks save when an epic is both excluded and Ad H
     await page.getByRole('button', { name: 'Manage Departments' }).click();
 
     const dialog = page.locator('.group-modal');
-    await expect(dialog.getByRole('tab', { name: 'Department setup' })).toHaveAttribute('aria-selected', 'true');
+    await expect(dialog.getByRole('tab', { name: 'Setup' })).toHaveAttribute('aria-selected', 'true');
 
     const adHocSelector = dialog.locator('fieldset.group-editor > .group-projects-subsection', {
         has: page.getByText('Ad Hoc capacity', { exact: true }),
@@ -3214,9 +3210,9 @@ async function openAliasLabelsPane(page, options = {}) {
     await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: 'Manage Departments' }).click();
     const dialog = page.locator('.group-modal');
-    await dialog.getByRole('tab', { name: 'Department labels' }).click();
+    await dialog.getByRole('tab', { name: 'Team labels' }).click();
     const pane = dialog.locator('.group-editor-pane');
-    await expect(pane.locator('.group-pane-title', { hasText: 'Team labels' })).toBeVisible();
+    await expect(pane.locator('.group-pane-title', { hasText: 'Platform' })).toBeVisible();
     await expect(pane.locator('.team-selector-label', { hasText: 'Team A' })).toBeVisible();
     return { calls, dialog, pane };
 }
@@ -3285,7 +3281,7 @@ test('Team labels editor adds, filters, caps, and removes up to three aliases', 
     const teamB = aliasRow(pane, 'Team B');
 
     await expect(pane.locator('.group-pane-subtitle')).toHaveText(
-        'Map up to three Jira Epic labels per Team; any of them matches the Team. Use labels only this Team applies.'
+        'Up to three labels per Team · Any match'
     );
     // Legacy scalar renders as one chip, search stays hidden behind Add label, and nothing is dirty.
     expect(await aliasChipTexts(teamA)).toEqual(['label_team_a']);
@@ -3331,6 +3327,7 @@ test('Team labels editor adds, filters, caps, and removes up to three aliases', 
 
     // Remove only the named alias; Add label returns below the limit.
     await teamA.getByRole('button', { name: 'Remove label_team_a from Team A' }).click();
+    await expect(teamA.getByRole('button', { name: 'Add label for Team A' })).toBeFocused();
     expect(await aliasChipTexts(teamA)).toEqual(['label_team_a_old', 'label_team_a_extra']);
     await expect(teamA.getByText('3 of 3 labels', { exact: true })).toHaveCount(0);
     await expect(teamA.getByRole('button', { name: 'Add label for Team A' })).toBeVisible();
@@ -3358,9 +3355,10 @@ test('Team labels removing the last alias drops the Team entry and Team removal 
     });
     const teamB = aliasRow(pane, 'Team B');
     await teamB.getByRole('button', { name: 'Remove label_team_b from Team B' }).click();
+    await expect(teamB.getByRole('textbox', { name: 'Search Jira labels for Team B' })).toBeFocused();
     await expect(teamB.getByRole('textbox', { name: 'Search Jira labels for Team B' })).toBeVisible();
 
-    await dialog.getByRole('tab', { name: 'Department setup' }).click();
+    await dialog.getByRole('tab', { name: 'Setup' }).click();
     await dialog.locator('.selected-team-chip', { hasText: 'Team A' }).getByTitle('Remove team').click();
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect.poll(() => groupsPostBodies(calls).length).toBe(1);
@@ -3390,8 +3388,8 @@ test('Team labels Cancel restores the baseline aliases without a request and Dep
     await dialog.locator('.group-confirm').getByRole('button', { name: 'Discard' }).click();
     await expect(dialog).toHaveCount(0);
     await page.getByRole('button', { name: 'Manage Departments' }).click();
-    await dialog.getByRole('tab', { name: 'Department labels' }).click();
-    await dialog.locator('.group-list-item', { hasText: 'Platform' }).click();
+    await dialog.getByRole('tab', { name: 'Team labels' }).click();
+    await expect(dialog.locator('.group-list-item.active .group-list-name-input')).toHaveValue('Platform');
     expect(await aliasChipTexts(aliasRow(pane, 'Team A'))).toEqual(['label_team_a']);
     expect(groupsPostBodies(calls.slice(baseline))).toEqual([]);
 });
@@ -3446,8 +3444,9 @@ test('Team labels Settings JSON export writes version 2 alias arrays for the sel
     const { dialog } = await openAliasLabelsPane(page, {
         teamLabels: { 'team-a': 'label_team_a' },
     });
-    await dialog.getByRole('tab', { name: 'Department setup' }).click();
+    await dialog.getByRole('tab', { name: 'Setup' }).click();
     const downloadPromise = page.waitForEvent('download', { timeout: 5000 });
+    await dialog.locator('[data-department-heading] summary').click();
     await dialog.getByRole('button', { name: 'Export JSON' }).click();
     const download = await downloadPromise;
     const exported = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
@@ -3461,9 +3460,12 @@ test('Team labels Settings JSON import accepts scalars and arrays and rejects in
     const { calls, dialog, pane } = await openAliasLabelsPane(page, {
         teamLabels: { 'team-a': ['label_team_a'] },
     });
-    await dialog.getByRole('tab', { name: 'Department setup' }).click();
+    await dialog.getByRole('tab', { name: 'Setup' }).click();
 
     const openImport = async () => {
+        const menu = dialog.locator('[data-department-heading] details');
+        await expect(menu).toBeVisible();
+        if (await menu.getAttribute('open') === null) await dialog.locator('[data-department-heading] summary').click();
         const importButton = dialog.getByRole('button', { name: 'Import JSON' });
         if (await importButton.count()) await importButton.click();
         return dialog.locator('textarea');
@@ -3475,12 +3477,13 @@ test('Team labels Settings JSON import accepts scalars and arrays and rejects in
     ];
     for (const teamLabels of invalidImports) {
         const textarea = await openImport();
-        await expect(dialog.getByText("Replaces only this Department's settings draft; Save to persist.")).toBeVisible();
+        await expect(textarea).toHaveAccessibleDescription(/Replace only this Department.*Save to apply/);
         const text = JSON.stringify({
             version: 2,
             group: { id: 'other', name: 'Other', teamIds: ['team-a'], teamLabels },
         });
         await textarea.fill(text);
+        page.once('dialog', prompt => prompt.accept());
         await dialog.getByRole('button', { name: 'Apply Import' }).click();
         const warning = dialog.locator('.group-modal-warning', { hasText: 'Import rejected: a Team' });
         await expect(warning).toBeVisible();
@@ -3488,19 +3491,20 @@ test('Team labels Settings JSON import accepts scalars and arrays and rejects in
         await expect(textarea).toHaveValue(text);
         await expect(dialog.locator('.group-modal-dirty')).toHaveCount(0);
     }
-    await dialog.getByRole('tab', { name: 'Department labels' }).click();
+    await dialog.getByRole('tab', { name: 'Team labels' }).click();
     expect(await aliasChipTexts(aliasRow(pane, 'Team A'))).toEqual(['label_team_a']);
 
     // A version-1 scalar import becomes arrays in the selected group only, keeping its id and name.
-    await dialog.getByRole('tab', { name: 'Department setup' }).click();
+    await dialog.getByRole('tab', { name: 'Setup' }).click();
     const textarea = await openImport();
     await textarea.fill(JSON.stringify({
         version: 1,
         group: { id: 'other', name: 'Other', teamIds: ['team-a', 'team-b'], teamLabels: { 'team-a': 'label_team_a_old', 'team-b': ['label_team_b'] } },
     }));
+    page.once('dialog', prompt => prompt.accept());
     await dialog.getByRole('button', { name: 'Apply Import' }).click();
     await expect(dialog.locator('.group-modal-dirty')).toContainText('Unsaved changes');
-    await dialog.getByRole('tab', { name: 'Department labels' }).click();
+    await dialog.getByRole('tab', { name: 'Team labels' }).click();
     expect(await aliasChipTexts(aliasRow(pane, 'Team A'))).toEqual(['label_team_a_old']);
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect.poll(() => groupsPostBodies(calls).length).toBe(1);
@@ -3561,7 +3565,7 @@ test('a Department in use without Teams opens Settings on it with a Team-require
 
     const dialog = page.locator('.group-modal');
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('tab', { name: 'Department setup' })).toHaveAttribute('aria-selected', 'true');
+    await expect(dialog.getByRole('tab', { name: 'Setup' })).toHaveAttribute('aria-selected', 'true');
     await expect(dialog.locator('.group-list-item.active .group-list-name-input')).toHaveValue('Blank Department');
     const bubble = page.locator('.first-run-configuration-guide');
     await expect(bubble).toHaveCount(1);

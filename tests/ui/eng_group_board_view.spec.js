@@ -1314,7 +1314,7 @@ test('selector blocked state: Component setup opens Department setup', async ({ 
     const dialog = page.getByRole('dialog').first();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Departments', exact: true })).toHaveClass(/active/);
-    await expect(dialog.getByRole('tab', { name: 'Department setup', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(dialog.getByRole('tab', { name: 'Setup', exact: true })).toHaveAttribute('aria-selected', 'true');
 });
 
 test('selector blocked state: zero Departments action opens Department setup', async ({ page }) => {
@@ -1326,7 +1326,7 @@ test('selector blocked state: zero Departments action opens Department setup', a
     const dialog = page.getByRole('dialog').first();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Departments', exact: true })).toHaveClass(/active/);
-    await expect(dialog.getByRole('tab', { name: 'Department setup', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(dialog.getByRole('tab', { name: 'Setup', exact: true })).toHaveAttribute('aria-selected', 'true');
 });
 
 test('selector compact surface: remount closes stale panel and preserves geometry and hit testing', async ({ page }) => {
@@ -2669,7 +2669,7 @@ test('selector scheduling: group revision retires old generation', async ({ page
 
         await page.getByRole('button', { name: 'Manage Departments', exact: true }).click();
         const dialog = page.getByRole('dialog').first();
-        await dialog.getByRole('tab', { name: 'Boards', exact: true }).click();
+        await dialog.getByRole('tab', { name: 'Board', exact: true }).click();
         await dialog.locator('.board-column-name').first().fill('Backlog');
         await dialog.getByRole('button', { name: /^Save$/ }).click();
 
@@ -2740,15 +2740,15 @@ for (const postSaveConfigRead of [
             await page.getByRole('button', { name: 'Manage Departments', exact: true }).click();
             const dialog = page.getByRole('dialog').first();
             if (postSaveConfigRead.status === 200) {
-                await dialog.getByRole('tab', { name: 'Department setup', exact: true }).click();
+                await dialog.getByRole('tab', { name: 'Setup', exact: true }).click();
                 await dialog.getByRole('button', { name: 'Second', exact: true }).click();
-                const visibility = dialog.getByRole('checkbox', { name: 'Show in Department selector', exact: true });
+                const visibility = dialog.getByRole('checkbox', { name: 'Show in my Department selector', exact: true });
                 await expect(visibility).toBeChecked();
                 await visibility.uncheck();
             }
-            await dialog.getByRole('tab', { name: 'Boards', exact: true }).click();
+            await dialog.getByRole('tab', { name: 'Board', exact: true }).click();
             if (postSaveConfigRead.status === 200) {
-                await dialog.getByRole('button', { name: /^Default 7 columns$/ }).click();
+                await dialog.getByRole('button', { name: /^Default$/ }).click();
             }
             await dialog.locator('.board-column-name').first().fill('Post-save backlog');
             await dialog.getByRole('button', { name: /^Save$/ }).click();
@@ -2944,7 +2944,7 @@ for (const preferenceConfigRead of [
             await page.getByRole('button', { name: 'Manage Departments', exact: true }).click();
             const dialog = page.getByRole('dialog').first();
             await dialog.getByRole('button', { name: 'Second', exact: true }).click();
-            const visibility = dialog.getByRole('checkbox', { name: 'Show in Department selector', exact: true });
+            const visibility = dialog.getByRole('checkbox', { name: 'Show in my Department selector', exact: true });
             await expect(visibility).toBeChecked();
             await visibility.uncheck();
             const requestCountBeforeSave = requestLog.length;
@@ -3157,7 +3157,7 @@ test('selector scheduling: Retry waits for an in-flight Department save before r
         await triggerConnectionOutage(page);
         await page.getByRole('button', { name: 'Manage Departments', exact: true }).click();
         const dialog = page.getByRole('dialog').first();
-        await dialog.getByRole('tab', { name: 'Boards', exact: true }).click();
+        await dialog.getByRole('tab', { name: 'Board', exact: true }).click();
         await dialog.locator('.board-column-name').first().fill('Pending save backlog');
         await dialog.getByRole('button', { name: /^Save$/ }).click();
         await expect.poll(() => groupSaves().length).toBe(1);
@@ -3231,7 +3231,7 @@ test('selector scheduling: revoked configuration blocks and repaired configurati
     await page.getByRole('button', { name: 'Manage Departments', exact: true }).click();
     let dialog = page.getByRole('dialog').first();
     await dialog.getByRole('button', { name: 'Departments', exact: true }).click();
-    await dialog.getByRole('tab', { name: 'Department setup', exact: true }).click();
+    await dialog.getByRole('tab', { name: 'Setup', exact: true }).click();
     await dialog.locator('.selected-team-chip', { hasText: 'Platform' }).getByRole('button').click();
     await dialog.getByRole('button', { name: /^Save$/ }).click();
 
@@ -6206,7 +6206,7 @@ for (const delayedFrame of ['complete', 'start', 'index', 'progress', 'column', 
                 await page.getByRole('option',{name:'Component',exact:true}).click();
             }else{
                 await page.getByRole('button',{name:'Manage Departments',exact:true}).click();
-                const dialog=page.getByRole('dialog').first();await dialog.getByRole('tab',{name:'Boards',exact:true}).click();
+                const dialog=page.getByRole('dialog').first();await dialog.getByRole('tab',{name:'Board',exact:true}).click();
                 await dialog.locator('.board-column-name').first().fill('Synthetic accepted configuration');
                 await dialog.getByRole('button',{name:/^Save$/}).click();
             }

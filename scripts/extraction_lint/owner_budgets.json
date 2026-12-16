@@ -534,7 +534,7 @@
             "forwarded input epmRollupBoards"
           ],
           "inventory": {
-            "sourceDigest": "26db41542a74ff61a83eea5b78abee889644ac1781e19cdd0815d0b25ea038a5",
+            "sourceDigest": "7605cc6a7d3a80b86e955e082f094b2920ba52e2d716ee63a4e52113b4fcd7a1",
             "reviewed": true,
             "memberNames": [
               "InitiativeIcon",
@@ -1234,7 +1234,7 @@
             "bag labelSearchOpen dynamic deep member"
           ],
           "inventory": {
-            "sourceDigest": "8b7343985f6dc6f43afde5dc6010671041bfcc527d113f833be3e8d937f299a6",
+            "sourceDigest": "c2247ea1932191c911f6518cf8c4793a245460a1b33c9cb906f7b26d988a2658",
             "reviewed": true,
             "memberNames": [
               "DEFAULT_EPM_LABEL_PREFIX",
@@ -1717,7 +1717,7 @@
             "forwarded input searchQuery"
           ],
           "inventory": {
-            "sourceDigest": "975a6727e26bae9d78ce5d4058020f896e397b2e1c592418094d40959e849e30",
+            "sourceDigest": "db7e51f7d06365888507a8488857b0699d6aeafc67b6acbebe53ecccb2a20dda",
             "reviewed": true,
             "memberNames": [
               "backendUrl",
@@ -3855,7 +3855,7 @@
             "forwarded input backendUrl"
           ],
           "inventory": {
-            "sourceDigest": "35c256648dfd93f3cc7fa17a9655d5569f5dd66b412cb15c855508606037f5f6",
+            "sourceDigest": "2e4dafe61635b93853aa7bbb38c18aa77352023769e31e90a73904ed21de0840",
             "reviewed": true,
             "memberNames": [
               "active",
@@ -3886,7 +3886,7 @@
       "exports": [
         "default"
       ],
-      "lineCeiling": 40,
+      "lineCeiling": 70,
       "interfaces": [
         {
           "exportName": "default",
@@ -3921,7 +3921,7 @@
             "forwarded input workConfigMode"
           ],
           "inventory": {
-            "sourceDigest": "9e3a8fcf7e8c51848f7b2893853ec1093654b28d11c9819e64f87e8f41d1b07f",
+            "sourceDigest": "a223f93ed59ad6f4afa0ddb388daebe54dd0ef74e5cdddf9cd233e5569eacdae",
             "reviewed": true,
             "memberNames": [
               "accessAvailable",
@@ -4253,7 +4253,8 @@
             "groupName",
             "onChange",
             "projectScopeKey",
-            "random"
+            "random",
+            "sourceLabel"
           ],
           "expandedInputNames": [
             "backendUrl",
@@ -4264,16 +4265,17 @@
             "groupName",
             "onChange",
             "projectScopeKey",
-            "random"
+            "random",
+            "sourceLabel"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 9,
+          "expandedInputCount": 10,
           "returnCount": 0,
-          "propCount": 9,
+          "propCount": 10,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 9,
+          "expandedInputCeiling": 10,
           "returnCeiling": 0,
-          "propCeiling": 9,
+          "propCeiling": 10,
           "unresolved": [
             "forwarded input board",
             "forwarded input backendUrl",
@@ -4281,7 +4283,7 @@
             "forwarded input epicsByStatus"
           ],
           "inventory": {
-            "sourceDigest": "a135da4e2672eb2a00a4ac0e00f48ea06a51948a6a621cc903a1cb1b90ceb7a7",
+            "sourceDigest": "2515903b673dea9a562d2de6cfd97112e82799b1846ba8d668d760b492673cf1",
             "reviewed": true,
             "memberNames": [
               "backendUrl",
@@ -4331,43 +4333,30 @@
             "boardId",
             "catalogScope",
             "epicsByStatus",
-            "filteredGroupDrafts",
-            "groupManageTab",
             "groupName",
-            "groupSearchQuery",
             "onChange",
             "projectScopeKey",
             "random",
-            "setActiveGroupDraftId",
-            "setGroupSearchQuery",
-            "setShowGroupListMobile",
-            "showGroupListMobile"
+            "sourceLabel"
           ],
           "expandedInputNames": [
             "activeGroupDraft",
             "activeGroupDraft.id",
-            "activeGroupDraft.name",
             "backendUrl",
             "board",
             "boardId",
             "catalogScope",
             "epicsByStatus",
-            "filteredGroupDrafts",
-            "groupManageTab",
             "groupName",
-            "groupSearchQuery",
             "onChange",
             "projectScopeKey",
             "random",
-            "setActiveGroupDraftId",
-            "setGroupSearchQuery",
-            "setShowGroupListMobile",
-            "showGroupListMobile"
+            "sourceLabel"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 19,
+          "expandedInputCount": 12,
           "returnCount": 0,
-          "propCount": 17,
+          "propCount": 11,
           "outerParameterCeiling": 1,
           "expandedInputCeiling": 19,
           "returnCeiling": 0,
@@ -4404,6 +4393,7 @@
           "returnNames": [],
           "propNames": [
             "chipLastRef",
+            "helpKey",
             "helper",
             "issueDetails",
             "label",
@@ -4425,6 +4415,7 @@
           ],
           "expandedInputNames": [
             "chipLastRef",
+            "helpKey",
             "helper",
             "issueDetails",
             "issueDetails.get",
@@ -4449,18 +4440,18 @@
             "selectedEpics"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 23,
+          "expandedInputCount": 24,
           "returnCount": 0,
-          "propCount": 19,
+          "propCount": 20,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 23,
+          "expandedInputCeiling": 24,
           "returnCeiling": 0,
-          "propCeiling": 19,
+          "propCeiling": 20,
           "unresolved": [
             "forwarded input selectedEpics"
           ],
           "inventory": {
-            "sourceDigest": "f506da5928a4e6c046015ff846cef5c2046932f3f5c97ea048de2856d4442c80",
+            "sourceDigest": "94b4fe8bcffe17e6ca4a38ec6fcbd4a86c8d3844f589378a8996ff74206d5ee1",
             "reviewed": true,
             "memberNames": [
               "chipLastRef",
@@ -4921,7 +4912,7 @@
             "forwarded input sourceFieldHelpers"
           ],
           "inventory": {
-            "sourceDigest": "0cfcd76ae01f360e73b2d3e434afdcb4af8691c38fbdd5300be3b7e963afcbc6",
+            "sourceDigest": "ee267b8a7a75902455db5333b43432c1109f80ea6d90e4a3ace60acf3c0e66b7",
             "reviewed": true,
             "memberNames": [
               "addIssueType",
@@ -5221,7 +5212,7 @@
             "bag mapping member alias hoverKey"
           ],
           "inventory": {
-            "sourceDigest": "746e2b2a22aaeb37cec6c9db7c82797b58d62361355000c352c8859353364ecf",
+            "sourceDigest": "f0257ba6fff6ae8188edc0c2c4ba2294981704a4fb29fb74a5c311325bb444ad",
             "reviewed": true,
             "memberNames": [
               "kind",
@@ -5338,7 +5329,7 @@
             "forwarded input backendUrl"
           ],
           "inventory": {
-            "sourceDigest": "a07e8103b87827864d2e8ff932e87df5782ccfe8f379c8a1fb7ea0f86270ab8d",
+            "sourceDigest": "404fbf583762a0f320f97eaab6a5a46b7c43934cc89772ed4e43fefbb4f8672b",
             "reviewed": true,
             "memberNames": [
               "backendUrl"
@@ -5367,7 +5358,7 @@
       "exports": [
         "default"
       ],
-      "lineCeiling": 160,
+      "lineCeiling": 210,
       "interfaces": [
         {
           "exportName": "default",
@@ -5392,7 +5383,6 @@
             "showDiscardConfirm",
             "showSave",
             "showTestConfiguration",
-            "subtitle",
             "tabs",
             "testConfigurationDisabled",
             "testConfigurationLabel",
@@ -5421,7 +5411,6 @@
             "showDiscardConfirm",
             "showSave",
             "showTestConfiguration",
-            "subtitle",
             "tabs",
             "tabs.map",
             "testConfigurationDisabled",
@@ -5435,9 +5424,9 @@
             "validationMessages.map"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 30,
+          "expandedInputCount": 29,
           "returnCount": 0,
-          "propCount": 27,
+          "propCount": 26,
           "outerParameterCeiling": 1,
           "expandedInputCeiling": 30,
           "returnCeiling": 0,
@@ -5446,7 +5435,7 @@
             "forwarded input validationActions"
           ],
           "inventory": {
-            "sourceDigest": "67fc1aba45947279c20b0d01f7654c6d4b14fdc7518c7761afcf7f458ab48b32",
+            "sourceDigest": "1a4502d0ded52067f435fed9c34fa559d7166067192e05fd9fee33d632d6f829",
             "reviewed": true,
             "memberNames": [
               "activeTab",
@@ -5467,7 +5456,6 @@
               "showDiscardConfirm",
               "showSave",
               "showTestConfiguration",
-              "subtitle",
               "tabs",
               "tabs.map",
               "testConfigurationDisabled",
@@ -5756,7 +5744,7 @@
             "bag teamSearchFeedback dynamic deep member"
           ],
           "inventory": {
-            "sourceDigest": "dcdb1dd8d5b5e4ee929dbfb62058aec7eabfe1eeb6f0ea57c0c8f4f4e8794ef7",
+            "sourceDigest": "397cfba1e8ec5420be76edeb9b951284a47f4b3c5da34d11d345c5d0a1650fc5",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
@@ -6036,7 +6024,9 @@
           "inputNames": [],
           "returnNames": [],
           "propNames": [
-            "epmViewPreference"
+            "epmViewPreference",
+            "onOpenScope",
+            "onRetry"
           ],
           "expandedInputNames": [
             "epmViewPreference",
@@ -6044,18 +6034,21 @@
             "epmViewPreference.checked",
             "epmViewPreference.error",
             "epmViewPreference.loginUrl",
+            "epmViewPreference.missingScope",
             "epmViewPreference.onChange",
             "epmViewPreference.savedEnabled",
-            "epmViewPreference.saving"
+            "epmViewPreference.saving",
+            "onOpenScope",
+            "onRetry"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 8,
+          "expandedInputCount": 11,
           "returnCount": 0,
-          "propCount": 1,
+          "propCount": 3,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 8,
+          "expandedInputCeiling": 11,
           "returnCeiling": 0,
-          "propCeiling": 1,
+          "propCeiling": 3,
           "unresolved": [],
           "inventory": {
             "sourceDigest": "6108397b7fa9f85d82da479ea89650cd7f163271e89ec915c2abab74622729c6",
@@ -8734,6 +8727,7 @@
             "loadingFields",
             "loadingProjects",
             "mappingHoverKey",
+            "onOpenDepartmentSetup",
             "parentNameFieldIdDraft",
             "parentNameFieldNameDraft",
             "parentNameFieldSearchHidden",
@@ -8903,6 +8897,7 @@
             "loadingFields",
             "loadingProjects",
             "mappingHoverKey",
+            "onOpenDepartmentSetup",
             "parentNameFieldIdDraft",
             "parentNameFieldNameDraft",
             "parentNameFieldSearchHidden",
@@ -9007,19 +9002,19 @@
             "workConfigMode"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 168,
+          "expandedInputCount": 169,
           "returnCount": 0,
-          "propCount": 162,
+          "propCount": 163,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 168,
+          "expandedInputCeiling": 169,
           "returnCeiling": 0,
-          "propCeiling": 162,
+          "propCeiling": 163,
           "unresolved": [
             "forwarded input groupManageTab",
             "forwarded input workConfigMode"
           ],
           "inventory": {
-            "sourceDigest": "07dd38d264c581225dd1244a3d90b42cb30f3fe1ef26126ded27d71721215f27",
+            "sourceDigest": "8c539d3505dcc9aed371ac3eade7080839d18da2f6ba4a29e2383cb77ea13f62",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
@@ -12465,6 +12460,7 @@
             "savedSelectedProjects",
             "savedSelectedProjects.map",
             "savedWorkConfigurations",
+            "savedWorkConfigurations.configurations",
             "scheduleJiraLabelSearch",
             "selectDepartmentSettingsTab",
             "selectTeamLabel",
@@ -12496,18 +12492,21 @@
             "updateGroupDraftBoard",
             "updateGroupDraftName",
             "visibleGroupDraftIds",
-            "workCatalogScope"
+            "workCatalogScope",
+            "workCatalogScope.configurationId",
+            "workCatalogScope.quarter"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 137,
+          "expandedInputCount": 140,
           "returnCount": 0,
           "propCount": 126,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 137,
+          "expandedInputCeiling": 140,
           "returnCeiling": 0,
           "propCeiling": 126,
           "unresolved": [
             "bag activeGroupDraft dynamic deep member",
+            "forwarded input activeGroupDraft",
             "bag labelAddButtonRefs dynamic deep member",
             "bag labelAddOpen dynamic member",
             "bag labelAddOpen dynamic deep member",
@@ -12524,7 +12523,7 @@
             "bag teamSearchFeedback dynamic deep member"
           ],
           "inventory": {
-            "sourceDigest": "a0073428445c6bea9ceb8ba1dfe2c819f728f11c5bd969eb70b2b556a550872b",
+            "sourceDigest": "8cd224b1e3d8ec0d055cff4f0203822dfac01b448728fd36fcc687d1a279930b",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
@@ -12665,7 +12664,7 @@
               "visibleGroupDraftIds",
               "workCatalogScope"
             ],
-            "rationale": "labelSearch*, labelAddOpen, labelAddButtonRefs and teamSearchFeedback are the Team label picker's and Team search's per-row state maps (records keyed by group and team row key) and activeGroupDraft is the active draft group; the container reads them by dynamic key or position and forwards them to TeamGroupsSettings and the Labels tab, so their member count is data and the interface checker cannot enumerate it. All 120 props are explicit name={name} attributes, evaluated during App's render after their declarations; the container has no hook. Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext data read by the same consumers. Re-reviewed 2026-11-10: Two explicit props added: savedWorkConfigurations forwards immutable saved metadata; setGroupDraft forwards the existing local shared-draft setter. No hook or persistence is added to the container. Re-reviewed 2026-12-03 for the Department editor regroup: removed the Advanced disclosure props (showGroupAdvanced, setShowGroupAdvanced) and the unused workModel; added explicit props promoted and bundleLoading (booleans), entityNames (the work entity name record read for parentPlural), activeTeamResultCount (a number) and sprintGated (a boolean), all forwarded to TeamGroupsSettings. No hook or persistence is added to the container."
+            "rationale": "The shared Department rail receives the active draft. Board reads its id and board, and Team labels use the selected team and alias maps. Search and keyboard state stay keyed by team."
           },
           "callers": [
             {
@@ -13395,7 +13394,7 @@
         "useSharedConfigSave",
         "useSharedConfigSaveState"
       ],
-      "lineCeiling": 1060,
+      "lineCeiling": 1190,
       "interfaces": [
         {
           "exportName": "useSharedConfigSave",
@@ -13539,6 +13538,7 @@
             "returnFromFirstRunConfigurationRecovery",
             "saveAllSettings",
             "saveBlockedReason",
+            "settingsValidationMessages",
             "unsavedSectionsCount",
             "useLatestWorkspaceConfig"
           ],
@@ -13717,11 +13717,11 @@
           ],
           "outerParameterCount": 1,
           "expandedInputCount": 170,
-          "returnCount": 11,
+          "returnCount": 12,
           "propCount": 0,
           "outerParameterCeiling": 1,
           "expandedInputCeiling": 170,
-          "returnCeiling": 11,
+          "returnCeiling": 12,
           "propCeiling": 0,
           "unresolved": [
             "forwarded input BACKEND_URL",
@@ -13745,7 +13745,7 @@
             "forwarded input workspaceConfigConflict"
           ],
           "inventory": {
-            "sourceDigest": "60628d59f2f45229f0988b904c51b852617369360aa2aaa09d7b6467dda10bd9",
+            "sourceDigest": "6c33fdc5eca02f5749cd51b582505c0ed9d4b029047140c9f376db5bedcccd99",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
@@ -14320,7 +14320,7 @@
             "forwarded input workspaceConfigConflict"
           ],
           "inventory": {
-            "sourceDigest": "eb779e91b9ccdf54d750cccd98492f6f11d362cf0f398d2887809176eef481a0",
+            "sourceDigest": "daf53fe12eeafe22f550022353104fd2ddcafabf12120e30258c8141926e2368",
             "reviewed": true,
             "memberNames": [
               "activeSettingsModalTab",
@@ -15074,9 +15074,11 @@
         {
           "exportName": "useSettingsTabGuardEffects",
           "inputNames": [
+            "adminAccessAvailable",
             "canEditEpmConfiguration",
             "canEditSharedConfiguration",
             "groupManageTab",
+            "performanceAdminAvailable",
             "setAdminSettingsTab",
             "setDepartmentSettingsTab",
             "setGroupManageTab",
@@ -15085,27 +15087,29 @@
           "returnNames": [],
           "propNames": [],
           "expandedInputNames": [
+            "adminAccessAvailable",
             "canEditEpmConfiguration",
             "canEditSharedConfiguration",
             "groupManageTab",
+            "performanceAdminAvailable",
             "setAdminSettingsTab",
             "setDepartmentSettingsTab",
             "setGroupManageTab",
             "showGroupManage"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 7,
+          "expandedInputCount": 9,
           "returnCount": 0,
           "propCount": 0,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 7,
+          "expandedInputCeiling": 9,
           "returnCeiling": 0,
           "propCeiling": 0,
           "unresolved": [
             "forwarded input groupManageTab"
           ],
           "inventory": {
-            "sourceDigest": "67a383d76732c1a2ae54a9af22f47cc81c0295b01da8653ba0030b57f0654bd7",
+            "sourceDigest": "a44946bcddaae4b4a92af5c1f18dfb618da98e01de04f32957ed3f866643b1b4",
             "reviewed": true,
             "memberNames": [
               "canEditEpmConfiguration",
@@ -18900,7 +18904,7 @@
         "SERIES",
         "default"
       ],
-      "lineCeiling": 190,
+      "lineCeiling": 230,
       "interfaces": [
         {
           "exportName": "default",
@@ -18954,17 +18958,18 @@
             "metric.key",
             "metric.title",
             "weeks",
+            "weeks.findLast",
             "weeks.flatMap",
             "weeks.length",
             "weeks.map",
             "weeks.reduce"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 13,
+          "expandedInputCount": 14,
           "returnCount": 0,
           "propCount": 4,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 13,
+          "expandedInputCeiling": 14,
           "returnCeiling": 0,
           "propCeiling": 4,
           "unresolved": [
@@ -18973,7 +18978,7 @@
             "forwarded input metric"
           ],
           "inventory": {
-            "sourceDigest": "41f17d75abeb25b6cb07f31e2dff118348e40f5792ba290979a3484291124450",
+            "sourceDigest": "f247504c7b3f6ca44b766e9c8c8cb939230dbb52d57e217353a0e185ccb8bbd3",
             "reviewed": true,
             "memberNames": [
               "config",
@@ -19033,7 +19038,7 @@
             "bag config dynamic deep member"
           ],
           "inventory": {
-            "sourceDigest": "c5cc42624c5783ab227f93fba001be10d3af81a1a1963784af5bb39655c36a48",
+            "sourceDigest": "df4a769ee0b25187eb6a4c138e508d44ced3c6003d267b77aa489b9c19491b25",
             "reviewed": true,
             "memberNames": [
               "config",
@@ -19405,6 +19410,9 @@
             "workConfig",
             "workConfig.activeEntry",
             "workConfig.activeId",
+            "workConfig.baseline",
+            "workConfig.dirtyIds",
+            "workConfig.dirtyIds.includes",
             "workConfig.drawerOpen",
             "workConfig.entries",
             "workConfig.loadError",
@@ -19419,22 +19427,23 @@
             "workConfig.technicalIds",
             "workConfig.typeNamesToSave",
             "workConfig.typeNamesToSave.includes",
+            "workConfig.userCanEdit",
             "workConfig.validation",
             "workConfig.validation.errors"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 25,
+          "expandedInputCount": 29,
           "returnCount": 0,
           "propCount": 7,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 25,
+          "expandedInputCeiling": 29,
           "returnCeiling": 0,
           "propCeiling": 7,
           "unresolved": [
             "bag workConfig member alias errors"
           ],
           "inventory": {
-            "sourceDigest": "2a836484be58dd413c323ad32471786747c8c2069216499b45e95feac5ec2187",
+            "sourceDigest": "452b431d9fffd861b3fd99e21afe7ddbf1c7157f9c2c29896c35417f4d4c8c85",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
@@ -19463,7 +19472,7 @@
               "workConfig.validation",
               "workConfig.validation.errors"
             ],
-            "rationale": "Closed forwarded inputs and caller-owned callbacks; no persistence, API or model inference in this contract. Re-reviewed 2026-11-02 (Project config redesign): the added members are display values, callbacks and an editor-owned preview toggle; no persistence, API call or model inference is owned here. Re-reviewed 2026-11-03: the added members read the type-name re-verification list for one status line; no persistence, API call or model inference is owned here. Fix round 1: the status line is shown only on a listed configuration (typeNamesToSave.includes). Re-reviewed 2026-11-10: The Allocation value search effect moved to the Department selector. Existing field/hierarchy metadata helpers and other effects retain their semantics."
+            "rationale": "Closed forwarded inputs and caller-owned callbacks; no persistence, API or model inference in this contract. Re-reviewed 2026-11-02 (Project config redesign): the added members are display values, callbacks and an editor-owned preview toggle; no persistence, API call or model inference is owned here. Re-reviewed 2026-11-03: the added members read the type-name re-verification list for one status line; no persistence, API call or model inference is owned here. Fix round 1: the status line is shown only on a listed configuration (typeNamesToSave.includes). Re-reviewed 2026-11-10: The Allocation value search effect moved to the Department selector. Existing field/hierarchy metadata helpers and other effects retain their semantics. The editor compares the saved baseline with the selected draft to show the Sprint notice only for substantive edits."
           },
           "callers": [
             {
@@ -19742,7 +19751,7 @@
         "default",
         "savedAllocationSource"
       ],
-      "lineCeiling": 100,
+      "lineCeiling": 120,
       "interfaces": [
         {
           "exportName": "default",
@@ -19777,7 +19786,7 @@
             "forwarded input savedWorkConfigurations"
           ],
           "inventory": {
-            "sourceDigest": "35dca2722885b8fb5fa3142ce33ee969b4b448e91cdb6a3c37e2ab011be65399",
+            "sourceDigest": "cd04e7e597b3ca43a685ec343764822852659dd03a7364541437d639240446ed",
             "reviewed": true,
             "memberNames": [
               "backendUrl",
@@ -19801,6 +19810,210 @@
           "getters": []
         }
       ]
+    },
+    {
+      "id": "settings.PerformanceFilters",
+      "path": "frontend/src/settings/PerformanceFilters.jsx",
+      "features": [
+        "settings"
+      ],
+      "exports": [
+        "default"
+      ],
+      "lineCeiling": 140,
+      "interfaces": [
+        {
+          "exportName": "default",
+          "inputNames": [],
+          "returnNames": [],
+          "propNames": [
+            "data",
+            "filters",
+            "loading",
+            "onRefresh",
+            "options",
+            "requestKey",
+            "setFilters"
+          ],
+          "expandedInputNames": [
+            "data",
+            "filters",
+            "filters.cacheState",
+            "filters.groupId",
+            "filters.projectId",
+            "filters.revision",
+            "filters.scopeCohortDigest",
+            "filters.scopeType",
+            "filters.sprintId",
+            "filters.surface",
+            "loading",
+            "onRefresh",
+            "options",
+            "options.cacheStates",
+            "options.groups",
+            "options.projects",
+            "options.revisions",
+            "options.scopeCohortDigests",
+            "options.scopeTypes",
+            "options.sprints",
+            "options.surfaces",
+            "requestKey",
+            "setFilters"
+          ],
+          "outerParameterCount": 1,
+          "expandedInputCount": 23,
+          "returnCount": 0,
+          "propCount": 7,
+          "outerParameterCeiling": 1,
+          "expandedInputCeiling": 23,
+          "returnCeiling": 0,
+          "propCeiling": 7,
+          "unresolved": [
+            "bag filters dynamic member",
+            "bag filters dynamic deep member",
+            "forwarded input filters"
+          ],
+          "inventory": {
+            "sourceDigest": "9c86c5bb9e0bb8c1c7e8c97abcfb87ff430ac6c2bfe9991f0b051227e4be4ab8",
+            "reviewed": true,
+            "memberNames": [
+              "filters.surface",
+              "filters.scopeType",
+              "filters.groupId",
+              "filters.projectId",
+              "filters.sprintId",
+              "filters.cacheState",
+              "filters.revision",
+              "filters.scopeCohortDigest"
+            ],
+            "rationale": "The dynamic picker uses the eight keys in filterHelp. Copy consumes that same filter snapshot without a new request."
+          },
+          "callers": [
+            {
+              "path": "frontend/src/settings/PerformanceSettings.jsx",
+              "symbol": "PerformanceFilters",
+              "line": 99,
+              "phase": "render"
+            }
+          ],
+          "remainingAppReaders": [],
+          "getters": []
+        }
+      ]
+    },
+    {
+      "id": "settings.SettingsFieldHelp",
+      "path": "frontend/src/settings/SettingsFieldHelp.jsx",
+      "features": [
+        "settings"
+      ],
+      "exports": [
+        "default"
+      ],
+      "lineCeiling": 120,
+      "interfaces": [
+        {
+          "exportName": "default",
+          "inputNames": [],
+          "returnNames": [],
+          "propNames": [
+            "section"
+          ],
+          "expandedInputNames": [
+            "section"
+          ],
+          "outerParameterCount": 1,
+          "expandedInputCount": 1,
+          "returnCount": 0,
+          "propCount": 1,
+          "outerParameterCeiling": 1,
+          "expandedInputCeiling": 1,
+          "returnCeiling": 0,
+          "propCeiling": 1,
+          "unresolved": [
+            "forwarded input section"
+          ],
+          "inventory": {
+            "sourceDigest": "73ef2e7380133437e8eddd2759f58a69857be13d80236a2fda4d031b5dd59816",
+            "reviewed": true,
+            "memberNames": [
+              "section"
+            ],
+            "rationale": "The active top-level tab is a scalar identifier used to select the initial description."
+          },
+          "callers": [
+            {
+              "path": "frontend/src/settings/SettingsModal.jsx",
+              "symbol": "SettingsFieldHelp",
+              "line": 113,
+              "phase": "render"
+            }
+          ],
+          "remainingAppReaders": [],
+          "getters": []
+        }
+      ]
+    },
+    {
+      "id": "settings.adminHelp",
+      "path": "frontend/src/settings/adminHelp.js",
+      "features": [
+        "settings"
+      ],
+      "exports": [
+        "default"
+      ],
+      "lineCeiling": 40,
+      "interfaces": []
+    },
+    {
+      "id": "settings.departmentHelp",
+      "path": "frontend/src/settings/departmentHelp.js",
+      "features": [
+        "settings"
+      ],
+      "exports": [
+        "default"
+      ],
+      "lineCeiling": 30,
+      "interfaces": []
+    },
+    {
+      "id": "settings.performanceCopy",
+      "path": "frontend/src/settings/performanceCopy.js",
+      "features": [
+        "settings"
+      ],
+      "exports": [
+        "formatPerformanceCopy",
+        "surfaceLabels"
+      ],
+      "lineCeiling": 90,
+      "interfaces": []
+    },
+    {
+      "id": "settings.performanceLoadEvidence",
+      "path": "frontend/src/settings/performanceLoadEvidence.js",
+      "features": [
+        "settings"
+      ],
+      "exports": [
+        "formatLoadEvidence"
+      ],
+      "lineCeiling": 40,
+      "interfaces": []
+    },
+    {
+      "id": "settings.performanceHelp",
+      "path": "frontend/src/settings/performanceHelp.js",
+      "features": [
+        "settings"
+      ],
+      "exports": [
+        "default"
+      ],
+      "lineCeiling": 20,
+      "interfaces": []
     }
   ],
   "transfer": {

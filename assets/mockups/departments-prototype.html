@@ -1,0 +1,1139 @@
+<!doctype html>
+<!-- Throwaway prototype. Which layout makes frequent Department tasks easiest?
+     ?variant=A rows, B grid, C focus. All edits are simulated in memory. -->
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard settings · Interactive prototype</title>
+<style>
+/* Inline snapshot of the dashboard foundation for offline use. */
+:root{--bg-primary:#f8f7f4;--text-secondary:#666;--accent:#d4380d;--border:#e0ddd7;--radius:10px;--focus-ring-color:#2563eb;--mono:'IBM Plex Mono',ui-monospace,Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;color:#1a1a1a;background:#ebeae6;font:15px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button,input,select{font:inherit;color:inherit;min-width:0}
+button,select{cursor:pointer;border:1px solid var(--border);border-radius:8px;background:white;padding:8px 13px;font-size:14px;font-weight:500;white-space:nowrap}
+button:hover:enabled{background:#f4f2ee;border-color:#aaa}
+button:disabled{opacity:.48;cursor:default}
+.primary,.primary:hover:enabled{background:var(--accent);border-color:var(--accent);color:white}
+.primary:hover:enabled{background:#b12f0b}
+input{border:1px solid var(--border);border-radius:8px;background:white;padding:9px 11px;width:100%;font-size:14px}
+input:hover{border-color:#aaa}
+:focus-visible{outline:2px solid var(--focus-ring-color);outline-offset:2px}
+[hidden]{display:none!important}
+main{width:min(1150px,96vw);height:min(790px,calc(100dvh - 100px));min-height:490px;margin:max(16px,calc((100dvh - 860px)/2)) auto 80px;background:white;border-radius:16px;box-shadow:0 12px 45px #31241512,0 1px 5px #31241517;display:flex;flex-direction:column;overflow:hidden}
+header,footer,.line,.chips,.chip,.row,.pick,.dept,nav,#bar{display:flex;align-items:center;gap:10px}
+header,footer{padding:13px 24px}
+header{border-bottom:1px solid var(--border)}
+footer{border-top:1px solid var(--border)}
+h1,h2,p{margin:0}
+h1{font-size:21px;font-weight:600;letter-spacing:-.6px}
+small,.muted,#status{color:var(--text-secondary);font-size:13px}
+.eyebrow,#bar span{font:12px var(--mono);letter-spacing:1px;text-transform:uppercase}
+.grow{flex:1;min-width:0}
+#help{color:#763216;background:#fff3e9;padding:10px 24px;font-size:14px;border-bottom:1px solid #eedacf;min-height:42px}
+.on,#helpButton[aria-expanded=true]{background:#fff1e9;color:#ae310f;border-color:#f4c4ae}
+#layout{display:flex;flex:1;min-height:0}
+aside{background:var(--bg-primary);width:254px;padding:20px 14px;display:flex;flex-direction:column;gap:12px;border-right:1px solid var(--border)}
+#list{overflow:auto;flex:1;padding:3px}
+.dept{margin-bottom:5px;border:1px solid transparent;border-radius:9px;padding:2px 6px;gap:0}
+.dept.on{background:white;border-color:#e5b7a5;box-shadow:inset 3px 0 var(--accent)}
+.dept:hover{background:white}
+.flat,.dept button,nav button,.chip button{border:0;background:transparent;padding:6px}
+.dept button.grow{text-align:left;font-size:15px;overflow-wrap:anywhere;white-space:normal}
+.dept small{display:block;font-weight:400;margin-top:3px}
+.heart{font:20px Arial;color:var(--accent)}
+#menuPref{font-size:13px;display:flex;align-items:center;gap:5px}
+input[type=checkbox]{width:auto;accent-color:var(--accent)}
+article{flex:1;min-width:0;display:flex;flex-direction:column;padding:15px 26px 0}
+#name{font:600 26px/1.2 'Crimson Pro',Georgia,serif;padding:4px 6px;margin-left:-7px;border-color:transparent;text-overflow:ellipsis}
+#name:hover,#name:focus{border-color:var(--border)}
+nav{gap:24px;border-bottom:1px solid var(--border);margin-top:5px}
+nav button{padding:9px 0;border-radius:0;border-bottom:2px solid transparent;color:#666}
+nav .current{color:var(--accent);border-color:var(--accent);font-weight:600}
+#fields{overflow:auto;min-height:0;flex:1;margin:0 -6px;padding:0 6px 6px}
+.row{border-bottom:1px solid #eceae6;min-height:20%;padding:12px 0;gap:16px}
+.row:last-child{border:0}
+.row h2{font-size:15px;font-weight:600}
+.row .label{width:160px;overflow-wrap:anywhere}
+.row small{display:block;margin-top:3px}
+.chips{gap:6px;flex-wrap:wrap}
+.chip{background:var(--bg-primary);border:1px solid var(--border);font-size:13px;max-width:100%;padding:4px 4px 4px 9px;border-radius:7px;gap:4px;overflow-wrap:anywhere}
+.chip button{padding:1px 4px;color:#666;font-size:15px;line-height:1.2}
+.chip .kind{font-size:12px;color:#155d56;font-weight:600}
+.product{background:#eaf6f2;border-color:#cfe8e0}
+.tech{background:#f1effb;border-color:#dfdbf2}
+.tech .kind{color:#564593}
+.find{width:clamp(170px,17vw,208px);flex:none}
+.find input{background:#fff;font-size:13px}
+#popup{position:fixed;z-index:5;overflow:auto;background:white;border:1px solid var(--border);box-shadow:0 8px 32px #0002;border-radius:10px;padding:5px;font-size:14px}
+#popup button{border:0;text-align:left}
+.pick{padding:4px 8px;gap:5px}
+.pick button{padding:6px 9px;background:#f3f2ef}
+#popup>button{display:block;width:100%;white-space:normal}
+#popup button.hi{background:#ffece1;color:#982807}
+#popup p{padding:10px}
+#bar{position:fixed;bottom:15px;left:50%;transform:translateX(-50%);background:#262523;color:white;border-radius:12px;padding:6px 10px;box-shadow:0 5px 16px #0002;gap:4px;z-index:3}
+#bar button{background:transparent;color:#eee;border:0;padding:7px 10px;font-size:13px}
+#bar span{color:#cecac1;padding:0 9px;font-size:11px;white-space:nowrap}
+#bar .active,#bar button:hover{color:#191817;background:white}
+#bar i{height:20px;border-left:1px solid #ffffff40;margin:0 6px}
+#status.error,.danger{color:#b42020}
+#status.success{color:#176550}
+#jump{display:none}
+body:not(.A) aside{display:none}
+body:not(.A) #quick{display:flex}
+#quick{display:none}
+.B #fields.setup{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding-top:12px;padding-bottom:14px}
+.B .setup .row{border:1px solid var(--border);border-radius:10px;padding:12px 16px;display:grid;grid-template-columns:1fr auto;gap:8px 12px;align-content:center}
+.B .setup .row:first-child{grid-column:span 2}
+.B .setup .chips{grid-column:span 2;grid-row:2}
+.B .setup .label{width:auto}
+.C #jump{display:flex;flex-direction:column;gap:6px;width:228px;border-right:1px solid var(--border);background:var(--bg-primary);padding:20px 14px}
+.C #jump button{text-align:left}
+.C .setup .row{display:flex;flex-direction:column;align-items:stretch;padding:30px 12%;gap:20px}
+.C .setup h2{font-size:22px}
+.C .setup .label,.C .setup .find{width:100%}
+.C .setup .find{order:1}
+.C .setup .chips{order:2}
+.C .chip{padding:9px 12px;font-size:15px}
+dialog{border:1px solid var(--border);border-radius:14px;padding:24px;max-width:420px;box-shadow:0 10px 50px #0002}
+dialog::backdrop{background:#19171155}
+dialog p{margin:10px 0 20px}
+@media(max-width:1050px){aside{width:210px}article{padding:12px 16px 0}.row .label{width:135px}.row{gap:8px}.B .setup .find{width:150px}}
+@media(max-width:850px){#layout{overflow:auto}article{min-width:520px}aside{min-width:190px}.row{flex-wrap:wrap}.B #fields.setup{display:block}.B .setup .row{margin-bottom:10px}#bar span,header .eyebrow{display:none}}
+header [data-act]{font-weight:600}
+#admin{display:flex;flex:1;min-height:0}
+.rail{display:flex;flex-direction:column;gap:8px;width:254px;padding:20px 14px;background:var(--bg-primary);border-right:1px solid var(--border)}
+.rail button{text-align:left;padding:10px 15px}
+#admin section{padding:24px 32px;overflow:auto}
+#admin input{width:120px}
+#admin .row{min-height:54px}
+#admin .chips{margin-top:10px}
+.tools,.leftover{font-size:13px;padding:12px 0}
+.tools button{font-size:13px;padding:7px 10px}
+.tools .flat{padding-left:0;color:#a52e0b}
+#lanes{display:flex;gap:10px;overflow:auto;padding:2px 2px 9px}
+.lane{flex:1 0 196px;background:var(--bg-primary);border-radius:8px;border:1px solid var(--border);border-top:4px solid var(--colour);padding:10px;display:flex;flex-direction:column;gap:6px;min-height:221px}
+.lane .line{gap:4px}
+.lane [data-col]{font-weight:600;padding:5px;border-color:transparent;background:transparent;font-size:15px}
+.lane [data-col]:hover{border-color:var(--border);background:white}
+.lane .flat{padding:4px;font-size:13px}
+.lane .star{font-size:17px}
+.star[aria-pressed=true]{color:#a96000}
+.lane small{font-size:12px;padding-left:5px}
+.breach{color:#aa390e}
+.statusTag{font-size:13px;padding:5px 8px;cursor:grab}
+.statusTag span{color:#666}
+.tinted .statusTag{background:color-mix(in srgb,var(--colour) 12%,white);border-color:color-mix(in srgb,var(--colour) 50%,white)}
+.lane .plus{align-self:flex-start;color:#aa340b}
+.limits{margin-top:auto;border-top:1px solid var(--border);padding-top:8px;justify-content:space-between}
+.limits label{font-size:12px;color:#555}
+.limits input{font-size:13px;width:52px;padding:5px;text-align:center}
+.leftover{min-height:46px;padding:6px 4px;gap:10px}
+.over{outline:2px dashed var(--accent);outline-offset:-2px}
+.swatches{padding:8px}
+.swatches button{width:32px;height:30px;padding:0;text-align:center!important;color:white}
+#fields.board{display:flex;flex-direction:column}
+.board #lanes{flex:1;min-height:240px}
+body.admin #bar button:not([data-act=reset]),body.admin #bar i{display:none}
+body.admin #quick,.C:has(.board) #jump{display:none}
+@media(max-height:760px){.tools{padding:7px 0}.lane{padding:7px;gap:4px}.board #lanes{min-height:220px}}
+.lane .grip{cursor:grab;font-size:19px;color:#666;line-height:1;padding:2px;touch-action:none}
+.grip:active{cursor:grabbing}
+.lane .colour{padding:0;width:17px;height:17px;flex:none;border-radius:50%;background:var(--colour);border:1px solid #0002}
+.lane .colour:hover{background:var(--colour);outline:2px solid #bbb;outline-offset:2px}
+.lane.beforeDrop{box-shadow:inset 4px 0 var(--accent)}
+.lane.afterDrop{box-shadow:inset -4px 0 var(--accent)}
+.lane{min-width:246px}
+.lane [data-col]{padding:4px 2px}
+#admin .rail{width:205px}
+#admin section{padding:17px 24px}
+#admin h2{font-size:21px}
+#admin h3{margin:12px 0 3px;font-size:14px}
+#admin .configs{padding:13px 0 4px;font-size:13px}
+.configs small{margin-left:5px}
+.subnav{border-bottom:1px solid var(--border);gap:20px}
+.subnav button{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;padding:10px 0}
+.subnav button.current{border-color:var(--accent);color:var(--accent)}
+.maprow{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:48px;border-bottom:1px solid #eee;font-size:14px;padding:5px 0}
+.maprow .line{gap:4px}
+#admin .choice,#admin #configName{width:220px;text-align:left;overflow:hidden;text-overflow:ellipsis}
+.choice span{float:right}
+#admin .clear{width:24px;color:#666}
+#admin .chips{margin:10px 0}
+.required,.link,.missing{color:#ac330c}
+.missing{border-color:#e09676}
+.end{margin:16px 0}
+.mapgrid{display:grid;grid-template-columns:0.87fr 1.13fr;gap:24px}
+#admin .mapgrid .choice{width:166px;padding:7px 8px;font-size:13px}
+#admin .mapgrid small,.mapgrid .link{font-size:11px;padding:2px}
+#admin .mapgrid .maprow{font-size:13px;min-height:44px}
+#admin .mapgrid .choice:disabled{opacity:1;color:#555;background:var(--bg-primary)}
+#admin input[type=checkbox]{width:auto}
+.example{background:var(--bg-primary);padding:10px;font-size:13px;line-height:1.55;border-radius:8px}
+.metrics label{display:grid;gap:4px;font-size:12px}
+#admin .metrics{align-items:flex-end;gap:12px}
+#admin summary{cursor:pointer;padding:7px 0;font-size:14px}
+#results>button{display:block;width:100%}
+#query{position:sticky;top:0}
+#status button{white-space:normal;text-align:left}
+@media(max-width:1150px){.mapgrid{grid-template-columns:1fr}#admin .configs{flex-wrap:wrap}#admin .rail{width:182px}}
+@media(max-height:760px){#admin .mapgrid .maprow{min-height:40px;padding:3px 0}#admin .configs{padding-top:6px}#admin section{padding-top:12px}}
+.configTitle{display:inline-block;vertical-align:bottom;max-width:128px;text-overflow:ellipsis;overflow:hidden}
+#admin .configs{flex-wrap:wrap}
+.perfbar{gap:9px;align-items:end;margin:9px 0;flex-wrap:wrap}
+.perfbar label{display:grid;gap:3px;font-size:12px;color:#565656}
+.perfbar select,.perfbar button{font-size:13px;color:#202020;padding:7px 10px}
+#copyResult{color:#a7310e;background:#fff6ee;border-color:#e4b79f}
+#copyText{display:block;width:360px;max-width:100%;height:220px;margin:12px 0}
+#resultLine{display:flex;justify-content:space-between;align-items:center;font-size:14px;gap:8px;flex-wrap:wrap;padding:11px 14px;background:var(--bg-primary);font-variant-numeric:tabular-nums;border-radius:8px}
+#resultLine span b{font-size:17px;margin-left:4px}
+.good{color:#116752}
+.plots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;margin:14px 0 10px}
+.graph svg{display:block;width:100%;height:clamp(150px,22vh,194px);font:13px -apple-system,BlinkMacSystemFont,sans-serif;fill:#555;overflow:visible}
+.graph g:hover rect:last-child,.graph g:focus rect:last-child{fill:#12669c0b}
+.legend{display:flex;flex-wrap:wrap;gap:5px 10px;font-size:13px;justify-content:center}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+#perfData table{width:100%;font-size:13px;font-variant-numeric:tabular-nums;border-collapse:collapse}
+#perfData th,#perfData td{text-align:right;padding:8px 5px;border-bottom:1px solid var(--border)}
+#perfData th:first-child,#perfData td:first-child{text-align:left;white-space:nowrap}
+#perfData tr:first-child td{background:#f8f7f4}
+#extra{flex:1;overflow:auto;padding:20px max(26px,6%);min-height:0}
+#extra h2{font-size:21px}
+#extra .maprow{min-height:61px}
+#extra .choice{min-width:220px;text-align:left}
+#extra #prefix{width:254px}
+#extra .chips{max-width:80%;justify-content:end}
+.personal{max-width:740px;margin:12px auto}
+.personal h2{margin-bottom:10px}
+.personal label{font-weight:500}
+.personal input{margin-right:8px}
+.projectRow{display:grid;grid-template-columns:minmax(180px,1fr) 150px minmax(230px,1fr) 75px;align-items:center;gap:12px;padding:5px 0;border-bottom:1px solid var(--border)}
+.projectRow input{padding:7px 8px;border-color:transparent;font-weight:500}
+.projectRow input:hover,.projectRow input:focus{border-color:var(--border)}
+.projectRow .state{font-size:13px}
+.projectRow.heads{padding:0 0 4px}
+.heads button{text-align:left;color:#666;font-size:13px}
+#extra .projectRow .choice{padding:7px 9px;overflow:hidden;text-overflow:ellipsis}
+body.morearea #quick,body.morearea #bar button:not([data-act=reset]),body.morearea #bar i{display:none}
+@media(max-height:760px){.plots{margin:8px 0 5px}.perfbar{margin:6px 0}#resultLine{padding:8px 11px}#extra .maprow{min-height:52px}#admin:has(.extra) .graph svg{height:143px}}
+@media(max-width:1100px){body:not(.A) #quick{max-width:38%}header{gap:5px;padding:10px}header button{padding:8px}.plots{grid-template-columns:1fr}}
+</style>
+<main>
+<header><span class="eyebrow muted">Settings</span><span class="muted">/</span><button data-act="admin" data-help="Admin">Admin</button><button data-act="departments" data-help="select">Departments</button><button data-act="connections" data-help="Connections">Connections</button><button data-act="epm" data-help="EPM">EPM</button>
+<div class="grow"></div><div id="quick" class="line"><select id="switcher" aria-label="Select department"></select><button data-act="add">+ Add department</button></div>
+<button id="helpButton" aria-controls="help" aria-expanded="false" data-act="help">? &nbsp; Field help</button></header>
+<div id="help" hidden></div>
+<div id="extra" hidden></div><div id="admin" hidden></div><div id="layout">
+<aside><button class="primary" data-act="add" data-help="add">+ Add department</button>
+<input type="search" id="filter" aria-label="Find department or team" placeholder="Find department or team" data-help="filter">
+<div id="list"></div><div id="pref"></div></aside>
+<div id="jump"></div>
+<article><div class="line"><input id="name" class="grow" aria-label="Department name" data-help="name" maxlength="60">
+<small>Shared department</small><button id="more" data-act="more" data-help="more" aria-expanded="false">More &nbsp;⌄</button></div>
+<nav></nav><div id="fields"></div></article></div>
+<footer><div id="status" role="status" class="grow"></div><button data-act="cancel" data-help="cancel">Cancel</button><button id="save" class="primary" data-act="save" data-help="save">Save</button></footer>
+</main>
+<div id="popup" hidden></div>
+<div id="bar" aria-label="Prototype layouts"><span>Prototype</span><button data-act="prev" aria-label="Previous layout">←</button>
+<button data-v="A">A · Rows</button><button data-v="B">B · Grid</button><button data-v="C">C · Focus</button>
+<button data-act="next" aria-label="Next layout">→</button><i></i><button data-act="reset">Reset demo</button></div>
+<dialog><h2></h2><p></p><div class="line"><button class="grow" data-act="back">Keep editing</button><button class="primary" id="confirm">Discard</button></div></dialog>
+<dialog id="copyDialog"><strong>Copy selected results</strong><textarea id="copyText" aria-label="Results" readonly></textarea><form method="dialog"><button>Close</button></form></dialog>
+<script>
+'use strict'
+const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const sample=[
+ ['Atlas',['North','Orbit','Pulse','Summit'],['OPS-24'],['SUP-18'],[['Checkout','Product'],['Platform','Tech']],['API','Web']],
+ ['Horizon',['Beacon','Lighthouse'],['OPS-41'],[],[['Growth','Product']],['Mobile']],
+ ['Meridian',['Nova','Echo','Solar'],[],['SUP-34'],[['Infrastructure','Tech']],['Data']],
+ ['Vega',['Comet'],[],[],[],[]]
+]
+const issues={'OPS-24':'Quarterly planning','SUP-18':'Urgent client requests','OPS-41':'Operations review','SUP-34':'Partner support','OPS-52':'Team management','OPS-63':'Compliance review','SUP-60':'Customer escalations','ENG-72':'Release support','ENG-81':'Maintenance','ENG-95':'Discovery'}
+const keys=['teams','excluded','adhoc','allocation','components']
+const titles=['Teams','Excluded capacity','Ad Hoc capacity','DELIVERY Allocation','Components']
+const labels={teams:'Find a team',excluded:'Find an initiative',adhoc:'Find an initiative',allocation:'Find a value',components:'Find a component'}
+const hints={
+ teams:['Teams','Search by team name. A team can belong to one department at a time.'],
+ excluded:['Excluded capacity','Choose an initiative whose work should stay outside the team’s capacity, such as quarterly planning.'],
+ adhoc:['Ad Hoc capacity','Choose urgent or unplanned work to track separately within capacity.'],
+ allocation:['DELIVERY Allocation','Choose Product or Tech for each value. Click its category to switch it.'],
+ components:['Components','Select Jira components to scope legacy Epics for this department.'],
+ add:['New department','Name the department, add at least one team, then save.'],
+ filter:['Find a department','Search by department or by the name of a team in it.'],
+ name:['Department name','Type here to rename this department for everyone.'],
+ more:['More','Duplicate the setup or delete this department.'],
+ cancel:['Cancel','Discard all personal and shared edits since your last save.'],
+ save:['Save','Save all personal and shared edits for this demo session. Reload restores the samples.'],
+ pref:['My menu','A favorite always appears in your menu. Remove its heart to hide it.'],
+ Setup:['Setup','Hover over a field or use Tab to see what it changes.'],
+ 'Team labels':['Team labels','Add up to three Jira Epic labels per team. Any one can match.'],
+ Board:['Board','Drag Jira statuses between columns or click a status to move it.'],
+ Admin:['Admin','Configure shared Jira sources and field mappings across departments.'],
+ source:['Jira source','Open Admin to change the source shared by all departments. Save to refresh statuses.'],
+ order:['Columns','Rename in place. Use Alt + ← or → to reorder. The final column stays last.'],
+ mapping:['Jira statuses','Each status belongs to one column. Unmapped work appears in the first column.'],
+ colours:['Status colours','Apply column colours to the statuses shown across Engineering views.'],
+ options:['Column options','Choose a colour, move this column or delete it.'],
+ star:['Keep open','Star one column to keep it open by default. Click again to clear it.'],
+ limits:['Epic limits','Optional limits warn when a column is too full or too empty. They never block work.'],
+ select:['Departments','Switch departments without losing pending edits.']
+}
+const catalog={teams:'Aurora,Blaze,Cascade,Delta,Ember,Fjord,Grove,Harbor,Indigo,Juniper,Kite,Lunar,Mesa,Pine,River,Timber,Zenith'.split(',').concat(sample.flatMap(s=>s[1])),
+ excluded:Object.keys(issues),adhoc:Object.keys(issues),allocation:'Checkout,Platform,Growth,Infrastructure,Security,Payments,Mobile,Core,Analytics,Integrations,Experience,Operations'.split(','),components:'API,Web,Data,Mobile,Backend,Frontend,Billing,Search,Core'.split(',')}
+let saved,draft,id,serial,tab,task,variant,anchor,highlight,action
+const active=()=>draft.find(d=>d.id===id)
+const clone=o=>JSON.parse(JSON.stringify(o))
+const palette=['#8c8c8c','#b37feb','#597ef7','#13c2c2','#52c41a','#e8a11d','#ff4d4f']
+const sources={'Delivery board':['Backlog','Ready','In Progress','In Review','Testing','Blocked','Done'],'Platform board':['Backlog','Ready','In Progress','In Review','Testing','Blocked','Done','Deploying','Released']}
+const totals=[5,3,7,2,1,1,9,2,4]
+let adminMode=false,adminTab='Project config',admin,baseline
+const workspace={capacity:'Team capacity',project:'Planning',weights:{Blocker:'0.4',Critical:'0.3',Major:'0.2',Minor:'0.06',Low:'0.03',Trivial:'0.01'}}
+function column(name,color=0,statuses=[],star=false){return {name,color,statuses,star,min:'',max:''}}
+function initialBoard(){
+ return [column('To Do',0,['Backlog','Ready']),column('In Progress',2,['In Progress','In Review','Testing'],true),column('Done',4,['Done'])]
+}
+function boardError(d){
+ const seen=new Set()
+ for(const [i,c] of d.columns.entries()){
+ const name=c.name.trim().toLowerCase()
+ if(!name||seen.has(name))return [i,'Enter a unique column name']
+ seen.add(name)
+ if(!c.statuses.length&&i<d.columns.length-1)return [i,'Add a status or remove this column']
+ if([c.min,c.max].some(v=>v!==''&&!/^\d{1,4}$/.test(v)))return [i,'Enter limits from 0 to 9999']
+ if(c.min&&c.max&&+c.min>+c.max)return [i,'Set Min at or below Max']
+ }
+}
+let model=1,part='Scope',showIds=false,preview=false,perf={},refreshed=false
+const models=['Legacy','DELIVERY']
+const parts=['Scope','Source','Field mapping']
+const hierarchies=[['Story','Epic','Initiative'],['Epic','Initiative','Objective','Strategy']]
+const projects=['SHOP · Storefront','CORE · Core platform','FLOW · Delivery','OPS · Operations','PAY · Payments','APP · Mobile']
+const options={
+ board:Object.keys(sources),sprint:['Sprint','Planning sprint','Delivery sprint'],
+ points:['Story Points','Estimate','Story point estimate'],team:['Team','Squad','Delivery team'],
+ parent:['Parent name','Epic name','Initiative name'],owner:['Delivery owner','Assignee','Lead'],
+ track:['Project Track','Portfolio track'],allocation:['Allocation','Investment area'],
+ Story:['Story','Task','Bug'],Epic:['Epic','Feature'],Initiative:['Initiative','Program'],Objective:['Objective','Goal'],Strategy:['Strategy','Theme'],
+ capacity:['Team capacity','Available points','Planned points'],project:['Planning','Operations','Capacity'],
+ boundary:['2026Q2','2026Q3','2026Q4','2027Q1','2027Q2','2027Q3','2027Q4'],projects
+}
+const fieldNames={board:'Sprint board',sprint:'Sprint field',points:'Story Points',team:'Team',parent:'Parent name',owner:'Delivery owner',track:'Project Track',allocation:'Allocation',project:'Capacity project',capacity:'Capacity field'}
+const optional=['parent','owner','track','allocation']
+workspace.configs=models.map((name,i)=>({name,boundary:i?'2027Q1':'2026Q4',projects:i?[[projects[2],'']]:[[projects[0],'Product'],[projects[1],'Tech']],
+ board:i?'Delivery board':'Platform board',sprint:i?null:'Sprint',points:i?null:'Story Points',team:i?null:'Team',parent:i?'Initiative name':'Epic name',owner:'Delivery owner',track:'Project Track',allocation:i?'Allocation':'',...Object.fromEntries(hierarchies[i].map(k=>[k,k]))}))
+workspace.users=[true,false,true,false]
+const userNames=['Demo admin (you)','Morgan','Taylor','Robin']
+const conf=()=>admin.configs[model]
+const sourceOf=(data,i)=>data.configs[i].board||data.configs[1-i].board
+const effective=(data,i,k)=>k==='board'?sourceOf(data,i):data.configs[i][k]??data.configs[0][k]
+const fieldId=(k,v)=>v?'#'+(1000+Object.keys(options).indexOf(k)*100+options[k].indexOf(v)+1):''
+function gaps(data,i){
+ const c=data.configs[i],missing=[]
+ if(!c.projects.length)missing.push(['Scope','Jira project'])
+ for(const k of ['board','sprint','points','team',...hierarchies[i].slice(0,2)])if(!effective(data,i,k))missing.push([['board','sprint'].includes(k)?'Source':'Field mapping',fieldNames[k]||k])
+ return missing
+}
+function configError(){
+ const [l,d]=admin.configs
+ if(!l.name.trim()||!d.name.trim())return [l.name.trim()?1:0,'Enter a configuration name']
+ if(l.name.trim().toLowerCase()===d.name.trim().toLowerCase())return [model,'Use distinct configuration names']
+ const quarter=v=>4*Number(v.slice(0,4))+Number(v.slice(-1))
+ const diff=quarter(d.boundary)-quarter(l.boundary)
+ if(diff!==1)return [model,diff<=0?'Sprint ranges overlap. Adjust the boundary':'Sprint ranges leave a gap. Adjust the boundary']
+}
+Object.assign(hints,{
+ colour:['Column colour','Choose a colour for this column. Turn on status colours to apply it to the chips.'],
+ order:['Column order','Drag the grip to move a column or use Alt + ← or →. The final column stays last.'],
+ final:['Final column','The last column stays in place. Drop a column here to insert it just before this one.'],
+ Scope:['Scope','Choose which Jira projects and Sprints use this configuration. Past Sprints read live Jira data.'],
+ Source:['Source','Choose the Jira board and Sprint field. Departments use saved sources.'],
+ 'Field mapping':['Field mapping','Match issue levels and fields to Jira. Click a selected value to replace it.'],
+ configs:['Configuration','Switch between Legacy and DELIVERY without losing changes. Rename each configuration in Scope.'],
+ boundary:['Sprint range','Choose a quarter or enter YYYYQ1–YYYYQ4. The next configuration must start in the following quarter.'],
+ projects:['Jira projects','Classify Legacy projects as Product or Tech. DELIVERY uses one project and classifies initiatives by Allocation.'],
+ board:['Sprint board','Select the Jira board for Sprint discovery. A blank choice inherits the other configuration’s board.'],
+ sprint:['Sprint field','Choose the field used to find the Sprint on each planning issue.'],
+ points:['Story Points','Effort comes from the planning issue. DELIVERY can share the Legacy mapping or use its own.'],
+ team:['Team','All configurations use the Team field selected in Legacy.'],
+ parent:['Parent name','Choose the Jira field used to display the parent’s name.'],
+ owner:['Delivery owner','Select the parent field that identifies the person responsible for delivery.'],
+ track:['Project Track','Group work by the track on the parent issue.'],
+ fieldAllocation:['Allocation','Select the Initiative field here. Assign its values to Product or Tech in Department Setup.'],
+ hierarchy:['Issue hierarchy','Map each level to a matching Jira issue type. The first two levels are required for planning.'],
+ ids:['Jira IDs','Show synthetic identifiers alongside field and issue type names.'],
+ preview:['Preview','Check how the mapped parent and planning issue will appear before saving.'],
+ project:['Capacity project','Choose the project containing team capacity records.'],
+ capacity:['Capacity field','Choose the numeric field that stores available capacity for each team.'],
+ 'Capacity source':['Capacity source','Choose where to read capacity. Adjust exclusions in Department Setup.'],
+ 'Priority weights':['Priority weights','Enter a non-negative weight for each priority. The running total updates as you type.'],
+ Access:['Administrator access','Select signed-in users to grant workspace administrator access when you save.'],
+ Performance:['Load performance','Filter sample loads by surface, scope and department or project to inspect slower loads.'],
+ testing:['Test saved config','Checks the saved configuration against the sample catalog. Draft changes are excluded.']
+})
+function picker(k,label,required=false){
+ const cap=['capacity','project'].includes(k),c=cap?admin:conf(),v=cap?c[k]:effective(admin,model,k)
+ const shared=model===1&&['sprint','points','team'].includes(k)
+ const locked=shared&&k==='team',inherited=shared&&c[k]===null||k==='board'&&!c[k]&&v
+ const title=label||fieldNames[k]||k,help=k==='allocation'?'fieldAllocation':hierarchies[model].includes(k)?'hierarchy':k
+ return '<div class="maprow" data-help="'+help+'"><span>'+title+(required?' <b class="required">*</b>':'')+'</span><div class="line">'+
+ (locked?'<button class="flat link" data-config="0">Edit in Legacy →</button>':shared&&!inherited?'<button class="flat link" data-share="'+k+'">Same as Legacy</button>':'')+
+ (inherited&&!locked?'<small>From '+(k==='board'?models[1-model]:'Legacy')+'</small>':'')+
+ '<button class="choice '+(!v&&required?'missing':'')+'" data-picker="'+k+'" aria-label="'+title+' · '+esc(v||'Unmapped')+'" '+(locked?'disabled':'')+'>'+esc(v||'Choose…')+(showIds&&v?' <small>'+fieldId(k,v)+'</small>':'')+(locked?'':' <span>⌄</span>')+'</button>'+
+ (!locked&&v&&k!=='boundary'&&!(k==='board'&&!c[k])?'<button class="flat clear" data-clear="'+k+'" aria-label="Clear '+title+'">×</button>':'<i class="clear"></i>')+'</div></div>'
+}
+function scopeView(){
+ const c=conf()
+ return '<label class="maprow" data-help="configs">Configuration name<input id="configName" maxlength="120" value="'+esc(c.name)+'"></label>'+
+ picker('boundary',model?'From Sprint':'Through Sprint',true)+
+ '<div class="maprow" data-help="projects"><span>Jira projects <b class="required">*</b></span><button class="choice" data-picker="projects">'+(model&&c.projects.length?'Replace project':'+ Add project')+'</button></div>'+
+ '<div class="chips" data-help="projects">'+c.projects.map(([v,t],i)=>'<span class="chip '+t.toLowerCase()+'">'+(t?'<button class="kind" data-classify="'+i+'">'+t+'</button>':'')+esc(v)+'<button data-unproject="'+i+'" aria-label="Remove '+esc(v)+'">×</button></span>').join('')+'</div>'+
+ '<div class="line end"><small class="grow">'+(model?'One project · Classify by Allocation':'Assign each project to Product or Tech')+'</small><button data-part="Source">Source →</button></div>'
+}
+function sourceView(){
+ const v=sourceOf(admin,model)
+ return picker('board',null,true)+picker('sprint',null,true)+
+ '<div class="line end"><strong>Jira statuses</strong><small class="grow">'+(v===sourceOf(baseline,model)?'Saved source':'Draft source · Save to apply')+'</small>'+(model?'<button data-act="board">Open '+esc(active().name)+' Board →</button>':'')+'</div>'+
+ '<div class="chips">'+(sources[v]||[]).map(s=>'<span class="chip">'+s+'</span>').join('')+'</div><div class="line end"><button data-refresh-sprints="1">Refresh Sprints</button><small id="fresh" class="grow"></small><button data-part="Field mapping">Field mapping →</button></div>'
+}
+function mappingView(){
+ const c=conf(),hier=hierarchies[model]
+ return '<div class="mapgrid"><div><h3>Issue hierarchy</h3>'+hier.map((k,i)=>picker(k,k,i<2)).join('')+
+ '<button class="flat link" data-preview="1" data-help="preview">'+(preview?'Hide preview':'Preview mapping')+' '+(preview?'−':'+')+'</button>'+
+ (preview?'<div class="example">'+esc(c[hier[1]]||'Missing parent')+' · Checkout upgrade<br>↳ '+esc(c[hier[0]]||'Missing issue')+' · Add payment method<br><small>'+esc(effective(admin,model,'points')||'Unmapped effort')+' · 5 &nbsp; '+esc(effective(admin,model,'team')||'Unmapped team')+' · North</small></div>':'')+
+ '</div><div><h3>Jira fields</h3>'+['points','team',...optional.filter(k=>model||k!=='allocation')].map(k=>picker(k,null,['points','team'].includes(k))).join('')+'</div></div>'
+}
+function configView(){
+ return '<div class="line configs">'+models.map((m,i)=>{
+ const c=admin.configs[i],missing=gaps(admin,i).length
+ return '<button data-help="configs" data-config="'+i+'" class="'+(model===i?'on':'')+'"><span class="configTitle">'+esc(c.name.trim()||m)+'</span> <small>'+(i?'From ':'Through ')+esc(c.boundary)+'</small>'+(missing?' · '+missing+' missing':'')+'</button>'
+ }).join('')+'<div class="grow"></div><label data-help="ids"><input type="checkbox" id="ids" '+(showIds?'checked':'')+'> Jira IDs</label><button data-test-config="1" data-help="testing">Test saved</button></div>'+
+ '<div class="line subnav">'+parts.map(t=>'<button data-part="'+t+'" data-help="'+t+'" class="'+(part===t?'current':'')+'">'+t+(gaps(admin,model).some(([p])=>p===t)?' •':'')+'</button>').join('')+'<span class="grow"></span><small>* Required for planning</small></div>'+
+ (part==='Scope'?scopeView():part==='Source'?sourceView():mappingView())
+}
+const weekNames=['16 Nov','23 Nov','30 Nov','7 Dec','14 Dec']
+const palettePerf=['#12669c','#168171','#bd411e','#8861b7']
+const seconds=v=>v==null?'—':v.toFixed(2)+' s'
+const avg=a=>a.reduce((s,n)=>s+n,0)/a.length
+const percentile=(a,q)=>a.slice().sort((a,b)=>a-b)[Math.ceil(a.length*q)-1]
+function measure(rows,k){
+ const a=rows.map(r=>r[k])
+ return [avg(a),percentile(a,.5),percentile(a,.95)]
+}
+function performanceData(){
+ const surface=perf.Surface||'Board',epm=surface==='EPM',board=surface==='Board'
+ const menus={Surface:['Board','Catch Up','EPM'],[epm?'Project':'Department']:epm?['Storefront','Payments','Mobile']:sample.map(d=>d[0]),Scope:['All work','Sprint'],Sprint:['2026Q4','2027Q1'],Cache:['Warm','Cold'],Revision:['1','2'],Configuration:models}
+ const filters=Object.keys(menus).map(k=>[k,menus[k].includes(perf[k])?perf[k]:k==='Surface'?surface:'All'])
+ const rows=[]
+ // Stable synthetic 30-day history ending on 15 December, with a partial final week.
+ for(let day=0;day<30;day++)for(let n=0;n<40;n++){
+ const seed=day*40+n,rand=s=>Math.abs(Math.sin(seed*345.31+s*37.39)*7919)%1
+ const values=filters.map(([k],j)=>j?menus[k][Math.floor(rand(j)*menus[k].length)]:surface)
+ if(!filters.every(([,v],j)=>v==='All'||v===values[j]))continue
+ const w=Math.floor(day/7),t=(epm?1.36:board?1.05:.79)+[.8,.26,.54,.04,-.2][w]+(values[4]==='Cold'?.82:0)+rand(10)*1.32+(rand(11)>.92?1.44:0)
+ const list=t*(.31+rand(12)*.26)
+ const date=new Date(Date.UTC(2026,10,16+day,8,15*n))
+ rows.push({w,values,time:date.toISOString().slice(0,16).replace('T',' '),total:t,list,phases:[t*.17,t*.24,t*.34,t*.25]})
+ }
+ const weeks=weekNames.map((name,i)=>{
+ const r=rows.filter(v=>v.w===i)
+ return r.length?{name,count:r.length,total:measure(r,'total'),list:measure(r,'list'),phases:r[0].phases.map((_,j)=>percentile(r.map(x=>x.phases[j]),.5))}:null
+ })
+ const latest=weeks.filter(Boolean).at(-1)
+ return {surface,menus,filters,rows,weeks,latest,board,first:epm?'Projects listed':'List loaded',last:epm?'Rollup loaded':board?'Board loaded':'Fully loaded'}
+}
+const phaseNames=['First byte','Epic index','Focused column','Other + render']
+const lineNames=['Average','Median','p95']
+function weeklyGraph(data,key,title){
+ const bars=key==='phases',names=bars?phaseNames:lineNames
+ const y=v=>123-v*18,x=i=>44+82*i
+ let svg=[0,2,4,6].map(v=>'<text x="3" y="'+(y(v)+4)+'">'+v+'s</text><path d="M32 '+y(v)+'H398" stroke="#dededc" '+(v===4?'stroke-dasharray="4 4"':'')+'/>').join('')
+ svg+=weekNames.map((name,i)=>'<text text-anchor="middle" x="'+x(i)+'" y="144">'+name+'</text>').join('')
+ if(!bars)names.forEach((name,j)=>{
+ let path='',move=true
+ data.weeks.forEach((w,i)=>{if(!w){move=true;return}path+=(move?'M':'L')+x(i)+' '+y(w[key][j]);move=false})
+ svg+='<path d="'+path+'" stroke="'+palettePerf[j]+'" stroke-width="2.6" '+(j===1?'stroke-dasharray="5 4"':'')+' fill="none"/>'
+ })
+ data.weeks.forEach((w,i)=>{
+ if(!w)return
+ let base=0
+ const readout=names.map((n,j)=>n+' '+seconds(w[key][j])).join(' · ')
+ svg+='<g tabindex="0" data-week="'+i+'" aria-label="'+w.name+' · '+readout+'"><title>'+w.name+' · '+readout+'</title>'
+ w[key].forEach((v,j)=>{
+ base+=v
+ svg+=bars?'<rect x="'+(x(i)-16)+'" y="'+y(base)+'" width="32" height="'+v*18+'" fill="'+palettePerf[j]+'"/>':'<circle cx="'+x(i)+'" cy="'+y(v)+'" r="3.8" stroke="white" fill="'+palettePerf[j]+'"/>'
+ })
+ if(!bars)svg+='<text x="'+x(i)+'" y="'+Math.max(11,y(w[key][2])-9)+'" text-anchor="middle" fill="#9d371a" font-weight="600">'+w[key][2].toFixed(2)+'</text>'
+ svg+='<rect x="'+(x(i)-26)+'" y="0" width="52" height="127" fill="transparent"/></g>'
+ })
+ return '<div class="graph" data-help="graph"><strong>'+title+'</strong><svg viewBox="0 0 408 152" role="group" aria-label="'+title+' by week">'+svg+'</svg><div class="legend">'+names.map((n,j)=>'<span><i style="background:'+palettePerf[j]+'"></i>'+n+'</span>').join('')+'</div></div>'
+}
+function resultLine(d,w){
+ return '<b>Week of '+w.name+' · '+w.count+' loads</b><span>Average <b>'+seconds(w.total[0])+'</b></span><span>Median <b>'+seconds(w.total[1])+'</b></span><span>p95 <b>'+seconds(w.total[2])+'</b></span><strong class="'+(w.total[2]>4?'danger':'good')+'">'+(w.count<20?'Small sample':w.total[2]>4?'Over 4 s':'Within 4 s')+'</strong>'
+}
+let displayed
+function perfView(){
+ const d=displayed=performanceData(),{board,latest,menus,filters}=d
+ const select=([k,v])=>'<label>'+k+'<select data-perf="'+k+'">'+(k==='Surface'?'':'<option>All</option>')+menus[k].map(a=>'<option '+(a===v?'selected':'')+'>'+esc(a)+'</option>').join('')+'</select></label>'
+ const count=filters.slice(3).filter(([,v])=>v!=='All').length
+ const legend=board?phaseNames:lineNames.map(n=>d.first+' '+n)
+ return '<div class="line perfbar" data-help="Performance">'+filters.slice(0,3).map(select).join('')+'<button data-moreperf="1" aria-expanded="'+!!perf.more+'">Filters'+(count?' · '+count:'')+' '+(perf.more?'−':'+')+'</button><button data-refresh-perf="1">'+(refreshed?'Refreshed ✓':'Refresh')+'</button><div class="grow"></div><button id="copyResult" data-help="copyResult" '+(!latest?'disabled':'')+'>Copy latest results</button></div>'+
+ (perf.more?'<div class="line perfbar extra">'+filters.slice(3).map(select).join('')+'<button data-wipe="1">Clear filters</button></div>':'')+
+ (!latest?'<div class="row">No loads match this selection. <button data-wipe="1">Clear filters</button></div>':
+ '<div id="resultLine" data-help="result">'+resultLine(d,latest)+'</div><div class="plots">'+weeklyGraph(d,board?'total':'list',board?d.last:d.first)+weeklyGraph(d,board?'phases':'total',board?'Median time by phase':d.last)+'</div>'+
+ '<div class="line"><small class="grow">30 days ending 15 Dec 2026 · Final week partial</small><button class="flat link" data-table="1">View data · '+d.rows.length+' loads</button></div>'+
+ '<div id="perfData" hidden><table><thead><tr>'+['Week','Loads','Average','Median','p95',...legend].map(n=>'<th>'+n+'</th>').join('')+'</tr></thead><tbody>'+d.weeks.filter(Boolean).reverse().map(w=>'<tr><td>'+w.name+'</td><td>'+w.count+'</td>'+[...w.total,...(board?w.phases:w.list)].map(v=>'<td>'+seconds(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table><h3>Latest matching loads · UTC</h3>'+d.rows.slice(-5).reverse().map(load=>'<details><summary>'+load.time+' · '+esc(load.values.slice(1,5).join(' · '))+' · '+seconds(load.total)+'</summary>'+ (board?phaseNames.map((n,i)=>n+' '+seconds(load.phases[i])).join(' · '):d.first+' '+seconds(load.list))+'</details>').join('')+'</div>')
+}
+function resultText(d){
+ const w=d.latest
+ return ['Load performance · Synthetic demo · 30 days ending 15 Dec 2026',d.filters.map(([k,v])=>k+' = '+v).join(' | '),
+ 'Week of '+w.name+' 2026'+(w===d.weeks[4]?' (partial)':'')+' · '+w.count+' loads',
+ d.last+' · '+lineNames.map((n,i)=>n+' '+seconds(w.total[i])).join(' · '),
+ d.board?'Phase medians · '+phaseNames.map((n,i)=>n+' '+seconds(w.phases[i])).join(' · '):d.first+' · '+lineNames.map((n,i)=>n+' '+seconds(w.list[i])).join(' · '),
+ 'Latest matching loads (UTC) · '+d.filters.map(([k])=>k).join(' | ')+' | Duration',...d.rows.slice(-5).reverse().map(r=>[r.time,...r.values,seconds(r.total)].join(' | '))].join('\n')
+}
+async function copyLatest(b){
+ const text=resultText(displayed)
+ try{await navigator.clipboard.writeText(text)}
+ catch{
+ const t=document.createElement('textarea');t.value=text;document.body.append(t);t.select()
+ let copied=false
+ try{copied=document.execCommand('copy')}catch{}
+ t.remove()
+ if(!copied){
+ $('#copyText').value=text;$('#copyDialog').showModal();$('#copyText').select();return
+ }
+ }
+ b.textContent='Copied ✓';setTimeout(()=>b.textContent='Copy latest results',2200)
+}
+function inspectWeek(e){
+ const target=e.target.closest('[data-week]')
+ if(target&&$('#resultLine'))$('#resultLine').innerHTML=resultLine(displayed,displayed.weeks[+target.dataset.week])
+}
+document.addEventListener('focusin',inspectWeek)
+document.addEventListener('pointerover',inspectWeek)
+function restoreLatest(e){
+ if(e.target.closest('[data-week]')&&!e.relatedTarget?.closest?.('[data-week]')&&$('#resultLine'))$('#resultLine').innerHTML=resultLine(displayed,displayed.latest)
+}
+document.addEventListener('focusout',restoreLatest)
+document.addEventListener('pointerout',restoreLatest)
+let extra='',epTab='Scope',view='Current',sortBy='',reverse=false,hiddenProjects=[],projectSerial=100,accessState='Available',allLabels=false
+const goals={'Customer growth':['Checkout','Retention','Mobile'],'Reliable platform':['Reliability','Developer experience'],'Operational excellence':['Automation','Support']}
+const home=[
+ ['Express checkout','Checkout','On track','checkout'],['Payments expansion','Checkout','At risk','payments'],['Cart recovery','Checkout','Planned',''],['Legacy checkout','Checkout','Completed','legacy'],
+ ['Renewals','Retention','On track','renewals'],['Member benefits','Retention','Planned',''],['Welcome journey','Retention','Archived','welcome'],
+ ['Mobile onboarding','Mobile','On track','mobile'],['Service health','Reliability','At risk','health'],['Build pipeline','Developer experience','On track','build'],['Intake automation','Automation','Planned','automation'],['Help centre','Support','On track','support']
+]
+const labelsDemo=[...home.filter(a=>a[3]).map(a=>'rnd_project_'+a[3]),'rnd_project_cart','rnd_project_benefits','rnd_project_search','rnd_project_loyalty','product_mobile','product_checkout','platform_health','support_desk']
+workspace.enabled=true
+workspace.epm={root:'Customer growth',sub:['Checkout','Retention'],prefix:'rnd_project_*',projects:home.map(([name,goal,state,tag],i)=>({id:i+1,name,goal,state,tag:tag?'rnd_project_'+tag:'',label:null}))}
+const ep=()=>admin.epm
+const mask=()=>ep().prefix.trim().replace(/\*+$/,'').trim()
+const exact=p=>p.label??(p.tag.startsWith(mask())?p.tag:'')
+const epProject=id=>ep().projects.find(p=>p.id===Number(id))
+function epReset(){
+ extra='';epTab='Scope';view='Current';hiddenProjects=[];sortBy='';reverse=false;projectSerial=100;accessState='Available'
+}
+Object.assign(hints,{
+ Connections:['Connections','Your Atlassian sign-in provides Home access. Turning off EPM keeps the workspace configuration.'],
+ personal:['EPM view','Save to change your own view. Access reflects the saved preference and Home permissions.'],
+ demoAccess:['Demo access','Simulate a Home access problem. This does not sign you in or change real permissions.'],
+ EPM:['EPM','Choose the Home goals shared by the workspace, then map projects to Jira labels.'],
+ rootGoal:['Main goal','Changing the main goal clears the selected sub-goals. Choose new ones before opening Projects.'],
+ subGoals:['Sub-goals','Include projects from these goals and their nested goals. Remove a chip to narrow the scope.'],
+ prefix:['Label prefix','Use a Home tag mask such as rnd_project_*. Projects use one exact Jira label each.'],
+ hierarchyEpm:['Work hierarchy','Project config determines the issue types for this Sprint. Change the mapping in Admin.'],
+ projectView:['Project views','Current excludes completed and archived work. Refresh restores hidden Home projects.'],
+ labelExact:['Jira label','Choose one exact label. Unmapped Home projects show metadata only.'],
+ displayName:['Project name','Edit the dashboard display name without renaming the project in Home.'],
+ hideProject:['Hide project','Hide until the next refresh. The project stays in Home.'],
+ custom:['Custom project','Create a local project mapping with a display name and one exact Jira label.'],
+ graph:['Weekly performance','Hover or focus a week to see its results. Open View data for exact values and recent loads.'],
+ result:['Load time','95% of loads finished within the p95 time. The p95 target is 4 seconds.'],
+ copyResult:['Copy latest results','Copy filters, the latest matching week and the five most recent matching loads as text.']
+})
+function openExtra(name){
+ extra=name;adminMode=false;render();$('#extra').scrollTop=0;hint(name)
+}
+const accessChoices=['Available','Sign in again','No goals found','No access','Unavailable']
+function connectionsPage(){
+ const state=!baseline.enabled?'Off':!baseline.epm.sub.length?'No goals found':accessState
+ const next={'Sign in again':'Simulate sign-in','No goals found':'Review scope','Unavailable':'Retry check','No access':'Check permissions'}
+ return '<div class="personal"><div class="line"><h2 class="grow">Connections</h2><small>Only you</small></div>'+
+ '<div class="maprow"><b>Atlassian Home</b><span>Demo account · Signed in</span></div>'+
+ '<div class="maprow" data-help="personal"><label><input id="enabled" type="checkbox" '+(admin.enabled?'checked':'')+'> Enable EPM view</label><span class="line"><small>Saved status</small><b class="'+(state==='Available'?'good':'')+'">'+esc(state)+'</b></span></div>'+
+ (admin.enabled!==baseline.enabled?'<p class="muted">Save to turn EPM '+(admin.enabled?'on.':'off. Your saved scope stays intact.')+'</p>':'')+
+ '<div class="line end"><button data-ep="Scope">Configure EPM scope →</button>'+(next[state]?'<button data-recover="1">'+next[state]+'</button>':'')+'</div>'+
+ '<div class="maprow" data-help="demoAccess"><small>Simulate Home access</small><select id="demoState" aria-label="Demo access">'+accessChoices.map(n=>'<option '+(accessState===n?'selected':'')+'>'+n+'</option>').join('')+'</select></div></div>'
+}
+function prerequisites(){
+ if(!ep().root)return 'Choose a main goal'
+ if(!ep().sub.length)return 'Add a sub-goal'
+ if(!mask())return 'Enter a label prefix'
+}
+function scopeEpm(){
+ const c=ep(),cfg=baseline.configs[1]
+ return '<div class="maprow"><span>Atlassian site</span><small>Demo workspace · Detected</small></div>'+
+ '<div class="maprow" data-help="rootGoal">Main goal<div class="line"><button class="choice" data-epick="root">'+esc(c.root||'Choose main goal')+' ⌄</button>'+(c.root?'<button class="flat" data-rootclear="1" aria-label="Clear main goal">×</button>':'')+'</div></div>'+
+ '<div class="maprow" data-help="subGoals">Sub-goals<div class="chips">'+c.sub.map((n,i)=>'<span class="chip">'+esc(n)+'<button data-subdel="'+i+'" aria-label="Remove '+esc(n)+'">×</button></span>').join('')+'<button data-epick="sub" '+(!c.root||goals[c.root].length===c.sub.length?'disabled':'')+'>+ Add sub-goal</button></div></div>'+
+ '<label class="maprow" data-help="prefix">Label prefix<input id="prefix" value="'+esc(c.prefix)+'" placeholder="rnd_project_*"></label>'+
+ '<div class="maprow" data-help="hierarchyEpm"><span>Work hierarchy · '+esc(cfg.boundary)+'</span><button class="flat link" data-resolve="1" data-section="Field mapping">'+esc(cfg.Initiative||'Map parent')+' › '+esc(cfg.Epic||'Map issue')+' ↗</button></div>'+
+ '<div class="line end"><small id="needed" class="grow">'+(prerequisites()||'')+'</small><button data-ep="Projects">View projects →</button></div>'
+}
+function projectsEpm(){
+ if(prerequisites())return '<div class="row">'+prerequisites()+' to load projects. <button data-ep="Scope">Edit scope →</button></div>'
+ const rows=ep().projects.filter(p=>(!p.goal||ep().sub.includes(p.goal))&&!hiddenProjects.includes(p.id)&&(view==='All'||(view==='Archived')===['Completed','Archived'].includes(p.state)))
+ if(sortBy){
+ const val=p=>sortBy==='label'?exact(p):p[sortBy]
+ rows.sort((a,b)=>(reverse?-1:1)*val(a).localeCompare(val(b)))
+ }
+ const missing=rows.filter(p=>!exact(p)).length
+ return '<div class="line end" data-help="projectView">'+['Current','Archived','All'].map(v=>'<button class="'+(view===v?'on':'flat')+'" data-view="'+v+'">'+v+'</button>').join('')+
+ '<small class="grow">'+rows.length+' projects · '+missing+' unmapped</small><button data-reloadhome="1">Refresh</button><button data-help="custom" data-custom="1">+ Custom project</button></div>'+
+ '<div class="projectRow heads">'+[['name','Project'],['state','Home status'],['label','Jira label']].map(([k,n])=>'<button class="flat" data-sort="'+k+'">'+n+(sortBy===k?(reverse?' ↓':' ↑'):' ↕')+'</button>').join('')+'</div>'+
+ rows.map(p=>'<div class="projectRow"><input data-help="displayName" aria-label="Project name '+p.id+'" data-projectname="'+p.id+'" placeholder="Project name" value="'+esc(p.name)+'"><span class="state">'+p.state+'</span><button class="choice '+(!exact(p)?'missing':'')+'" data-help="labelExact" data-epick="label" data-row="'+p.id+'">'+esc(exact(p)||'+ Map label')+' ⌄</button><button class="flat" data-help="'+(p.goal?'hideProject':'custom')+'" data-deleteproject="'+p.id+'">'+(p.goal?'Hide':'Delete')+'</button></div>').join('')+
+ (!rows.length?'<p class="muted end">No projects in this view. Try All or refresh hidden projects.</p>':'')
+}
+function epmPage(){
+ return '<div class="line"><h2 class="grow">EPM</h2><small>Shared workspace</small><button class="flat link" data-act="connections">My EPM view →</button></div><div class="line subnav">'+['Scope','Projects'].map(t=>'<button data-ep="'+t+'" class="'+(epTab===t?'current':'')+'">'+t+'</button>').join('')+'</div>'+(epTab==='Scope'?scopeEpm():projectsEpm())
+}
+function epChoices(k,q=''){
+ const values=k==='root'?Object.keys(goals):k==='sub'?goals[ep().root].filter(v=>!ep().sub.includes(v)):labelsDemo.filter(v=>allLabels||v.startsWith(mask()))
+ return values.filter(v=>v.toLowerCase().includes(q.trim().toLowerCase())).map(v=>'<button data-epvalue="'+esc(v)+'">'+esc(v)+'</button>').join('')||'<p>No matches</p>'
+}
+function epClick(b,x){
+ const c=ep()
+ if(x.ep){if(b.closest('#status')){view='Current';hiddenProjects=[]}epTab=x.ep;openExtra('EPM')}
+ if(x.recover){
+ if(accessState==='No access'){render('Ask a Home administrator for access to the selected goal.');return}
+ if(!baseline.epm.sub.length||accessState==='No goals found'){epTab='Scope';openExtra('EPM')}
+ else{accessState='Available';render('Demo access restored')}
+ }
+ if(x.epick){
+ allLabels=false
+ showPopup(b,'<input id="query" aria-label="Search options" placeholder="Search…">'+(x.epick==='label'?'<div class="line"><button data-labelmode="1">All Jira labels</button><button data-epvalue="">Clear label</button></div>':'')+'<div id="results">'+epChoices(x.epick)+'</div>')
+ $('#query').focus()
+ }
+ if(x.rootclear){c.root='';c.sub=[];render()}
+ if(x.subdel!==undefined){c.sub.splice(+x.subdel,1);render()}
+ if(x.view){view=x.view;render()}
+ if(x.sort){reverse=x.sort===sortBy?!reverse:false;sortBy=x.sort;render()}
+ if(x.reloadhome){hiddenProjects=[];render('Home projects refreshed · Demo')}
+ if(x.custom){
+ const id=++projectSerial;c.projects.unshift({id,name:'',state:'Custom',tag:'',label:'',goal:null});view='Current';sortBy='';render();$('[data-projectname="'+id+'"]').focus()
+ }
+ if(x.deleteproject){
+ const p=epProject(x.deleteproject)
+ if(p.goal){hiddenProjects.push(p.id);render('Hidden until refresh · Home unchanged')}
+ else ask('Delete custom project?','Save to apply the removal to this demo.','Delete',()=>{c.projects=c.projects.filter(r=>r.id!==p.id);render()})
+ }
+}
+function selectEp(v){
+ const k=anchor.dataset.epick,c=ep()
+ if(k==='root'&&v!==c.root){c.root=v;c.sub=[];view='Current'}
+ if(k==='sub')c.sub.push(v)
+ if(k==='label')epProject(anchor.dataset.row).label=v
+ render()
+}
+function epInput(n){
+ const x=n.dataset
+ if(n.id==='enabled'){admin.enabled=n.checked;render();$('#enabled').focus()}
+ if(n.id==='demoState'){accessState=accessChoices.find(choice=>choice===n.value)||'Unavailable';render()}
+ if(n.id==='prefix'){ep().prefix=n.value;$('#needed').textContent=prerequisites()||'';status()}
+ if(x.projectname){epProject(x.projectname).name=n.value;status()}
+ if(n.id==='query'&&anchor?.dataset.epick){$('#results').innerHTML=epChoices(anchor.dataset.epick,n.value);highlight=-1}
+}
+function adminPage(){
+ const menus=['Project config','Capacity source','Priority weights','Access','Performance']
+ const body={
+ 'Project config':configView,
+ 'Capacity source':()=>picker('project')+picker('capacity')+'<div class="row"><span class="grow">Exclude initiatives for '+esc(active().name)+'</span><button data-act="setup">Open Setup →</button></div>',
+ 'Priority weights':()=>Object.entries(admin.weights).map(([k,v])=>'<label class="maprow">'+k+'<input type="number" step="0.01" min="0" aria-label="'+k+' weight" data-weight="'+k+'" value="'+esc(v)+'"></label>').join('')+'<div class="maprow">Weights sum <b id="sum">'+weightSum()+'</b></div><button data-default-weights="1">Reset weights</button>',
+ Access:()=>'<div class="end">App administrators · '+admin.users.filter(Boolean).length+'</div>'+userNames.map((u,i)=>'<label class="maprow">'+u+'<span><input type="checkbox" data-user="'+i+'" '+(admin.users[i]?'checked ':'')+(i===3?'disabled':'')+'> '+(i===3?'Inactive':'Administrator')+'</span></label>').join(''),
+ Performance:perfView
+ }
+ $('#admin').innerHTML='<div class="rail">'+menus.map(t=>'<button data-admin="'+t+'" data-help="'+(t===menus[0]?'configs':t)+'" class="'+(adminTab===t?'on':'flat')+'">'+t+'</button>').join('')+'</div><section class="grow" data-help="'+(adminTab===menus[0]?part:adminTab)+'"><div class="line"><h2 class="grow">'+adminTab+'</h2><small>Shared workspace · Demo</small></div>'+body[adminTab]()+'</section>'
+}
+function weightSum(){return Number(Object.values(admin.weights).reduce((a,v)=>a+Number(v),0).toFixed(5))}
+function pickerOptions(k,term=''){
+ const query=term.toLowerCase().trim()
+ const list=options[k].filter(v=>(v+' '+fieldId(k,v)).toLowerCase().includes(query)&&!(k==='projects'&&conf().projects.some(([p])=>p===v)))
+ if(k==='boundary'&&/^(?!0000)\d{4}Q[1-4]$/.test(query.toUpperCase())&&!list.includes(query.toUpperCase()))list.push(query.toUpperCase())
+ if(!list.length){
+ const empty=document.createElement('p')
+ empty.textContent=k==='boundary'?'Enter a Sprint such as 2027Q1':'No matches. Try another name.'
+ return [empty]
+ }
+ return list.map(v=>{
+ const choice=group=>{
+ const button=document.createElement('button')
+ button.dataset.pick=k
+ button.dataset.option=v
+ if(group)button.dataset.group=group
+ button.textContent=group||v
+ return button
+ }
+ if(k==='projects'&&!model){
+ const row=document.createElement('div'),label=document.createElement('span')
+ row.className='pick';label.className='grow';label.textContent=v
+ row.append(label,choice('Product'),choice('Tech'))
+ return row
+ }
+ const button=choice()
+ if(showIds&&k!=='boundary'){
+ const id=document.createElement('small')
+ id.textContent=fieldId(k,v)
+ button.append(' ',id)
+ }
+ return button
+ })
+}
+function put(k,v,group){
+ if(k==='capacity'||k==='project')admin[k]=v
+ else if(k==='projects'){
+ if(model)conf().projects=[[v,'']]
+ else conf().projects.push([v,group])
+ }else conf()[k]=v
+ render()
+ const button=$('[data-picker="'+k+'"]')
+ if(button)button.focus({preventScroll:true})
+}
+function adminClick(b,x){
+ if(x.config!==undefined){model=+x.config;render();hint(part)}
+ if(x.part){part=x.part;render();hint(part)}
+ if(x.picker){
+ const k=x.picker;hint(b.closest("[data-help]").dataset.help)
+ showPopup(b,'<input id="query" aria-label="Search options" placeholder="'+(k==='boundary'?'Find or enter YYYYQ1–YYYYQ4':'Search…')+'"><div id="results"></div>',pickerOptions(k))
+ $('#query').focus()
+ }
+ if(x.pick)put(x.pick,x.option,x.group)
+ if(x.clear)put(x.clear,'')
+ if(x.share)put(x.share,null)
+ if(x.unproject!==undefined){conf().projects.splice(+x.unproject,1);render()}
+ if(x.classify!==undefined){const t=conf().projects[+x.classify];t[1]=t[1]==='Product'?'Tech':'Product';render()}
+ if(x.preview){preview=!preview;render()}
+ if(x.defaultWeights){admin.weights=clone(workspace.weights);render()}
+ if(x.moreperf){perf.more=!perf.more;render();$('[data-moreperf]').focus()}
+ if(x.wipe){perf={Surface:perf.Surface};refreshed=false;render()}
+ if(x.table){const t=$('#perfData');t.hidden=!t.hidden;b.textContent=t.hidden?'View data · '+displayed.rows.length+' loads':'Hide data';if(!t.hidden)t.scrollIntoView({block:'nearest'});else $('#admin section').scrollTop=0}
+ if(x.refreshPerf){refreshed=true;render()}
+ if(x.refreshSprints)$('#fresh').textContent=sourceOf(baseline,model)?options.boundary.length+' sample Sprints · Saved source':'Save a Sprint board first'
+ if(x.testConfig){
+ const missing=gaps(baseline,model)
+ $('#status').textContent=models[model]+' · '+(missing.length?'Saved setup needs '+missing.map(m=>m[1]).join(', '):'Saved demo mappings complete')+(dirty()?' · Draft excluded':'')
+ }
+ if(x.resolve!==undefined){model=+x.resolve;part=x.section;adminTab='Project config';showAdmin(true)}
+}
+function adminInput(n){
+ const x=n.dataset
+ if(n.id==='configName'){conf().name=n.value;all('.configTitle')[model].textContent=n.value.trim()||models[model];status()}
+ if(n.id==='ids'){showIds=n.checked;render();$('#ids').focus()}
+ if(n.id==='query'){$('#results').replaceChildren(...pickerOptions(anchor.dataset.picker,n.value));highlight=-1}
+ if(x.user!==undefined){admin.users[+x.user]=n.checked;render()}
+ if(x.perf){perf[x.perf]=n.value;refreshed=false;render();$('[data-perf="'+x.perf+'"]').focus()}
+}
+function showAdmin(on){
+ extra='';adminMode=on;render();hint(on?(adminTab==='Project config'?part:adminTab):tab)
+}
+function boardView(){
+ const d=active(),cols=d.columns,live=(sources[sourceOf(baseline,1)]||[])
+ const rest=live.filter(v=>!cols.some(c=>c.statuses.includes(v)))
+ const chip=v=>'<button class="statusTag" draggable="true" data-status="'+v+'" data-help="mapping" title="Move '+v+'">'+v+' <span>⌄</span></button>'
+ const lanes=cols.map((c,i)=>{
+ const name=esc(c.name),last=i===cols.length-1
+ const count=[...c.statuses,...(i===0?rest:[])].reduce((sum,v)=>sum+(totals[live.indexOf(v)]||0),0)
+ const breach=c.max&&count>+c.max?'Above max':c.min&&count<+c.min?'Below min':''
+ return '<section class="lane" data-lane="'+i+'" style="--colour:'+palette[c.color]+'"><div class="line" data-help="order">'+
+ (last?'<span class="muted" aria-label="Final column" title="Final column" data-help="final">▏</span>':'<button draggable="true" class="flat grip" data-grip="'+i+'" data-help="order" title="Drag to reorder" aria-label="Drag '+name+' to reorder">⠿</button>')+
+ '<button class="colour" data-swatch="'+i+'" data-help="colour" title="Change column colour" aria-label="Colour for '+name+'"></button>'+
+ '<input maxlength="40" aria-label="Column '+(i+1)+' name" data-col="'+i+'" value="'+name+'">'+
+ '<button class="flat star" aria-label="Keep '+name+' open" data-help="star" aria-pressed="'+c.star+'" data-star="'+i+'">'+(c.star?'★':'☆')+'</button>'+
+ '<button class="flat" data-options="'+i+'" aria-label="Edit '+name+' column" data-help="options">•••</button></div>'+
+ '<div class="line"><small class="grow">'+count+' sample epics</small><small class="breach">'+breach+'</small></div>'+
+ '<div class="chips">'+c.statuses.map(chip).join('')+'</div>'+
+ '<button class="flat plus" data-map="'+i+'" data-help="mapping">+ Add status</button>'+
+ '<div class="limits line" data-help="limits">'+['min','max'].map(k=>'<label>'+ (k==='min'?'Min':'Max')+' <input inputmode="numeric" placeholder="–" aria-label="'+name+' '+k+'" data-bound="'+k+'" value="'+esc(c[k])+'"></label>').join('')+'</div></section>'
+ }).join('')
+ return '<div class="line tools" data-help="Board"><button class="flat" data-act="sourceAdmin" data-help="source">'+esc(sourceOf(baseline,1)||'Set Jira source')+' ↗</button><label class="grow" data-help="colours"><input type="checkbox" id="inherit" '+(d.inherit?'checked':'')+'> Use column colours for statuses</label><button data-act="defaults">Reset columns</button><button data-act="column" '+(cols.length>=12?'disabled':'')+'>+ Add column</button></div>'+
+ '<div id="lanes" class="'+(d.inherit?'tinted':'')+'">'+lanes+'</div>'+
+ '<div class="chips leftover" data-lane="-1" data-help="mapping"><b>Unmapped</b>'+rest.map(chip).join('')+'<small>'+(rest.length?'Shown in '+esc(cols[0].name):'All statuses assigned')+'</small></div>'
+}
+function updateBoard(i){
+ const scroll=$('#lanes')?.scrollLeft||0
+ render()
+ $('#lanes').scrollLeft=scroll
+ if(i>=0)$('[data-lane="'+i+'"]')?.scrollIntoView({block:'nearest',inline:'nearest'})
+}
+function assign(v,i){
+ const cols=active().columns
+ for(const c of cols)c.statuses=c.statuses.filter(s=>s!==v)
+ if(i>=0)cols[i].statuses.push(v)
+ updateBoard(i)
+}
+function shift(i,step){
+ const cols=active().columns
+ if(i===cols.length-1||i+step<0||i+step>=cols.length-1)return
+ cols.splice(i+step,0,cols.splice(i,1)[0]);updateBoard(i+step)
+ $('[data-col="'+(i+step)+'"]').focus()
+}
+function boardClick(b,x){
+ const cols=active().columns
+ if(x.status){
+ showPopup(b,[...cols,{name:'Unmapped'}].map((c,i)=>'<button data-move="'+x.status+'" data-to="'+(i===cols.length?-1:i)+'" '+(c.statuses?.includes(x.status)?'disabled':'')+'>Move to '+esc(c.name)+'</button>').join(''))
+ }
+ if(x.move)assign(x.move,+x.to)
+ if(x.map){
+ const choices=(sources[sourceOf(baseline,1)]||[]).filter(v=>!cols[+x.map].statuses.includes(v))
+ showPopup(b,choices.map(v=>{
+ const owner=cols.find(c=>c.statuses.includes(v))
+ return '<button data-move="'+v+'" data-to="'+x.map+'">'+v+' <small>'+(owner?'Move from '+esc(owner.name):'Unmapped')+'</small></button>'
+ }).join('')||'<p>All statuses already here</p>')
+ }
+ if(x.options||x.swatch){
+ const i=+(x.options||x.swatch)
+ showPopup(b,'<div class="chips swatches">'+palette.map((color,j)=>'<button data-paint="'+j+'" data-index="'+i+'" style="background:'+color+'" aria-label="'+['Grey','Violet','Blue','Teal','Green','Amber','Red'][j]+'">'+(cols[i].color===j?'✓':'')+'</button>').join('')+'</div>'+
+ (x.swatch?'':'<button data-left="'+i+'" '+(!i||i===cols.length-1?'disabled':'')+'>Move left</button><button data-right="'+i+'" '+(i>=cols.length-2?'disabled':'')+'>Move right</button><button class="danger" data-delcol="'+i+'" '+(cols.length===1?'disabled':'')+'>Delete column</button>'))
+ }
+ if(x.left)shift(+x.left,-1)
+ if(x.right)shift(+x.right,1)
+ if(x.paint){cols[+x.index].color=+x.paint;updateBoard(+x.index)}
+ if(x.star){const set=!cols[+x.star].star;cols.forEach((c,i)=>c.star=set&&i===+x.star);updateBoard(+x.star)}
+ if(x.delcol)ask('Delete '+cols[+x.delcol].name+'?','Its statuses will return to Unmapped.','Delete',()=>{cols.splice(+x.delcol,1);updateBoard(0)})
+}
+let dragged,dragColumn
+function clearDrag(){
+ dragged=null;dragColumn=undefined
+ all('.over,.beforeDrop,.afterDrop').forEach(n=>n.classList.remove('over','beforeDrop','afterDrop'))
+}
+document.addEventListener('dragstart',e=>{
+ dragged=e.target.dataset.status
+ dragColumn=e.target.dataset.grip
+ if(dragged||dragColumn!==undefined){e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',dragged||dragColumn);closePopup()}
+})
+document.addEventListener('dragover',e=>{
+ const lane=e.target.closest('[data-lane]')
+ if(!lane||(!dragged&&dragColumn===undefined))return
+ const i=+lane.dataset.lane
+ if(dragColumn!==undefined&&i<0)return
+ e.preventDefault()
+ all('.over,.beforeDrop,.afterDrop').forEach(n=>n.classList.remove('over','beforeDrop','afterDrop'))
+ lane.classList.add(dragged?'over':i>+dragColumn&&i<active().columns.length-1?'afterDrop':'beforeDrop')
+ const strip=$('#lanes'),r=strip.getBoundingClientRect()
+ if(e.clientX>r.right-35)strip.scrollLeft+=18
+ if(e.clientX<r.left+35)strip.scrollLeft-=18
+})
+document.addEventListener('drop',e=>{
+ const lane=e.target.closest('[data-lane]')
+ if(!lane)return
+ const i=+lane.dataset.lane
+ if(dragged){e.preventDefault();assign(dragged,i)}
+ else if(dragColumn!==undefined&&i>=0){
+ e.preventDefault()
+ shift(+dragColumn,Math.min(i,active().columns.length-2)-Number(dragColumn))
+ }
+ clearDrag()
+})
+document.addEventListener('dragend',clearDrag)
+function reset(){
+ epReset()
+ model=1;part='Scope';perf={};refreshed=false;preview=false;showIds=false
+ adminMode=false;adminTab='Project config';baseline=clone(workspace);admin=clone(baseline)
+ serial=0
+ saved=sample.map(([name,teams,excluded,adhoc,allocation,components])=>({id:++serial,name,teams,excluded,adhoc,allocation,components,aliases:{},columns:initialBoard(),inherit:false,visible:true,favorite:serial===1}))
+ draft=clone(saved);id=1;tab='Setup';task=0;$('#filter').value=''
+}
+function hint(key){
+ const [title,copy]=hints[key]||hints[tab]
+ $('#help').innerHTML='<b>'+esc(title)+'</b> &nbsp; '+esc(copy)
+}
+function describe(){
+ all('[data-help]').forEach(n=>{
+ const key=n.dataset.help
+ if(hints[key])n.setAttribute('aria-description',hints[key][1])
+ })
+}
+function closePopup(){
+ $('#popup').hidden=true;$('#popup').innerHTML='';$('#more').setAttribute('aria-expanded','false')
+ if(anchor)anchor.setAttribute('aria-expanded','false')
+ anchor=null
+}
+function showPopup(node,html,results){
+ const p=$('#popup');anchor=node;highlight=-1;p.hidden=false;p.innerHTML=html;node.setAttribute('aria-expanded','true')
+ if(results)p.querySelector('#results').replaceChildren(...results)
+ const r=node.getBoundingClientRect(),width=node.id==='more'?215:Math.max(345,r.width)
+ p.style.width=width+'px';p.style.left=Math.max(8,Math.min(innerWidth-width-10,r.right-width))+'px'
+ const up=r.bottom>innerHeight-300&&r.top>innerHeight-r.bottom
+ p.style.maxHeight=Math.min(262,(up?r.top:innerHeight-r.bottom)-16)+'px'
+ p.style.top=(up?r.top-p.offsetHeight-5:r.bottom+5)+'px'
+}
+
+function list(){
+ const q=$('#filter').value.toLowerCase()
+ $('#list').innerHTML=draft.filter(d=>[d.name,...d.teams].some(v=>v.toLowerCase().includes(q))).map(d=>
+ '<div class="dept '+(d.id===id?'on':'')+'"><button class="grow" data-help="select" data-id="'+d.id+'">'+esc(d.name||'Untitled')+'<small>'+d.teams.length+' team'+(d.teams.length===1?'':'s')+'</small></button><button class="heart" data-fav="'+d.id+'" data-help="pref" aria-label="Favorite '+esc(d.name)+'" aria-pressed="'+d.favorite+'">'+(d.favorite?'♥':'♡')+'</button></div>').join('')||'<small>No matches</small>'
+ $('#switcher').innerHTML=draft.map(d=>'<option value="'+d.id+'" '+(d.id===id?'selected':'')+'>'+esc(d.name||'Untitled')+'</option>').join('')
+ const d=active()
+ $('#pref').innerHTML='<label id="menuPref" data-help="pref"><input type="checkbox" id="visible" '+(d.visible?'checked ':'')+(d.favorite?'disabled':'')+'> Show in my menu</label>'+(d.favorite?'<small>Remove favorite to hide</small>':'')
+}
+function dirty(){return JSON.stringify(admin)!==JSON.stringify(baseline)||JSON.stringify(saved)!==JSON.stringify(draft)}
+function invalid(){return draft.find(d=>!d.name.trim()||!d.teams.length||boardError(d))}
+function status(message=''){
+ const bad=invalid(),s=$('#status')
+ s.className='grow'
+ const cfg=configError(),access=!admin.users.some(Boolean)
+ const incomplete=[0,1].find(i=>gaps(admin,i).length)
+ const weight=Object.keys(admin.weights).find(k=>admin.weights[k]===''||+admin.weights[k]<0)
+ $('#save').disabled=!dirty()||!!bad||!!weight||!!cfg||access
+ $('[data-act=cancel]').disabled=!dirty()
+ const customMissing=ep().projects.find(p=>!p.goal&&(!p.name.trim()||!exact(p)))
+ const epInvalid=customMissing||!mask()||!ep().root||!ep().sub.length
+ if(epInvalid){
+ $('#save').disabled=true
+ s.innerHTML='<button data-ep="'+(prerequisites()?'Scope':'Projects')+'" class="flat danger">'+(prerequisites()||'Enter a custom project name and exact label')+' →</button>'
+ }else if(cfg){
+ s.innerHTML='<button data-resolve="'+cfg[0]+'" data-section="Scope" class="flat danger">'+cfg[1]+' →</button>'
+ }else if(access){
+ s.innerHTML='<button data-admin="Access" class="flat danger">Select at least one administrator →</button>'
+ }else if(weight){
+ s.innerHTML='<button data-admin="Priority weights" class="flat danger">'+weight+' · Enter a non-negative weight →</button>'
+ }else if(bad&&bad.name.trim()&&bad.teams.length){
+ const [i,why]=boardError(bad)
+ s.innerHTML='<button class="flat danger" data-fix="'+bad.id+'" data-index="'+i+'">'+esc(bad.name)+' · Column '+(i+1)+' · '+why+' →</button>'
+ }else if(bad){
+ s.classList.add('error')
+ s.innerHTML='<button class="flat" data-id="'+bad.id+'">'+esc(bad.name.trim()||'Untitled')+' · '+(!bad.name.trim()?'Enter a name':'Add at least one team')+' →</button>'
+ }else{
+ if(incomplete!==undefined){
+ const [section,label]=gaps(admin,incomplete)[0]
+ s.innerHTML='<button class="flat danger" data-resolve="'+incomplete+'" data-section="'+section+'">'+(dirty()?'Draft':message||'Saved')+' · '+models[incomplete]+' needs '+label+' for planning →</button>'
+ return
+ }
+ s.textContent=message||(dirty()?(admin.enabled!==baseline.enabled?'Unsaved changes · Save includes personal and shared edits':'Unsaved changes'):'Demo data · Changes stay in this tab')
+ if(message)s.classList.add('success')
+ }
+}
+function items(k){
+ if(k.startsWith('alias'))return active().aliases[active().teams[+k.slice(5)]]||[]
+ return active()[k]
+}
+function field(k,title,sub,placeholder){
+ const values=items(k),isLabel=k.startsWith('alias'),cap=k==='teams'?12:isLabel?3:Infinity
+ const chips=values.map((entry,i)=>{
+ const [v,kind]=Array.isArray(entry)?entry:[entry,'']
+ return '<span class="chip '+kind.toLowerCase()+'">'+(kind?'<button class="kind" data-kind="'+i+'" aria-label="Change '+esc(v)+' from '+kind+'">'+kind+'</button>':'')+esc(v)+(issues[v]?' · '+esc(issues[v]):'')+'<button aria-label="Remove '+esc(v)+'" data-remove="'+i+'">×</button></span>'
+ }).join('')
+ return '<section class="row" data-key="'+k+'" data-help="'+(isLabel?'Team labels':k)+'"><div class="label"><h2>'+esc(title)+'</h2><small>'+esc(sub)+'</small></div><div class="chips grow">'+(chips||'<small>None selected</small>')+'</div><div class="find">'+(k==='allocation'&&!baseline.configs[1].allocation?'<button data-resolve="1" data-section="Field mapping">Map Allocation →</button>':values.length>=cap?'<small>Limit reached · Remove one to add</small>':'<input autocomplete="off" data-search="'+k+'" aria-expanded="false" aria-controls="popup" aria-description="'+esc(hints[isLabel?'Team labels':k][1])+'" aria-label="'+esc(title)+' search" placeholder="'+esc(placeholder)+'…">')+'</div></section>'
+}
+function render(message=''){
+ closePopup()
+ document.body.classList.toggle('admin',adminMode)
+ document.body.classList.toggle('morearea',!!extra)
+ $('#layout').hidden=!!extra||adminMode;$('#admin').hidden=!adminMode
+ $('#extra').hidden=!extra
+ $('header [data-act=connections]').classList.toggle('on',extra==='Connections')
+ $('header [data-act=epm]').classList.toggle('on',extra==='EPM')
+ $('header [data-act=admin]').classList.toggle('on',adminMode)
+ $('header [data-act=departments]').classList.toggle('on',!adminMode&&!extra)
+ if(extra){$('#extra').innerHTML=extra==='Connections'?connectionsPage():epmPage();status(message);describe();return}
+ if(adminMode){adminPage();status(message);describe();return}
+ const d=active()
+ list();$('#name').value=d.name
+ $('nav').innerHTML=['Setup','Team labels','Board'].map(t=>'<button data-tab="'+t+'" class="'+(tab===t?'current':'')+'" data-help="'+t+'">'+t+'</button>').join('')
+ $('#jump').innerHTML=titles.map((t,i)=>'<button data-task="'+i+'" class="'+(tab==='Setup'&&task===i?'on':'flat')+'" data-help="'+keys[i]+'">'+t+' · '+d[keys[i]].length+'</button>').join('')
+ const f=$('#fields');f.className=tab==='Setup'?'setup':''
+ if(tab==='Setup'){
+ const sub=[d.teams.length+' of 12'+(d.teams.length?'':' · Required'),'Outside total','Inside total','Product or Tech','Legacy Epics']
+ f.innerHTML=keys.map((k,i)=>variant==='C'&&task!==i?'':field(k,titles[i],sub[i],labels[k])).join('')
+ }else if(tab==='Team labels'){
+ f.innerHTML=d.teams.map((team,i)=>field('alias'+i,team,'Any match · Up to 3','Find or add label')).join('')||'<p>Add a team in Setup first.</p>'
+ }else{
+ f.className='board';f.innerHTML=boardView()
+ }
+ status(message);describe()
+}
+function changeVariant(v){
+ variant=['A','B','C'].includes(v)?v:'A';document.body.className=variant
+ const url=new URL(location.href);url.searchParams.set('variant',variant)
+ try{history.replaceState(null,'',url)}catch{}
+ all('[data-v]').forEach(n=>{n.classList.toggle('active',n.dataset.v===variant);n.setAttribute('aria-pressed',String(n.dataset.v===variant))})
+ render();hint(adminMode?part:tab)
+}
+function search(node){
+ const k=node.dataset.search,q=node.value.trim().toLowerCase(),isLabel=k.startsWith('alias')
+ const used=items(k).map(e=>Array.isArray(e)?e[0]:e)
+ const pool=k==='allocation'&&baseline.configs[1].allocation==='Investment area'?['Growth','Retention','Efficiency','Technology']:isLabel?[...new Set([...(q?[q]:[]),'growth','checkout','platform','billing','operations'])]:catalog[k]
+ const available=pool.filter(v=>!used.includes(v)&&[v,issues[v]||''].join(' ').toLowerCase().includes(q))
+ const options=available.map(v=>{
+ const attr=' data-value="'+esc(v)+'"'
+ if(k==='allocation')return '<div class="pick"><span class="grow">'+esc(v)+'</span><button'+attr+' data-type="Product">Product</button><button'+attr+' data-type="Tech">Tech</button></div>'
+ const owner=k==='teams'&&draft.find(d=>d.teams.includes(v))
+ const other=k==='excluded'?'adhoc':k==='adhoc'?'excluded':null
+ const reason=owner?'In '+owner.name:other&&active()[other].includes(v)?'In '+hints[other][0]:''
+ return '<button'+attr+(reason?' disabled':'')+'>'+esc(v)+(issues[v]?' · '+esc(issues[v]):'')+(reason?' <small>— '+esc(reason)+'</small>':'')+'</button>'
+ }).join('')
+ showPopup(node,options||'<p>No matches. Try another search.</p>')
+}
+function choose(b){
+ const k=anchor.dataset.search,v=b.dataset.value,d=active()
+ if(k.startsWith('alias'))(d.aliases[d.teams[+k.slice(5)]]??=[]).push(v)
+ else d[k].push(b.dataset.type?[v,b.dataset.type]:v)
+ const scroll=$('#fields').scrollTop
+ render();$('#fields').scrollTop=scroll
+ const input=$('[data-search="'+k+'"]')
+ if(input){input.focus({preventScroll:true});closePopup()}
+ hint(k)
+}
+function activate(next,edit=false){
+ extra='';adminMode=false;id=next;if(edit)tab='Setup';task=0;$('#filter').value='';render();$('#fields').scrollTop=0;hint(tab)
+ $('#list .on')?.scrollIntoView({block:'nearest'})
+ if(edit)$('#name').select()
+}
+function ask(title,copy,button,fn){
+ $('dialog h2').textContent=title;$('dialog p').textContent=copy;$('#confirm').textContent=button;action=fn;$('dialog').showModal()
+}
+function newDept(copy){
+ const d=copy?clone(active()):{excluded:[],adhoc:[],allocation:[],components:[],columns:initialBoard(),inherit:false}
+ Object.assign(d,{name:copy?d.name+' copy':'New Department',id:++serial,teams:[],aliases:{},favorite:false,visible:true})
+ draft.push(d);activate(d.id,true)
+}
+function discard(){
+ admin=clone(baseline);draft=clone(saved);if(extra){if(!active())id=draft[0].id;render('Changes discarded');return}if(adminMode){if(!active())id=draft[0].id;render('Changes discarded');return}activate(active()?id:draft[0].id);status('Changes discarded')
+}
+const actions={
+ add:()=>newDept(false),
+ help:()=>{
+ const h=$('#help');h.hidden=!h.hidden;$('#helpButton').setAttribute('aria-expanded',String(!h.hidden))
+ },
+ save:()=>{
+ if(invalid())return
+ baseline=clone(admin);saved=clone(draft);render('Saved in this demo')
+ },
+ cancel:()=>ask('Discard unsaved changes?','All Settings tabs will return to your last save.','Discard',discard),
+ back:()=>$('dialog').close(),
+ reset:()=>ask('Reset demo?','Restore the original sample departments, including saved edits.','Reset',()=>{reset();render();hint(tab)}),
+ more:()=>showPopup($('#more'),'<button data-act="copy">Duplicate department</button><button data-act="favorite">'+(active().favorite?'Remove favorite':'Make favorite')+'</button><button data-act="visibility" '+(active().favorite?'disabled':'')+'>'+(active().visible?'Hide from':'Show in')+' my menu</button><button data-act="delete" class="danger" '+(draft.length===1?'disabled':'')+'>Delete department</button>'),
+ favorite:()=>favorite(id),
+ visibility:()=>{active().visible=!active().visible;render()},
+ copy:()=>newDept(true),
+ delete:()=>ask('Delete '+active().name+'?','This removes the department when you save. Cancel restores it before then.','Delete',()=>{draft=draft.filter(d=>d.id!==id);activate(draft[0].id)}),
+ admin:()=>showAdmin(true),
+ connections:()=>openExtra('Connections'),
+ epm:()=>openExtra('EPM'),
+ sourceAdmin:()=>{model=1;part='Source';adminTab='Project config';showAdmin(true);hint(part)},
+ departments:()=>showAdmin(false),
+ board:()=>{tab='Board';showAdmin(false)},
+ setup:()=>{tab='Setup';showAdmin(false)},
+ defaults:()=>ask('Reset columns for '+active().name+'?','Replace the draft columns with To Do, In Progress and Done.','Reset columns',()=>{
+ const cols=initialBoard();cols[0].statuses=(sources[sourceOf(baseline,1)]||[]).filter(s=>!['In Progress','Done'].includes(s));cols[1].statuses=['In Progress']
+ active().columns=cols;updateBoard(0)
+ }),
+ column:()=>{const cols=active().columns,i=cols.length-1;cols.splice(i,0,column('New column',3));updateBoard(i);all('[data-col]')[i].select()},
+ prev:()=>changeVariant({A:'C',B:'A',C:'B'}[variant]),
+ next:()=>changeVariant({A:'B',B:'C',C:'A'}[variant])
+}
+function favorite(n){
+ const d=draft.find(g=>g.id===n);d.favorite=!d.favorite;if(d.favorite)d.visible=true
+ render()
+}
+document.addEventListener('pointerover',e=>{
+ const target=e.target.closest('[data-help]')
+ if(target)hint(target.dataset.help)
+})
+document.addEventListener('focusin',e=>{
+ const target=e.target.closest('[data-help]')
+ if(target)hint(target.dataset.help)
+ if(e.target.dataset.search)search(e.target)
+ else if(!e.target.closest('#popup'))closePopup()
+})
+document.addEventListener('pointerdown',e=>{
+ if(e.target.closest('#popup')){if(e.target.id!=='query')e.preventDefault()}
+ else if(e.target!==anchor)closePopup()
+})
+document.addEventListener('input',e=>{
+ const n=e.target
+ if(n.dataset.search)search(n)
+ if(n.id==='filter')list()
+ if(n.id==='name'){active().name=n.value;list();status()}
+ if(n.id==='visible'){active().visible=n.checked;status()}
+ if(n.dataset.col!==undefined){active().columns[n.dataset.col].name=n.value;status()}
+ if(n.dataset.bound){active().columns[n.closest('[data-lane]').dataset.lane][n.dataset.bound]=n.value;status()}
+ if(n.id==='inherit'){active().inherit=n.checked;$('#lanes').classList.toggle('tinted',n.checked);status()}
+ if(n.dataset.weight){admin.weights[n.dataset.weight]=n.value;$('#sum').textContent=weightSum();status()}
+ if(adminMode)adminInput(n)
+ if(extra)epInput(n)
+})
+document.addEventListener('change',e=>{
+ const n=e.target
+ if(n.dataset.bound||n.dataset.col!==undefined){
+ const box=n.closest('.lane'),i=+box.dataset.lane
+ const fragment=document.createElement('div');fragment.innerHTML=boardView()
+ box.querySelector('.breach').textContent=fragment.querySelectorAll('.breach')[i].textContent
+ $('.leftover small').textContent=fragment.querySelector('.leftover small').textContent
+ }
+})
+$('#switcher').onchange=e=>activate(+e.target.value)
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button,input')
+ if(!b||b.disabled||b.id==='query')return
+ const x=b.dataset
+ if(x.labelmode){
+ allLabels=!allLabels;b.textContent=allLabels?'Use prefix':'All Jira labels'
+ $('#results').innerHTML=epChoices('label',$('#query').value);highlight=-1;return
+ }
+ if(x.epvalue!==undefined){selectEp(x.epvalue);return}
+ if(b.id==='copyResult'){copyLatest(b);return}
+ if(x.search){search(b);return}
+ if(x.value!==undefined){choose(b);return}
+ if(b.id==='more'&&anchor===b){closePopup();return}
+ closePopup()
+ if(b.id==='confirm'){$('dialog').close();action();return}
+ if(x.act)actions[x.act]()
+ if(extra||x.ep)epClick(b,x)
+ if(x.v)changeVariant(x.v)
+ if(x.id){if(b.closest('#status'))tab='Setup';activate(+x.id)}
+ if(x.admin){adminTab=x.admin;showAdmin(true);hint(adminTab==='Project config'?part:adminTab)}
+ if(adminMode||x.resolve!==undefined)adminClick(b,x)
+ if(x.fix){tab='Board';activate(+x.fix);updateBoard(+x.index);all('[data-col]')[+x.index].focus()}
+ if(x.fav)favorite(+x.fav)
+ if(x.tab||x.task!==undefined){tab=x.tab||'Setup';if(x.task!==undefined)task=+x.task;render();$('#fields').scrollTop=0;hint(x.tab||keys[task])}
+ if(x.remove!==undefined){
+ const k=b.closest('[data-key]').dataset.key
+ const [v]=items(k).splice(+x.remove,1)
+ if(k==='teams')delete active().aliases[v]
+ render();hint(k)
+ }
+ if(x.kind!==undefined){const a=active().allocation[+x.kind];a[1]=a[1]==='Tech'?'Product':'Tech';render();hint('allocation')}
+ if(!extra&&!adminMode&&tab==='Board')boardClick(b,x)
+})
+document.addEventListener('keydown',e=>{
+ if(e.altKey&&(e.target.dataset.col!==undefined||e.target.dataset.grip!==undefined)&&['ArrowLeft','ArrowRight'].includes(e.key)){
+ e.preventDefault();shift(+(e.target.dataset.col??e.target.dataset.grip),e.key==='ArrowLeft'?-1:1);return
+ }
+ if(!anchor)return
+ const options=all('#popup button:enabled').filter(b=>!b.dataset.labelmode&&b.getAttribute('data-epvalue')!=='')
+ if(e.key==='Escape'){e.preventDefault();const n=anchor;closePopup();if(n.tagName==='BUTTON')n.focus();return}
+ if(e.key==='Tab'){const n=anchor;closePopup();if(n.tagName==='BUTTON')n.focus();return}
+ if(!options.length)return
+ if((anchor.dataset.picker||anchor.dataset.epick)&&['ArrowLeft','ArrowRight'].includes(e.key))return
+ if(['ArrowDown','ArrowUp','ArrowLeft','ArrowRight'].includes(e.key)){
+ const step=['ArrowDown','ArrowRight'].includes(e.key)?1:-1
+ e.preventDefault();highlight=highlight<0?(step===1?0:options.length-1):(highlight+step+options.length)%options.length
+ options.forEach((b,i)=>b.classList.toggle('hi',highlight===i))
+ options[highlight].scrollIntoView({block:'nearest'})
+ }
+ if(e.key==='Enter'&&(highlight>=0||(anchor.dataset.epick||anchor.dataset.picker)&&options.length===1||anchor.dataset.search&&anchor.dataset.search!=='allocation')){
+ e.preventDefault();options[Math.max(0,highlight)].click()
+ }
+})
+$('#extra').addEventListener('scroll',()=>{if(anchor)closePopup()})
+$('#admin').addEventListener('scroll',()=>{if(anchor)closePopup()},true)
+$('#fields').onscroll=()=>{if(anchor)closePopup()}
+window.onresize=closePopup
+reset()
+const params=new URLSearchParams(location.search)
+if(params.get('tab')==='board')tab='Board'
+if(params.get('tab')==='admin'){adminMode=true;part=params.get('section')==='mapping'?'Field mapping':'Scope'}
+if(params.get('section')==='performance'){adminMode=true;adminTab='Performance'}
+changeVariant(params.get('variant'))
+if(params.get('tab')==='connections')openExtra('Connections')
+if(params.get('tab')==='epm')openExtra('EPM')
+</script></html>

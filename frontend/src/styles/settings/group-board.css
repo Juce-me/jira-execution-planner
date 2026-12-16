@@ -420,21 +420,8 @@
         }
 
         .board-add-column {
-            flex: 0 0 104px;
-            align-self: stretch;
-            min-height: 150px;
+            flex: none;
             margin: 0;
-            padding: 0.6rem;
-            border: 1px dashed var(--border);
-            border-radius: 10px;
-            background: none;
-            cursor: pointer;
-            font-family: 'Crimson Pro', serif;
-            font-size: 0.75rem;
-            text-transform: none;
-            letter-spacing: normal;
-            color: var(--text-secondary);
-            transition: border-color 0.15s ease, color 0.15s ease;
         }
 
 

@@ -151,6 +151,12 @@ class ContainerPackagingTests(unittest.TestCase):
             encoding="utf8"
         )
 
-        self.assertIn("docker build -t jira-execution-planner:test .", workflow)
+        self.assertIn("docker build --build-arg BASE_REGISTRY=mirror.gcr.io/library -t jira-execution-planner:test .", workflow)
+        dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf8")
+        self.assertIn("ARG BASE_REGISTRY=docker.io/library", dockerfile.split("FROM ")[0])
+        stages = re.findall(r"^FROM (\S+)", dockerfile, re.MULTILINE)
+        self.assertEqual(len(stages), 2)
+        for stage in stages:
+            self.assertTrue(stage.startswith("${BASE_REGISTRY}/"), stage)
         for forbidden in ("docker push", "kubectl", "helm", "ssh ", "scp ", "deploy"):
             self.assertNotIn(forbidden, workflow.lower())

@@ -74,11 +74,24 @@ function taskMatchesSprint(task, sprint) {
     if (!sprintName) return false;
     return Array.from(tokens).some(token => {
         const normalized = String(token || '').trim().toLowerCase();
+        // A numeric token is a Sprint id and matches only by id: "202" is not inside "2026Q4" (Task 0.5).
+        if (/^[0-9]+$/.test(normalized)) return false;
         return normalized === sprintName ||
             normalized.includes(sprintName) ||
             sprintName.includes(normalized);
     });
 }
+
+// Range views keep every selected Sprint's position but count only loaded Sprints (`meta.loadedSprintIds`): a failed or
+// pending Sprint is a gap, never zero work. Without `loadedSprintIds` every selected Sprint counts, as before.
+export function rangeEligibility(sprints, options = {}) {
+    const list = (sprints || []).filter(Boolean);
+    if (!Array.isArray(options.loadedSprintIds)) return { eligible: list, isGap: () => false, restricted: false };
+    const loaded = new Set(options.loadedSprintIds.map(normalizeId));
+    const isGap = sprint => !loaded.has(normalizeId(sprint?.id));
+    return { eligible: list.filter(sprint => !isGap(sprint)), isGap, restricted: true };
+}
+const GAP_VALUES = Object.freeze({ totalPoints: null, excludedPoints: null, percent: null, unavailable: true });
 
 const sprintKeyFor = sprint => normalizeId(sprint?.id) || String(sprint?.name || '').trim() || 'unscheduled';
 
@@ -140,8 +153,12 @@ export function summarizeEffortTypeSplitTotals(rows) {
         const adHocPoints = Number(row?.adHocPoints || 0);
         const techPoints = Number(row?.techPoints || 0);
         const productPoints = Number(row?.productPoints || 0);
+        const nonePoints = Number(row?.nonePoints || 0);
         const rowTotal = Number(row?.totalPoints || 0)
-            || excludedCapacityPoints + adHocPoints + techPoints + productPoints;
+            || excludedCapacityPoints + adHocPoints + techPoints + productPoints + nonePoints;
+        // A DELIVERY row (it carries `nonePoints`) adds the No Allocation share, whatever quarter is viewed (plan Task 8).
+        if (row && 'nonePoints' in row) acc.noAllocation = true;
+        acc.nonePoints += nonePoints;
         acc.totalPoints += rowTotal;
         acc.excludedCapacityPoints += excludedCapacityPoints;
         acc.adHocPoints += adHocPoints;
@@ -153,9 +170,12 @@ export function summarizeEffortTypeSplitTotals(rows) {
         excludedCapacityPoints: 0,
         adHocPoints: 0,
         techPoints: 0,
-        productPoints: 0
+        productPoints: 0,
+        nonePoints: 0,
+        noAllocation: false
     });
     const totalPoints = roundMetric(totals.totalPoints);
+    const nonePoints = roundMetric(totals.nonePoints);
     const excludedCapacityPoints = roundMetric(totals.excludedCapacityPoints);
     const adHocPoints = roundMetric(totals.adHocPoints);
     const techPoints = roundMetric(totals.techPoints);
@@ -174,7 +194,10 @@ export function summarizeEffortTypeSplitTotals(rows) {
         adHocPercent: totalPoints > 0 ? roundMetric(adHocPoints / totalPoints) : 0,
         techPercent: totalPoints > 0 ? roundMetric(techPoints / totalPoints) : 0,
         productPercent: totalPoints > 0 ? roundMetric(productPoints / totalPoints) : 0,
-        productTotalPercent: totalPoints > 0 ? roundMetric(productTotalPoints / totalPoints) : 0
+        productTotalPercent: totalPoints > 0 ? roundMetric(productTotalPoints / totalPoints) : 0,
+        nonePoints,
+        nonePercent: totalPoints > 0 ? roundMetric(nonePoints / totalPoints) : 0,
+        noAllocation: totals.noAllocation
     };
 }
 
@@ -258,22 +281,67 @@ function mergeIssuePayload(existing, incoming) {
     };
 }
 
+// Every client chunk names its Sprint (`meta.sprintId`), on a copy so a cached payload is never mutated.
+export function withChunkSprintId(chunk, sprintId) {
+    const id = normalizeId(sprintId);
+    const source = chunk || { issues: [], meta: { warnings: [] } };
+    if (source.meta?.sprintId === id) return source;
+    return { ...source, meta: { warnings: [], ...(source.meta || {}), sprintId: id } };
+}
+
+// Failure reasons are codes the panel turns into sentences; upstream text never reaches the page.
+export const SOURCE_FAILURE_REASONS = Object.freeze(['sprint_catalog_mismatch', 'sprint_catalog_pending', 'configuration_incomplete',
+    'config_storage_unavailable', 'invalid_quarter', 'jira_unavailable', 'timeout', 'unknown']);
+export function sourceFailureReason(error) {
+    if (error?.name === 'ExcludedCapacitySprintTimeout') return 'timeout';
+    const code = String(error?.code || '');
+    return code && code !== 'timeout' && code !== 'unknown' && SOURCE_FAILURE_REASONS.includes(code) ? code : 'unknown';
+}
+
+// A range result is kept under its range key only when every requested Sprint loaded: a partial result is
+// recomputed on the next non-forced load, which then fetches only the missing Sprints.
+export function shouldStoreRangeResult(meta, requestedSprintIds) {
+    const requested = (requestedSprintIds || []).map(normalizeId).filter(Boolean);
+    if (!meta || !requested.length) return false;
+    if ((meta.unavailableSprintIds || []).length) return false;
+    const loaded = new Set((meta.loadedSprintIds || []).map(normalizeId));
+    return requested.every(id => loaded.has(id));
+}
+
+// A row copy tagged with the configuration owning its chunk's Sprint (plan Task 7); an unowned Sprint gets no tag.
+function withWorkOwner(issue, owner) {
+    if (!owner?.id) return issue;
+    return { ...issue, fields: { ...(issue?.fields || {}), workConfigurationId: String(owner.id), workModel: owner.model || null } };
+}
+
+// `options.ownerFor(sprintId)` names each chunk's owning configuration summary in a promoted workspace; rows are tagged on
+// copies before deduplication, so the kept (earliest Sprint) payload keeps its own tag. Without it rows stay untagged.
 export function mergeExcludedCapacityStatsSourceChunks(chunks, options = {}) {
     const issuesByKey = new Map();
+    const ownerFor = typeof options.ownerFor === 'function' ? options.ownerFor : null;
     const warnings = [];
     const warningSet = new Set();
     let queryPages = 0;
     let issueLimit = 0;
     const unavailableSprintIds = [];
+    const loadedSprintIds = [];
+    const unavailableReasons = {};
     (chunks || []).filter(Boolean).forEach(chunk => {
+        const owner = ownerFor && chunk.meta?.sprintId != null ? ownerFor(String(chunk.meta.sprintId)) : null;
         (chunk.issues || []).forEach(issue => {
             const issueKey = normalizeKey(issue?.key || issue?.id || '');
             if (!issueKey) return;
-            issuesByKey.set(issueKey, mergeIssuePayload(issuesByKey.get(issueKey), issue));
+            issuesByKey.set(issueKey, mergeIssuePayload(issuesByKey.get(issueKey), withWorkOwner(issue, owner)));
         });
         const meta = chunk.meta || {};
         // A failed Sprint source is unavailable, which a loaded Sprint with no work (zero) is not.
-        if (meta.unavailableSprintId) unavailableSprintIds.push(String(meta.unavailableSprintId));
+        if (meta.unavailableSprintId) {
+            const id = String(meta.unavailableSprintId);
+            if (!unavailableSprintIds.includes(id)) unavailableSprintIds.push(id);
+            unavailableReasons[id] = meta.unavailableReasons?.[id] || 'unknown';
+        } else if (meta.sprintId && !loadedSprintIds.includes(String(meta.sprintId))) {
+            loadedSprintIds.push(String(meta.sprintId));
+        }
         queryPages += Number(meta.queryPages || 0);
         issueLimit = Math.max(issueLimit, Number(meta.issueLimit || 0));
         (meta.warnings || []).forEach(warning => {
@@ -283,7 +351,7 @@ export function mergeExcludedCapacityStatsSourceChunks(chunks, options = {}) {
             warnings.push(text);
         });
     });
-    const loadedSprintCount = Number(options.loadedSprintCount ?? (chunks || []).filter(Boolean).length);
+    const loadedSprintCount = Number(options.loadedSprintCount ?? (chunks || []).filter(chunk => chunk && !chunk.meta?.unavailableSprintId).length);
     const totalSprintCount = Number(options.totalSprintCount ?? loadedSprintCount);
     return {
         issues: Array.from(issuesByKey.values()),
@@ -295,19 +363,23 @@ export function mergeExcludedCapacityStatsSourceChunks(chunks, options = {}) {
             issueLimit,
             loadedSprintCount,
             totalSprintCount,
-            unavailableSprintIds
+            loadedSprintIds,
+            unavailableSprintIds,
+            unavailableReasons
         }
     };
 }
 
 function buildSprintSourceFailureChunk(sprintId, error) {
-    const message = String(error?.message || error || 'failed to load').trim();
+    const id = normalizeId(sprintId);
     return {
         issues: [],
         meta: {
-            warnings: [`Sprint ${sprintId} excluded capacity source failed: ${message}`],
+            warnings: [],
             queryPages: 0,
-            unavailableSprintId: sprintId
+            sprintId: id,
+            unavailableSprintId: id,
+            unavailableReasons: { [id]: sourceFailureReason(error) }
         }
     };
 }
@@ -324,12 +396,15 @@ export async function loadExcludedCapacityStatsSourceChunks(sprintIds, fetchSpri
     let nextIndex = 0;
     let loadedSprintCount = 0;
     const isCancelled = typeof options.isCancelled === 'function' ? options.isCancelled : () => false;
+    // Expired authentication and superseded requests are not Sprint failures: they end the whole load.
+    const isFatalError = typeof options.isFatalError === 'function' ? options.isFatalError : () => false;
 
     const emitProgress = () => {
         if (isCancelled() || typeof options.onProgress !== 'function') return;
         options.onProgress(chunks.filter(Boolean), {
             loadedSprintCount,
             totalSprintCount: ids.length,
+            failedSprintIds: errors.map(item => item.sprintId),
             errors: errors.slice()
         });
     };
@@ -341,17 +416,14 @@ export async function loadExcludedCapacityStatsSourceChunks(sprintIds, fetchSpri
             if (index >= ids.length) return;
             const sprintId = ids[index];
             try {
-                chunks[index] = await fetchSprintChunk(sprintId, index) || { issues: [], meta: { warnings: [] } };
+                chunks[index] = withChunkSprintId(await fetchSprintChunk(sprintId, index), sprintId);
+                loadedSprintCount += 1;
             } catch (err) {
-                if (err?.name === 'AbortError') throw err;
+                if (err?.name === 'AbortError' || isFatalError(err)) throw err;
                 const failureChunk = buildSprintSourceFailureChunk(sprintId, err);
                 chunks[index] = failureChunk;
-                errors.push({
-                    sprintId,
-                    message: failureChunk.meta.warnings[0]
-                });
+                errors.push({ sprintId, reason: failureChunk.meta.unavailableReasons[sprintId] });
             }
-            loadedSprintCount += 1;
             emitProgress();
         }
     };
@@ -359,7 +431,8 @@ export async function loadExcludedCapacityStatsSourceChunks(sprintIds, fetchSpri
     await Promise.all(Array.from({ length: maxConcurrent }, loadNext));
     return {
         chunks: chunks.filter(Boolean),
-        errors
+        errors,
+        loadedSprintCount
     };
 }
 
@@ -411,9 +484,15 @@ export function buildExcludedCapacityTimeSeries(tasks, sprints, options = {}) {
     const rows = [];
     const orderedTeams = Array.from(teamsById.values())
         .sort((a, b) => a.name.localeCompare(b.name));
-    const counts = sprintBucketCounter(tasks, sprints || []);
+    const { eligible, isGap } = rangeEligibility(sprints, options);
+    const counts = sprintBucketCounter(tasks, eligible);
     (sprints || []).forEach(sprint => {
         orderedTeams.forEach(team => {
+            if (isGap(sprint)) {
+                rows.push({ sprintId: normalizeId(sprint?.id), sprintName: String(sprint?.name || sprint?.id || '').trim(),
+                    quarter: getSprintQuarterLabel(sprint), teamId: team.id, teamName: team.name, ...GAP_VALUES });
+                return;
+            }
             let totalPoints = 0;
             let excludedPoints = 0;
             (tasks || []).forEach(task => {
@@ -443,9 +522,9 @@ export function buildExcludedCapacityTimeSeries(tasks, sprints, options = {}) {
 }
 
 export function buildEffortTypeSplitRows(tasks, selectedSprints, options = {}) {
-    const sprintList = Array.isArray(selectedSprints)
+    const sprintList = rangeEligibility(Array.isArray(selectedSprints)
         ? selectedSprints.filter(Boolean)
-        : (selectedSprints ? [selectedSprints] : []);
+        : (selectedSprints ? [selectedSprints] : []), options).eligible;
     if (!sprintList.length) return [];
     const excludedKeys = new Set((options.excludedEpicKeys || []).map(normalizeKey).filter(Boolean));
     const filterSet = normalizeFilterKeys(options);
@@ -461,7 +540,8 @@ export function buildEffortTypeSplitRows(tasks, selectedSprints, options = {}) {
             name: String(team?.name || team?.id || 'Unknown Team').trim() || 'Unknown Team'
         }))
         .filter(team => team.id);
-    const delivery = (tasks || []).some(task => projectStamp(task));
+    // DELIVERY rows (Allocation stamp or the plan Task 7 tag) open the No Allocation bucket for the whole range.
+    const delivery = (tasks || []).some(task => projectStamp(task) || task?.fields?.workModel === 'rnd_2027');
     const emptyRow = (team) => ({
         teamId: team.id,
         teamName: team.name,
@@ -511,15 +591,19 @@ export function buildEffortTypeSplitRows(tasks, selectedSprints, options = {}) {
 export function buildExcludedCapacityLineSeries(tasks, sprints, options = {}) {
     const mode = options.mode === 'group' ? 'group' : 'teams';
     const rows = buildExcludedCapacityTimeSeries(tasks, sprints, options);
+    const { isGap } = rangeEligibility(sprints, options);
     const orderedSprints = (sprints || []).map(sprint => ({
         sprintId: normalizeId(sprint?.id),
         sprintName: String(sprint?.name || sprint?.id || '').trim(),
-        quarter: getSprintQuarterLabel(sprint)
+        quarter: getSprintQuarterLabel(sprint),
+        ...(isGap(sprint) ? { unavailable: true } : {})
     }));
+    const gapPoint = sprint => ({ sprintId: sprint.sprintId, sprintName: sprint.sprintName, quarter: sprint.quarter, ...GAP_VALUES });
 
     if (mode === 'group') {
         const groupLabel = String(options.groupName || 'Group').trim() || 'Group';
         const points = orderedSprints.map(sprint => {
+            if (sprint.unavailable) return gapPoint(sprint);
             const sprintRows = rows.filter(row => row.sprintId === sprint.sprintId);
             const total = sprintRows.reduce((sum, row) => sum + (row.totalPoints || 0), 0);
             const excluded = sprintRows.reduce((sum, row) => sum + (row.excludedPoints || 0), 0);
@@ -551,6 +635,7 @@ export function buildExcludedCapacityLineSeries(tasks, sprints, options = {}) {
     });
     teamMap.forEach(entry => {
         entry.points = orderedSprints.map(sprint => {
+            if (sprint.unavailable) return gapPoint(sprint);
             const match = rows.find(row => row.teamId === entry.seriesId && row.sprintId === sprint.sprintId);
             return {
                 sprintId: sprint.sprintId,
@@ -635,9 +720,14 @@ function epicModeTasks(tasks, options = {}) {
     return (tasks || []).filter(task => scopedExcludedKeys.has(epicKeyFor(task)));
 }
 
+// An empty loaded set admits nothing; the all-Sprints fallback bucket is only for callers that pass no Sprints.
+function modeScope(tasks, options) {
+    const { eligible, restricted } = rangeEligibility(Array.isArray(options.sprints) ? options.sprints : [], options);
+    return { scopedTasks: restricted && !eligible.length ? [] : epicModeTasks(tasks, options), selectedSprints: eligible };
+}
+
 export function buildEpicTeamModeShare(tasks, options = {}) {
-    const scopedTasks = epicModeTasks(tasks, options);
-    const selectedSprints = Array.isArray(options.sprints) ? options.sprints : [];
+    const { scopedTasks, selectedSprints } = modeScope(tasks, options);
     const buckets = buildEpicTeamModeBuckets(scopedTasks, { sprints: selectedSprints });
     const explicitTeams = (options.teams || [])
         .map(team => ({
@@ -705,11 +795,12 @@ export function buildEpicTeamModeShare(tasks, options = {}) {
 }
 
 export function buildEpicTeamCrossShareLineSeries(tasks, sprints, options = {}) {
-    const selectedSprints = Array.isArray(sprints) ? sprints : [];
-    const orderedSprints = selectedSprints.map(sprint => ({
+    const { eligible: selectedSprints, isGap } = rangeEligibility(Array.isArray(sprints) ? sprints : [], options);
+    const orderedSprints = (Array.isArray(sprints) ? sprints : []).map(sprint => ({
         sprintId: normalizeId(sprint?.id),
         sprintName: String(sprint?.name || sprint?.id || '').trim(),
-        quarter: getSprintQuarterLabel(sprint)
+        quarter: getSprintQuarterLabel(sprint),
+        ...(isGap(sprint) ? { unavailable: true } : {})
     }));
     const explicitTeams = (options.teams || [])
         .map(team => ({
@@ -739,7 +830,7 @@ export function buildEpicTeamCrossShareLineSeries(tasks, sprints, options = {}) 
     });
 
     const crossByTeamSprint = new Map();
-    const scopedTasks = (tasks || []).filter(task => epicKeyFor(task) !== 'NO_EPIC');
+    const scopedTasks = selectedSprints.length ? (tasks || []).filter(task => epicKeyFor(task) !== 'NO_EPIC') : [];
     // The same counter as the totals: the pair's counted member is one, so cross points never exceed the Team's total.
     buildEpicTeamModeBuckets(scopedTasks, { sprints: selectedSprints, counts }).forEach(bucket => {
         if (bucket.teamPoints.size <= 1) return;
@@ -755,6 +846,7 @@ export function buildEpicTeamCrossShareLineSeries(tasks, sprints, options = {}) 
             seriesId: team.id,
             label: team.name,
             points: orderedSprints.map(sprint => {
+                if (sprint.unavailable) return { sprintId: sprint.sprintId, sprintName: sprint.sprintName, quarter: sprint.quarter, ...GAP_VALUES };
                 const key = `${team.id}::${sprint.sprintId}`;
                 const totalPoints = totalsByTeamSprint.get(key) || 0;
                 const crossPoints = crossByTeamSprint.get(key) || 0;
@@ -776,8 +868,8 @@ export function buildEpicTeamCrossShareLineSeries(tasks, sprints, options = {}) 
 }
 
 export function buildEpicTeamModeOverall(tasks, options = {}) {
-    const scopedTasks = epicModeTasks(tasks, options);
-    const buckets = buildEpicTeamModeBuckets(scopedTasks, { sprints: Array.isArray(options.sprints) ? options.sprints : [] });
+    const { scopedTasks, selectedSprints } = modeScope(tasks, options);
+    const buckets = buildEpicTeamModeBuckets(scopedTasks, { sprints: selectedSprints });
     const totals = buckets.reduce((acc, bucket) => {
         if (bucket.teamPoints.size > 1) {
             acc.crossPoints += bucket.totalPoints;
@@ -787,15 +879,25 @@ export function buildEpicTeamModeOverall(tasks, options = {}) {
         acc.sharedPoints += bucket.totalPoints;
         return acc;
     }, { monoPoints: 0, crossPoints: 0, sharedPoints: 0 });
-    return summarizeEpicModeRow(totals);
+    // Rows with no parent cannot form a bucket; Mono vs Cross states their count (in loaded Sprints) with the next action.
+    const { restricted } = rangeEligibility(Array.isArray(options.sprints) ? options.sprints : [], options);
+    const inLoadedSprint = task => (selectedSprints.length ? selectedSprints.some(sprint => taskMatchesSprint(task, sprint)) : !restricted);
+    const parentlessCount = options.includeAllEpics ? (tasks || []).filter(task => epicKeyFor(task) === 'NO_EPIC' && inLoadedSprint(task)).length : 0;
+    return { ...summarizeEpicModeRow(totals), parentlessCount };
 }
 
 export function buildEpicTeamModeSprintRows(tasks, options = {}) {
-    const scopedTasks = epicModeTasks(tasks, options);
+    const { scopedTasks, selectedSprints: loadedSprints } = modeScope(tasks, options);
     const selectedSprints = Array.isArray(options.sprints) ? options.sprints : [];
+    const { isGap } = rangeEligibility(selectedSprints, options);
     const rowsBySprint = new Map();
     selectedSprints.forEach(sprint => {
         const sprintKey = normalizeId(sprint?.id) || String(sprint?.name || '').trim() || 'unscheduled';
+        if (isGap(sprint)) {
+            rowsBySprint.set(sprintKey, { sprintId: normalizeId(sprint?.id), sprintName: String(sprint?.name || sprint?.id || sprintKey || '').trim(),
+                monoPoints: null, crossPoints: null, sharedPoints: null, totalPoints: null, monoPercent: null, crossPercent: null, unavailable: true });
+            return;
+        }
         rowsBySprint.set(sprintKey, {
             sprintId: normalizeId(sprint?.id),
             sprintName: String(sprint?.name || sprint?.id || sprintKey || '').trim(),
@@ -804,7 +906,7 @@ export function buildEpicTeamModeSprintRows(tasks, options = {}) {
             sharedPoints: 0
         });
     });
-    buildEpicTeamModeBuckets(scopedTasks, { sprints: selectedSprints }).forEach(bucket => {
+    buildEpicTeamModeBuckets(scopedTasks, { sprints: loadedSprints }).forEach(bucket => {
         const row = rowsBySprint.get(bucket.sprintKey) || {
             sprintId: bucket.sprintId,
             sprintName: bucket.sprintName,
@@ -820,5 +922,5 @@ export function buildEpicTeamModeSprintRows(tasks, options = {}) {
         row.sharedPoints += bucket.totalPoints;
         rowsBySprint.set(bucket.sprintKey, row);
     });
-    return Array.from(rowsBySprint.values()).map(summarizeEpicModeRow);
+    return Array.from(rowsBySprint.values()).map(row => (row.unavailable ? row : summarizeEpicModeRow(row)));
 }

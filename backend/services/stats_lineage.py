@@ -169,6 +169,42 @@ def lineage_links(issue, *, level, side, roles):
     return _scan(issue, level, side, roles)[0]
 
 
+def other_type_links(read_issues, *, level, roles, touching=None):
+    """``(pairs, type names)`` of Legacy <-> DELIVERY pairs at ``level`` linked only by a type other than Relates.
+
+    Uses the side and level test of the Relates path (both ends on opposite, non-overlapping sides, both issue types
+    right); an unordered pair counts once across directions and types, and a pair with a Relates link in either
+    direction is never counted.  ``touching`` (keys) keeps only pairs with an end among them.  Never joins work.
+    """
+    relates, other = set(), {}
+    touching = None if touching is None else {str(key).upper() for key in touching}
+    for issue in read_issues:
+        fields = issue.get('fields') or {}
+        project = _issue_project(issue)
+        side = roles.side_of(project)
+        for link in fields.get('issuelinks') or []:
+            end = _end_of(link)
+            if end is None:
+                continue
+            pair = frozenset((_node_id(issue), _node_id(end)))
+            if _is_relates(link):
+                relates.add(pair)
+                continue
+            end_project = _key_project(end['key'])
+            end_side = roles.side_of(end_project)
+            if side not in (LEGACY, DELIVERY) or end_side not in (LEGACY, DELIVERY) or side == end_side:
+                continue
+            if not (roles.matches(side, level, project, fields.get('issuetype'))
+                    and roles.matches(end_side, level, end_project, (end.get('fields') or {}).get('issuetype'))):
+                continue
+            if touching is not None and not pair & touching:
+                continue
+            name = str((link.get('type') or {}).get('name') or '').strip()
+            other.setdefault(pair, set()).update([name] if name else [])
+    kept = [names for pair, names in other.items() if pair not in relates]
+    return len(kept), sorted(set().union(*kept))
+
+
 def group_lineages(read_issues, *, level, roles):
     """Connected lineage groups among ``read_issues`` (issues whose ``issuelinks`` were read).
 

@@ -330,6 +330,149 @@ class GroupTests(unittest.TestCase):
         self.assertEqual(result['ambiguous'][0]['unread_keys'], ['LEG-2'])
 
 
+# Task 12 (EXEC-statistics-source-fixes-and-era-compatibility): the Jira shape recorded in design F-C.
+RELATES_TYPE = {'id': '10003', 'name': 'Relates', 'inward': 'relates to', 'outward': 'relates to'}
+BLOCKS_TYPE = {'id': '10000', 'name': 'Blocks', 'inward': 'is blocked by', 'outward': 'blocks'}
+CLONERS_TYPE = {'id': '10001', 'name': 'Cloners', 'inward': 'is cloned by', 'outward': 'clones'}
+HIERARCHY_LEVELS = {EPIC: 1, STORY: 0, BUG: 0, INITIATIVE: 2, DLV_EPIC: 1}
+STATUS_CATEGORIES = {'To Do': ('2', 'new', 'To Do'), 'Done': ('3', 'done', 'Done'), 'Killed': ('3', 'done', 'Done')}
+
+
+def real_stub(key, type_pair, status='In Progress', planning=False):
+    """A link stub as Jira returns it: ``status.statusCategory``, ``priority``, ``issuetype.hierarchyLevel``."""
+    category = STATUS_CATEGORIES.get(status, ('4', 'indeterminate', 'In Progress'))
+    issue_type = {'id': type_pair[0], 'name': type_pair[1], 'hierarchyLevel': HIERARCHY_LEVELS[type_pair]}
+    if planning:
+        issue_type['subtask'] = False
+    return {'id': ident(key), 'key': key, 'fields': {
+        'summary': f'Summary {key}',
+        'status': {'id': '1', 'name': status,
+                   'statusCategory': dict(zip(('id', 'key', 'name'), category))},
+        'priority': {'id': '3', 'name': 'Medium'}, 'issuetype': issue_type}}
+
+
+def real_link(other, other_type, *, inward=False, link_type=RELATES_TYPE, status='In Progress', planning=False):
+    return {'id': f'link-{other}', 'type': dict(link_type),
+            ('inwardIssue' if inward else 'outwardIssue'): real_stub(other, other_type, status, planning)}
+
+
+def real_issue(key, type_pair, links=(), status='In Progress', planning=False):
+    row = real_stub(key, type_pair, status, planning)
+    row['fields']['project'] = {'key': key_project(key)}
+    row['fields']['issuelinks'] = list(links)
+    return row
+
+
+class RealShapeTests(unittest.TestCase):
+    def setUp(self):
+        self.r = roles()
+
+    def test_real_shape_initiative_outward_and_epic_inward_form_one_valid_group(self):
+        head = real_issue('DLV-1', INITIATIVE, [real_link('LEG-1', EPIC)])
+        source = real_issue('LEG-1', EPIC, [real_link('DLV-1', INITIATIVE, inward=True)])
+        self.assertEqual([e.key for e in lineage_links(head, level='parent', side='delivery', roles=self.r)], ['LEG-1'])
+        self.assertEqual([e.key for e in lineage_links(source, level='parent', side='legacy', roles=self.r)], ['DLV-1'])
+        result = group_lineages([head, source], level='parent', roles=self.r)
+        (group,) = result['valid']
+        self.assertEqual((group['head_key'], group['source_keys'], group['head_read']), ('DLV-1', ['LEG-1'], True))
+
+    def test_real_shape_counterpart_without_its_back_link_still_joins(self):
+        head = real_issue('DLV-1', INITIATIVE, [real_link('LEG-1', EPIC)])
+        source = real_issue('LEG-1', EPIC)
+        (group,) = group_lineages([head, source], level='parent', roles=self.r)['valid']
+        self.assertEqual((group['head_key'], group['source_keys']), ('DLV-1', ['LEG-1']))
+
+    def test_real_shape_terminal_state_comes_from_status_name(self):
+        head = real_issue('DLV-1', INITIATIVE, [real_link('LEG-1', EPIC, status='Killed')], status='To Do')
+        (group,) = group_lineages([head], level='parent', roles=self.r)['incomplete']
+        self.assertEqual(group['members']['LEG-1']['status'], 'Killed')
+        self.assertEqual(group['members']['DLV-1']['status'], 'To Do')
+
+    def test_real_shape_planning_level_legacy_story_stub(self):
+        def unrestricted(legacy, _delivery):
+            legacy['legacyIssueTypeNames'] = []
+        for label, r in (('named', self.r), ('unrestricted', roles(unrestricted))):
+            epic = real_issue('DLV-2', DLV_EPIC, [real_link('LEG-5', STORY, inward=True, planning=True)], planning=True)
+            self.assertEqual([e.key for e in lineage_links(epic, level='planning', side='delivery', roles=r)], ['LEG-5'], label)
+
+    def test_real_shape_leaf_link_alone_cannot_join_the_parents(self):
+        story = real_issue('LEG-5', STORY, [real_link('DLV-2', DLV_EPIC, planning=True)], planning=True)
+        epic = real_issue('DLV-2', DLV_EPIC, [real_link('LEG-5', STORY, inward=True, planning=True)], planning=True)
+        parents = [real_issue('LEG-1', EPIC), real_issue('DLV-1', INITIATIVE)]
+        self.assertEqual(len(group_lineages([story, epic], level='planning', roles=self.r)['valid']), 1)
+        result = group_lineages(parents + [story, epic], level='parent', roles=self.r)
+        self.assertEqual((result['valid'], result['ambiguous'], result['incomplete']), ([], [], []))
+
+    def test_real_shape_parent_link_open_head_after_legacy_epic_closes(self):
+        head = real_issue('DLV-1', INITIATIVE, [real_link('LEG-1', EPIC, status='Done')], status='To Do')
+        source = real_issue('LEG-1', EPIC, [real_link('DLV-1', INITIATIVE, inward=True, status='To Do')], status='Done')
+        (group,) = group_lineages([head, source], level='parent', roles=self.r)['valid']
+        rows = {'DLV-1': row('DLV-1', '2026-11-20', 'To Do'), 'LEG-1': row('LEG-1', '2026-03-02', 'Done', '2026-10-01')}
+        result = sl.lineage_summary(group, rows, today=TODAY, period_of=period_of)
+        self.assertEqual((result['startDate'], result['status'], result['endDate'], result['leadTimeDays']),
+                         ('2026-03-02', 'To Do', None, (TODAY - date(2026, 3, 2)).days))
+
+
+class OtherLinkTypeTests(unittest.TestCase):
+    """Task 13: a Legacy <-> DELIVERY pair at matching levels linked only by another type is reported, never joined."""
+
+    def setUp(self):
+        self.r = roles()
+
+    def scan(self, issues, touching=None, r=None):
+        return sl.other_type_links(issues, level='parent', roles=r or self.r, touching=touching)
+
+    def test_other_type_pair_counted_with_its_type_name_and_never_grouped(self):
+        source = real_issue('LEG-1', EPIC, [real_link('DLV-1', INITIATIVE, link_type=BLOCKS_TYPE)])
+        self.assertEqual(self.scan([source]), (1, ['Blocks']))
+        self.assertEqual(group_lineages([source], level='parent', roles=self.r)['valid'], [])
+
+    def test_pair_seen_from_both_ends_counts_once(self):
+        source = real_issue('LEG-1', EPIC, [real_link('DLV-1', INITIATIVE, link_type=BLOCKS_TYPE)])
+        head = real_issue('DLV-1', INITIATIVE, [real_link('LEG-1', EPIC, inward=True, link_type=BLOCKS_TYPE)])
+        self.assertEqual(self.scan([source, head]), (1, ['Blocks']))
+
+    def test_multiple_other_types_on_one_pair_count_once_and_list_distinct_names(self):
+        source = real_issue('LEG-1', EPIC, [real_link('DLV-1', INITIATIVE, link_type=BLOCKS_TYPE),
+                                            real_link('DLV-1', INITIATIVE, inward=True, link_type=CLONERS_TYPE)])
+        other = real_issue('LEG-2', EPIC, [real_link('DLV-2', INITIATIVE, link_type=BLOCKS_TYPE)])
+        self.assertEqual(self.scan([source, other]), (2, ['Blocks', 'Cloners']))
+
+    def test_pair_with_relates_in_either_direction_is_subtracted(self):
+        dual = real_issue('LEG-1', EPIC, [real_link('DLV-1', INITIATIVE, link_type=BLOCKS_TYPE), real_link('DLV-1', INITIATIVE)])
+        self.assertEqual(self.scan([dual]), (0, []))
+        source = real_issue('LEG-1', EPIC, [real_link('DLV-1', INITIATIVE, link_type=BLOCKS_TYPE)])
+        head = real_issue('DLV-1', INITIATIVE, [real_link('LEG-1', EPIC)])
+        self.assertEqual(self.scan([source, head]), (0, []))
+
+    def test_same_era_level_mismatch_overlap_and_unknown_projects_never_counted(self):
+        cases = {
+            'same era': real_issue('LEG-1', EPIC, [real_link('LEG-2', EPIC, link_type=BLOCKS_TYPE)]),
+            'same era delivery': real_issue('DLV-1', INITIATIVE, [real_link('DLV-2', INITIATIVE, link_type=BLOCKS_TYPE)]),
+            'level mismatch': real_issue('LEG-1', EPIC, [real_link('DLV-2', DLV_EPIC, link_type=BLOCKS_TYPE)]),
+            'own level mismatch': real_issue('LEG-5', STORY, [real_link('DLV-1', INITIATIVE, link_type=BLOCKS_TYPE)]),
+            'unknown project': real_issue('LEG-1', EPIC, [real_link('OTH-1', INITIATIVE, link_type=BLOCKS_TYPE)]),
+            'unknown own project': real_issue('OTH-1', EPIC, [real_link('DLV-1', INITIATIVE, link_type=BLOCKS_TYPE)]),
+        }
+        for label, issue_row in cases.items():
+            self.assertEqual(self.scan([issue_row]), (0, []), label)
+
+        def overlap(legacy, _delivery):
+            legacy['scope']['projects'].append({'key': 'DLV', 'type': 'tech'})
+        source = real_issue('LEG-1', EPIC, [real_link('DLV-1', INITIATIVE, link_type=BLOCKS_TYPE)])
+        self.assertEqual(self.scan([source], r=roles(overlap)), (0, []))
+
+    def test_only_pairs_touching_the_given_rows_are_counted(self):
+        source = real_issue('LEG-1', EPIC, [real_link('DLV-1', INITIATIVE, link_type=BLOCKS_TYPE)])
+        self.assertEqual(self.scan([source], touching={'LEG-1'}), (1, ['Blocks']))
+        self.assertEqual(self.scan([source], touching={'DLV-1'}), (1, ['Blocks']))
+        self.assertEqual(self.scan([source], touching={'LEG-9'}), (0, []))
+
+    def test_no_links_gives_zero_and_empty_list(self):
+        self.assertEqual(self.scan([real_issue('LEG-1', EPIC), real_issue('DLV-1', INITIATIVE)]), (0, []))
+        self.assertEqual(self.scan([]), (0, []))
+
+
 TODAY = date(2026, 12, 1)
 
 

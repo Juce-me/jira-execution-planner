@@ -82,6 +82,10 @@ Main parts:
 
 The Effort Split chart and Excluded Capacity trend both use the Start Sprint and End Sprint controls inside the Statistics panel.
 
+Range loading (shared by Excluded Capacity, Mono vs Cross and Project Track): each Sprint is read with its own quarter, so every quarter of a multi-quarter range in one configuration loads. A Sprint that does not load is a gap in every chart and table, never a zero; one note lists the unavailable periods and gives one sentence per Sprint with the next step for the viewer (first `Refresh tasks and sprints from Jira` in the header, then an administrator's Refresh Sprint values for that configuration, finishing its setup, narrowing the range, or contacting support). A partially loaded range is not cached, so returning to it reads the missing Sprints again. When the Department's Excluded capacity (or Ad Hoc) keys are not of the parent type a configuration groups by (Legacy Epics, DELIVERY Initiatives), a sentence says that nothing is excluded in its Sprints and how to add the right keys; if the keys could not be checked it says so.
+
+Ranges across configurations (after promotion): the Start Sprint and End Sprint pickers also offer the other configurations' Sprints. Their catalogs are read once when a range view first opens (not at startup and not in Lead Times) and kept until the header Refresh; while that read is pending a saved or shared range Sprint of another configuration is kept, not reset. A Sprint of the viewed configuration is read with its own quarter; a Sprint of another configuration is read with no configuration selector, and the server admits it by id. Story Points are summed as recorded: a Legacy leaf is a Story, a DELIVERY leaf is an Epic. A crossing range names both eras in its scope line (for example `Range 2026Q4 · Legacy → 2027Q2 · DELIVERY · Stories / Epics grouped by Epic / Initiative`), adds one note naming where each configuration's Sprints start and end, and draws a dashed divider at the boundary in the Excluded Capacity, Mono vs Cross Team Cross Share and Project Track per-Sprint charts; a range wholly inside another configuration uses that configuration's words, without note or divider. Effort Split shows No Allocation, and the No Allocation Share card, whenever the range holds DELIVERY work, whichever quarter the header shows. Project Track asks each configuration for its own phase durations. The same range gives the same numbers from either header quarter.
+
 ### Mono vs Cross
 
 Shows how much scoped Epic work stays within one Team versus spanning multiple Teams over the selected sprint range. An Epic/sprint bucket is **Cross** when that Epic has Stories from more than one Team in the same sprint; otherwise it is mono-team.
@@ -95,7 +99,7 @@ Main parts:
 - **Cross-Team Epic Footprint** shows the overall and per-sprint Cross SP, Total SP, and percentage.
 - **Team Cross Share** is a per-sprint, per-Team line graph. Its percentage is team cross SP / total team story points in that sprint.
 
-This view uses the same Start Sprint and End Sprint range as Excluded Capacity and Project Track. It describes aggregate Epic/Team allocation; it does not claim per-task hover details.
+This view uses the same Start Sprint and End Sprint range as Excluded Capacity and Project Track. It describes aggregate Epic/Team allocation; it does not claim per-task hover details. A scope line names what is grouped (`<children> grouped by <parent>`), a Range card shows how many Sprints of the range loaded, unloaded Sprints read `Unavailable`, and a sentence counts Stories without a parent in the loaded Sprints when they are included.
 
 ### Project Track
 
@@ -150,6 +154,8 @@ A related pair is made in Jira by people; the app never creates or edits the lin
 | Held-back rule | A closed Legacy Epic related to several DELIVERY Initiatives merges with none of them and counts as open (open bar, no terminal date) until one Relates link is kept in Jira. |
 | Per-Sprint views (Excluded Capacity trend, Mono vs Cross, Team Cross Share) | Each member counts in its own Sprint, as a rolled-over Story does; two members of one lineage in the same Sprint count once, even when their parents are not linked. Mono vs Cross groups Epics by the DELIVERY Initiative. |
 | Range-once views (Effort Split, Project Track Sprint series, Breakdown and column split) | One member per lineage, placed by the earliest in-range member, with its own Story Points (a missing value stays `0 SP`). The closed-parent gate uses the DELIVERY head, so a closed Legacy parent with a live DELIVERY head counts. Project Track Epic mode takes the track and owner from the DELIVERY Initiative; Team mode keeps the counted Story's own parent track. Time in phase is unchanged. |
+
+In Lead Times, a Legacy–DELIVERY pair joined by a link type other than Relates is not combined; the note counts such pairs and asks for a Relates link in Jira if the work continues in DELIVERY.
 
 Related items the viewer cannot read, or whose Jira lookup fails, show nothing and never fail the view. In the Statistics views a parent whose read fails is not remembered: the next request reads it again, and the note counts it as unread. Without a Legacy and a DELIVERY configuration every response and view is unchanged.
 

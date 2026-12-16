@@ -148,6 +148,15 @@
             stroke-width: 1;
         }
 
+        /* Configuration boundary in the range charts (Excluded trend, Team Cross Share, Project Track Sprint series). */
+        .stats-era-divider {
+            stroke: var(--text-secondary);
+            stroke-width: 1;
+            stroke-dasharray: 5 4;
+            opacity: 0.6;
+            pointer-events: none;
+        }
+
         .excluded-capacity-line-tick,
         .excluded-capacity-line-axis {
             font-family: 'IBM Plex Mono', monospace;

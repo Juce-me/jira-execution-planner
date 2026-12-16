@@ -1,16 +1,18 @@
 import React, { useEffect } from 'react';
 import { isAuthenticationRequiredError } from '../api/authRequired.js';
 import { admitCohortResult, aggregateCohortSummary, buildCohortGridModel, buildCohortQueryKey, buildCohortRequest, cohortConfigurationFailure, buildCompletedEpicsBars, buildOpenEpicsBars, buildQuarterOptions, createdRangeOf, deriveProjectOptions, filterCohortIssues, getCurrentQuarterLabel, normalizeCohortStatus, selectLastClosedEpics } from '../cohort/cohortUtils.js';
-import { buildDefaultExcludedCapacityRange, buildEpicTeamCrossShareLineSeries, buildEpicTeamModeOverall, buildEpicTeamModeSprintRows, buildEffortTypeSplitRows, buildExcludedCapacityLineSeries, buildExcludedCapacityTimeSeries, buildExcludedEpicCatalog, getSprintRange, loadExcludedCapacityStatsSourceChunks, mergeExcludedCapacityStatsSourceChunks, sortSprintsNewestFirst, summarizeEffortTypeSplitTotals } from './excludedCapacityStats.js';
+import { buildDefaultExcludedCapacityRange, buildEpicTeamCrossShareLineSeries, buildEpicTeamModeOverall, buildEpicTeamModeSprintRows, buildEffortTypeSplitRows, buildExcludedCapacityLineSeries, buildExcludedCapacityTimeSeries, buildExcludedEpicCatalog, getSprintRange, loadExcludedCapacityStatsSourceChunks, mergeExcludedCapacityStatsSourceChunks, shouldStoreRangeResult, sortSprintsNewestFirst, summarizeEffortTypeSplitTotals, withChunkSprintId } from './excludedCapacityStats.js';
 import { buildBurnoutChartModel } from './burnoutChartUtils.js';
 import { collapseCohortLineages } from './statsLineage.js';
 import { buildLocalStatsFromTasks, computePriorityWeighted, computeRate, getPriorityLabel } from './statsUtils.js';
 import { buildProjectTrackSprintSeries, summarizeProjectTrackTotals, buildProjectTrackBreakdownRows, buildProjectTrackColumnSplit, inScopeEpicKeys as projectTrackInScopeEpicKeys } from './projectTrackStats.js';
-import { summarizeTrackPhaseDurations } from './projectTrackPhaseStats.js';
-import { sprintInContext } from './statsScope.js';
-import { catalogContextKey } from '../workStructure/configurationContext.js';
+import { mergePhaseResponses, partitionPhaseKeys, summarizeTrackPhaseDurations } from './projectTrackPhaseStats.js';
+import { capacityKeyBatches, capacityKeyNote, describeRangeEra, keyListApplicability, mergeRangeSprintOptions, rangeEraSegments, sprintOwner, sprintRequestContext } from './statsScope.js';
+import { rangeSiblingSources, readRangeSiblingCatalogs } from './statsRangeCatalogs.js';
+import { buildConfigurationContext, catalogContextKey, configurationForQuarter, contextKey, quarterFromSprintName } from '../workStructure/configurationContext.js';
+import { fetchCapacityIssues } from '../api/jiraCatalogApi.js';
 import { useActiveWorkContext } from '../workStructure/useActiveWorkContext.js';
-import { fetchExcludedCapacityStatsSource as requestExcludedCapacityStatsSource } from '../api/engApi.js';
+import { fetchExcludedCapacityStatsSource as requestExcludedCapacityStatsSource, fetchSprints as requestSprints } from '../api/engApi.js';
 import { fetchBurnoutStats as requestBurnoutStats, fetchEpicCohortStats as requestEpicCohortStats, fetchProjectTrackPhaseDurations as requestProjectTrackPhaseDurations } from '../api/statsApi.js';
 
 // Automatic acquisitions keep payloads private until the aggregate edit fence and job both accept them.
@@ -342,6 +344,82 @@ export function useStatsDerivedA({
     };
 }
 
+// Whether each Department key list (Excluded, Ad Hoc capacity) can apply to each configuration owning a range Sprint.
+// One lazy lookup of the key union, in sequential batches of at most 100, only in active promoted Excluded Capacity and
+// Project Track ranges; a complete result (every key typed) is cached for the mounted session by Department and list
+// signature; a failed or incomplete one is not, so re-entry or Refresh retries it. Plan Task 10.
+function useCapacityKeyApplicability({ active, backendUrl, groupId, excludedKeys, adHocKeys, owners, refreshNonce }) {
+    const cacheRef = React.useRef(new Map());
+    const [result, setResult] = React.useState({ signature: '', typesByKey: null });
+    const batches = React.useMemo(() => capacityKeyBatches(excludedKeys, adHocKeys), [excludedKeys, adHocKeys]);
+    const signature = `${groupId || ''}|${batches.flat().join(',')}`;
+    useEffect(() => {
+        if (!active || !batches.length) return undefined;
+        const cached = cacheRef.current.get(signature);
+        if (cached) { setResult({ signature, typesByKey: cached }); return undefined; }
+        const controller = new AbortController();
+        (async () => {
+            const typesByKey = {};
+            try {
+                for (const batch of batches) {
+                    const payload = await fetchCapacityIssues(backendUrl, batch, controller.signal);
+                    (payload?.issues || []).forEach((issue) => { if (issue?.key) typesByKey[String(issue.key).toUpperCase()] = issue.issueType || null; });
+                }
+            } catch (error) {
+                if (!controller.signal.aborted && !isAuthenticationRequiredError(error)) setResult({ signature, typesByKey: null });
+                return;
+            }
+            if (controller.signal.aborted) return;
+            if (batches.flat().every(key => typesByKey[key])) cacheRef.current.set(signature, typesByKey);
+            setResult({ signature, typesByKey });
+        })();
+        return () => controller.abort();
+    }, [active, backendUrl, signature, refreshNonce]);
+    return React.useMemo(() => {
+        if (!active || !batches.length || result.signature !== signature) return [];
+        return owners.flatMap(summary => [['excluded', excludedKeys], ['adHoc', adHocKeys]].flatMap(([list, keys]) => {
+            const state = keyListApplicability(keys, result.typesByKey, summary.roleTypes);
+            const text = capacityKeyNote({ state, list, summary });
+            return text ? [{ id: `${summary.id}:${list}`, state, text }] : [];
+        }));
+    }, [active, batches, signature, result, owners, excludedKeys, adHocKeys]);
+}
+
+// The other configurations' Sprint catalogs for the range pickers (plan Step 2, option A): read only while a range view is
+// open in a promoted workspace, never at startup; a complete result is kept until the header Refresh. `pending` is true
+// until this signature has an answer, so a saved or shared range Sprint of another configuration is not reset meanwhile.
+function useStatsRangeCatalogs({ active, backendUrl, summaries, currentContext, browserContextId, refreshNonce }) {
+    const cacheRef = React.useRef({ nonce: refreshNonce, lists: new Map() });
+    const [result, setResult] = React.useState({ signature: '', lists: [] });
+    const sources = React.useMemo(() => rangeSiblingSources(summaries, currentContext), [summaries, currentContext]);
+    const signature = sources.length && browserContextId
+        ? [browserContextId, ...sources.map(context => (context ? catalogContextKey(context) : 'none'))].join('\n') : '';
+    useEffect(() => {
+        if (!active || !signature) return undefined;
+        if (cacheRef.current.nonce !== refreshNonce) cacheRef.current = { nonce: refreshNonce, lists: new Map() };
+        const cached = cacheRef.current.lists.get(signature);
+        if (cached) { setResult({ signature, lists: cached }); return undefined; }
+        const controller = new AbortController();
+        readRangeSiblingCatalogs({ sources, browserContextId, signal: controller.signal,
+            read: (context, options) => requestSprints(backendUrl, { context, signal: options.signal }) })
+            .then((results) => {
+                if (controller.signal.aborted) return;
+                const lists = results.filter(item => item.status === 'ready').map(item => item.sprints);
+                if (results.every(item => item.status === 'ready')) cacheRef.current.lists.set(signature, lists);
+                setResult({ signature, lists });
+            })
+            .catch((error) => {
+                if (controller.signal.aborted || error?.name === 'AbortError' || isAuthenticationRequiredError(error)) return;
+                setResult({ signature, lists: [] });
+            });
+        return () => controller.abort();
+    }, [active, backendUrl, signature, refreshNonce]);
+    return React.useMemo(() => (result.signature === signature
+        ? { lists: result.lists, pending: false }
+        : { lists: EMPTY_RANGE_LISTS, pending: Boolean(signature) }), [result, signature]);
+}
+const EMPTY_RANGE_LISTS = Object.freeze([]);
+
 export function useStatsDerivedB({
     scope, automaticRefreshRef, BACKEND_URL, EMPTY_ARRAY, EXCLUDED_CAPACITY_STATS_SOURCE_CONCURRENCY,
     activeGroup, activeGroupAdHocCapacityEpics, activeGroupMissingComponents, activeGroupTeamIds,
@@ -360,15 +438,15 @@ export function useStatsDerivedB({
     setExcludedCapacityData, setExcludedCapacityEndSprintId, setExcludedCapacityEpicDropdownOpen, setExcludedCapacityError,
     setExcludedCapacityIsolatedTeam, setExcludedCapacityLoading, setExcludedCapacitySelectedEpicKeys, setExcludedCapacityStartSprintId,
     setProjectTrackPhaseData, setProjectTrackPhaseError, setProjectTrackPhaseLoading, showStats,
-    statsView, trackApiResult, statsWorkCatalogKey = '', cohortSetupBlocked = false, workContext = null
+    statsView, trackApiResult, statsWorkCatalogKey = '', cohortSetupBlocked = false, workContext = null, workSummaries = EMPTY_ARRAY, sprintBrowserContextId = ''
 }) {
     const {
         activeGroupId, adHocEpicSet, adHocEpicSignature, excludedEpicSet,
         isAllTeamsSelected, selectedSprint, selectedSprintInfo, selectedTeamSet,
         teamNameById, teamOptions, techProjectKeys
     } = scope;
-    // Selectors may narrow a source read only when the id belongs to the viewed configuration (mixed-era ranges).
-    const sprintScoped = id => sprintInContext((availableSprints || []).find(sprint => String(sprint?.id) === String(id)), workContext);
+    // Each Sprint's read carries its own quarter; other-era and non-canonical Sprints are unstamped (MRT034).
+    const sprintScoped = id => sprintRequestContext(availableSprints, id, workContext);
     const automaticCohortDataRef = React.useRef(null);
     const cohortQueryKeyRef = React.useRef(cohortQueryKey);
     cohortQueryKeyRef.current = cohortQueryKey;
@@ -614,19 +692,26 @@ export function useStatsDerivedB({
         }
     }, [cohortGridModel, cohortSelectedRow, cohortAwaitingMode]);
 
+    const rangeCatalogs = useStatsRangeCatalogs({
+        active: Boolean(showStats && (statsView === 'excludedCapacity' || statsView === 'monoCrossShare' || statsView === 'projectTrack')),
+        backendUrl: BACKEND_URL, summaries: workSummaries, currentContext: workContext, browserContextId: sprintBrowserContextId,
+        refreshNonce: excludedCapacityRefreshNonce,
+    });
     const excludedCapacitySprintOptions = React.useMemo(() => {
-        return sortSprintsNewestFirst(availableSprints);
-    }, [availableSprints]);
+        return sortSprintsNewestFirst(mergeRangeSprintOptions(availableSprints, rangeCatalogs.lists));
+    }, [availableSprints, rangeCatalogs.lists]);
     const excludedCapacityDefaultRange = React.useMemo(() => {
         return buildDefaultExcludedCapacityRange(excludedCapacitySprintOptions, selectedSprint);
     }, [excludedCapacitySprintOptions, selectedSprint]);
     useEffect(() => {
         if (!excludedCapacitySprintOptions.length) return;
         const validIds = new Set(excludedCapacitySprintOptions.map(sprint => String(sprint.id)));
-        const nextStart = validIds.has(String(excludedCapacityStartSprintId))
+        // A chosen Sprint may belong to a configuration whose catalog is still being read: keep it until that answer.
+        const keep = id => validIds.has(String(id)) || (rangeCatalogs.pending && Boolean(id));
+        const nextStart = keep(excludedCapacityStartSprintId)
             ? excludedCapacityStartSprintId
             : excludedCapacityDefaultRange.startSprintId;
-        const nextEnd = validIds.has(String(excludedCapacityEndSprintId))
+        const nextEnd = keep(excludedCapacityEndSprintId)
             ? excludedCapacityEndSprintId
             : excludedCapacityDefaultRange.endSprintId;
         if (nextStart && nextStart !== excludedCapacityStartSprintId) {
@@ -639,7 +724,8 @@ export function useStatsDerivedB({
         excludedCapacitySprintOptions,
         excludedCapacityDefaultRange,
         excludedCapacityStartSprintId,
-        excludedCapacityEndSprintId
+        excludedCapacityEndSprintId,
+        rangeCatalogs.pending
     ]);
     const excludedCapacitySprintRange = React.useMemo(() => {
         return getSprintRange(
@@ -651,6 +737,17 @@ export function useStatsDerivedB({
     const excludedCapacitySprintIds = React.useMemo(() => {
         return excludedCapacitySprintRange.map(sprint => String(sprint.id)).filter(Boolean);
     }, [excludedCapacitySprintRange]);
+    // Each range Sprint's owning configuration (plan Task 7): merged rows are tagged with it in a promoted workspace only.
+    const rangeOwnerById = React.useMemo(() => new Map(workContext ? excludedCapacitySprintRange
+        .map(sprint => [String(sprint.id), sprintOwner(sprint, workSummaries)]).filter(([, owner]) => owner) : []),
+    [excludedCapacitySprintRange, workSummaries, workContext]);
+    const ownerFor = rangeOwnerById.size ? id => rangeOwnerById.get(String(id)) || null : undefined;
+    // Plan Task 9: a Sprint chunk is cached under its owner's catalog identity and a range under every owner's, so a revision
+    // change in either configuration retires both; a viewed-configuration range keeps its existing keys.
+    const ownerCatalogKey = (owner) => (!owner || String(owner.id) === String(workContext?.id) ? statsWorkCatalogKey
+        : catalogContextKey(buildConfigurationContext(owner, owner.fromQuarter || owner.throughQuarter)) || `${owner.id}|unknown`);
+    const sprintCatalogSuffix = (id) => { const key = ownerCatalogKey(rangeOwnerById.get(String(id))); return key ? `::cfg:${key}` : ''; };
+    const statsRangeCatalogKey = [...new Set([statsWorkCatalogKey, ...[...rangeOwnerById.values()].map(ownerCatalogKey)].filter(Boolean))].join('+');
     const excludedCapacitySprintIdsSignature = React.useMemo(
         () => excludedCapacitySprintIds.join(','),
         [excludedCapacitySprintIds]
@@ -693,8 +790,8 @@ export function useStatsDerivedB({
     const departmentAllocationKey = JSON.stringify([activeGroupId, activeGroup?.allocationTypes || []]);
     const excludedCapacityQueryKey = React.useMemo(() => {
         if (!excludedCapacitySprintIds.length) return '';
-        return `${excludedCapacitySprintIdsSignature}::${excludedCapacityScopedTeamSignature || 'all'}::department:${departmentAllocationKey}${statsWorkCatalogKey ? `::cfg:${statsWorkCatalogKey}` : ''}`;
-    }, [excludedCapacitySprintIds.length, excludedCapacitySprintIdsSignature, excludedCapacityScopedTeamSignature, statsWorkCatalogKey, departmentAllocationKey]);
+        return `${excludedCapacitySprintIdsSignature}::${excludedCapacityScopedTeamSignature || 'all'}::department:${departmentAllocationKey}${statsRangeCatalogKey ? `::cfg:${statsRangeCatalogKey}` : ''}`;
+    }, [excludedCapacitySprintIds.length, excludedCapacitySprintIdsSignature, excludedCapacityScopedTeamSignature, statsRangeCatalogKey, departmentAllocationKey]);
     useEffect(() => {
         if (!showStats || (statsView !== 'excludedCapacity' && statsView !== 'monoCrossShare' && statsView !== 'projectTrack')) return;
         const automatic = automaticRefreshRef?.current;
@@ -703,17 +800,18 @@ export function useStatsDerivedB({
             if (groupPreferences.onboardingRequired || adminSettingsGate.status !== 'clear' || (statsView === 'excludedCapacity' && !excludedCapacityEpicOptions.length && adHocEpicSet.size === 0) || (activeGroupId && activeGroupTeamIds.length === 0)) { automatic.settle([{ source: 'stats_excluded_capacity', status: 'ignored', checkKind: 'unknown', coverage: 'unknown', requestStartedAtMs: 0 }]); return; }
             const sprintId = String(selectedSprint || '');
             if (!excludedCapacitySprintIds.includes(sprintId)) { automatic.settle([{ source: 'stats_excluded_capacity', status: 'denied', checkKind: 'unknown', coverage: 'unknown', requestStartedAtMs: 0 }]); return; } // Outside-range Sprint: deferred by policy; no read, no check, source settles quietly.
-            const sprintKey = id => `sprint::${id}::${excludedCapacityScopedTeamSignature || 'all'}::department:${departmentAllocationKey}${statsWorkCatalogKey ? `::cfg:${statsWorkCatalogKey}` : ''}`;
+            const sprintKey = id => `sprint::${id}::${excludedCapacityScopedTeamSignature || 'all'}::department:${departmentAllocationKey}${sprintCatalogSuffix(id)}`;
             return runAutomaticStatsRead(automatic, 'stats_excluded_capacity', issueEditStateRef,
-                signal => requestExcludedCapacityStatsSource(BACKEND_URL, { sprintIds: [sprintId], teamIds: excludedCapacityScopedTeamIds, groupId: activeGroupId, refresh: true, signal, scoped: sprintScoped(sprintId) }),
-                chunk => {
-                    const chunks = excludedCapacitySprintIds.map(id => id === sprintId ? chunk : excludedCapacityCacheRef.current[sprintKey(id)]);
+                signal => requestExcludedCapacityStatsSource(BACKEND_URL, { sprintIds: [sprintId], teamIds: excludedCapacityScopedTeamIds, groupId: activeGroupId, refresh: true, signal, context: sprintScoped(sprintId) }),
+                payload => {
+                    const chunk = withChunkSprintId(payload, sprintId);
+                    const chunks = excludedCapacitySprintIds.map(id => id === sprintId ? chunk : excludedCapacityCacheRef.current[sprintKey(id)] && withChunkSprintId(excludedCapacityCacheRef.current[sprintKey(id)], id));
                     // A missing untouched chunk is not permission to shrink the held chart.
                     if (chunks.some(value => !value) || !excludedCapacitySprintIds.includes(sprintId)) return false;
-                    const data = mergeExcludedCapacityStatsSourceChunks(chunks, { loadedSprintCount: chunks.length, totalSprintCount: chunks.length });
+                    const data = mergeExcludedCapacityStatsSourceChunks(chunks, { loadedSprintCount: chunks.length, totalSprintCount: chunks.length, ownerFor });
                     automaticExcludedDataRef.current = { data, projectTrackMode, phaseFacets: JSON.stringify([projectTrackCapacitySide, projectTrackExcludeAdHoc, projectTrackExcludeExcludedCapacity]) };
                     excludedCapacityCacheRef.current[sprintKey(sprintId)] = chunk;
-                    excludedCapacityCacheRef.current[`range::${excludedCapacityQueryKey}`] = data;
+                    if (shouldStoreRangeResult(data.meta, excludedCapacitySprintIds)) excludedCapacityCacheRef.current[`range::${excludedCapacityQueryKey}`] = data;
                     setExcludedCapacityData(data);
                 });
         }
@@ -727,6 +825,7 @@ export function useStatsDerivedB({
             setExcludedCapacityLoading(false);
             return;
         }
+        if (!excludedCapacitySprintIds.length && rangeCatalogs.pending) { setExcludedCapacityError(''); setExcludedCapacityLoading(true); return; }
         if (!excludedCapacitySprintIds.length) {
             setExcludedCapacityData(null);
             setExcludedCapacityError('Select a sprint range for excluded capacity analytics.');
@@ -755,7 +854,7 @@ export function useStatsDerivedB({
         let cancelled = false, readToken;
         const chunkKinds = [];
         const controllers = new Set();
-        const sprintCacheKeyFor = (sprintId) => `sprint::${String(sprintId || '').trim()}::${excludedCapacityScopedTeamSignature || 'all'}::department:${departmentAllocationKey}${statsWorkCatalogKey ? `::cfg:${statsWorkCatalogKey}` : ''}`;
+        const sprintCacheKeyFor = (sprintId) => `sprint::${String(sprintId || '').trim()}::${excludedCapacityScopedTeamSignature || 'all'}::department:${departmentAllocationKey}${sprintCatalogSuffix(sprintId)}`;
         const fetchSprintChunk = async (sprintId) => {
             const sprintCacheKey = sprintCacheKeyFor(sprintId);
             const cachedSprint = excludedCapacityCacheRef.current[sprintCacheKey];
@@ -778,15 +877,17 @@ export function useStatsDerivedB({
                     groupId: activeGroupId,
                     refresh: forceRefresh,
                     signal: controller.signal,
-                    scoped: sprintScoped(sprintId)
+                    context: sprintScoped(sprintId)
                 });
                 if (!response.ok) {
                     const err = await response.json().catch(() => ({}));
-                    throw new Error(err.error || err.message || `Excluded capacity fetch failed (${response.status})`);
+                    // Only the code travels on; the Jira failure body names no code, so it is named here.
+                    const code = err.error === 'Failed to fetch excluded-capacity stats source' ? 'jira_unavailable' : err.error;
+                    throw Object.assign(new Error(`Excluded capacity fetch failed (${response.status})`), { code, status: response.status });
                 }
                 const payload = await response.json();
                 chunkKinds.push(payload.cached);
-                const data = payload?.data || null;
+                const data = payload?.data ? withChunkSprintId(payload.data, sprintId) : null;
                 if (data && issueEditStateRef.current.isCurrentAggregateRead(readToken)) {
                     excludedCapacityCacheRef.current[sprintCacheKey] = data;
                 }
@@ -813,29 +914,31 @@ export function useStatsDerivedB({
                 const result = await loadExcludedCapacityStatsSourceChunks(excludedCapacitySprintIds, fetchSprintChunk, {
                     maxConcurrent: EXCLUDED_CAPACITY_STATS_SOURCE_CONCURRENCY,
                     isCancelled: () => cancelled,
+                    isFatalError: isAuthenticationRequiredError,
                     onProgress: (chunks, progressMeta) => {
                         if (cancelled || !issueEditStateRef.current.isCurrentAggregateRead(readToken)) return;
                         setExcludedCapacityData(mergeExcludedCapacityStatsSourceChunks(chunks, {
                             loadedSprintCount: progressMeta.loadedSprintCount,
-                            totalSprintCount: progressMeta.totalSprintCount
+                            totalSprintCount: progressMeta.totalSprintCount,
+                            ownerFor
                         }));
                     }
                 });
                 if (cancelled || !issueEditStateRef.current.isCurrentAggregateRead(readToken)) return;
-                if (result.errors.length === excludedCapacitySprintIds.length) {
-                    throw new Error('Excluded capacity source failed for all selected sprints.');
-                }
+                // Every Sprint failing keeps its reasons and recovery sentences; it is never a zero chart or a generic error.
                 const data = mergeExcludedCapacityStatsSourceChunks(result.chunks, {
-                    loadedSprintCount: result.chunks.length,
-                    totalSprintCount: excludedCapacitySprintIds.length
+                    loadedSprintCount: result.loadedSprintCount,
+                    totalSprintCount: excludedCapacitySprintIds.length,
+                    ownerFor
                 });
-                excludedCapacityCacheRef.current[rangeCacheKey] = data;
+                if (shouldStoreRangeResult(data.meta, excludedCapacitySprintIds)) excludedCapacityCacheRef.current[rangeCacheKey] = data;
                 setExcludedCapacityData(data);
-                recordExplicit?.({ cached: chunkKinds.every(value => value === false) ? false : chunkKinds.some(value => value === true) ? true : undefined }, started, result.errors.length ? 'partial' : 'unknown');
-                trackApiResult('stats_source', { featureName: 'stats', method: 'POST', status: 200, durationMs: (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - analyticsStartedAt, cacheState: forceRefresh ? 'refresh' : 'unknown' });
+                if (result.loadedSprintCount > 0) recordExplicit?.({ cached: chunkKinds.every(value => value === false) ? false : chunkKinds.some(value => value === true) ? true : undefined }, started, result.errors.length ? 'partial' : 'unknown');
+                trackApiResult('stats_source', { featureName: 'stats', method: 'POST', status: result.loadedSprintCount > 0 ? 200 : 500, durationMs: (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - analyticsStartedAt, cacheState: forceRefresh ? 'refresh' : 'unknown' });
             } catch (err) {
                 if (cancelled) return;
                 if (isAuthenticationRequiredError(err)) return;
+                if (err?.code === 'configuration_context_changed') return;
                 if (err?.name === 'AbortError') {
                     setExcludedCapacityError('Excluded capacity sprint request timed out (30s). Narrow the sprint range or team filter.');
                 } else {
@@ -877,6 +980,12 @@ export function useStatsDerivedB({
     const excludedCapacityIssues = React.useMemo(() => {
         return Array.isArray(excludedCapacityData?.issues) ? excludedCapacityData.issues : [];
     }, [excludedCapacityData]);
+    // Only loaded Sprints count; failed and pending ones keep their position as gaps, never zeros.
+    const loadedSprintIds = Array.isArray(excludedCapacityData?.meta?.loadedSprintIds) ? excludedCapacityData.meta.loadedSprintIds : undefined;
+    const projectTrackSprintNames = React.useMemo(
+        () => Object.fromEntries(excludedCapacitySprintRange.map(sprint => [String(sprint.id), sprint.name || String(sprint.id)])),
+        [excludedCapacitySprintRange]
+    );
     // Project Track reuses the already-loaded stats-source stories and the shared
     // Excluded Capacity sprint range; no new fetch. Logic lives in projectTrackStats.js.
     const projectTrackSprintOrder = React.useMemo(
@@ -891,7 +1000,9 @@ export function useStatsDerivedB({
         techProjectKeys,
         adHocEpicSet,
         excludedEpicSet,
-        sprintOrder: projectTrackSprintOrder
+        sprintOrder: projectTrackSprintOrder,
+        loadedSprintIds,
+        sprintNames: projectTrackSprintNames
     }), [
         projectTrackCapacitySide,
         projectTrackMode,
@@ -900,7 +1011,9 @@ export function useStatsDerivedB({
         techProjectKeys,
         adHocEpicSet,
         excludedEpicSet,
-        projectTrackSprintOrder
+        projectTrackSprintOrder,
+        loadedSprintIds,
+        projectTrackSprintNames
     ]);
     const projectTrackSeries = React.useMemo(
         () => buildProjectTrackSprintSeries(excludedCapacityIssues, projectTrackOpts),
@@ -935,20 +1048,30 @@ export function useStatsDerivedB({
         if (projectTrackMode !== 'epic') return [];
         return projectTrackInScopeEpicKeys(excludedCapacityIssues, projectTrackOpts).sort();
     }, [projectTrackMode, excludedCapacityIssues, projectTrackOpts]);
-    const projectTrackPhaseSignature = projectTrackPhaseEpicKeys.join(',');
+    // Plan Task 9: one request per configuration owning the parents, after the range's source reads have settled (a
+    // progressive merge would ask for a partial key set). The signature binds owner → keys and each stamp.
+    const phaseSourceMeta = excludedCapacityData?.meta;
+    const phaseSourceSettled = !Array.isArray(phaseSourceMeta?.loadedSprintIds)
+        || phaseSourceMeta.loadedSprintIds.length + (phaseSourceMeta.unavailableSprintIds?.length || 0) >= Number(phaseSourceMeta.totalSprintCount || 0);
+    const projectTrackPhaseParts = React.useMemo(() => partitionPhaseKeys(projectTrackPhaseEpicKeys, excludedCapacityIssues, {
+        summaries: workSummaries, rangeSprints: excludedCapacitySprintRange, promoted: Boolean(workContext),
+    }), [projectTrackPhaseEpicKeys, excludedCapacityIssues, workSummaries, excludedCapacitySprintRange, workContext]);
+    const projectTrackPhaseSignature = phaseSourceSettled
+        ? JSON.stringify(projectTrackPhaseParts.map(part => [part.ownerId, part.keys, part.context ? contextKey(part.context) : null])) : 'pending';
     useEffect(() => {
         if (automaticExcludedDataRef.current && (automaticExcludedDataRef.current.projectTrackMode !== projectTrackMode || automaticExcludedDataRef.current.phaseFacets !== JSON.stringify([projectTrackCapacitySide, projectTrackExcludeAdHoc, projectTrackExcludeExcludedCapacity]))) automaticExcludedDataRef.current = null;
         if (automaticRefreshRef?.current?.job.shouldApply() || (excludedCapacityData && automaticExcludedDataRef.current?.data === excludedCapacityData && automaticExcludedDataRef.current.projectTrackMode === projectTrackMode)) return;
         if (!showStats || statsView !== 'projectTrack' || projectTrackMode !== 'epic') {
             return;
         }
-        if (!projectTrackPhaseEpicKeys.length) {
+        if (projectTrackPhaseSignature === 'pending') return;
+        if (!projectTrackPhaseParts.length) {
             setProjectTrackPhaseData(null);
             setProjectTrackPhaseError('');
             setProjectTrackPhaseLoading(false);
             return;
         }
-        const phaseCacheKey = statsWorkCatalogKey ? `${projectTrackPhaseSignature}::cfg:${statsWorkCatalogKey}` : projectTrackPhaseSignature;
+        const phaseCacheKey = statsRangeCatalogKey ? `${projectTrackPhaseSignature}::cfg:${statsRangeCatalogKey}` : projectTrackPhaseSignature;
         const cached = projectTrackPhaseCacheRef.current[phaseCacheKey];
         if (cached) {
             setProjectTrackPhaseData(cached);
@@ -966,17 +1089,21 @@ export function useStatsDerivedB({
             setProjectTrackPhaseLoading(true);
             setProjectTrackPhaseError('');
             try {
-                const response = await requestProjectTrackPhaseDurations(BACKEND_URL, {
-                    epicKeys: projectTrackPhaseEpicKeys,
-                    signal: controller.signal,
-                });
+                // Any part failing shows the retry error and caches nothing combined; the controller cancels every part.
+                const payloads = await Promise.all(projectTrackPhaseParts.map(async (part) => {
+                    const response = await requestProjectTrackPhaseDurations(BACKEND_URL, {
+                        epicKeys: part.keys,
+                        signal: controller.signal,
+                        ...(part.context !== undefined ? { context: part.context } : {}),
+                    });
+                    if (!response.ok) {
+                        const err = await response.json().catch(() => ({}));
+                        throw new Error(err.error || err.message || `Phase durations fetch failed (${response.status})`);
+                    }
+                    return response.json();
+                }));
                 if (cancelled) return;
-                if (!response.ok) {
-                    const err = await response.json().catch(() => ({}));
-                    throw new Error(err.error || err.message || `Phase durations fetch failed (${response.status})`);
-                }
-                const payload = await response.json();
-                if (cancelled) return;
+                const payload = payloads.length === 1 ? payloads[0] : mergePhaseResponses(payloads);
                 projectTrackPhaseCacheRef.current[phaseCacheKey] = payload;
                 setProjectTrackPhaseData(payload);
                 setProjectTrackPhaseError('');
@@ -1052,9 +1179,11 @@ export function useStatsDerivedB({
             excludedEpicKeyFilters: excludedCapacityActiveFilters,
             adHocEpicKeys: Array.from(adHocEpicSet),
             teams: excludedCapacityTeams,
-            techProjectKeys: Array.from(techProjectKeys)
+            techProjectKeys: Array.from(techProjectKeys),
+            loadedSprintIds
         });
     }, [
+        loadedSprintIds,
         excludedCapacityIssues,
         excludedCapacitySprintRange,
         excludedCapacityEpicOptions,
@@ -1068,9 +1197,11 @@ export function useStatsDerivedB({
         return buildExcludedCapacityTimeSeries(excludedCapacityIssues, excludedCapacitySprintRange, {
             excludedEpicKeys: excludedCapacityEpicOptions,
             excludedEpicKeyFilters: excludedCapacityActiveFilters,
-            teams: excludedCapacityTeams
+            teams: excludedCapacityTeams,
+            loadedSprintIds
         });
     }, [
+        loadedSprintIds,
         excludedCapacityIssues,
         excludedCapacitySprintRange,
         excludedCapacityEpicOptions,
@@ -1083,9 +1214,11 @@ export function useStatsDerivedB({
             excludedEpicKeyFilters: excludedCapacityActiveFilters,
             teams: excludedCapacityTeams,
             mode: excludedCapacityChartMode,
-            groupName: activeGroup?.name || 'Group'
+            groupName: activeGroup?.name || 'Group',
+            loadedSprintIds
         });
     }, [
+        loadedSprintIds,
         excludedCapacityIssues,
         excludedCapacitySprintRange,
         excludedCapacityEpicOptions,
@@ -1098,9 +1231,11 @@ export function useStatsDerivedB({
         return buildEpicTeamModeOverall(excludedCapacityIssues, {
             includeAllEpics: true,
             sprints: excludedCapacitySprintRange,
-            teams: excludedCapacityTeams
+            teams: excludedCapacityTeams,
+            loadedSprintIds
         });
     }, [
+        loadedSprintIds,
         excludedCapacityIssues,
         excludedCapacitySprintRange,
         excludedCapacityTeams
@@ -1108,17 +1243,21 @@ export function useStatsDerivedB({
     const excludedCapacityModeSprintRows = React.useMemo(() => {
         return buildEpicTeamModeSprintRows(excludedCapacityIssues, {
             includeAllEpics: true,
-            sprints: excludedCapacitySprintRange
+            sprints: excludedCapacitySprintRange,
+            loadedSprintIds
         });
     }, [
+        loadedSprintIds,
         excludedCapacityIssues,
         excludedCapacitySprintRange
     ]);
     const excludedCapacityModeTeamLineSeries = React.useMemo(() => {
         return buildEpicTeamCrossShareLineSeries(excludedCapacityIssues, excludedCapacitySprintRange, {
-            teams: excludedCapacityTeams
+            teams: excludedCapacityTeams,
+            loadedSprintIds
         });
     }, [
+        loadedSprintIds,
         excludedCapacityIssues,
         excludedCapacitySprintRange,
         excludedCapacityTeams
@@ -1180,7 +1319,25 @@ export function useStatsDerivedB({
         document.addEventListener('mousedown', handleClickOutside);
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, [excludedCapacityEpicDropdownOpen]);
+    const rangeOwners = React.useMemo(() => {
+        const owners = new Map();
+        excludedCapacitySprintRange.forEach((sprint) => {
+            const owner = configurationForQuarter(workSummaries || [], quarterFromSprintName(sprint?.name));
+            if (owner && !owners.has(owner.id)) owners.set(owner.id, owner);
+        });
+        return [...owners.values()];
+    }, [excludedCapacitySprintRange, workSummaries]);
+    // Labels, boundary note and divider position of the selected range, from its owners, never the header (plan Task 10).
+    const statsRangeEra = React.useMemo(() => (workContext
+        ? describeRangeEra(rangeEraSegments(excludedCapacitySprintRange, workSummaries), workContext.id) : null),
+    [excludedCapacitySprintRange, workSummaries, workContext]);
+    const capacityKeyNotes = useCapacityKeyApplicability({
+        active: Boolean(showStats && workContext && (workSummaries || []).length && (statsView === 'excludedCapacity' || statsView === 'projectTrack')),
+        backendUrl: BACKEND_URL, groupId: activeGroupId, excludedKeys: excludedEpicSet, adHocKeys: adHocEpicSet, owners: rangeOwners,
+        refreshNonce: excludedCapacityRefreshNonce,
+    });
     return {
+        capacityKeyNotes, statsRangeEra,
         cohortQuarterOptions, cohortProjectOptions, cohortSummary,
         cohortWorkflowStatusTotal, cohortGridModel, cohortOpenBars, cohortCompletedBars,
         cohortAverageLeadDays, cohortMedianLeadDays, cohortWarnings, cohortStatusControls,

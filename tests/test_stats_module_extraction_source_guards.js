@@ -68,10 +68,11 @@ test('extracted statistics modules remain render/pure helpers with no request or
     ];
     statsFileNames().forEach((fileName) => {
         const source = readStatsFile(fileName);
-        // Only the named data owner may import these three existing API modules.
+        // Only the named data owner may import these four existing API modules (jiraCatalogApi: the existing
+        // fetchCapacityIssues wrapper for the key-applicability lookup, plan EXEC-statistics-source-fixes Task 10).
         // The body keeps the original substring ban, including interpolated/concatenated paths.
         const requestBody = fileName === 'useStatsData.js'
-            ? source.replace(/^import [^\n]+ from '\.\.\/api\/(?:authRequired|engApi|statsApi)\.js';$/gm, '')
+            ? source.replace(/^import [^\n]+ from '\.\.\/api\/(?:authRequired|engApi|statsApi|jiraCatalogApi)\.js';$/gm, '')
             : source;
         forbidden.filter(term => !(fileName === 'useStatsData.js' && term === 'BACKEND_URL')).forEach((term) => {
             assert.equal(

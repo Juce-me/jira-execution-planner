@@ -1,6 +1,6 @@
 import { apiFetch, getJson, jsonOrStructuredError, trackedFetch } from './http.js';
-import { applyContextToParams } from '../workStructure/configurationContext.js';
-import { runInWorkContext, stampBody, stampParams } from '../workStructure/requestContext.js';
+import { applyContextToParams, contextSelector } from '../workStructure/configurationContext.js';
+import { runInWorkContext, stampParams } from '../workStructure/requestContext.js';
 
 // Work reads carry the accepted work-configuration context (id, revision, quarter) and are dropped as an
 // abort when that context changes before they complete. Catalog reads (`fetchSprints`) are stamped with the
@@ -229,10 +229,10 @@ export const fetchBacklogEpics = (backendUrl, { project, teamIds = [], signal } 
     });
 };
 
-export const fetchExcludedCapacityStatsSource = (backendUrl, { sprintIds = [], teamIds = [], groupId, refresh = false, signal, scoped = true } = {}) => {
-    // A mixed-era range is sent unstamped: the server admits each sprintId through its own source.
-    const selectors = { sprintIds, teamIds, ...(groupId ? { groupId } : {}) };
-    const body = scoped ? stampBody(selectors) : selectors;
+// `context` is the one Sprint's own stamp (`sprintRequestContext`), or null: other-era and non-canonical Sprints are
+// sent unstamped and the server admits each id through its own source. The read still runs under the active context.
+export const fetchExcludedCapacityStatsSource = (backendUrl, { sprintIds = [], teamIds = [], groupId, refresh = false, signal, context = null } = {}) => {
+    const body = { sprintIds, teamIds, ...(groupId ? { groupId } : {}), ...contextSelector(context) };
     if (refresh) body.refresh = true;
     return scopedFetch(`${backendUrl}/api/stats/excluded-capacity-source`, {
         method: 'POST',

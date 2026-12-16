@@ -7082,8 +7082,11 @@ def annotate_cohort_lineage(payload, lineage, *, context, team_field_id, ad_hoc_
         for key in group['member_keys']:
             if key in by_key:
                 by_key[key]['lineage'] = shape
+    issues = [_lineage_aliased(raw, aliases) for raw, _row in lineage.read.values()]
+    other, link_types = _stats_lineage.other_type_links(issues, level='parent', roles=roles, touching=row_keys)
     payload['meta']['lineage'] = {'computed': True, 'leafComputed': False, **counts, 'overlapSkipped': overlap,
-                                  'counterpartPages': budget['pages']}
+                                  'counterpartPages': budget['pages'], 'otherTypeLinked': other,
+                                  'linkTypesSeen': link_types}
 
 
 def get_epic_cohort_stats():

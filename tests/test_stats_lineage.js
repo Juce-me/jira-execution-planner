@@ -288,6 +288,36 @@ test('the note says how many Legacy rows are held back, in the configured words'
     assert.equal(lineageModule.lineageNoteText(meta, { heldBack: 0, words, headWords: words, legacyParentWord: 'Epic' }), '', 'none on display: no sentence');
 });
 
+// Task 12 (EXEC-statistics-source-fixes-and-era-compatibility): a parent-only link whose Legacy Epic closed Done while
+// the DELIVERY head is still open, as the server annotates both fetched rows.
+test('a parent-only link collapses into one row with the earliest creation and the open head after the Legacy Epic closes', () => {
+    const { lineage, legacy, head } = openPair();
+    const doneLegacy = { ...legacy, status: 'Done', jiraStatus: 'Done' };
+    const doneLineage = { ...lineage, members: lineage.members.map(item => (item.key === 'LEG-10' ? { ...item, status: 'Done' } : item)) };
+    const rows = lineageModule.collapseCohortLineages([{ ...doneLegacy, lineage: doneLineage }, { ...head, lineage: doneLineage }],
+        { mode: 'created', range: { startDate: '2026-04-01', endDate: '2027-03-31' } });
+    assert.equal(rows.length, 1);
+    assert.deepEqual([rows[0].key, rows[0].createdDate, rows[0].status, rows[0].terminalDate, rows[0].jiraStatus],
+        ['DLV-20', '2026-05-01', 'open', null, 'In Progress']);
+    assert.equal(cohort.aggregateCohortSummary(rows).open, 1);
+});
+
+// Task 13: a Legacy–DELIVERY pair linked only by another link type is reported with its next action, never combined.
+test('the note names Legacy–DELIVERY pairs linked with another type only when there are any', () => {
+    const words = { parent: 'Epic', parents: 'Epics' };
+    const note = (meta, shown = 0) => lineageModule.lineageNoteText(meta, { shown, words });
+    const base = { computed: true, valid: 0, ambiguous: 0, incomplete: 0 };
+    assert.equal(note({ ...base, otherTypeLinked: 2, linkTypesSeen: ['Blocks', 'Cloners'] }),
+        '2 Legacy–DELIVERY pairs are linked with a type other than Relates, so they are not combined. If the work continues in DELIVERY, link the pair with Relates in Jira.');
+    assert.equal(note({ ...base, otherTypeLinked: 1, linkTypesSeen: ['Blocks'] }),
+        '1 Legacy–DELIVERY pair is linked with a type other than Relates, so it is not combined. If the work continues in DELIVERY, link the pair with Relates in Jira.');
+    assert.equal(note({ ...base, otherTypeLinked: 0, linkTypesSeen: [] }), '', 'zero pairs: no sentence');
+    assert.equal(note(base), '', 'an older payload without the field: no sentence');
+    assert.equal(note({ computed: false, otherTypeLinked: 3 }), '', 'lineage not computed: no sentence');
+    assert.equal(note({ ...base, valid: 1, incomplete: 1, otherTypeLinked: 1 }, 1),
+        '1 Epic includes its earlier Legacy history. Couldn’t read the Legacy history of 1 Epic. 1 Legacy–DELIVERY pair is linked with a type other than Relates, so it is not combined. If the work continues in DELIVERY, link the pair with Relates in Jira.');
+});
+
 // ---- Stats-source helpers (Task 7, D-L5).
 const statsTask = (key, { epicKey, lineage, epicLineage, status = 'In Progress' } = {}) => ({ key, fields: { epicKey, status: { name: status },
     ...(lineage ? { lineage } : {}), ...(epicLineage ? { epicLineage } : {}) } });

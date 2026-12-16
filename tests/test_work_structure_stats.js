@@ -107,6 +107,9 @@ test('Project Track key-only requests carry the selected quarter/configuration',
     requests.setActiveWorkContext(DELIVERY);
     await api.fetchProjectTrackPhaseDurations('http://backend', { epicKeys: ['A-1'], refresh: true });
     assert.deepEqual({ ...body }, { epicKeys: ['A-1'], refresh: true, configurationId: 'delivery', configurationRevision: '2', quarter: '2027Q1', configurationDigest: 'dd' });
+    // Plan Task 9: an explicit range context wins over the viewed one, so each configuration's part names its own.
+    await api.fetchProjectTrackPhaseDurations('http://backend', { epicKeys: ['L-1'], context: LEGACY_Q3 });
+    assert.deepEqual({ ...body }, { epicKeys: ['L-1'], configurationId: 'legacy', configurationRevision: '3', quarter: '2026Q3', configurationDigest: 'dl' });
     requests.setActiveWorkContext(null);
 });
 
@@ -211,4 +214,164 @@ test('EPM rollup requests carry the selected quarter/configuration; metadata req
     urls.length = 0;
     await api.fetchEpmAllProjectsRollup('http://backend', { tab: 'active', sprint: '91' });
     assert.equal(new URL(urls[0]).searchParams.has('quarter'), false);
+});
+
+// Plan EXEC-statistics-source-fixes-and-era-compatibility, Task 10: Department key lists checked against each configuration's parent.
+const DELIVERY_SUMMARY = { id: 'delivery', name: 'DELIVERY', model: 'rnd_2027', digest: 'dd',
+    roleTypes: { parent: { id: '10500', name: 'Initiative', hierarchyLevel: 2 }, planning: { id: '10001', name: 'Epic', hierarchyLevel: 1 } } };
+const LEGACY_COMPAT = { id: 'legacy', name: 'Legacy', model: 'legacy', digest: 'dl', roleTypes: { parent: { id: null, name: 'Epic', hierarchyLevel: 1 } } };
+const LEGACY_CONFIGURED = { ...LEGACY_COMPAT, roleTypes: { parent: { id: '10000', name: 'Epic', hierarchyLevel: 1 } } };
+const type = (id, name) => ({ id, name, hierarchyLevel: 1 });
+
+test('capacity key batches normalize, deduplicate and sort the union in batches of at most 100', () => {
+    const keys = Array.from({ length: 101 }, (_, n) => `SYN-${n + 1}`);
+    const plain = value => JSON.parse(JSON.stringify(value));
+    const batches = plain(scope.capacityKeyBatches(new Set(keys.slice(0, 60)), [...keys.slice(40), ' syn-1 ', '']));
+    assert.deepEqual(batches.map(batch => batch.length), [100, 1]);
+    assert.equal(new Set(batches.flat()).size, 101);
+    assert.deepEqual(batches.flat(), [...batches.flat()].sort());
+    assert.deepEqual(plain(scope.capacityKeyBatches(new Set(keys.slice(0, 100)))).map(batch => batch.length), [100]);
+    assert.deepEqual(plain(scope.capacityKeyBatches(new Set(), [])), []);
+});
+
+test('a key list applies by type id for DELIVERY and configured Legacy parents, and by the Epic name only in Legacy compatibility', () => {
+    const types = { 'SYN-1': type('10000', 'Epic'), 'SYN-2': type('10500', 'Initiative'), 'SYN-3': type('10999', 'Epic') };
+    assert.equal(scope.keyListApplicability(['SYN-1'], types, DELIVERY_SUMMARY.roleTypes), 'does_not_apply');
+    assert.equal(scope.keyListApplicability(['SYN-1', 'SYN-2'], types, DELIVERY_SUMMARY.roleTypes), 'applies');
+    assert.equal(scope.keyListApplicability(['SYN-3'], types, LEGACY_CONFIGURED.roleTypes), 'does_not_apply', 'a configured Legacy parent compares ids, not names');
+    assert.equal(scope.keyListApplicability(['SYN-3'], types, LEGACY_COMPAT.roleTypes), 'applies', 'compatibility compares the Epic name');
+    assert.equal(scope.keyListApplicability(['SYN-2'], types, LEGACY_COMPAT.roleTypes), 'does_not_apply');
+    assert.equal(scope.keyListApplicability([], types, DELIVERY_SUMMARY.roleTypes), 'empty');
+});
+
+test('anything not fully checked is "could not be checked", never "does not apply"', () => {
+    const types = { 'SYN-1': type('10000', 'Epic'), 'SYN-4': { name: 'Epic' } };
+    assert.equal(scope.keyListApplicability(['SYN-1', 'SYN-9'], types, DELIVERY_SUMMARY.roleTypes), 'unchecked', 'an omitted key');
+    assert.equal(scope.keyListApplicability(['SYN-4'], types, DELIVERY_SUMMARY.roleTypes), 'unchecked', 'no type id to compare');
+    assert.equal(scope.keyListApplicability(['SYN-1'], null, DELIVERY_SUMMARY.roleTypes), 'unchecked', 'a failed lookup');
+    assert.equal(scope.keyListApplicability(['SYN-1'], types, null), 'unchecked', 'no role capture');
+    assert.equal(scope.keyListApplicability(['SYN-1'], types, { parent: { id: null, name: '' } }), 'unchecked');
+    assert.equal(scope.keyListApplicability(['SYN-1', 'SYN-9'], { ...types, 'SYN-1': type('10500', 'Initiative') }, DELIVERY_SUMMARY.roleTypes), 'applies', 'one known match applies');
+});
+
+test('capacity key notes name the list, the configuration, its parent word and the next action', () => {
+    const excluded = scope.capacityKeyNote({ state: 'does_not_apply', list: 'excluded', summary: DELIVERY_SUMMARY });
+    assert.equal(excluded, 'No Excluded capacity key is an Initiative in DELIVERY, so nothing is excluded in its Sprints. To exclude its work, add Initiative keys in Settings → Departments → Excluded capacity.');
+    assert.equal(scope.capacityKeyNote({ state: 'does_not_apply', list: 'adHoc', summary: LEGACY_COMPAT }),
+        'No Ad Hoc capacity key is an Epic in Legacy, so nothing counts as Ad Hoc in its Sprints. To count its Ad Hoc work, add Epic keys in Settings → Departments → Ad Hoc capacity.');
+    assert.equal(scope.capacityKeyNote({ state: 'unchecked', list: 'excluded', summary: DELIVERY_SUMMARY }),
+        'The Excluded capacity keys could not be checked against DELIVERY. Use "Refresh tasks and sprints from Jira" in the header to check again.');
+    for (const state of ['applies', 'empty']) assert.equal(scope.capacityKeyNote({ state, list: 'excluded', summary: DELIVERY_SUMMARY }), null);
+});
+
+// Plan Task 6 / Step 2 (option A): range picker Sprints, range owners and era copy.
+const LEGACY_RANGE = { ...LEGACY_CONFIGURED, fromQuarter: null, throughQuarter: '2026Q4',
+    roleTypes: { parent: { id: '10000', name: 'Epic', hierarchyLevel: 1 }, planning: { id: '10002', name: 'Story', hierarchyLevel: 0 } } };
+const DELIVERY_RANGE = { ...DELIVERY_SUMMARY, fromQuarter: '2027Q1', throughQuarter: null };
+const RANGE_SUMMARIES = [DELIVERY_RANGE, LEGACY_RANGE];
+const sprint = (id, name) => ({ id, name });
+const plainCopy = value => JSON.parse(JSON.stringify(value));
+
+test('range picker Sprints add every validated sibling catalog once, the viewed row winning a shared id', () => {
+    const viewed = [sprint(7, '2026Q4'), sprint(6, '2026Q3')];
+    const merged = plainCopy(scope.mergeRangeSprintOptions(viewed, [[sprint(91, '2027Q1'), { id: 7, name: 'other' }], [sprint(92, '2027Q2')]]));
+    assert.deepEqual(merged, [sprint(7, '2026Q4'), sprint(6, '2026Q3'), sprint(91, '2027Q1'), sprint(92, '2027Q2')]);
+    assert.equal(scope.mergeRangeSprintOptions(viewed, []), viewed, 'no sibling list keeps the viewed array identity');
+    assert.deepEqual(plainCopy(scope.mergeRangeSprintOptions(null, [[sprint(91, '2027Q1')], null])), [sprint(91, '2027Q1')]);
+});
+
+test('range Sprints map to their owning configuration by quarter, in consecutive segments', () => {
+    const range = [sprint(6, '2026Q3'), sprint(7, '2026Q4'), sprint(91, '2027Q1'), sprint(92, '2027Q2')];
+    const segments = scope.rangeEraSegments(range, RANGE_SUMMARIES);
+    assert.deepEqual(plainCopy(segments.map(s => [s.summary?.id, s.sprintIds, s.firstName, s.lastName])),
+        [['legacy', ['6', '7'], '2026Q3', '2026Q4'], ['delivery', ['91', '92'], '2027Q1', '2027Q2']]);
+    assert.equal(scope.sprintOwner(sprint(91, '2027Q1'), RANGE_SUMMARIES).id, 'delivery');
+    assert.equal(scope.sprintOwner(sprint(7, '2026Q4'), RANGE_SUMMARIES).id, 'legacy');
+    assert.equal(scope.sprintOwner(sprint(5, 'Sprint 12'), RANGE_SUMMARIES), null, 'a non-canonical name has no owner');
+    assert.deepEqual(plainCopy(scope.rangeEraSegments(range, []).map(s => [s.summary, s.sprintIds])), [[null, ['6', '7', '91', '92']]],
+        'without summaries (unpromoted) the whole range is one ownerless segment');
+    assert.deepEqual(plainCopy(scope.rangeEraSegments([], RANGE_SUMMARIES)), []);
+});
+
+test('a crossing range gets one era label and one boundary note; a single-era range gets neither', () => {
+    const crossing = scope.rangeEraSegments([sprint(7, '2026Q4'), sprint(91, '2027Q1'), sprint(92, '2027Q2')], RANGE_SUMMARIES);
+    assert.equal(scope.rangeEraLabel(crossing), '2026Q4 · Legacy → 2027Q2 · DELIVERY');
+    assert.equal(scope.rangeBoundaryNote(crossing),
+        '2026Q4 and earlier: Legacy, Stories · 2027Q1 and later: DELIVERY, Epics. Points are summed as recorded.');
+    const legacyOnly = scope.rangeEraSegments([sprint(6, '2026Q3'), sprint(7, '2026Q4')], RANGE_SUMMARIES);
+    const deliveryOnly = scope.rangeEraSegments([sprint(91, '2027Q1')], RANGE_SUMMARIES);
+    for (const segments of [legacyOnly, deliveryOnly, []]) {
+        assert.equal(scope.rangeEraLabel(segments), null);
+        assert.equal(scope.rangeBoundaryNote(segments), null);
+    }
+});
+
+test('range role words follow the range owner, not the header; a crossing range names both parents', () => {
+    const legacyOnly = scope.rangeEraSegments([sprint(6, '2026Q3')], RANGE_SUMMARIES);
+    const deliveryOnly = scope.rangeEraSegments([sprint(91, '2027Q1')], RANGE_SUMMARIES);
+    const crossing = scope.rangeEraSegments([sprint(7, '2026Q4'), sprint(91, '2027Q1')], RANGE_SUMMARIES);
+    const pick = words => words && [words.child, words.childPlural, words.parent, words.parentPlural, words.model];
+    assert.deepEqual(plainCopy(pick(scope.rangeRoleWords(legacyOnly))), ['Story', 'Stories', 'Epic', 'Epics', 'legacy']);
+    assert.deepEqual(plainCopy(pick(scope.rangeRoleWords(deliveryOnly))), ['Epic', 'Epics', 'Initiative', 'Initiatives', 'rnd_2027']);
+    assert.equal(scope.rangeRoleWords(crossing), null, 'a crossing range has no single set of role words');
+    assert.equal(scope.rangeRoleWords(scope.rangeEraSegments([sprint(6, '2026Q3')], [])), null, 'no owner, no words');
+    assert.equal(scope.rangeParentPlural(crossing), 'Epics / Initiatives');
+    assert.equal(scope.rangeParentPlural(deliveryOnly), 'Initiatives');
+    assert.equal(scope.rangeParentPlural(scope.rangeEraSegments([sprint(6, '2026Q3')], [])), null);
+});
+
+const rangeCatalogs = bundle(src('stats', 'statsRangeCatalogs.js'));
+const LEGACY_SOURCE = { ...LEGACY_RANGE, revision: 3 };
+const DELIVERY_SOURCE = { ...DELIVERY_RANGE, revision: 2 };
+const siblingEnvelope = (context, sprints, extra = {}) => ({
+    status: 200,
+    json: async () => ({ sprints, cache: { identity: 'ws', browserContextId: 'b1', validatedAt: 'now', catalogVersion: 1,
+        configurationId: context.id, configurationRevision: context.revision, ...extra }, context: { ...context } }),
+});
+
+test('sibling sources are every other configuration with a usable context; none before promotion', () => {
+    const viewed = { id: 'legacy', revision: 3, quarter: '2026Q4', digest: 'dl' };
+    const sources = plainCopy(rangeCatalogs.rangeSiblingSources([LEGACY_SOURCE, DELIVERY_SOURCE], viewed));
+    assert.deepEqual(sources.map(context => [context.id, context.revision, context.quarter]), [['delivery', 2, '2027Q1']]);
+    assert.deepEqual(plainCopy(rangeCatalogs.rangeSiblingSources([LEGACY_SOURCE, { ...DELIVERY_SOURCE, revision: null }], viewed)), [null]);
+    assert.deepEqual(plainCopy(rangeCatalogs.rangeSiblingSources([LEGACY_SOURCE, DELIVERY_SOURCE], null)), []);
+});
+
+test('sibling catalogs are read once each with their own context and validated; failures are unavailable, aborts and sign-in rethrow', async () => {
+    const [delivery] = rangeCatalogs.rangeSiblingSources([LEGACY_SOURCE, DELIVERY_SOURCE], { id: 'legacy', revision: 3, quarter: '2026Q4' });
+    const reads = [];
+    const ready = await rangeCatalogs.readRangeSiblingCatalogs({ sources: [delivery], browserContextId: 'b1',
+        read: async (context) => { reads.push(context.id); return siblingEnvelope(context, [sprint(91, '2027Q1'), sprint(92, '2027Q2')]); } });
+    assert.deepEqual(reads, ['delivery']);
+    assert.deepEqual(plainCopy(ready.map(result => [result.status, (result.sprints || []).map(row => row.id)])), [['ready', [91, 92]]]);
+    const wrongRevision = await rangeCatalogs.readRangeSiblingCatalogs({ sources: [delivery], browserContextId: 'b1',
+        read: async context => siblingEnvelope({ ...context, revision: 9 }, [sprint(91, '2027Q1')]) });
+    assert.equal(wrongRevision[0].status, 'unavailable', 'an answer for another revision is not this configuration');
+    const failing = await rangeCatalogs.readRangeSiblingCatalogs({ sources: [delivery, null], browserContextId: 'b1', read: async () => { throw new Error('boom'); } });
+    assert.deepEqual(plainCopy(failing.map(result => result.status)), ['unavailable', 'unavailable']);
+    const auth = Object.assign(new Error('sign in'), { name: 'AuthenticationRequiredError' });
+    await assert.rejects(rangeCatalogs.readRangeSiblingCatalogs({ sources: [delivery], browserContextId: 'b1', read: async () => { throw auth; } }), auth);
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(rangeCatalogs.readRangeSiblingCatalogs({ sources: [delivery], browserContextId: 'b1', signal: controller.signal,
+        read: async context => siblingEnvelope(context, []) }), error => error.name === 'AbortError');
+});
+
+test('range role labels: the owner\'s words for one era, both joined for a crossing range, none without an owner', () => {
+    const legacyOnly = scope.rangeEraSegments([sprint(6, '2026Q3')], RANGE_SUMMARIES);
+    const crossing = scope.rangeEraSegments([sprint(7, '2026Q4'), sprint(91, '2027Q1')], RANGE_SUMMARIES);
+    assert.deepEqual(plainCopy(scope.rangeRoleLabels(legacyOnly)), { parent: 'Epic', parents: 'Epics', child: 'Story', children: 'Stories' });
+    assert.deepEqual(plainCopy(scope.rangeRoleLabels(crossing)), { parent: 'Epic / Initiative', parents: 'Epics / Initiatives', child: 'Story / Epic', children: 'Stories / Epics' });
+    assert.equal(scope.rangeRoleLabels(scope.rangeEraSegments([sprint(6, '2026Q3')], [])), null);
+});
+
+test('describeRangeEra: crossing, opposite-era and viewed-era ranges; none without an owner', () => {
+    const crossing = plainCopy(scope.describeRangeEra(scope.rangeEraSegments([sprint(7, '2026Q4'), sprint(91, '2027Q1'), sprint(92, '2027Q2')], RANGE_SUMMARIES), 'legacy'));
+    assert.deepEqual([crossing.crossing, crossing.viewed, crossing.boundarySprintId, crossing.label], [true, false, '91', '2026Q4 · Legacy → 2027Q2 · DELIVERY']);
+    const opposite = plainCopy(scope.describeRangeEra(scope.rangeEraSegments([sprint(91, '2027Q1'), sprint(92, '2027Q2')], RANGE_SUMMARIES), 'legacy'));
+    assert.deepEqual([opposite.crossing, opposite.viewed, opposite.ownerLabel, opposite.firstName, opposite.lastName, opposite.boundarySprintId, opposite.note],
+        [false, false, 'DELIVERY', '2027Q1', '2027Q2', null, null]);
+    assert.equal(scope.describeRangeEra(scope.rangeEraSegments([sprint(6, '2026Q3')], RANGE_SUMMARIES), 'legacy').viewed, true);
+    assert.equal(scope.describeRangeEra(scope.rangeEraSegments([sprint(6, '2026Q3')], []), 'legacy'), null);
+    assert.equal(scope.describeRangeEra([], 'legacy'), null);
 });

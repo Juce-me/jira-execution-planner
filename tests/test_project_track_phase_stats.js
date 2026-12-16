@@ -153,3 +153,47 @@ test('sortEpicsByTotalAge handles epics with no durations (total = 0)', () => {
     const sorted = sortEpicsByTotalAge(epics);
     assert.deepEqual(sorted.map(e => e.key), ['E2', 'E1']);
 });
+
+// ---- Plan Task 9: one phase request per configuration in the range ------------------------------
+import { partitionPhaseKeys, mergePhaseResponses } from '../frontend/src/stats/projectTrackPhaseStats.js';
+
+const LEGACY_SUMMARY = { id: 'legacy', model: 'legacy', revision: 3, digest: 'dl', fromQuarter: null, throughQuarter: '2026Q4' };
+const DELIVERY_SUMMARY = { id: 'delivery', model: 'rnd_2027', revision: 2, digest: 'dd', fromQuarter: '2027Q1', throughQuarter: null };
+const RANGE = [{ id: '6', name: '2026Q3' }, { id: '7', name: '2026Q4' }, { id: '91', name: '2027Q1' }, { id: '92', name: '2027Q2' }];
+const row = (epicKey, owner) => ({ key: `S-${epicKey}`, fields: { epicKey, ...(owner ? { workConfigurationId: owner } : {}) } });
+
+test('phase keys split by row owner, each stamped with its own configuration and latest in-range Sprint', () => {
+    const issues = [row('LEG-2', 'legacy'), row('INI-1', 'delivery'), row('LEG-1', 'legacy'), row('INI-1', 'delivery')];
+    const parts = partitionPhaseKeys(['INI-1', 'LEG-1', 'LEG-2'], issues, { summaries: [LEGACY_SUMMARY, DELIVERY_SUMMARY], rangeSprints: RANGE, promoted: true });
+    assert.deepEqual(parts.map(part => [part.ownerId, part.keys, part.context?.id, part.context?.quarter, part.context?.revision]), [
+        ['legacy', ['LEG-1', 'LEG-2'], 'legacy', '2026Q4', 3],
+        ['delivery', ['INI-1'], 'delivery', '2027Q2', 2],
+    ]);
+});
+
+test('swapped ownership with identical flat keys changes the partition signature; unknown owners get no promoted request', () => {
+    const summaries = [LEGACY_SUMMARY, DELIVERY_SUMMARY];
+    const a = partitionPhaseKeys(['K-1', 'K-2'], [row('K-1', 'legacy'), row('K-2', 'delivery')], { summaries, rangeSprints: RANGE, promoted: true });
+    const b = partitionPhaseKeys(['K-1', 'K-2'], [row('K-1', 'delivery'), row('K-2', 'legacy')], { summaries, rangeSprints: RANGE, promoted: true });
+    assert.notEqual(JSON.stringify(a.map(p => [p.ownerId, p.keys])), JSON.stringify(b.map(p => [p.ownerId, p.keys])));
+    const unknown = partitionPhaseKeys(['K-1', 'K-3'], [row('K-1', 'legacy'), row('K-3')], { summaries, rangeSprints: RANGE, promoted: true });
+    assert.deepEqual(unknown.map(p => [p.ownerId, p.keys]), [['legacy', ['K-1']]]);
+    const revised = partitionPhaseKeys(['K-1'], [row('K-1', 'legacy')], { summaries: [{ ...LEGACY_SUMMARY, revision: 4 }, DELIVERY_SUMMARY], rangeSprints: RANGE, promoted: true });
+    assert.equal(revised[0].context.revision, 4, 'a revision change reaches the stamp, so the cache identity changes');
+});
+
+test('before promotion the phase keys stay one unstamped request; empty input has no partition', () => {
+    const parts = partitionPhaseKeys(['B-1', 'A-1'], [row('A-1'), row('B-1')], { summaries: [], rangeSprints: RANGE, promoted: false });
+    assert.deepEqual(parts.map(part => [part.ownerId, part.keys, part.context]), [[null, ['A-1', 'B-1'], undefined]]);
+    assert.deepEqual(partitionPhaseKeys([], [], { summaries: [], rangeSprints: RANGE, promoted: false }), []);
+});
+
+test('phase replies merge by concatenating epics and warnings, summing processed counts and OR-ing truncation', () => {
+    const merged = mergePhaseResponses([
+        { epics: [{ key: 'LEG-1' }], meta: { truncated: false, processedEpicCount: 1, warnings: ['w1'] } },
+        { epics: [{ key: 'INI-1' }, { key: 'INI-2' }], meta: { truncated: true, processedEpicCount: 200, warnings: [] } },
+    ]);
+    assert.deepEqual(merged, { epics: [{ key: 'LEG-1' }, { key: 'INI-1' }, { key: 'INI-2' }], meta: { truncated: true, processedEpicCount: 201, warnings: ['w1'] } });
+    assert.deepEqual(mergePhaseResponses([{ epics: [{ key: 'A' }], meta: { truncated: false, processedEpicCount: 1, warnings: [] } }]),
+        { epics: [{ key: 'A' }], meta: { truncated: false, processedEpicCount: 1, warnings: [] } });
+});

@@ -267,3 +267,222 @@ test('Created Lead Times links collapsed lineage rows to Jira by their displayed
     assert.equal(plainHrefs.length, 2);
     plainHrefs.forEach(href => assert.match(href, /created >= "2026-01-01"/, 'without lineage rows the created-date JQL is unchanged'));
 });
+
+// Plan EXEC-statistics-source-fixes-and-era-compatibility, Task 3: unavailable Sprints are gaps in every chart.
+function loadComponent(file) {
+    const code = esbuild.buildSync({ entryPoints: [path.join(__dirname, '../frontend/src/stats', file)], bundle: true, write: false,
+        format: 'cjs', platform: 'node', external: ['react', 'react-dom'] }).outputFiles[0].text;
+    const module = { exports: {} };
+    new Function('module', 'exports', 'require', code)(module, module.exports, require);
+    return module.exports.default;
+}
+test('line chart: the path breaks at an unavailable Sprint, no circle there, and the axis ignores it', () => {
+    const Chart = loadComponent('ExcludedCapacityLineChart.jsx');
+    const sprints = ['A', 'B', 'C', 'D'].map(name => ({ sprintId: name, sprintName: name }));
+    const point = (name, percent) => (percent === null ? { sprintId: name, sprintName: name, totalPoints: null, excludedPoints: null, percent: null, unavailable: true }
+        : { sprintId: name, sprintName: name, totalPoints: 10, excludedPoints: percent * 10, percent });
+    const html = renderToString(React.createElement(Chart, { series: [{ seriesId: 't', label: 'T', points: [point('A', 0.2), point('B', null), point('C', 0.4), point('D', 0)] }],
+        sprints, metric: 'percent', mode: 'teams', formatPercent: value => `${Math.round(value * 100)}%`, formatExcludedPoints: String }));
+    const d = html.match(/<path d="([^"]+)"/)[1];
+    assert.equal((d.match(/M/g) || []).length, 2, 'two segments around the gap');
+    assert.equal((d.match(/L/g) || []).length, 1, 'C to D only');
+    assert.equal((html.match(/class="excluded-capacity-line-point"/g) || []).length, 3, 'no circle at the gap; the loaded zero keeps its circle');
+    assert.ok(html.includes('>44%<'), 'axis max is 1.1 x the largest loaded value, never a null');
+});
+test('Project Track Sprint chart labels an unavailable Sprint and draws no bar for it', () => {
+    const Chart = loadComponent('ProjectTrackSprintChart.jsx');
+    const html = renderToString(React.createElement(Chart, { series: { sprints: ['1', '2', '3'], unavailable: ['2'], tracks: ['Committed'],
+        cells: { 1: { Committed: 3 }, 3: { Committed: 5 } }, sprintLabels: { 1: '2026Q2', 2: '2026Q3', 3: '2026Q4' } }, resolveColor: () => '#000' }));
+    assert.equal((html.match(/class="project-track-sprint-segment"/g) || []).length, 2);
+    const gap = html.slice(html.indexOf('data-sprint-unavailable="true"'));
+    assert.ok(gap.startsWith('data-sprint-unavailable="true"'));
+    assert.ok(gap.slice(0, gap.indexOf('</g>')).includes('Unavailable'));
+    assert.equal(gap.slice(0, gap.indexOf('</g>')).includes('project-track-sprint-segment'), false);
+});
+test('Mono vs Cross footprint draws an unavailable Sprint with no fill, title or numbers', () => {
+    const props = panelProps('monoCrossShare');
+    Object.assign(props.stats, {
+        excludedCapacityModeOverall: { totalPoints: 10, monoPoints: 10, crossPoints: 0, sharedPoints: 10, crossPercent: 0 },
+        excludedCapacityModeSprintRows: [
+            { sprintId: '1', sprintName: '2026Q2', monoPoints: 10, crossPoints: 0, sharedPoints: 10, crossPercent: 0 },
+            { sprintId: '2', sprintName: '2026Q3', monoPoints: null, crossPoints: null, sharedPoints: null, crossPercent: null, unavailable: true },
+        ],
+        excludedCapacityModeTeamLineSeries: { series: [], sprints: [] },
+    });
+    const html = renderToString(React.createElement(loadPanel(), props));
+    const row = html.slice(html.indexOf('data-sprint-unavailable="true"'), html.indexOf('data-sprint-unavailable="true"') + 400);
+    assert.ok(row.includes('2026Q3') && row.includes('Unavailable'));
+    assert.equal(row.slice(0, row.indexOf('Unavailable')).includes('epic-mode-fill'), false);
+    assert.equal(/0\.0 cross|NaN|null/.test(row.slice(0, row.indexOf('Unavailable') + 30)), false);
+});
+
+// Plan EXEC-statistics-source-fixes-and-era-compatibility, Task 4: one unavailable note with recovery sentences per audience.
+const RANGE = [{ id: '11', name: '2026Q2' }, { id: '12', name: '2026Q3' }, { id: '13', name: '2026Q4' }];
+function rangeProps(view, { loaded = ['11', '13'], reasons = { 12: 'sprint_catalog_mismatch' }, canEditSettings = false, adminContacts = [], loading = false } = {}) {
+    const props = panelProps(view);
+    Object.assign(props.stats, {
+        excludedCapacitySprintOptions: RANGE, excludedCapacitySprintRange: RANGE, excludedCapacityLoading: loading,
+        excludedCapacityData: { issues: [], meta: { loadedSprintIds: loaded, unavailableSprintIds: Object.keys(reasons), unavailableReasons: reasons,
+            loadedSprintCount: loaded.length, totalSprintCount: RANGE.length, warnings: [] } },
+        excludedCapacityModeOverall: { totalPoints: 10, monoPoints: 10, crossPoints: 0, sharedPoints: 10, crossPercent: 0, parentlessCount: 0 },
+        effortSplitTotals: { ...props.stats.effortSplitTotals, totalPoints: 10 },
+    });
+    props.workScope = { quarter: '2026Q4', label: '2026Q4 · Legacy', roles: { parent: 'Epic', parents: 'Epics', child: 'Story', children: 'Stories' } };
+    props.workSetupNotice = { canEditSettings, adminContacts, scope: null, onOpenSettings() {} };
+    return props;
+}
+// Every view is rendered and only one carries "open"; assertions read the open view alone.
+const render = (props) => {
+    const html = renderToString(React.createElement(loadPanel(), props));
+    const start = html.indexOf('class="stats-view open"');
+    const next = html.indexOf('class="stats-view ', start + 1);
+    return html.slice(start, next === -1 ? undefined : next);
+};
+const textOf = html => html.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
+for (const view of ['excludedCapacity', 'monoCrossShare', 'projectTrack']) {
+    test(`${view} renders the shared unavailable note with one sentence per failed Sprint and the code only in the title`, () => {
+        const html = render(rangeProps(view));
+        assert.equal((html.match(/data-stats-unavailable-note="true"/g) || []).length, 1);
+        assert.ok(textOf(html).includes('Unavailable periods (not zero): 2026Q3'));
+        const sentences = html.match(/<div class="stats-note"[^>]*data-stats-unavailable-sprint="12"[^>]*>/g) || [];
+        assert.equal(sentences.length, 1);
+        assert.ok(sentences[0].includes('title="sprint_catalog_mismatch"'));
+        assert.equal(textOf(html).includes('sprint_catalog_mismatch'), false, 'the raw code is never visible text');
+        assert.equal(/excluded-capacity-unavailable|project-track-unavailable/.test(html), false, 'one shared note replaces the per-view hooks');
+        assert.ok(textOf(html).includes('Quarter 2026Q4 · Legacy · Stories grouped by Epic'));
+    });
+}
+test('a loaded range shows no unavailable note; pending Sprints get no failure sentence', () => {
+    assert.equal(render(rangeProps('excludedCapacity', { loaded: ['11', '12', '13'], reasons: {} })).includes('data-stats-unavailable-note'), false);
+    const html = render(rangeProps('excludedCapacity', { loaded: ['11'], reasons: {}, loading: true }));
+    assert.equal(html.includes('data-stats-unavailable-sprint'), false);
+    assert.equal(html.includes('data-stats-unavailable-note'), false, 'still-pending Sprints are progress, not failures');
+});
+test('failure sentences depend on the reader and always start with the header Refresh', () => {
+    const admin = textOf(render(rangeProps('excludedCapacity', { canEditSettings: true })));
+    assert.ok(admin.includes('2026Q3: Use "Refresh tasks and sprints from Jira" in the header.'));
+    assert.ok(admin.includes('Settings → Admin → Project config → its configuration → Scope → "Refresh Sprint values"'));
+    const named = textOf(render(rangeProps('excludedCapacity', { adminContacts: ['Ada Admin', 'Bo Boss'] })));
+    assert.ok(named.includes('ask an administrator (Ada Admin, Bo Boss) to refresh Sprint values'));
+    assert.equal(named.includes('→ Scope →'), false, 'non-administrators are not sent to a control they cannot use');
+    assert.ok(textOf(render(rangeProps('excludedCapacity'))).includes('ask your administrator to refresh Sprint values'));
+});
+test('every failure code has its own next action and upstream text is never shown', () => {
+    const sentenceFor = (reason, canEditSettings = false) => textOf(render(rangeProps('excludedCapacity', { reasons: { 12: reason }, canEditSettings })));
+    assert.ok(sentenceFor('sprint_catalog_pending').includes('still being prepared'));
+    assert.ok(sentenceFor('configuration_incomplete', true).includes('Finish its setup in Settings → Admin → Project config'));
+    assert.ok(sentenceFor('configuration_incomplete').includes('ask your administrator to finish its setup'));
+    assert.ok(sentenceFor('invalid_quarter').includes('Choose a range of quarter Sprints'));
+    assert.ok(sentenceFor('timeout').includes('Narrow the range'));
+    for (const reason of ['config_storage_unavailable', 'jira_unavailable', 'unknown']) assert.ok(sentenceFor(reason).includes('contact support'), reason);
+    assert.equal(sentenceFor('<b>upstream</b>').includes('upstream'), false, 'an unmapped code reads as unknown');
+});
+test('Mono vs Cross Range card counts loaded Sprints; a parentless count gets its own sentence', () => {
+    const props = rangeProps('monoCrossShare');
+    props.stats.excludedCapacityModeOverall.parentlessCount = 4;
+    const text = textOf(render(props));
+    assert.ok(text.includes('2 of 3 loaded'));
+    assert.ok(text.includes('4 items have no parent in Jira and are not counted. Set their parent in Jira.'));
+    assert.equal(textOf(render(rangeProps('monoCrossShare'))).includes('no parent in Jira'), false);
+});
+test('when every Sprint failed the totals are hidden, never shown as zero, and the reasons stay', () => {
+    for (const view of ['excludedCapacity', 'monoCrossShare']) {
+        const props = rangeProps(view, { loaded: [], reasons: { 11: 'timeout', 12: 'timeout', 13: 'jira_unavailable' } });
+        Object.assign(props.stats, { excludedCapacityModeOverall: { totalPoints: 0, monoPoints: 0, crossPoints: 0, sharedPoints: 0, crossPercent: 0, parentlessCount: 0 },
+            effortSplitTotals: { ...props.stats.effortSplitTotals, totalPoints: 0 } });
+        const html = render(props);
+        assert.equal(html.includes('class="stat-value"') && /Excluded SP|Cross Share/.test(textOf(html)), false, `${view}: totals hidden`);
+        assert.equal(html.includes('cohort-empty'), false, `${view}: no "nothing found" claim`);
+        assert.equal((html.match(/data-stats-unavailable-sprint=/g) || []).length, 3);
+    }
+});
+
+// Plan EXEC-statistics-source-fixes-and-era-compatibility, Task 10: the key-applicability statement in both capacity range views.
+test('Excluded Capacity and Project Track state when a Department key list does not apply or could not be checked', () => {
+    const notes = [
+        { id: 'delivery:excluded', state: 'does_not_apply', text: 'No Excluded capacity key is an Initiative in DELIVERY, so nothing is excluded in its Sprints. To exclude its work, add Initiative keys in Settings → Departments → Excluded capacity.' },
+        { id: 'delivery:adHoc', state: 'unchecked', text: 'The Ad Hoc capacity keys could not be checked against DELIVERY. Use "Refresh tasks and sprints from Jira" in the header to check again.' },
+    ];
+    for (const view of ['excludedCapacity', 'projectTrack']) {
+        const props = rangeProps(view, { loaded: ['11', '12', '13'], reasons: {} });
+        props.stats.capacityKeyNotes = notes;
+        const html = render(props);
+        assert.equal((html.match(/data-stats-key-applicability=/g) || []).length, 2, view);
+        assert.ok(html.includes('data-stats-key-applicability="does_not_apply"'));
+        assert.ok(textOf(html).includes(notes[0].text) && textOf(html).includes(notes[1].text));
+        assert.equal((html.match(/<div class="stats-note" data-stats-key-applicability/g) || []).length, 2, 'existing stats-note class, no new one');
+    }
+    const mono = rangeProps('monoCrossShare', { loaded: ['11', '12', '13'], reasons: {} });
+    mono.stats.capacityKeyNotes = notes;
+    assert.equal(render(mono).includes('data-stats-key-applicability'), false, 'Mono vs Cross does not use the Department lists');
+});
+
+// Plan Task 8: the range Effort Split shows No Allocation whenever its rows include DELIVERY work, whatever quarter is viewed.
+test('range Effort Split follows its rows: No Allocation copy, legend and share card in a Legacy-viewed range with DELIVERY rows', () => {
+    const withDelivery = rangeProps('excludedCapacity', { loaded: ['11', '12', '13'], reasons: {} });
+    Object.assign(withDelivery.stats, {
+        effortSplitTotals: { ...withDelivery.stats.effortSplitTotals, totalPoints: 10, nonePoints: 2, nonePercent: 0.2, noAllocation: true },
+        effortSplitRows: [{ teamId: 'a', teamName: 'A', totalPoints: 10, excludedCapacityPoints: 2, adHocPoints: 1, techPoints: 3, productPoints: 2, nonePoints: 2,
+            segments: {} }],
+    });
+    const text = textOf(render(withDelivery));
+    assert.ok(text.includes('Excluded Capacity, Ad Hoc, Product, Tech, and No Allocation'), 'subtitle names No Allocation');
+    assert.ok(text.includes('No Allocation Share'), 'a share card so the cards sum to 100%');
+    const legacyOnly = rangeProps('excludedCapacity', { loaded: ['11', '12', '13'], reasons: {} });
+    const legacyText = textOf(render(legacyOnly));
+    assert.equal(legacyText.includes('No Allocation'), false, 'a Legacy-only range keeps its four buckets');
+});
+
+// Plan Task 10: range-aware labels, one boundary note and one non-interactive divider.
+const CROSS_RANGE = [{ id: '7', name: '2026Q4' }, { id: '91', name: '2027Q1' }, { id: '92', name: '2027Q2' }];
+const crossEra = {
+    label: '2026Q4 · Legacy → 2027Q2 · DELIVERY', crossing: true, viewed: false, boundarySprintId: '91',
+    note: '2026Q4 and earlier: Legacy, Stories · 2027Q1 and later: DELIVERY, Epics. Points are summed as recorded.',
+    words: { parent: 'Epic / Initiative', parents: 'Epics / Initiatives', child: 'Story / Epic', children: 'Stories / Epics' },
+};
+function eraProps(view, era) {
+    const props = rangeProps(view, { loaded: ['7', '91', '92'], reasons: {} });
+    Object.assign(props.stats, { excludedCapacitySprintOptions: CROSS_RANGE, excludedCapacitySprintRange: CROSS_RANGE, statsRangeEra: era,
+        excludedCapacityData: { issues: [], meta: { loadedSprintIds: ['7', '91', '92'], unavailableSprintIds: [], unavailableReasons: {}, loadedSprintCount: 3, totalSprintCount: 3, warnings: [] } } });
+    return props;
+}
+for (const view of ['excludedCapacity', 'monoCrossShare', 'projectTrack']) {
+    test(`${view}: a crossing range names both eras once, with one boundary note and range role words`, () => {
+        const html = render(eraProps(view, crossEra));
+        const text = textOf(html);
+        assert.equal((html.match(/data-stats-era-boundary="true"/g) || []).length, 1);
+        assert.ok(text.includes('Range 2026Q4 · Legacy → 2027Q2 · DELIVERY · Stories / Epics grouped by Epic / Initiative'));
+        assert.ok(text.includes(crossEra.note));
+        assert.equal(text.includes('Quarter 2026Q4 · Legacy'), false, 'the header quarter does not describe the range');
+    });
+}
+test('controls naming the parent use both words for a crossing range and the owner\'s for an opposite-era range', () => {
+    assert.ok(textOf(render(eraProps('excludedCapacity', crossEra))).includes('Excluded Epics / Initiatives'));
+    const deliveryOnly = { label: null, note: null, crossing: false, viewed: false, boundarySprintId: null, ownerLabel: 'DELIVERY', firstName: '2027Q1', lastName: '2027Q2',
+        words: { parent: 'Initiative', parents: 'Initiatives', child: 'Epic', children: 'Epics' } };
+    const text = textOf(render(eraProps('excludedCapacity', deliveryOnly)));
+    assert.ok(text.includes('Excluded Initiatives'));
+    assert.ok(text.includes('Range 2027Q1 – 2027Q2 · DELIVERY · Epics grouped by Initiative'));
+    assert.equal(render(eraProps('excludedCapacity', deliveryOnly)).includes('data-stats-era-boundary'), false, 'a single-era range has no boundary note');
+    const viewedOnly = { ...deliveryOnly, viewed: true, words: { parent: 'Epic', parents: 'Epics', child: 'Story', children: 'Stories' } };
+    assert.ok(textOf(render(eraProps('excludedCapacity', viewedOnly))).includes('Quarter 2026Q4 · Legacy · Stories grouped by Epic'), 'a viewed-era range keeps the quarter line');
+});
+test('line and Project Track charts draw one non-interactive divider between the last Legacy and first DELIVERY Sprint', () => {
+    const Line = loadComponent('ExcludedCapacityLineChart.jsx');
+    const sprints = ['7', '91', '92'].map(id => ({ sprintId: id, sprintName: id }));
+    const points = sprints.map(s => ({ ...s, totalPoints: 10, excludedPoints: 2, percent: 0.2 }));
+    const line = renderToString(React.createElement(Line, { series: [{ seriesId: 't', label: 'T', points }], sprints, metric: 'percent', mode: 'teams',
+        formatPercent: String, formatExcludedPoints: String, boundarySprintId: '91' }));
+    assert.equal((line.match(/data-stats-era-divider="true"/g) || []).length, 1);
+    assert.match(line, /class="stats-era-divider"[^>]*pointer-events="none"|pointer-events="none"[^>]*class="stats-era-divider"/);
+    const x = Number(line.match(/data-stats-era-divider="true"[^>]*x1="([\d.]+)"|x1="([\d.]+)"[^>]*data-stats-era-divider="true"/).slice(1).find(Boolean));
+    assert.ok(x > 56 && x < 760 / 2, 'between the first two of three points');
+    const none = renderToString(React.createElement(Line, { series: [{ seriesId: 't', label: 'T', points }], sprints, metric: 'percent', mode: 'teams', formatPercent: String, formatExcludedPoints: String }));
+    assert.equal(none.includes('stats-era-divider'), false);
+    const Track = loadComponent('ProjectTrackSprintChart.jsx');
+    const track = renderToString(React.createElement(Track, { series: { sprints: ['7', '91', '92'], tracks: ['Committed'], cells: { 7: { Committed: 1 }, 91: { Committed: 2 }, 92: { Committed: 3 } },
+        sprintLabels: { 7: '2026Q4', 91: '2027Q1', 92: '2027Q2' } }, resolveColor: () => '#000', boundarySprintId: '91' }));
+    assert.equal((track.match(/data-stats-era-divider="true"/g) || []).length, 1);
+    assert.equal(renderToString(React.createElement(Track, { series: { sprints: ['91'], tracks: [], cells: {}, sprintLabels: {} }, resolveColor: () => '#000', boundarySprintId: '91' }))
+        .includes('stats-era-divider'), false, 'no divider before the first Sprint');
+});

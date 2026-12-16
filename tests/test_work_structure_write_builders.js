@@ -228,16 +228,60 @@ test('the design system documents the stamp for every registered Jira write buil
     }
 });
 
-test('excluded-capacity source: same-era requests are stamped, a mixed-era range is not', async () => {
+const LEGACY_SUMMARY = { id: 'legacy', revision: 3, digest: 'b'.repeat(32), fromQuarter: null, throughQuarter: '2026Q4' };
+const RANGE_CATALOG = [
+    { id: 102, name: '2026Q2' }, { id: 103, name: '2026Q3' }, { id: 104, name: '2026Q4' }, { id: 105, name: '2026Q4 Sprint 2' },
+    { id: 201, name: '2027Q1' }, { id: 202, name: '2027Q2' },
+];
+
+// MRT034: each Sprint carries its own exact catalog name as `quarter`, chosen by the production selector.
+test('excluded-capacity source: each same-era Sprint is stamped with its own quarter, in both eras', async () => {
     const engApi = await import('../frontend/src/api/engApi.js');
+    const { sprintRequestContext } = await import('../frontend/src/stats/statsScope.js');
     const fetchStub = installFetch(() => Response.json({}));
+    const send = (context, id) => engApi.fetchExcludedCapacityStatsSource('', {
+        sprintIds: [String(id)], teamIds: ['t'], context: sprintRequestContext(RANGE_CATALOG, id, context),
+    });
     try {
-        await withContext(contextFor(), async () => {
-            await engApi.fetchExcludedCapacityStatsSource('', { sprintIds: [1], teamIds: ['t'] });
-            await engApi.fetchExcludedCapacityStatsSource('', { sprintIds: [1, 2], teamIds: ['t'], scoped: false });
-        });
-        assert.equal(fetchStub.calls[0].body.configurationId, 'delivery');
-        assert.equal(fetchStub.calls[0].body.quarter, '2027Q2');
-        assert.deepEqual(fetchStub.calls[1].body, { sprintIds: [1, 2], teamIds: ['t'] });
+        const legacy = contextFor(LEGACY_SUMMARY, '2026Q4');
+        await withContext(legacy, async () => { for (const id of [102, 103, 104, 201, 105]) await send(legacy, id); });
+        const delivery = contextFor(SUMMARY, '2027Q2');
+        await withContext(delivery, async () => { for (const id of [201, 202, 104]) await send(delivery, id); });
+        const bodies = fetchStub.calls.map(call => call.body);
+        for (const [index, quarter] of [[0, '2026Q2'], [1, '2026Q3'], [2, '2026Q4']]) {
+            assert.deepEqual(bodies[index], { sprintIds: [String([102, 103, 104][index])], teamIds: ['t'],
+                configurationId: 'legacy', configurationRevision: '3', quarter, configurationDigest: 'b'.repeat(32) });
+        }
+        assert.deepEqual(bodies[3], { sprintIds: ['201'], teamIds: ['t'] }, 'other-era Sprint stays unstamped');
+        assert.deepEqual(bodies[4], { sprintIds: ['105'], teamIds: ['t'] }, 'non-canonical Sprint name stays unstamped');
+        assert.equal(bodies[5].quarter, '2027Q1');
+        assert.equal(bodies[5].configurationId, 'delivery');
+        assert.equal(bodies[6].quarter, '2027Q2');
+        assert.deepEqual(bodies[7], { sprintIds: ['104'], teamIds: ['t'] }, 'Legacy Sprint viewed from DELIVERY stays unstamped');
     } finally { fetchStub.restore(); }
+});
+
+test('excluded-capacity source: no viewed context or unknown id sends no selectors', async () => {
+    const { sprintRequestContext } = await import('../frontend/src/stats/statsScope.js');
+    assert.equal(sprintRequestContext(RANGE_CATALOG, 102, null), null);
+    assert.equal(sprintRequestContext(RANGE_CATALOG, 999, contextFor(LEGACY_SUMMARY, '2026Q4')), null);
+    assert.equal(sprintRequestContext(null, 102, contextFor(LEGACY_SUMMARY, '2026Q4')), null);
+});
+
+test('excluded-capacity source: a per-Sprint stamp is still aborted when the viewed context changes mid-flight', async () => {
+    const engApi = await import('../frontend/src/api/engApi.js');
+    const { sprintRequestContext } = await import('../frontend/src/stats/statsScope.js');
+    const { setActiveWorkContext } = await loadContext();
+    let release;
+    const fetchStub = installFetch(() => new Promise(resolve => { release = () => resolve(Response.json({ data: {} })); }));
+    const legacy = contextFor(LEGACY_SUMMARY, '2026Q4');
+    setActiveWorkContext(legacy);
+    try {
+        const pending = engApi.fetchExcludedCapacityStatsSource('', { sprintIds: ['102'], teamIds: ['t'], context: sprintRequestContext(RANGE_CATALOG, 102, legacy) });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        assert.equal(fetchStub.calls[0].body.quarter, '2026Q2');
+        setActiveWorkContext(contextFor(SUMMARY, '2027Q2'));
+        release();
+        await assert.rejects(pending, error => error.name === 'AbortError' && error.code === 'configuration_context_changed');
+    } finally { setActiveWorkContext(null); fetchStub.restore(); }
 });

@@ -303,7 +303,10 @@ test('summarizeEffortTypeSplitTotals aggregates type shares for summary cards', 
         adHocPercent: 0.125,
         techPercent: 0.375,
         productPercent: 0.3,
-        productTotalPercent: 0.425
+        productTotalPercent: 0.425,
+        nonePoints: 0,
+        nonePercent: 0,
+        noAllocation: false
     });
 });
 
@@ -438,7 +441,7 @@ test('mergeExcludedCapacityStatsSourceChunks deduplicates sprint chunks and supp
 });
 
 test('loadExcludedCapacityStatsSourceChunks loads sprint chunks with bounded concurrency and keeps partial failures', async () => {
-    const { loadExcludedCapacityStatsSourceChunks } = await loadModule();
+    const { loadExcludedCapacityStatsSourceChunks, mergeExcludedCapacityStatsSourceChunks } = await loadModule();
     const activeCounts = [];
     let active = 0;
     const releases = [];
@@ -450,7 +453,7 @@ test('loadExcludedCapacityStatsSourceChunks loads sprint chunks with bounded con
         });
         active -= 1;
         if (sprintId === '102') {
-            throw new Error('Jira timeout');
+            throw Object.assign(new Error('Excluded capacity fetch failed (409)'), { code: 'sprint_catalog_mismatch' });
         }
         return {
             issues: [story({ key: `SYN-${sprintId}`, epicKey: 'BAU-1', teamId: 'team-alpha', teamName: 'Alpha', sprintId, sprintName: sprintId, points: 1 })],
@@ -462,7 +465,7 @@ test('loadExcludedCapacityStatsSourceChunks loads sprint chunks with bounded con
     const loading = loadExcludedCapacityStatsSourceChunks(['101', '102', '103'], fetchSprintChunk, {
         maxConcurrent: 2,
         onProgress: (chunks, meta) => {
-            progress.push({ loaded: meta.loadedSprintCount, chunks: chunks.length });
+            progress.push({ loaded: meta.loadedSprintCount, failed: meta.failedSprintIds.length, chunks: chunks.length });
         }
     });
     while (releases.length < 2) {
@@ -477,12 +480,63 @@ test('loadExcludedCapacityStatsSourceChunks loads sprint chunks with bounded con
     releases.forEach(resolve => resolve());
     const result = await loading;
 
-    assert.equal(result.errors.length, 1);
-    assert.equal(result.errors[0].sprintId, '102');
+    assert.deepEqual(result.errors, [{ sprintId: '102', reason: 'sprint_catalog_mismatch' }]);
     assert.equal(result.chunks.length, 3);
+    assert.equal(result.loadedSprintCount, 2, 'a failed Sprint is not loaded');
     assert.deepEqual(result.chunks.map(chunk => chunk.issues.length), [1, 0, 1]);
-    assert.ok(result.chunks[1].meta.warnings[0].includes('102'));
-    assert.deepEqual(progress.map(item => item.loaded), [1, 2, 3]);
+    assert.deepEqual(result.chunks.map(chunk => chunk.meta.sprintId), ['101', '102', '103']);
+    assert.deepEqual(result.chunks[1].meta.warnings, [], 'the raw failure never reaches the warnings block');
+    assert.deepEqual(result.chunks[1].meta.unavailableReasons, { 102: 'sprint_catalog_mismatch' });
+    assert.deepEqual(progress.map(item => [item.loaded, item.failed]), [[1, 0], [1, 1], [2, 1]]);
+    const merged = mergeExcludedCapacityStatsSourceChunks(result.chunks, { loadedSprintCount: result.loadedSprintCount, totalSprintCount: 3 });
+    assert.equal(merged.meta.loadedSprintCount, 2);
+    assert.deepEqual(merged.meta.loadedSprintIds, ['101', '103']);
+    assert.deepEqual(merged.meta.unavailableSprintIds, ['102']);
+    assert.deepEqual(merged.meta.unavailableReasons, { 102: 'sprint_catalog_mismatch' });
+    assert.deepEqual(merged.meta.warnings, []);
+});
+
+test('failure reasons: known server codes are kept, timeouts named, anything else unknown', async () => {
+    const { sourceFailureReason } = await loadModule();
+    for (const code of ['sprint_catalog_mismatch', 'sprint_catalog_pending', 'configuration_incomplete', 'config_storage_unavailable', 'invalid_quarter', 'jira_unavailable']) {
+        assert.equal(sourceFailureReason(Object.assign(new Error('x'), { code })), code);
+    }
+    assert.equal(sourceFailureReason(Object.assign(new Error('request timed out after 30s'), { name: 'ExcludedCapacitySprintTimeout' })), 'timeout');
+    assert.equal(sourceFailureReason(Object.assign(new Error('x'), { code: 'department_not_found' })), 'unknown');
+    assert.equal(sourceFailureReason(new Error('Upstream said <b>no</b>')), 'unknown');
+    assert.equal(sourceFailureReason(null), 'unknown');
+});
+
+test('the loader propagates authentication and superseded aborts without failure chunks', async () => {
+    const { loadExcludedCapacityStatsSourceChunks } = await loadModule();
+    const auth = Object.assign(new Error('auth'), { name: 'AuthenticationRequiredError' });
+    await assert.rejects(loadExcludedCapacityStatsSourceChunks(['101', '102'], async id => { if (id === '102') throw auth; return { issues: [], meta: {} }; }, {
+        maxConcurrent: 1, isFatalError: error => error?.name === 'AuthenticationRequiredError',
+    }), error => error === auth);
+    const stale = Object.assign(new Error('stale'), { name: 'AbortError', code: 'configuration_context_changed' });
+    await assert.rejects(loadExcludedCapacityStatsSourceChunks(['101'], async () => { throw stale; }), error => error === stale);
+});
+
+test('a range result is stored only when every requested Sprint loaded', async () => {
+    const { shouldStoreRangeResult } = await loadModule();
+    const meta = (loaded, failed = []) => ({ loadedSprintIds: loaded, unavailableSprintIds: failed });
+    assert.equal(shouldStoreRangeResult(meta(['1', '2', '3']), ['1', '2', '3']), true);
+    assert.equal(shouldStoreRangeResult(meta(['1', '3'], ['2']), ['1', '2', '3']), false, 'partial');
+    assert.equal(shouldStoreRangeResult(meta(['1', '3']), ['1', '2', '3']), false, 'pending');
+    assert.equal(shouldStoreRangeResult(meta([], ['1']), ['1']), false, 'all failed');
+    assert.equal(shouldStoreRangeResult(meta(['1', '2'], ['2']), ['1', '2']), false, 'a failure always blocks');
+    assert.equal(shouldStoreRangeResult(null, ['1']), false);
+    assert.equal(shouldStoreRangeResult(meta([]), []), false, 'empty range');
+});
+
+test('a chunk keeps its Sprint id without mutating the cached payload', async () => {
+    const { withChunkSprintId } = await loadModule();
+    const cached = Object.freeze({ issues: [], meta: Object.freeze({ warnings: [] }) });
+    const stamped = withChunkSprintId(cached, 101);
+    assert.equal(stamped.meta.sprintId, '101');
+    assert.equal(cached.meta.sprintId, undefined);
+    assert.equal(withChunkSprintId(stamped, '101'), stamped, 'already stamped is reused');
+    assert.deepEqual(withChunkSprintId(null, '7').meta, { warnings: [], sprintId: '7' });
 });
 
 test('buildEpicTeamModeShare classifies cross only from story teams in the same sprint', async () => {
@@ -896,4 +950,146 @@ test('without lineage the stats-source outputs are today\'s: the pair counts twi
     assert.deepEqual(pointsByTeam(buildEffortTypeSplitRows(plain, LINEAGE_SPRINTS, {})), { 'team-ctl': 5, 'team-dlv': 5, 'team-leg': 5 });
     assert.deepEqual(classifyEpicTeamMode(plain, { sprints: [LINEAGE_SPRINTS[1]] }), { 'LEG-10::201': 'mono', 'DLV-10::201': 'mono', 'CTL-10::201': 'mono' });
     assert.equal(buildEpicTeamModeOverall(plain, { includeAllEpics: true, sprints: [LINEAGE_SPRINTS[1]] }).sharedPoints, 15);
+});
+
+// Plan EXEC-statistics-source-fixes-and-era-compatibility, Task 3: a failed or pending Sprint is a gap, never zero.
+const GAP_SPRINTS = [{ id: '301', name: '2026Q2' }, { id: '302', name: '2026Q3' }, { id: '303', name: '2026Q4' }, { id: '304', name: '2027Q1' }];
+const GAP_LOADED = ['301', '303', '304'];
+function historyStory(key, epicKey, teamId, points, history) {
+    return { key, fields: { epicKey, teamId, teamName: teamId, customfield_10004: points, projectKey: 'SYN',
+        customfield_10101: history.map(id => ({ id, name: GAP_SPRINTS.find(sprint => sprint.id === id).name })) } };
+}
+const GAP_TASKS = [
+    historyStory('SYN-1', 'EXC-1', 'team-a', 3, ['301']),
+    historyStory('SYN-2', 'EXC-1', 'team-b', 5, ['302', '303']), // failed first Sprint, loaded later Sprint
+    historyStory('SYN-3', 'PLAN-1', 'team-a', 2, ['303']),
+];
+
+test('gaps: per-Sprint series keep a failed Sprint\'s position with null values, and a loaded empty Sprint stays zero', async () => {
+    const { buildExcludedCapacityTimeSeries, buildExcludedCapacityLineSeries, buildEpicTeamCrossShareLineSeries, buildEpicTeamModeSprintRows } = await loadModule();
+    const options = { excludedEpicKeys: ['EXC-1'], teams: [{ id: 'team-a', name: 'team-a' }, { id: 'team-b', name: 'team-b' }], loadedSprintIds: GAP_LOADED };
+    const rows = buildExcludedCapacityTimeSeries(GAP_TASKS, GAP_SPRINTS, options);
+    assert.deepEqual(rows.filter(row => row.sprintId === '302').map(row => [row.totalPoints, row.excludedPoints, row.percent, row.unavailable]), [[null, null, null, true], [null, null, null, true]]);
+    assert.deepEqual(rows.filter(row => row.sprintId === '304').map(row => row.totalPoints), [0, 0], 'loaded empty Sprint is zero');
+    assert.equal(rows.find(row => row.sprintId === '303' && row.teamId === 'team-b').excludedPoints, 5);
+    for (const mode of ['group', 'teams']) {
+        const line = buildExcludedCapacityLineSeries(GAP_TASKS, GAP_SPRINTS, { ...options, mode });
+        assert.deepEqual(line.sprints.map(sprint => Boolean(sprint.unavailable)), [false, true, false, false]);
+        line.series.forEach(series => {
+            assert.equal(series.points.length, 4, `${mode}: position kept`);
+            assert.equal(series.points[1].totalPoints, null);
+            assert.equal(series.points[1].percent, null);
+            assert.equal(series.points[3].totalPoints, 0);
+        });
+    }
+    const cross = buildEpicTeamCrossShareLineSeries(GAP_TASKS, GAP_SPRINTS, options);
+    cross.series.forEach(series => { assert.equal(series.points[1].percent, null); assert.equal(series.points[3].percent, 0); });
+    const modeRows = buildEpicTeamModeSprintRows(GAP_TASKS, { includeAllEpics: true, sprints: GAP_SPRINTS, loadedSprintIds: GAP_LOADED });
+    assert.deepEqual(modeRows.map(row => row.unavailable === true), [false, true, false, false]);
+    assert.equal(modeRows[1].crossPercent, null);
+    assert.equal(modeRows[1].sharedPoints, null);
+    assert.equal(modeRows[3].sharedPoints, 0);
+});
+
+test('gaps: range totals count only loaded Sprints, placing a failed-first issue by its loaded Sprint', async () => {
+    const { buildEffortTypeSplitRows, summarizeEffortTypeSplitTotals, buildEpicTeamModeOverall, buildEpicTeamModeShare } = await loadModule();
+    const split = buildEffortTypeSplitRows(GAP_TASKS, GAP_SPRINTS, { excludedEpicKeys: ['EXC-1'], loadedSprintIds: GAP_LOADED });
+    assert.equal(summarizeEffortTypeSplitTotals(split).totalPoints, 10);
+    const overall = buildEpicTeamModeOverall(GAP_TASKS, { includeAllEpics: true, sprints: GAP_SPRINTS, loadedSprintIds: GAP_LOADED });
+    assert.equal(overall.sharedPoints, 10, 'SYN-2 counts in 2026Q4 only, never in the failed 2026Q3');
+    assert.equal(overall.crossPoints, 0);
+    const share = buildEpicTeamModeShare(GAP_TASKS, { includeAllEpics: true, sprints: GAP_SPRINTS, loadedSprintIds: GAP_LOADED });
+    assert.deepEqual(share.flatMap(row => row.sprintRows.map(item => item.sprintId)).sort(), ['301', '303', '303']);
+    const none = buildEpicTeamModeOverall(GAP_TASKS, { includeAllEpics: true, sprints: GAP_SPRINTS, loadedSprintIds: [] });
+    assert.equal(none.sharedPoints, 0, 'an empty loaded set admits nothing');
+    assert.deepEqual(buildEffortTypeSplitRows(GAP_TASKS, GAP_SPRINTS, { loadedSprintIds: [] }), []);
+});
+
+test('Sprint matcher: a numeric Sprint id token never matches a canonical Sprint name by substring', async () => {
+    const { buildExcludedCapacityTimeSeries } = await loadModule();
+    const task = { key: 'SYN-9', fields: { epicKey: 'EXC-1', teamId: 'team-a', customfield_10004: 4, customfield_10101: [{ id: '202', name: 'Other Sprint' }] } };
+    const rows = buildExcludedCapacityTimeSeries([task], [{ id: '999', name: '2026Q4' }, { id: '202', name: 'Other Sprint' }], { excludedEpicKeys: ['EXC-1'] });
+    assert.equal(rows.find(row => row.sprintId === '999').totalPoints, 0, 'id 202 is not inside "2026Q4"');
+    assert.equal(rows.find(row => row.sprintId === '202').totalPoints, 4);
+});
+
+// Plan EXEC-statistics-source-fixes-and-era-compatibility, Task 4: Mono vs Cross states parentless rows instead of dropping them silently.
+test('buildEpicTeamModeOverall counts parentless rows in loaded Sprints only', async () => {
+    const { buildEpicTeamModeOverall } = await loadModule();
+    const sprints = [{ id: 101, name: '2026Q3' }, { id: 102, name: '2026Q4' }];
+    const tasks = [
+        story({ key: 'SYN-1', epicKey: 'SYN-E1', teamId: 'team-alpha', teamName: 'Alpha', sprintId: 101, sprintName: '2026Q3', points: 3 }),
+        story({ key: 'SYN-2', teamId: 'team-alpha', teamName: 'Alpha', sprintId: 101, sprintName: '2026Q3', points: 2 }),
+        story({ key: 'SYN-3', teamId: 'team-beta', teamName: 'Beta', sprintId: 102, sprintName: '2026Q4', points: 5 }),
+    ];
+    assert.equal(buildEpicTeamModeOverall(tasks, { includeAllEpics: true, sprints }).parentlessCount, 2);
+    assert.equal(buildEpicTeamModeOverall(tasks, { includeAllEpics: true, sprints, loadedSprintIds: ['101'] }).parentlessCount, 1, 'a gap Sprint is not counted');
+    assert.equal(buildEpicTeamModeOverall(tasks, { includeAllEpics: true, sprints, loadedSprintIds: [] }).parentlessCount, 0);
+    assert.equal(buildEpicTeamModeOverall(tasks, { includeAllEpics: true, sprints }).totalPoints, 3, 'parentless rows stay out of the totals');
+});
+
+// Plan Task 7: each merged row carries the configuration owning its chunk's Sprint.
+test('merged rows carry their chunk owner (workConfigurationId, workModel) on copies; the kept duplicate payload keeps its tag', async () => {
+    const { mergeExcludedCapacityStatsSourceChunks } = await loadModule();
+    const owners = { 7: { id: 'legacy', model: 'legacy' }, 91: { id: 'delivery', model: 'rnd_2027' } };
+    const ownerFor = id => owners[id] || null;
+    const legacyRow = story({ key: 'SYN-1', epicKey: 'LEG-1', teamId: 't', sprintId: 7, sprintName: '2026Q4', points: 3 });
+    const sharedLegacy = story({ key: 'SYN-9', epicKey: 'LEG-2', teamId: 't', sprintId: 7, sprintName: '2026Q4', points: 2 });
+    const deliveryRow = story({ key: 'SYN-2', epicKey: 'INI-1', teamId: 't', sprintId: 91, sprintName: '2027Q1', points: 5 });
+    const sharedDelivery = story({ key: 'SYN-9', epicKey: 'INI-2', teamId: 't', sprintId: 91, sprintName: '2027Q1', points: 2 });
+    const legacyChunk = { issues: [legacyRow, sharedLegacy], meta: { sprintId: '7', warnings: [] } };
+    const deliveryChunk = { issues: [deliveryRow, sharedDelivery], meta: { sprintId: '91', warnings: [] } };
+    const unknownChunk = { issues: [story({ key: 'SYN-3', epicKey: 'X-1', teamId: 't', sprintId: 5, sprintName: 'Sprint 5', points: 1 })], meta: { sprintId: '5', warnings: [] } };
+    const merged = mergeExcludedCapacityStatsSourceChunks([legacyChunk, deliveryChunk, unknownChunk], { ownerFor });
+    const byKey = Object.fromEntries(merged.issues.map(issue => [issue.key, issue.fields]));
+    assert.deepEqual([byKey['SYN-1'].workConfigurationId, byKey['SYN-1'].workModel], ['legacy', 'legacy']);
+    assert.deepEqual([byKey['SYN-2'].workConfigurationId, byKey['SYN-2'].workModel], ['delivery', 'rnd_2027']);
+    assert.equal(byKey['SYN-9'].epicKey, 'LEG-2', 'the first (earliest Sprint) payload is kept, as before');
+    assert.equal(byKey['SYN-9'].workConfigurationId, 'legacy', 'the tag follows the kept payload');
+    assert.equal('workConfigurationId' in byKey['SYN-3'], false, 'an unowned Sprint gets no inferred tag');
+    assert.equal('workConfigurationId' in legacyRow.fields, false, 'cached source payloads are never mutated');
+    const untagged = mergeExcludedCapacityStatsSourceChunks([legacyChunk, deliveryChunk]);
+    assert.equal(untagged.issues.some(issue => 'workConfigurationId' in issue.fields), false, 'without an owner resolver (unpromoted) rows stay untagged');
+    assert.equal(untagged.issues[0], legacyRow, 'and untouched');
+});
+
+// Plan Task 8: No Allocation follows the rows, not the viewed quarter, and the totals sum to 100%.
+test('effort split totals carry No Allocation when any row is DELIVERY, so the shares sum to 100%', async () => {
+    const { summarizeEffortTypeSplitTotals, buildEffortTypeSplitRows } = await loadModule();
+    const rows = [
+        { teamId: 'a', excludedCapacityPoints: 2, adHocPoints: 1, techPoints: 3, productPoints: 2, totalPoints: 10, nonePoints: 2 },
+        { teamId: 'b', excludedCapacityPoints: 0, adHocPoints: 0, techPoints: 1, productPoints: 2, totalPoints: 3 },
+    ];
+    const totals = summarizeEffortTypeSplitTotals(rows);
+    assert.equal(totals.noAllocation, true);
+    assert.equal(totals.nonePoints, 2);
+    assert.ok(Math.abs(totals.nonePercent - 2 / 13) < 0.01);
+    const sum = totals.excludedCapacityPercent + totals.productTotalPercent + totals.techPercent + totals.nonePercent;
+    assert.ok(Math.abs(sum - 1) < 0.01, `shares sum to 100% (got ${sum})`);
+    const legacy = summarizeEffortTypeSplitTotals([rows[1]]);
+    assert.equal(legacy.noAllocation, false);
+    assert.equal(legacy.nonePoints, 0);
+    const sprints = [{ id: 91, name: '2027Q1' }];
+    const tagged = story({ key: 'SYN-1', epicKey: 'INI-1', teamId: 't', sprintId: 91, sprintName: '2027Q1', points: 3 });
+    tagged.fields.workModel = 'rnd_2027';
+    assert.equal('nonePoints' in buildEffortTypeSplitRows([tagged], sprints)[0], true, 'a DELIVERY-tagged row opens the No Allocation bucket');
+    const untagged = story({ key: 'SYN-2', epicKey: 'LEG-1', teamId: 't', sprintId: 91, sprintName: '2027Q1', points: 3 });
+    assert.equal('nonePoints' in buildEffortTypeSplitRows([untagged], sprints)[0], false);
+});
+
+test('Mono vs Cross buckets each era by its own parent: Legacy Epic and DELIVERY Initiative per Sprint', async () => {
+    const { buildEpicTeamModeSprintRows } = await loadModule();
+    const sprints = [{ id: 7, name: '2026Q4' }, { id: 91, name: '2027Q1' }];
+    const row = (key, parent, team, sprintId, sprintName, model) => {
+        const issue = story({ key, epicKey: parent, teamId: team, sprintId, sprintName, points: 2 });
+        issue.fields.workModel = model;
+        return issue;
+    };
+    const tasks = [
+        row('SYN-1', 'LEG-1', 'a', 7, '2026Q4', 'legacy'), row('SYN-2', 'LEG-1', 'b', 7, '2026Q4', 'legacy'),
+        row('SYN-3', 'INI-1', 'a', 91, '2027Q1', 'rnd_2027'), row('SYN-4', 'INI-2', 'b', 91, '2027Q1', 'rnd_2027'),
+    ];
+    const rows = buildEpicTeamModeSprintRows(tasks, { sprints, includeAllEpics: true });
+    const bySprint = Object.fromEntries(rows.map(item => [item.sprintName, [item.crossPoints, item.monoPoints]]));
+    assert.deepEqual(bySprint, { '2026Q4': [4, 0], '2027Q1': [0, 4] }, 'the Legacy Epic spans two Teams; the two Initiatives each stay in one');
 });

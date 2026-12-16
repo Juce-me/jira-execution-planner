@@ -11,17 +11,28 @@ export const NO_TRACK_LABEL = 'No track';
 const CLOSED_EPIC_STATUSES = new Set(['done', 'killed', 'incomplete']);
 const DEFAULT_COLUMN_IDS = { 'To Do': 'default-to-do', 'In Progress': 'default-in-progress', Done: 'default-done' };
 
-function firstSprint(task) {
-  // A story belongs to one sprint; the normalized field is [{id,name,state}]. Take the first; key on id.
-  const raw = task?.fields?.customfield_10101;
-  const first = Array.isArray(raw) ? raw[0] : raw;
-  if (first == null) return null;
-  if (typeof first === 'object') {
-    const id = first.id != null ? String(first.id) : '';
-    return id ? { id, name: first.name || id } : null;
+function sprintEntry(value) {
+  if (value == null) return null;
+  if (typeof value === 'object') {
+    const id = value.id != null ? String(value.id) : '';
+    return id ? { id, name: value.name || id } : null;
   }
-  const s = String(first); // legacy bare-string sprint
+  const s = String(value); // legacy bare-string sprint
   return s ? { id: s, name: s } : null;
+}
+// A story belongs to one sprint; the normalized field is [{id,name,state}]. Take the first; key on id.
+// Selected Sprints that did not load (`opts.gapSprintIds`) are skipped, so a story whose first Sprint failed is
+// placed by the next entry of its history, the same way in every Project Track section.
+function firstSprint(task, opts = {}) {
+  const raw = task?.fields?.customfield_10101;
+  const list = Array.isArray(raw) ? raw : [raw];
+  const gaps = opts.gapSprintIds;
+  for (const value of list) {
+    const entry = sprintEntry(value);
+    if (!entry) return null;
+    if (!gaps || !gaps.has(entry.id)) return entry;
+  }
+  return null;
 }
 function trackOf(task) {
   const raw = task?.fields?.epicProjectTrack;
@@ -39,7 +50,7 @@ export function inScope(task, opts) {
     const storyStatus = String(task?.fields?.status?.name || '').trim().toLowerCase();
     if (epicStatus === 'killed' || (storyStatus === 'killed' && !task?.fields?.lineageCountsOpen)) return false;
   } else if (CLOSED_EPIC_STATUSES.has(epicStatus)) return false;
-  const sprint = firstSprint(task);
+  const sprint = firstSprint(task, opts);
   if (!sprint) return false;
   if (opts.allowedSprintIds && !opts.allowedSprintIds.has(sprint.id)) return false;
   const epicKey = String(task?.fields?.epicKey || '').trim().toUpperCase();
@@ -49,9 +60,15 @@ export function inScope(task, opts) {
   if (opts.capacitySide === 'both') return true;
   return opts.capacitySide === 'tech' ? cls.projectType === 'tech' : cls.projectType === 'product';
 }
+// Only loaded Sprints admit work (`opts.loadedSprintIds`, when given): an empty loaded set admits nothing.
 function withAllowed(opts) {
-  return { ...opts, allowedSprintIds: Array.isArray(opts.sprintOrder) && opts.sprintOrder.length
-    ? new Set(opts.sprintOrder) : null };
+  const order = Array.isArray(opts.sprintOrder) ? opts.sprintOrder.map(String) : [];
+  if (!Array.isArray(opts.loadedSprintIds)) {
+    return { ...opts, allowedSprintIds: order.length ? new Set(order) : null, gapSprintIds: null };
+  }
+  const loaded = new Set(opts.loadedSprintIds.map(String));
+  return { ...opts, allowedSprintIds: new Set(order.filter(id => loaded.has(id))),
+    gapSprintIds: new Set(order.filter(id => !loaded.has(id))) };
 }
 // The SP sections count a Legacy <-> DELIVERY lineage once per range (plan EXEC-stats-lineage-migration, D-L5 U2):
 // placed by its earliest in-range member, with the head's status and the parent head's status (and, in Epic mode, the
@@ -60,7 +77,7 @@ function countedTasks(tasks, opts) {
   const orderIndex = new Map((opts.sprintOrder || []).map((id, i) => [String(id), i]));
   const counting = withLineageCountingFields(tasks || [], { headTrack: (opts.mode || 'epic') === 'epic' });
   return collapseRangeLineages(counting, (task) => {
-    const sprint = firstSprint(task);
+    const sprint = firstSprint(task, opts);
     if (!sprint || (opts.allowedSprintIds && !opts.allowedSprintIds.has(sprint.id))) return null;
     return orderIndex.has(sprint.id) ? orderIndex.get(sprint.id) : 0;
   });
@@ -96,7 +113,7 @@ export function buildProjectTrackSprintSeries(tasks, rawOpts) {
     const byEpic = new Map();
     for (const task of scoped) {
       const epicKey = epicGroupKey(task);
-      const sprint = firstSprint(task);
+      const sprint = firstSprint(task, opts);
       if (!byEpic.has(epicKey)) byEpic.set(epicKey, { track: trackOf(task), bySprint: new Map(), names: {} });
       const rec = byEpic.get(epicKey);
       rec.bySprint.set(sprint.id, (rec.bySprint.get(sprint.id) || 0) + storyPointsFor(task));
@@ -113,12 +130,15 @@ export function buildProjectTrackSprintSeries(tasks, rawOpts) {
     }
   } else {
     for (const task of scoped) {
-      const sprint = firstSprint(task);
+      const sprint = firstSprint(task, opts);
       add(sprint.id, sprint.name, trackOf(task), storyPointsFor(task));
     }
   }
-  const sprints = Object.keys(cells).sort((a, b) => idxOf(a) - idxOf(b) || a.localeCompare(b));
-  return { sprints, sprintLabels, tracks: orderTracks(trackSet), cells };
+  // A Sprint that did not load keeps its position with no cell (drawn as unavailable, never a zero bar).
+  const unavailable = opts.gapSprintIds ? [...opts.gapSprintIds] : [];
+  unavailable.forEach((id) => { sprintLabels[id] = (rawOpts.sprintNames || {})[id] || id; });
+  const sprints = [...Object.keys(cells), ...unavailable].sort((a, b) => idxOf(a) - idxOf(b) || a.localeCompare(b));
+  return { sprints, sprintLabels, tracks: orderTracks(trackSet), cells, unavailable };
 }
 
 export function summarizeProjectTrackTotals(series) {

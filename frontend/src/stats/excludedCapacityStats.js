@@ -858,7 +858,11 @@ export function buildEpicTeamModeOverall(tasks, options = {}) {
         acc.sharedPoints += bucket.totalPoints;
         return acc;
     }, { monoPoints: 0, crossPoints: 0, sharedPoints: 0 });
-    return summarizeEpicModeRow(totals);
+    // Rows with no parent cannot form a bucket; Mono vs Cross states their count (in loaded Sprints) with the next action.
+    const { restricted } = rangeEligibility(Array.isArray(options.sprints) ? options.sprints : [], options);
+    const inLoadedSprint = task => (selectedSprints.length ? selectedSprints.some(sprint => taskMatchesSprint(task, sprint)) : !restricted);
+    const parentlessCount = options.includeAllEpics ? (tasks || []).filter(task => epicKeyFor(task) === 'NO_EPIC' && inLoadedSprint(task)).length : 0;
+    return { ...summarizeEpicModeRow(totals), parentlessCount };
 }
 
 export function buildEpicTeamModeSprintRows(tasks, options = {}) {

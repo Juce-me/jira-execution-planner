@@ -1009,3 +1009,18 @@ test('Sprint matcher: a numeric Sprint id token never matches a canonical Sprint
     assert.equal(rows.find(row => row.sprintId === '999').totalPoints, 0, 'id 202 is not inside "2026Q4"');
     assert.equal(rows.find(row => row.sprintId === '202').totalPoints, 4);
 });
+
+// Plan EXEC-statistics-source-fixes-and-era-compatibility, Task 4: Mono vs Cross states parentless rows instead of dropping them silently.
+test('buildEpicTeamModeOverall counts parentless rows in loaded Sprints only', async () => {
+    const { buildEpicTeamModeOverall } = await loadModule();
+    const sprints = [{ id: 101, name: '2026Q3' }, { id: 102, name: '2026Q4' }];
+    const tasks = [
+        story({ key: 'SYN-1', epicKey: 'SYN-E1', teamId: 'team-alpha', teamName: 'Alpha', sprintId: 101, sprintName: '2026Q3', points: 3 }),
+        story({ key: 'SYN-2', teamId: 'team-alpha', teamName: 'Alpha', sprintId: 101, sprintName: '2026Q3', points: 2 }),
+        story({ key: 'SYN-3', teamId: 'team-beta', teamName: 'Beta', sprintId: 102, sprintName: '2026Q4', points: 5 }),
+    ];
+    assert.equal(buildEpicTeamModeOverall(tasks, { includeAllEpics: true, sprints }).parentlessCount, 2);
+    assert.equal(buildEpicTeamModeOverall(tasks, { includeAllEpics: true, sprints, loadedSprintIds: ['101'] }).parentlessCount, 1, 'a gap Sprint is not counted');
+    assert.equal(buildEpicTeamModeOverall(tasks, { includeAllEpics: true, sprints, loadedSprintIds: [] }).parentlessCount, 0);
+    assert.equal(buildEpicTeamModeOverall(tasks, { includeAllEpics: true, sprints }).totalPoints, 3, 'parentless rows stay out of the totals');
+});

@@ -18,6 +18,7 @@ import ProjectTrackPhaseChart from './ProjectTrackPhaseChart.jsx';
 import StatsRangeControl from './StatsRangeControl.jsx';
 import UnconfiguredWorkspaceNotice from '../settings/UnconfiguredWorkspaceNotice.jsx';
 import { describeStatsScope, roleLabels, unavailablePeriodSpans } from './statsScope.js';
+import StatsUnavailableNote from './StatsUnavailableNote.jsx';
 import { lineageNoteText } from './statsLineage.js';
 import { entityArticle, isCombinedWorkModel, lowerEntityWord, resolveEntityNames } from '../eng/engWorkModel.js';
 import { useActiveWorkContext } from '../workStructure/useActiveWorkContext.js';
@@ -176,12 +177,14 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
     // Names the quarter and configuration a scoped view answers for; absent before promotion.
     const scopeLine = workScope ? (
         <div className="stats-note" data-stats-work-scope={workScope.quarter}>
-            Quarter {workScope.label}{workScope.roles ? ` \u00b7 ${workScope.roles.parents} grouped by ${workScope.roles.parent}` : ''}
+            Quarter {workScope.label}{workScope.roles ? ` \u00b7 ${workScope.roles.children} grouped by ${workScope.roles.parent}` : ''}
         </div>
     ) : null;
     const unavailableCohortQuarters = unavailablePeriodSpans(cohortModeMeta(stats)).map(span => span.label);
-    const unavailableCapacityIds = stats.excludedCapacityData?.meta?.unavailableSprintIds || [];
-    const unavailableCapacityNames = unavailableCapacityIds.map(id => (stats.excludedCapacitySprintOptions || []).find(option => String(option.id) === String(id))?.name || id);
+    const capacityMeta = stats.excludedCapacityData?.meta;
+    // Every Sprint of the range failed: totals are hidden rather than shown as zero; the reasons stay.
+    const capacityAllFailed = !stats.excludedCapacityLoading && Array.isArray(capacityMeta?.loadedSprintIds) && !capacityMeta.loadedSprintIds.length && (capacityMeta.unavailableSprintIds || []).length > 0;
+    const capacityNote = <StatsUnavailableNote sprints={stats.excludedCapacitySprintRange} meta={capacityMeta} loading={stats.excludedCapacityLoading} audience={workSetupNotice} />;
     // Created and Closed share one quarter control; Last N swaps it for a count.
     const closedQuarterMode = cohortMode === 'closed';
     const quarterStart = closedQuarterMode ? cohortClosedStartQuarter : cohortStartQuarter;
@@ -461,7 +464,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                             </div>
                         </div>
 
-                        <div className="stats-summary excluded-capacity-summary">
+                        {!capacityAllFailed && <div className="stats-summary excluded-capacity-summary">
                             <div className="stats-card">
                                 <h4>Excluded SP</h4>
                                 <div className="stat-value">{formatExcludedPoints(effortSplitTotals.excludedCapacityPoints)}</div>
@@ -487,7 +490,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                                 <div className="stat-value">{formatPercent(effortSplitTotals.techPercent)}</div>
                                 <div className="stats-note">Approximate, story-point based</div>
                             </div>
-                        </div>
+                        </div>}
 
                         {excludedCapacityLoading && (
                             <div className="stats-note">
@@ -498,9 +501,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                             <div className="stats-note cohort-error">{excludedCapacityError}</div>
                         )}
                         {scopeLine}
-                        {unavailableCapacityNames.length > 0 && (
-                            <div className="stats-note excluded-capacity-unavailable">Unavailable periods (not zero): {unavailableCapacityNames.join(', ')}</div>
-                        )}
+                        {capacityNote}
                         {!excludedCapacityError && excludedCapacityWarnings.length > 0 && (
                             <div className="cohort-warnings">
                                 {excludedCapacityWarnings.map((warning, index) => (
@@ -508,7 +509,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                                 ))}
                             </div>
                         )}
-                        {!excludedCapacityLoading && !excludedCapacityError && effortSplitTotals.totalPoints === 0 && (
+                        {!excludedCapacityLoading && !excludedCapacityError && !capacityAllFailed && effortSplitTotals.totalPoints === 0 && (
                             <div className="cohort-empty">No capacity-mix {lowerEntityWord(statWords.children)} found in the selected sprint range.</div>
                         )}
                         {!excludedCapacityError && effortSplitTotals.totalPoints > 0 && (
@@ -579,8 +580,9 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                             <div className="stats-card">
                                 <h4>Range</h4>
                                 <div className="stat-value">{excludedCapacitySprintRange.length}</div>
-                                <div className="stats-note">Selected Jira sprints</div>
+                                <div className="stats-note">{Array.isArray(capacityMeta?.loadedSprintIds) ? `${capacityMeta.loadedSprintIds.length} of ${excludedCapacitySprintRange.length} loaded` : 'Selected Jira sprints'}</div>
                             </div>
+                            {!capacityAllFailed && <>
                             <div className="stats-card">
                                 <h4>Cross {statWords.parent} SP</h4>
                                 <div className="stat-value">{formatExcludedPoints(excludedCapacityModeOverall.crossPoints)}</div>
@@ -596,6 +598,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                                 <div className="stat-value">{formatPercent(excludedCapacityModeOverall.crossPercent)}</div>
                                 <div className="stats-note">Cross SP / total SP</div>
                             </div>
+                            </>}
                         </div>
 
                         {excludedCapacityLoading && (
@@ -606,7 +609,9 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                         {excludedCapacityError && excludedCapacityModeOverall.totalPoints === 0 && (
                             <div className="stats-note cohort-error">{excludedCapacityError}</div>
                         )}
-                        {!excludedCapacityLoading && !excludedCapacityError && excludedCapacityModeOverall.totalPoints === 0 && (
+                        {scopeLine}
+                        <StatsUnavailableNote sprints={excludedCapacitySprintRange} meta={capacityMeta} loading={excludedCapacityLoading} audience={workSetupNotice} parentlessCount={excludedCapacityModeOverall.parentlessCount || 0} />
+                        {!excludedCapacityLoading && !excludedCapacityError && !capacityAllFailed && excludedCapacityModeOverall.totalPoints === 0 && (
                             <div className="cohort-empty">No {lowerEntityWord(statWords.parent)} share available for the current selection.</div>
                         )}
                         {!excludedCapacityError && excludedCapacityModeOverall.totalPoints > 0 && (
@@ -763,9 +768,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                             {projectTrackMode === 'team' ? 'TEAM MODE' : `${statWords.parent.toUpperCase()} MODE`}
                         </div>
                         {scopeLine}
-                        {unavailableCapacityNames.length > 0 && (
-                            <div className="stats-note project-track-unavailable">Unavailable periods (not zero): {unavailableCapacityNames.join(', ')}</div>
-                        )}
+                        {capacityNote}
 
                         {(projectTrackMode !== 'team' || !projectTrackSingleTeam) && (
                             <div className="stats-card project-track-card">

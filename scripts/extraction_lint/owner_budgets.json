@@ -16256,7 +16256,6 @@
             "stats.excludedCapacityChartMode",
             "stats.excludedCapacityData",
             "stats.excludedCapacityData.meta",
-            "stats.excludedCapacityData.meta.unavailableSprintIds",
             "stats.excludedCapacityEffectiveFilters",
             "stats.excludedCapacityEndSprintId",
             "stats.excludedCapacityEpicCatalog",
@@ -16338,16 +16337,16 @@
             "workSetupNotice.scope"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 146,
+          "expandedInputCount": 145,
           "returnCount": 0,
           "propCount": 12,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 146,
+          "expandedInputCeiling": 145,
           "returnCeiling": 0,
           "propCeiling": 12,
           "unresolved": [],
           "inventory": {
-            "sourceDigest": "a4206763a865feb3b9b60e0ffaf8528c4585747a7b6718f2164f750ad8a99d82",
+            "sourceDigest": "8e1e8eb767b4fe6388cdf6b3a3915ab23eff80103d5b326bda280daadb9ea13e",
             "reviewed": true,
             "memberNames": [
               "activeGroupMissingComponents",
@@ -16416,7 +16415,6 @@
               "stats.excludedCapacityChartMode",
               "stats.excludedCapacityData",
               "stats.excludedCapacityData.meta",
-              "stats.excludedCapacityData.meta.unavailableSprintIds",
               "stats.excludedCapacityEffectiveFilters",
               "stats.excludedCapacityEndSprintId",
               "stats.excludedCapacityEpicCatalog",
@@ -16497,7 +16495,7 @@
               "workSetupNotice.onOpenSettings",
               "workSetupNotice.scope"
             ],
-            "rationale": " Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext/workScope/work-setup data read by the same consumers. Re-reviewed 2026-11-03: entityNames (the App's EntityNames) names the role words and is read only by the same copy."
+            "rationale": " Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext/workScope/work-setup data read by the same consumers. Re-reviewed 2026-11-03: entityNames (the App's EntityNames) names the role words and is read only by the same copy. Re-reviewed 2026-12-16 (Statistics source fixes, Task 4): the unavailable note reads excludedCapacityData.meta through StatsUnavailableNote; the direct unavailableSprintIds member is gone."
           },
           "callers": [],
           "remainingAppReaders": [],
@@ -16588,7 +16586,6 @@
             "stats.excludedCapacityChartMode",
             "stats.excludedCapacityData",
             "stats.excludedCapacityData.meta",
-            "stats.excludedCapacityData.meta.unavailableSprintIds",
             "stats.excludedCapacityEffectiveFilters",
             "stats.excludedCapacityEndSprintId",
             "stats.excludedCapacityEpicCatalog",
@@ -16670,16 +16667,16 @@
             "workSetupNotice.scope"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 146,
+          "expandedInputCount": 145,
           "returnCount": 0,
           "propCount": 12,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 146,
+          "expandedInputCeiling": 145,
           "returnCeiling": 0,
           "propCeiling": 12,
           "unresolved": [],
           "inventory": {
-            "sourceDigest": "a4206763a865feb3b9b60e0ffaf8528c4585747a7b6718f2164f750ad8a99d82",
+            "sourceDigest": "8e1e8eb767b4fe6388cdf6b3a3915ab23eff80103d5b326bda280daadb9ea13e",
             "reviewed": true,
             "memberNames": [
               "activeGroupMissingComponents",
@@ -16748,7 +16745,6 @@
               "stats.excludedCapacityChartMode",
               "stats.excludedCapacityData",
               "stats.excludedCapacityData.meta",
-              "stats.excludedCapacityData.meta.unavailableSprintIds",
               "stats.excludedCapacityEffectiveFilters",
               "stats.excludedCapacityEndSprintId",
               "stats.excludedCapacityEpicCatalog",
@@ -16829,7 +16825,7 @@
               "workSetupNotice.onOpenSettings",
               "workSetupNotice.scope"
             ],
-            "rationale": " Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext/workScope/work-setup data read by the same consumers. Re-reviewed 2026-11-03: entityNames (the App's EntityNames) names the role words and is read only by the same copy."
+            "rationale": " Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext/workScope/work-setup data read by the same consumers. Re-reviewed 2026-11-03: entityNames (the App's EntityNames) names the role words and is read only by the same copy. Re-reviewed 2026-12-16 (Statistics source fixes, Task 4): the unavailable note reads excludedCapacityData.meta through StatsUnavailableNote; the direct unavailableSprintIds member is gone."
           },
           "callers": [],
           "remainingAppReaders": [],

@@ -315,3 +315,84 @@ test('Mono vs Cross footprint draws an unavailable Sprint with no fill, title or
     assert.equal(row.slice(0, row.indexOf('Unavailable')).includes('epic-mode-fill'), false);
     assert.equal(/0\.0 cross|NaN|null/.test(row.slice(0, row.indexOf('Unavailable') + 30)), false);
 });
+
+// Plan EXEC-statistics-source-fixes-and-era-compatibility, Task 4: one unavailable note with recovery sentences per audience.
+const RANGE = [{ id: '11', name: '2026Q2' }, { id: '12', name: '2026Q3' }, { id: '13', name: '2026Q4' }];
+function rangeProps(view, { loaded = ['11', '13'], reasons = { 12: 'sprint_catalog_mismatch' }, canEditSettings = false, adminContacts = [], loading = false } = {}) {
+    const props = panelProps(view);
+    Object.assign(props.stats, {
+        excludedCapacitySprintOptions: RANGE, excludedCapacitySprintRange: RANGE, excludedCapacityLoading: loading,
+        excludedCapacityData: { issues: [], meta: { loadedSprintIds: loaded, unavailableSprintIds: Object.keys(reasons), unavailableReasons: reasons,
+            loadedSprintCount: loaded.length, totalSprintCount: RANGE.length, warnings: [] } },
+        excludedCapacityModeOverall: { totalPoints: 10, monoPoints: 10, crossPoints: 0, sharedPoints: 10, crossPercent: 0, parentlessCount: 0 },
+        effortSplitTotals: { ...props.stats.effortSplitTotals, totalPoints: 10 },
+    });
+    props.workScope = { quarter: '2026Q4', label: '2026Q4 · Legacy', roles: { parent: 'Epic', parents: 'Epics', child: 'Story', children: 'Stories' } };
+    props.workSetupNotice = { canEditSettings, adminContacts, scope: null, onOpenSettings() {} };
+    return props;
+}
+// Every view is rendered and only one carries "open"; assertions read the open view alone.
+const render = (props) => {
+    const html = renderToString(React.createElement(loadPanel(), props));
+    const start = html.indexOf('class="stats-view open"');
+    const next = html.indexOf('class="stats-view ', start + 1);
+    return html.slice(start, next === -1 ? undefined : next);
+};
+const textOf = html => html.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
+for (const view of ['excludedCapacity', 'monoCrossShare', 'projectTrack']) {
+    test(`${view} renders the shared unavailable note with one sentence per failed Sprint and the code only in the title`, () => {
+        const html = render(rangeProps(view));
+        assert.equal((html.match(/data-stats-unavailable-note="true"/g) || []).length, 1);
+        assert.ok(textOf(html).includes('Unavailable periods (not zero): 2026Q3'));
+        const sentences = html.match(/<div class="stats-note"[^>]*data-stats-unavailable-sprint="12"[^>]*>/g) || [];
+        assert.equal(sentences.length, 1);
+        assert.ok(sentences[0].includes('title="sprint_catalog_mismatch"'));
+        assert.equal(textOf(html).includes('sprint_catalog_mismatch'), false, 'the raw code is never visible text');
+        assert.equal(/excluded-capacity-unavailable|project-track-unavailable/.test(html), false, 'one shared note replaces the per-view hooks');
+        assert.ok(textOf(html).includes('Quarter 2026Q4 · Legacy · Stories grouped by Epic'));
+    });
+}
+test('a loaded range shows no unavailable note; pending Sprints get no failure sentence', () => {
+    assert.equal(render(rangeProps('excludedCapacity', { loaded: ['11', '12', '13'], reasons: {} })).includes('data-stats-unavailable-note'), false);
+    const html = render(rangeProps('excludedCapacity', { loaded: ['11'], reasons: {}, loading: true }));
+    assert.equal(html.includes('data-stats-unavailable-sprint'), false);
+    assert.equal(html.includes('data-stats-unavailable-note'), false, 'still-pending Sprints are progress, not failures');
+});
+test('failure sentences depend on the reader and always start with the header Refresh', () => {
+    const admin = textOf(render(rangeProps('excludedCapacity', { canEditSettings: true })));
+    assert.ok(admin.includes('2026Q3: Use "Refresh tasks and sprints from Jira" in the header.'));
+    assert.ok(admin.includes('Settings → Admin → Project config → its configuration → Scope → "Refresh Sprint values"'));
+    const named = textOf(render(rangeProps('excludedCapacity', { adminContacts: ['Ada Admin', 'Bo Boss'] })));
+    assert.ok(named.includes('ask an administrator (Ada Admin, Bo Boss) to refresh Sprint values'));
+    assert.equal(named.includes('→ Scope →'), false, 'non-administrators are not sent to a control they cannot use');
+    assert.ok(textOf(render(rangeProps('excludedCapacity'))).includes('ask your administrator to refresh Sprint values'));
+});
+test('every failure code has its own next action and upstream text is never shown', () => {
+    const sentenceFor = (reason, canEditSettings = false) => textOf(render(rangeProps('excludedCapacity', { reasons: { 12: reason }, canEditSettings })));
+    assert.ok(sentenceFor('sprint_catalog_pending').includes('still being prepared'));
+    assert.ok(sentenceFor('configuration_incomplete', true).includes('Finish its setup in Settings → Admin → Project config'));
+    assert.ok(sentenceFor('configuration_incomplete').includes('ask your administrator to finish its setup'));
+    assert.ok(sentenceFor('invalid_quarter').includes('Choose a range of quarter Sprints'));
+    assert.ok(sentenceFor('timeout').includes('Narrow the range'));
+    for (const reason of ['config_storage_unavailable', 'jira_unavailable', 'unknown']) assert.ok(sentenceFor(reason).includes('contact support'), reason);
+    assert.equal(sentenceFor('<b>upstream</b>').includes('upstream'), false, 'an unmapped code reads as unknown');
+});
+test('Mono vs Cross Range card counts loaded Sprints; a parentless count gets its own sentence', () => {
+    const props = rangeProps('monoCrossShare');
+    props.stats.excludedCapacityModeOverall.parentlessCount = 4;
+    const text = textOf(render(props));
+    assert.ok(text.includes('2 of 3 loaded'));
+    assert.ok(text.includes('4 items have no parent in Jira and are not counted. Set their parent in Jira.'));
+    assert.equal(textOf(render(rangeProps('monoCrossShare'))).includes('no parent in Jira'), false);
+});
+test('when every Sprint failed the totals are hidden, never shown as zero, and the reasons stay', () => {
+    for (const view of ['excludedCapacity', 'monoCrossShare']) {
+        const props = rangeProps(view, { loaded: [], reasons: { 11: 'timeout', 12: 'timeout', 13: 'jira_unavailable' } });
+        Object.assign(props.stats, { excludedCapacityModeOverall: { totalPoints: 0, monoPoints: 0, crossPoints: 0, sharedPoints: 0, crossPercent: 0, parentlessCount: 0 },
+            effortSplitTotals: { ...props.stats.effortSplitTotals, totalPoints: 0 } });
+        const html = render(props);
+        assert.equal(html.includes('class="stat-value"') && /Excluded SP|Cross Share/.test(textOf(html)), false, `${view}: totals hidden`);
+        assert.equal(html.includes('cohort-empty'), false, `${view}: no "nothing found" claim`);
+        assert.equal((html.match(/data-stats-unavailable-sprint=/g) || []).length, 3);
+    }
+});

@@ -73,6 +73,31 @@ export function sprintRequestContext(sprints, sprintId, context) {
     return { ...context, quarter: name };
 }
 
+// One recovery sentence per failed Sprint source, by failure code and reader (plan Task 0.1 targets). The header
+// Refresh comes first; an administrator gets the exact control path, anyone else the administrators to ask.
+// Upstream text is never interpolated: an unmapped code reads as unknown.
+const REFRESH = 'Use "Refresh tasks and sprints from Jira" in the header.';
+const RETRY = 'Use "Refresh tasks and sprints from Jira" in the header to retry. If it keeps failing, contact support.';
+export function sourceFailureSentence(reason, { canEditSettings = false, adminContacts = [] } = {}) {
+    const names = (Array.isArray(adminContacts) ? adminContacts : []).filter(name => typeof name === 'string' && name.trim());
+    const ask = names.length ? `ask an administrator (${names.join(', ')}) to` : 'ask your administrator to';
+    const refreshValues = canEditSettings
+        ? 'If it stays unavailable, use Settings → Admin → Project config → its configuration → Scope → "Refresh Sprint values".'
+        : `If it stays unavailable, ${ask} refresh Sprint values for its configuration in Settings → Admin → Project config.`;
+    switch (reason) {
+    case 'sprint_catalog_mismatch': return `${REFRESH} ${refreshValues}`;
+    case 'sprint_catalog_pending': return `Its Sprint list is still being prepared. ${REFRESH} ${refreshValues}`;
+    case 'configuration_incomplete': return canEditSettings
+        ? 'Its configuration is not set up. Finish its setup in Settings → Admin → Project config.'
+        : `Its configuration is not set up; ${ask} finish its setup in Settings → Admin → Project config.`;
+    case 'invalid_quarter': return 'It is not a quarter Sprint. Choose a range of quarter Sprints, such as 2026Q2 to 2026Q4.';
+    case 'timeout': return 'The request timed out. Narrow the range, then use "Refresh tasks and sprints from Jira" in the header.';
+    case 'config_storage_unavailable': return `Settings storage did not answer. ${RETRY}`;
+    case 'jira_unavailable': return `Jira did not answer. ${RETRY}`;
+    default: return `It failed for an unknown reason. ${RETRY}`;
+    }
+}
+
 // Null Story Points display as 0 SP; the missing information is reported next to it, never discarded.
 export function displayStoryPoints(value) {
     const missing = value === null || value === undefined;

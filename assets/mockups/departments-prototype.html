@@ -554,16 +554,16 @@ Object.assign(hints,{
 function openExtra(name){
  extra=name;adminMode=false;render();$('#extra').scrollTop=0;hint(name)
 }
+const accessChoices=['Available','Sign in again','No goals found','No access','Unavailable']
 function connectionsPage(){
  const state=!baseline.enabled?'Off':!baseline.epm.sub.length?'No goals found':accessState
- const choices=['Available','Sign in again','No goals found','No access','Unavailable']
  const next={'Sign in again':'Simulate sign-in','No goals found':'Review scope','Unavailable':'Retry check','No access':'Check permissions'}
  return '<div class="personal"><div class="line"><h2 class="grow">Connections</h2><small>Only you</small></div>'+
  '<div class="maprow"><b>Atlassian Home</b><span>Demo account · Signed in</span></div>'+
- '<div class="maprow" data-help="personal"><label><input id="enabled" type="checkbox" '+(admin.enabled?'checked':'')+'> Enable EPM view</label><span class="line"><small>Saved status</small><b class="'+(state==='Available'?'good':'')+'">'+state+'</b></span></div>'+
+ '<div class="maprow" data-help="personal"><label><input id="enabled" type="checkbox" '+(admin.enabled?'checked':'')+'> Enable EPM view</label><span class="line"><small>Saved status</small><b class="'+(state==='Available'?'good':'')+'">'+esc(state)+'</b></span></div>'+
  (admin.enabled!==baseline.enabled?'<p class="muted">Save to turn EPM '+(admin.enabled?'on.':'off. Your saved scope stays intact.')+'</p>':'')+
  '<div class="line end"><button data-ep="Scope">Configure EPM scope →</button>'+(next[state]?'<button data-recover="1">'+next[state]+'</button>':'')+'</div>'+
- '<div class="maprow" data-help="demoAccess"><small>Simulate Home access</small><select id="demoState" aria-label="Demo access">'+choices.map(n=>'<option '+(accessState===n?'selected':'')+'>'+n+'</option>').join('')+'</select></div></div>'
+ '<div class="maprow" data-help="demoAccess"><small>Simulate Home access</small><select id="demoState" aria-label="Demo access">'+accessChoices.map(n=>'<option '+(accessState===n?'selected':'')+'>'+n+'</option>').join('')+'</select></div></div>'
 }
 function prerequisites(){
  if(!ep().root)return 'Choose a main goal'
@@ -574,7 +574,7 @@ function scopeEpm(){
  const c=ep(),cfg=baseline.configs[1]
  return '<div class="maprow"><span>Atlassian site</span><small>Demo workspace · Detected</small></div>'+
  '<div class="maprow" data-help="rootGoal">Main goal<div class="line"><button class="choice" data-epick="root">'+esc(c.root||'Choose main goal')+' ⌄</button>'+(c.root?'<button class="flat" data-rootclear="1" aria-label="Clear main goal">×</button>':'')+'</div></div>'+
- '<div class="maprow" data-help="subGoals">Sub-goals<div class="chips">'+c.sub.map((n,i)=>'<span class="chip">'+n+'<button data-subdel="'+i+'" aria-label="Remove '+n+'">×</button></span>').join('')+'<button data-epick="sub" '+(!c.root||goals[c.root].length===c.sub.length?'disabled':'')+'>+ Add sub-goal</button></div></div>'+
+ '<div class="maprow" data-help="subGoals">Sub-goals<div class="chips">'+c.sub.map((n,i)=>'<span class="chip">'+esc(n)+'<button data-subdel="'+i+'" aria-label="Remove '+esc(n)+'">×</button></span>').join('')+'<button data-epick="sub" '+(!c.root||goals[c.root].length===c.sub.length?'disabled':'')+'>+ Add sub-goal</button></div></div>'+
  '<label class="maprow" data-help="prefix">Label prefix<input id="prefix" value="'+esc(c.prefix)+'" placeholder="rnd_project_*"></label>'+
  '<div class="maprow" data-help="hierarchyEpm"><span>Work hierarchy · '+esc(cfg.boundary)+'</span><button class="flat link" data-resolve="1" data-section="Field mapping">'+esc(cfg.Initiative||'Map parent')+' › '+esc(cfg.Epic||'Map issue')+' ↗</button></div>'+
  '<div class="line end"><small id="needed" class="grow">'+(prerequisites()||'')+'</small><button data-ep="Projects">View projects →</button></div>'
@@ -637,7 +637,7 @@ function selectEp(v){
 function epInput(n){
  const x=n.dataset
  if(n.id==='enabled'){admin.enabled=n.checked;render();$('#enabled').focus()}
- if(n.id==='demoState'){accessState=n.value;render()}
+ if(n.id==='demoState'){accessState=accessChoices.find(choice=>choice===n.value)||'Unavailable';render()}
  if(n.id==='prefix'){ep().prefix=n.value;$('#needed').textContent=prerequisites()||'';status()}
  if(x.projectname){epProject(x.projectname).name=n.value;status()}
  if(n.id==='query'&&anchor?.dataset.epick){$('#results').innerHTML=epChoices(anchor.dataset.epick,n.value);highlight=-1}
@@ -658,11 +658,34 @@ function pickerOptions(k,term=''){
  const query=term.toLowerCase().trim()
  const list=options[k].filter(v=>(v+' '+fieldId(k,v)).toLowerCase().includes(query)&&!(k==='projects'&&conf().projects.some(([p])=>p===v)))
  if(k==='boundary'&&/^(?!0000)\d{4}Q[1-4]$/.test(query.toUpperCase())&&!list.includes(query.toUpperCase()))list.push(query.toUpperCase())
+ if(!list.length){
+ const empty=document.createElement('p')
+ empty.textContent=k==='boundary'?'Enter a Sprint such as 2027Q1':'No matches. Try another name.'
+ return [empty]
+ }
  return list.map(v=>{
- const attrs=' data-pick="'+k+'" data-option="'+esc(v)+'"'
- if(k==='projects'&&!model)return '<div class="pick"><span class="grow">'+v+'</span><button'+attrs+' data-group="Product">Product</button><button'+attrs+' data-group="Tech">Tech</button></div>'
- return '<button'+attrs+'>'+esc(v)+(showIds&&k!=='boundary'?' <small>'+fieldId(k,v)+'</small>':'')+'</button>'
- }).join('')||'<p>'+(k==='boundary'?'Enter a Sprint such as 2027Q1':'No matches. Try another name.')+'</p>'
+ const choice=group=>{
+ const button=document.createElement('button')
+ button.dataset.pick=k
+ button.dataset.option=v
+ if(group)button.dataset.group=group
+ button.textContent=group||v
+ return button
+ }
+ if(k==='projects'&&!model){
+ const row=document.createElement('div'),label=document.createElement('span')
+ row.className='pick';label.className='grow';label.textContent=v
+ row.append(label,choice('Product'),choice('Tech'))
+ return row
+ }
+ const button=choice()
+ if(showIds&&k!=='boundary'){
+ const id=document.createElement('small')
+ id.textContent=fieldId(k,v)
+ button.append(' ',id)
+ }
+ return button
+ })
 }
 function put(k,v,group){
  if(k==='capacity'||k==='project')admin[k]=v
@@ -679,7 +702,7 @@ function adminClick(b,x){
  if(x.part){part=x.part;render();hint(part)}
  if(x.picker){
  const k=x.picker;hint(b.closest("[data-help]").dataset.help)
- showPopup(b,'<input id="query" aria-label="Search options" placeholder="'+(k==='boundary'?'Find or enter YYYYQ1–YYYYQ4':'Search…')+'"><div id="results">'+pickerOptions(k)+'</div>')
+ showPopup(b,'<input id="query" aria-label="Search options" placeholder="'+(k==='boundary'?'Find or enter YYYYQ1–YYYYQ4':'Search…')+'"><div id="results"></div>',pickerOptions(k))
  $('#query').focus()
  }
  if(x.pick)put(x.pick,x.option,x.group)
@@ -704,7 +727,7 @@ function adminInput(n){
  const x=n.dataset
  if(n.id==='configName'){conf().name=n.value;all('.configTitle')[model].textContent=n.value.trim()||models[model];status()}
  if(n.id==='ids'){showIds=n.checked;render();$('#ids').focus()}
- if(n.id==='query'){$('#results').innerHTML=pickerOptions(anchor.dataset.picker,n.value);highlight=-1}
+ if(n.id==='query'){$('#results').replaceChildren(...pickerOptions(anchor.dataset.picker,n.value));highlight=-1}
  if(x.user!==undefined){admin.users[+x.user]=n.checked;render()}
  if(x.perf){perf[x.perf]=n.value;refreshed=false;render();$('[data-perf="'+x.perf+'"]').focus()}
 }
@@ -833,8 +856,9 @@ function closePopup(){
  if(anchor)anchor.setAttribute('aria-expanded','false')
  anchor=null
 }
-function showPopup(node,html){
+function showPopup(node,html,results){
  const p=$('#popup');anchor=node;highlight=-1;p.hidden=false;p.innerHTML=html;node.setAttribute('aria-expanded','true')
+ if(results)p.querySelector('#results').replaceChildren(...results)
  const r=node.getBoundingClientRect(),width=node.id==='more'?215:Math.max(345,r.width)
  p.style.width=width+'px';p.style.left=Math.max(8,Math.min(innerWidth-width-10,r.right-width))+'px'
  const up=r.bottom>innerHeight-300&&r.top>innerHeight-r.bottom

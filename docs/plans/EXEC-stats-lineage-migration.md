@@ -22,6 +22,8 @@
 
 **Sequencing with [EXEC-jira-server-cohort-stats-extraction.md](EXEC-jira-server-cohort-stats-extraction.md).** That planned extraction moves the cohort, stats-source and Project Track code into `backend/services/epic_cohort.py`, `excluded_capacity_source.py`, `stats_fetch.py`, `stats_builders.py` and others behind patch-preserving `jira_server` wrappers. Do not run both plans at once. If the extraction lands first, apply this plan's `jira_server.py` changes to the moved bodies, keep its wrapper and injection rules, and re-key `MIGRATED_QUERY_SITES` as it prescribes; the behaviour and tests here are unchanged.
 
+> **Task 0 live gates (2026-12-16):** the statistics source-fixes plan ([`EXEC-statistics-source-fixes-and-era-compatibility.md`](EXEC-statistics-source-fixes-and-era-compatibility.md), Task 14) defines Gate L1 (planning-level link shape) and Gate L2 (cohort route and collapsed row) as this plan's first live check. Both are pending the operator; no result recorded yet. The same work added the other-link-type count (`otherTypeLinked`, `linkTypesSeen`) to the Lead Times note.
+
 ## Evidence: how the app works today
 
 Verified on `origin/main` `f85c3ce3`, 2026-12-01. Line numbers are anchors; re-read them before editing.

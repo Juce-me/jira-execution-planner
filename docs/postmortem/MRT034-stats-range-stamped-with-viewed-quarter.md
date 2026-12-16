@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-16
 **Severity**: High
-**Status**: Open; root cause confirmed, fix designed in [`SUPPORT-statistics-source-fixes-and-era-compatibility-design.md`](../plans/SUPPORT-statistics-source-fixes-and-era-compatibility-design.md), not implemented
+**Status**: Open; fix implemented on `feature/statistics-fixes-and-delivery-compat` (`a7becc7c`, `11407ded`, `fd1172f7`, `f7dc4104`, `349a8633`) and verified by client, backend and Chromium tests; awaiting the operator's read-only replay of the reported range before it is resolved (design: [`SUPPORT-statistics-source-fixes-and-era-compatibility-design.md`](../plans/SUPPORT-statistics-source-fixes-and-era-compatibility-design.md))
 **Author**: Team
 
 ## Impact
@@ -37,11 +37,11 @@ A second, independent issue made the failure look like data: Mono vs Cross rende
 
 ## Resolution
 
-Planned (design section 1 and 2): each Sprint request keeps the configuration id, revision and digest but carries the Sprint's own quarter; the server contract stays strict. Mono vs Cross gains the shared unavailable-periods note and warnings and omits failed Sprints instead of drawing zeros; raw codes become sentences with a next action.
+Implemented (design sections 1 and 2; plan Tasks 1–4): `sprintRequestContext` in `frontend/src/stats/statsScope.js` stamps each Sprint read with its own quarter while keeping the configuration id, revision and digest; the server contract is unchanged and still strict. A failed Sprint keeps its reason (`meta.unavailableReasons`), a partial range is never cached, unloaded Sprints draw as gaps in every range view, and `StatsUnavailableNote.jsx` gives one sentence per failed Sprint with the next action for the viewer's role. Originally planned: each Sprint request keeps the configuration id, revision and digest but carries the Sprint's own quarter; the server contract stays strict. Mono vs Cross gains the shared unavailable-periods note and warnings and omits failed Sprints instead of drawing zeros; raw codes become sentences with a next action.
 
 ## Verification
 
-Done: the reproduction and the read-only probe above. Planned with the fix: a client test that every Sprint of a same-era multi-quarter range sends its own quarter (both eras), a backend test that an own-quarter stamped body is admitted per Sprint while a mismatched quarter still fails, and a Chromium spec for a three-quarter range in Excluded Capacity, Mono vs Cross and Project Track, plus a forced single-Sprint failure that shows a gap, never a zero.
+Done: the reproduction and the read-only probe above; with the fix, `tests/test_use_stats_data.js` (each Sprint of a Legacy and of a DELIVERY multi-quarter range sends its own quarter), `tests/test_work_structure_catalogs.py` (an own-quarter body is admitted per Sprint, a mismatched quarter still fails), and `tests/ui/work_structure_stats_epm.spec.js` (a three-quarter range loads in all three views; a forced failure shows a labelled gap; 10 of its 11 new cases fail on the pre-fix source). Pending: the operator replay below. Originally planned: a client test that every Sprint of a same-era multi-quarter range sends its own quarter (both eras), a backend test that an own-quarter stamped body is admitted per Sprint while a mismatched quarter still fails, and a Chromium spec for a three-quarter range in Excluded Capacity, Mono vs Cross and Project Track, plus a forced single-Sprint failure that shows a gap, never a zero.
 
 ## Lessons learned
 
@@ -56,9 +56,9 @@ Done: the reproduction and the read-only probe above. Planned with the fix: a cl
 
 ## Action items
 
-- [ ] Send each Sprint's own quarter in range requests (design section 1).
-- [ ] Shared unavailable-periods note and gaps in Mono vs Cross (design section 2).
-- [ ] Add the client, backend and Chromium regressions.
+- [x] Send each Sprint's own quarter in range requests (design section 1; `a7becc7c`).
+- [x] Shared unavailable-periods note and gaps in Mono vs Cross (design section 2; `fd1172f7`, `f7dc4104`).
+- [x] Add the client, backend and Chromium regressions (`a7becc7c`, `349a8633`).
 - [ ] Replay the reported range in the local dashboard after the fix and update this postmortem's status.
 
 ## Related Issues

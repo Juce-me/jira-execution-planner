@@ -20,7 +20,7 @@ class ProjectPackagingTests(unittest.TestCase):
 
     def test_makefile_exposes_standard_targets(self):
         source = (ROOT / "Makefile").read_text(encoding="utf8")
-        for target in ("install:", "build:", "test:", "test-security:", "preflight:", "run:"):
+        for target in ("install:", "build:", "test:", "test-security:", "verify-fast:", "preflight:", "run:"):
             self.assertIn(target, source)
 
     def test_startup_preflight_script_exists(self):

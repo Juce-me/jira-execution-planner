@@ -184,6 +184,8 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
     const capacityMeta = stats.excludedCapacityData?.meta;
     // Every Sprint of the range failed: totals are hidden rather than shown as zero; the reasons stay.
     const capacityAllFailed = !stats.excludedCapacityLoading && Array.isArray(capacityMeta?.loadedSprintIds) && !capacityMeta.loadedSprintIds.length && (capacityMeta.unavailableSprintIds || []).length > 0;
+    // Department key lists that do not apply to, or could not be checked against, a configuration in the range (Task 10).
+    const capacityKeyNotes = (stats.capacityKeyNotes || []).map(note => <div className="stats-note" data-stats-key-applicability={note.state} key={note.id}>{note.text}</div>);
     const capacityNote = <StatsUnavailableNote sprints={stats.excludedCapacitySprintRange} meta={capacityMeta} loading={stats.excludedCapacityLoading} audience={workSetupNotice} />;
     // Created and Closed share one quarter control; Last N swaps it for a count.
     const closedQuarterMode = cohortMode === 'closed';
@@ -502,6 +504,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                         )}
                         {scopeLine}
                         {capacityNote}
+                        {capacityKeyNotes}
                         {!excludedCapacityError && excludedCapacityWarnings.length > 0 && (
                             <div className="cohort-warnings">
                                 {excludedCapacityWarnings.map((warning, index) => (
@@ -769,6 +772,7 @@ export function StatsPanel({ stats, links, analytics, onSelectBurnoutTask,
                         </div>
                         {scopeLine}
                         {capacityNote}
+                        {capacityKeyNotes}
 
                         {(projectTrackMode !== 'team' || !projectTrackSingleTeam) && (
                             <div className="stats-card project-track-card">

@@ -4331,7 +4331,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
             const statsB = useStatsDerivedB({
                 ...stats, ...statsA, scope, automaticRefreshRef: freshness.automaticRefreshRef, BACKEND_URL, EMPTY_ARRAY, EXCLUDED_CAPACITY_STATS_SOURCE_CONCURRENCY,
                 activeGroup, activeGroupAdHocCapacityEpics, activeGroupMissingComponents, activeGroupTeamIds,
-                adminSettingsGate, availableSprints, groupPreferences, issueEditStateRef, showStats: showStats && !shareViewHold && !cohortScopePending, trackApiResult
+                adminSettingsGate, availableSprints, groupPreferences, issueEditStateRef, showStats: showStats && !shareViewHold && !cohortScopePending, trackApiResult, workSummaries: workBootstrap.summaries
             });
 
             const engWorkspaceConfigured = adminSettingsGate.status !== 'missing';

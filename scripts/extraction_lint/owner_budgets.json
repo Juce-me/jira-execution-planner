@@ -15666,7 +15666,8 @@
             "statsView",
             "statsWorkCatalogKey",
             "trackApiResult",
-            "workContext"
+            "workContext",
+            "workSummaries"
           ],
           "returnNames": [
             "clearExcludedCapacityEpicSelection",
@@ -15713,7 +15714,8 @@
             "projectTrackTotals",
             "selectAllExcludedCapacityEpics",
             "toggleEffortSplitBucket",
-            "toggleExcludedCapacityEpicKey"
+            "toggleExcludedCapacityEpicKey",
+            "capacityKeyNotes"
           ],
           "propNames": [],
           "expandedInputNames": [
@@ -15844,15 +15846,16 @@
             "statsView",
             "statsWorkCatalogKey",
             "trackApiResult",
-            "workContext"
+            "workContext",
+            "workSummaries"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 128,
-          "returnCount": 45,
+          "expandedInputCount": 129,
+          "returnCount": 46,
           "propCount": 0,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 128,
-          "returnCeiling": 45,
+          "expandedInputCeiling": 129,
+          "returnCeiling": 46,
           "propCeiling": 0,
           "unresolved": [
             "forwarded input BACKEND_URL",
@@ -15876,7 +15879,7 @@
             "forwarded input workContext"
           ],
           "inventory": {
-            "sourceDigest": "87c20d44131145bee37f47fca276b9baea771b3392fa26c5dab7f8c37ab73db6",
+            "sourceDigest": "d5cd7b46a27b2d45ca9faeed6a98c6aafc0bbc737d91b185000b558ef4e51b1e",
             "reviewed": true,
             "memberNames": [
               "BACKEND_URL",
@@ -16006,9 +16009,10 @@
               "statsView",
               "statsWorkCatalogKey",
               "trackApiResult",
-              "workContext"
+              "workContext",
+              "workSummaries"
             ],
-            "rationale": "BACKEND_URL is forwarded only as the existing API wrapper base URL. cohortCacheRef.current indexes cohortQueryKey; excludedCapacityCacheRef.current indexes progressive scoped sprint keys; projectTrackPhaseCacheRef.current indexes projectTrackPhaseSignature. Cached payload aliases are checked for presence and passed unchanged to existing setters or merge helpers. node aliases the dropdown DOM ref and only calls contains(event.target); forceRefresh aliases a boolean ref. Forwarded sprint ids, isolated team and selected epic keys retain the existing helper argument and setter contracts. All asynchronous callbacks and abort/generation guards are unchanged. Task 3 reviewed change: unchanged bindings/aliases except removal of panel-owned burnoutChartRef/pointer and exact scroll effect; retained memo/fetch/cache ownership unchanged. Task 10 (#251) reviewed change: automaticRefreshRef is a ref read at fetch time and never a dependency; it supplies the automatic job (job.shouldApply) and the explicit-refresh recorder, and held data is kept on failure. Issue #262 reviewed change: single-Team summary derives one boolean from the existing scoped Team ids; cache, forwarded inputs, effects and dynamic-bag reads are unchanged. Lead Times modes Task 4 reviewed change: the Assignee filter members (cohortAssigneeFilter, setCohortAssigneeFilter) are removed with their effect; every other binding, alias, cache index and forwarded input is unchanged. Lead Times modes Task 6 reviewed change: cohortMode, the closed quarters and cohortLastN are plain inputs; cohortData.meta.mode is read once to decide whether the data belongs to the current mode (cohortModeData aliases cohortData or null); the request body is built by buildCohortRequest from the same inputs; no other binding, cache index or forwarded input changes. Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext/workScope/work-setup data read by the same consumers. Re-reviewed 2026-11-10: useStatsDerivedB reads activeGroup.allocationTypes only to partition existing range/chunk caches and retire reads when the saved Department mapping changes; existing input and return names stay unchanged. Re-reviewed 2026-12-16 (Statistics source fixes, Task 3): excludedCapacityData.meta.loadedSprintIds is read to mark unloaded Sprints as chart gaps."
+            "rationale": "BACKEND_URL is forwarded only as the existing API wrapper base URL. cohortCacheRef.current indexes cohortQueryKey; excludedCapacityCacheRef.current indexes progressive scoped sprint keys; projectTrackPhaseCacheRef.current indexes projectTrackPhaseSignature. Cached payload aliases are checked for presence and passed unchanged to existing setters or merge helpers. node aliases the dropdown DOM ref and only calls contains(event.target); forceRefresh aliases a boolean ref. Forwarded sprint ids, isolated team and selected epic keys retain the existing helper argument and setter contracts. All asynchronous callbacks and abort/generation guards are unchanged. Task 3 reviewed change: unchanged bindings/aliases except removal of panel-owned burnoutChartRef/pointer and exact scroll effect; retained memo/fetch/cache ownership unchanged. Task 10 (#251) reviewed change: automaticRefreshRef is a ref read at fetch time and never a dependency; it supplies the automatic job (job.shouldApply) and the explicit-refresh recorder, and held data is kept on failure. Issue #262 reviewed change: single-Team summary derives one boolean from the existing scoped Team ids; cache, forwarded inputs, effects and dynamic-bag reads are unchanged. Lead Times modes Task 4 reviewed change: the Assignee filter members (cohortAssigneeFilter, setCohortAssigneeFilter) are removed with their effect; every other binding, alias, cache index and forwarded input is unchanged. Lead Times modes Task 6 reviewed change: cohortMode, the closed quarters and cohortLastN are plain inputs; cohortData.meta.mode is read once to decide whether the data belongs to the current mode (cohortModeData aliases cohortData or null); the request body is built by buildCohortRequest from the same inputs; no other binding, cache index or forwarded input changes. Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext/workScope/work-setup data read by the same consumers. Re-reviewed 2026-11-10: useStatsDerivedB reads activeGroup.allocationTypes only to partition existing range/chunk caches and retire reads when the saved Department mapping changes; existing input and return names stay unchanged. Re-reviewed 2026-12-16 (Statistics source fixes, Task 3): excludedCapacityData.meta.loadedSprintIds is read to mark unloaded Sprints as chart gaps. Re-reviewed 2026-12-16 (Task 10): workSummaries names each range Sprint's owning configuration for the key-applicability lookup (fetchCapacityIssues through BACKEND_URL); capacityKeyNotes returns its statements."
           },
           "callers": [
             {
@@ -16334,19 +16338,20 @@
             "workSetupNotice.adminContacts",
             "workSetupNotice.canEditSettings",
             "workSetupNotice.onOpenSettings",
-            "workSetupNotice.scope"
+            "workSetupNotice.scope",
+            "stats.capacityKeyNotes"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 145,
+          "expandedInputCount": 146,
           "returnCount": 0,
           "propCount": 12,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 145,
+          "expandedInputCeiling": 146,
           "returnCeiling": 0,
           "propCeiling": 12,
           "unresolved": [],
           "inventory": {
-            "sourceDigest": "8e1e8eb767b4fe6388cdf6b3a3915ab23eff80103d5b326bda280daadb9ea13e",
+            "sourceDigest": "82711d02d93ca0ed2ea024105afd4dfeeb16cd91ffa7230e8d456bbafc565f66",
             "reviewed": true,
             "memberNames": [
               "activeGroupMissingComponents",
@@ -16493,9 +16498,10 @@
               "workSetupNotice.adminContacts",
               "workSetupNotice.canEditSettings",
               "workSetupNotice.onOpenSettings",
-              "workSetupNotice.scope"
+              "workSetupNotice.scope",
+              "stats.capacityKeyNotes"
             ],
-            "rationale": " Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext/workScope/work-setup data read by the same consumers. Re-reviewed 2026-11-03: entityNames (the App's EntityNames) names the role words and is read only by the same copy. Re-reviewed 2026-12-16 (Statistics source fixes, Task 4): the unavailable note reads excludedCapacityData.meta through StatsUnavailableNote; the direct unavailableSprintIds member is gone."
+            "rationale": " Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext/workScope/work-setup data read by the same consumers. Re-reviewed 2026-11-03: entityNames (the App's EntityNames) names the role words and is read only by the same copy. Re-reviewed 2026-12-16 (Statistics source fixes, Task 4): the unavailable note reads excludedCapacityData.meta through StatsUnavailableNote; the direct unavailableSprintIds member is gone. Re-reviewed 2026-12-16 (Statistics source fixes, Task 10): stats.capacityKeyNotes renders the key-applicability statements."
           },
           "callers": [],
           "remainingAppReaders": [],
@@ -16664,19 +16670,20 @@
             "workSetupNotice.adminContacts",
             "workSetupNotice.canEditSettings",
             "workSetupNotice.onOpenSettings",
-            "workSetupNotice.scope"
+            "workSetupNotice.scope",
+            "stats.capacityKeyNotes"
           ],
           "outerParameterCount": 1,
-          "expandedInputCount": 145,
+          "expandedInputCount": 146,
           "returnCount": 0,
           "propCount": 12,
           "outerParameterCeiling": 1,
-          "expandedInputCeiling": 145,
+          "expandedInputCeiling": 146,
           "returnCeiling": 0,
           "propCeiling": 12,
           "unresolved": [],
           "inventory": {
-            "sourceDigest": "8e1e8eb767b4fe6388cdf6b3a3915ab23eff80103d5b326bda280daadb9ea13e",
+            "sourceDigest": "82711d02d93ca0ed2ea024105afd4dfeeb16cd91ffa7230e8d456bbafc565f66",
             "reviewed": true,
             "memberNames": [
               "activeGroupMissingComponents",
@@ -16823,9 +16830,10 @@
               "workSetupNotice.adminContacts",
               "workSetupNotice.canEditSettings",
               "workSetupNotice.onOpenSettings",
-              "workSetupNotice.scope"
+              "workSetupNotice.scope",
+              "stats.capacityKeyNotes"
             ],
-            "rationale": " Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext/workScope/work-setup data read by the same consumers. Re-reviewed 2026-11-03: entityNames (the App's EntityNames) names the role words and is read only by the same copy. Re-reviewed 2026-12-16 (Statistics source fixes, Task 4): the unavailable note reads excludedCapacityData.meta through StatsUnavailableNote; the direct unavailableSprintIds member is gone."
+            "rationale": " Re-reviewed 2026-10-31 for the quarterly work-structure migration: added members are workModel/workContext/workScope/work-setup data read by the same consumers. Re-reviewed 2026-11-03: entityNames (the App's EntityNames) names the role words and is read only by the same copy. Re-reviewed 2026-12-16 (Statistics source fixes, Task 4): the unavailable note reads excludedCapacityData.meta through StatsUnavailableNote; the direct unavailableSprintIds member is gone. Re-reviewed 2026-12-16 (Statistics source fixes, Task 10): stats.capacityKeyNotes renders the key-applicability statements."
           },
           "callers": [],
           "remainingAppReaders": [],

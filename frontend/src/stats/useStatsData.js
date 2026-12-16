@@ -7,8 +7,9 @@ import { collapseCohortLineages } from './statsLineage.js';
 import { buildLocalStatsFromTasks, computePriorityWeighted, computeRate, getPriorityLabel } from './statsUtils.js';
 import { buildProjectTrackSprintSeries, summarizeProjectTrackTotals, buildProjectTrackBreakdownRows, buildProjectTrackColumnSplit, inScopeEpicKeys as projectTrackInScopeEpicKeys } from './projectTrackStats.js';
 import { summarizeTrackPhaseDurations } from './projectTrackPhaseStats.js';
-import { sprintRequestContext } from './statsScope.js';
-import { catalogContextKey } from '../workStructure/configurationContext.js';
+import { capacityKeyBatches, capacityKeyNote, keyListApplicability, sprintRequestContext } from './statsScope.js';
+import { catalogContextKey, configurationForQuarter, quarterFromSprintName } from '../workStructure/configurationContext.js';
+import { fetchCapacityIssues } from '../api/jiraCatalogApi.js';
 import { useActiveWorkContext } from '../workStructure/useActiveWorkContext.js';
 import { fetchExcludedCapacityStatsSource as requestExcludedCapacityStatsSource } from '../api/engApi.js';
 import { fetchBurnoutStats as requestBurnoutStats, fetchEpicCohortStats as requestEpicCohortStats, fetchProjectTrackPhaseDurations as requestProjectTrackPhaseDurations } from '../api/statsApi.js';
@@ -342,6 +343,47 @@ export function useStatsDerivedA({
     };
 }
 
+// Whether each Department key list (Excluded, Ad Hoc capacity) can apply to each configuration owning a range Sprint.
+// One lazy lookup of the key union, in sequential batches of at most 100, only in active promoted Excluded Capacity and
+// Project Track ranges; a complete result (every key typed) is cached for the mounted session by Department and list
+// signature; a failed or incomplete one is not, so re-entry or Refresh retries it. Plan Task 10.
+function useCapacityKeyApplicability({ active, backendUrl, groupId, excludedKeys, adHocKeys, owners, refreshNonce }) {
+    const cacheRef = React.useRef(new Map());
+    const [result, setResult] = React.useState({ signature: '', typesByKey: null });
+    const batches = React.useMemo(() => capacityKeyBatches(excludedKeys, adHocKeys), [excludedKeys, adHocKeys]);
+    const signature = `${groupId || ''}|${batches.flat().join(',')}`;
+    useEffect(() => {
+        if (!active || !batches.length) return undefined;
+        const cached = cacheRef.current.get(signature);
+        if (cached) { setResult({ signature, typesByKey: cached }); return undefined; }
+        const controller = new AbortController();
+        (async () => {
+            const typesByKey = {};
+            try {
+                for (const batch of batches) {
+                    const payload = await fetchCapacityIssues(backendUrl, batch, controller.signal);
+                    (payload?.issues || []).forEach((issue) => { if (issue?.key) typesByKey[String(issue.key).toUpperCase()] = issue.issueType || null; });
+                }
+            } catch (error) {
+                if (!controller.signal.aborted && !isAuthenticationRequiredError(error)) setResult({ signature, typesByKey: null });
+                return;
+            }
+            if (controller.signal.aborted) return;
+            if (batches.flat().every(key => typesByKey[key])) cacheRef.current.set(signature, typesByKey);
+            setResult({ signature, typesByKey });
+        })();
+        return () => controller.abort();
+    }, [active, backendUrl, signature, refreshNonce]);
+    return React.useMemo(() => {
+        if (!active || !batches.length || result.signature !== signature) return [];
+        return owners.flatMap(summary => [['excluded', excludedKeys], ['adHoc', adHocKeys]].flatMap(([list, keys]) => {
+            const state = keyListApplicability(keys, result.typesByKey, summary.roleTypes);
+            const text = capacityKeyNote({ state, list, summary });
+            return text ? [{ id: `${summary.id}:${list}`, state, text }] : [];
+        }));
+    }, [active, batches, signature, result, owners, excludedKeys, adHocKeys]);
+}
+
 export function useStatsDerivedB({
     scope, automaticRefreshRef, BACKEND_URL, EMPTY_ARRAY, EXCLUDED_CAPACITY_STATS_SOURCE_CONCURRENCY,
     activeGroup, activeGroupAdHocCapacityEpics, activeGroupMissingComponents, activeGroupTeamIds,
@@ -360,7 +402,7 @@ export function useStatsDerivedB({
     setExcludedCapacityData, setExcludedCapacityEndSprintId, setExcludedCapacityEpicDropdownOpen, setExcludedCapacityError,
     setExcludedCapacityIsolatedTeam, setExcludedCapacityLoading, setExcludedCapacitySelectedEpicKeys, setExcludedCapacityStartSprintId,
     setProjectTrackPhaseData, setProjectTrackPhaseError, setProjectTrackPhaseLoading, showStats,
-    statsView, trackApiResult, statsWorkCatalogKey = '', cohortSetupBlocked = false, workContext = null
+    statsView, trackApiResult, statsWorkCatalogKey = '', cohortSetupBlocked = false, workContext = null, workSummaries = EMPTY_ARRAY
 }) {
     const {
         activeGroupId, adHocEpicSet, adHocEpicSignature, excludedEpicSet,
@@ -1205,7 +1247,21 @@ export function useStatsDerivedB({
         document.addEventListener('mousedown', handleClickOutside);
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, [excludedCapacityEpicDropdownOpen]);
+    const rangeOwners = React.useMemo(() => {
+        const owners = new Map();
+        excludedCapacitySprintRange.forEach((sprint) => {
+            const owner = configurationForQuarter(workSummaries || [], quarterFromSprintName(sprint?.name));
+            if (owner && !owners.has(owner.id)) owners.set(owner.id, owner);
+        });
+        return [...owners.values()];
+    }, [excludedCapacitySprintRange, workSummaries]);
+    const capacityKeyNotes = useCapacityKeyApplicability({
+        active: Boolean(showStats && workContext && (workSummaries || []).length && (statsView === 'excludedCapacity' || statsView === 'projectTrack')),
+        backendUrl: BACKEND_URL, groupId: activeGroupId, excludedKeys: excludedEpicSet, adHocKeys: adHocEpicSet, owners: rangeOwners,
+        refreshNonce: excludedCapacityRefreshNonce,
+    });
     return {
+        capacityKeyNotes,
         cohortQuarterOptions, cohortProjectOptions, cohortSummary,
         cohortWorkflowStatusTotal, cohortGridModel, cohortOpenBars, cohortCompletedBars,
         cohortAverageLeadDays, cohortMedianLeadDays, cohortWarnings, cohortStatusControls,

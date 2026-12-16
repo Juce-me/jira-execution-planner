@@ -98,6 +98,53 @@ export function sourceFailureSentence(reason, { canEditSettings = false, adminCo
     }
 }
 
+// Department key lists (Excluded and Ad Hoc capacity) are checked in one lookup: the normalized, deduplicated and
+// sorted union, in sequential batches of at most 100 keys (the capacity-issues route limit).
+export const CAPACITY_KEY_BATCH_SIZE = 100;
+export function capacityKeyBatches(...lists) {
+    const keys = [...new Set(lists.flatMap(list => [...(list || [])]).map(key => String(key || '').trim().toUpperCase()).filter(Boolean))].sort();
+    const batches = [];
+    for (let index = 0; index < keys.length; index += CAPACITY_KEY_BATCH_SIZE) batches.push(keys.slice(index, index + CAPACITY_KEY_BATCH_SIZE));
+    return batches;
+}
+
+// Whether one key list can match a configuration's parent role (planning_work `parent_term`): by type id when the parent
+// type is captured (DELIVERY, configured Legacy), by the Epic name only in Legacy compatibility. Only a nonempty, fully
+// checked list with no match "does not apply"; an omitted key, a missing type field, a failed lookup (null) or no
+// role capture is "unchecked".
+export function keyListApplicability(keys, typesByKey, roleTypes) {
+    const list = [...(keys || [])].map(key => String(key || '').trim().toUpperCase()).filter(Boolean);
+    if (!list.length) return 'empty';
+    const parent = roleTypes?.parent;
+    const byId = parent?.id != null && String(parent.id) !== '';
+    const byName = !byId && String(parent?.name || '').trim() !== '';
+    if (!typesByKey || (!byId && !byName)) return 'unchecked';
+    let unknown = false;
+    for (const key of list) {
+        const issueType = typesByKey[key];
+        const value = byId ? issueType?.id : issueType?.name;
+        if (value == null || String(value) === '') { unknown = true; continue; }
+        if (byId ? String(value) === String(parent.id) : String(value).trim().toLowerCase() === String(parent.name).trim().toLowerCase()) return 'applies';
+    }
+    return unknown ? 'unchecked' : 'does_not_apply';
+}
+
+// The statement for a list that does not apply to, or could not be checked against, one configuration of the range.
+// Both lists are edited in Settings → Departments today, by every signed-in user.
+const CAPACITY_LISTS = {
+    excluded: { label: 'Excluded capacity', effect: 'nothing is excluded in its Sprints', action: 'To exclude its work' },
+    adHoc: { label: 'Ad Hoc capacity', effect: 'nothing counts as Ad Hoc in its Sprints', action: 'To count its Ad Hoc work' },
+};
+export function capacityKeyNote({ state, list, summary }) {
+    const copy = CAPACITY_LISTS[list];
+    const name = String(summary?.name || '').trim() || 'this configuration';
+    if (!copy || (state !== 'does_not_apply' && state !== 'unchecked')) return null;
+    if (state === 'unchecked') return `The ${copy.label} keys could not be checked against ${name}. Use "Refresh tasks and sprints from Jira" in the header to check again.`;
+    const parent = resolveEntityNames(summary?.model || null, summary?.roleTypes ?? null, null, summary?.digest ?? null).parent;
+    const article = /^[aeiou]/i.test(parent) ? 'an' : 'a';
+    return `No ${copy.label} key is ${article} ${parent} in ${name}, so ${copy.effect}. ${copy.action}, add ${parent} keys in Settings → Departments → ${copy.label}.`;
+}
+
 // Null Story Points display as 0 SP; the missing information is reported next to it, never discarded.
 export function displayStoryPoints(value) {
     const missing = value === null || value === undefined;

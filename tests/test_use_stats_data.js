@@ -42,6 +42,7 @@ const EXPECTED = {
         "cohortLastNShortfall",
         "excludedCapacitySprintOptions",
         "excludedCapacitySprintRange",
+        "capacityKeyNotes",
         "effortSplitSprintLabel",
         "excludedCapacityEpicOptions",
         "projectTrackSeries",
@@ -215,6 +216,8 @@ const EFFECT_DEPS = [
     "[excludedCapacitySelectedEpicKeys, excludedCapacityEpicOptions]",
     "[statsView, excludedCapacityChartMode, excludedCapacityIsolatedTeam, excludedCapacityIsolatedSeries]",
     "[excludedCapacityEpicDropdownOpen]",
+    // Plan Task 10: the lazy key-applicability lookup.
+    "[active, backendUrl, signature, refreshNonce]",
 ];
 function loadHooks({ exposeAutomatic = false, reactRuntime = null } = {}) {
     const sourcePath = path.join(__dirname, '../frontend/src/stats/useStatsData.js');
@@ -254,9 +257,9 @@ for (const layer of ['A','B','C']) test('Statistics layer '+layer+' preserves it
     if(layer==='B') {assert.deepEqual(result.excludedCapacitySprintRange,[]);assert.equal(result.effortSplitSprintLabel,'No sprint range selected');}
     if(layer==='C') {assert.equal(result.canRenderStatsPanel,false);assert.equal(result.isLeadTimesFocusMode,false);}
 });
-test('Statistics layers preserve all fourteen retained effect dependencies and remain separate', () => {
+test('Statistics layers preserve all fifteen retained effect dependencies and remain separate', () => {
     const source=fs.readFileSync(path.join(__dirname,'../frontend/src/stats/useStatsData.js'),'utf8');
-    assert.equal((source.match(/useEffect\(\(\) =>/g)||[]).length,14);
+    assert.equal((source.match(/useEffect\(\(\) =>/g)||[]).length,15);
     for(const dep of EFFECT_DEPS) assert.ok(source.replace(/\s+/g,' ').includes(dep), 'Missing frozen dependency '+dep);
     for(const layer of ['A','B','C']) assert.equal((source.match(new RegExp('useStatsDerived'+layer+'\\(', 'g'))||[]).length,1);
     assert.ok(source.includes('perfCountersRef.current.statsBuild'));
@@ -945,5 +948,66 @@ test('every Sprint failing keeps reasons, never a generic error, and expired aut
                 assert.equal(value.excludedCapacityData ?? null, null, 'auth: nothing is published');
             }
         } finally { runtime.close(); global.fetch = priorFetch; global.window = priorWindow; }
+    }
+});
+
+// Plan EXEC-statistics-source-fixes-and-era-compatibility, Task 10: the key-applicability lookup is lazy, batched and cached.
+test('key applicability looks up 100 keys once, 101 in two batches, nothing for empty lists, other views or a complete cache, and retries failures', async () => {
+    const runtime = effectRuntime(), hooks = loadHooks({ reactRuntime: runtime.react }), value = automaticStatsInputs('excludedCapacity');
+    Object.assign(value, {
+        availableSprints: [{ id: 's1', name: '2027Q1', startDate: '2027-01-01' }, { id: 's2', name: '2027Q2', startDate: '2027-04-01' }],
+        workContext: { id: 'delivery', revision: 2, quarter: '2027Q2', digest: 'dd' },
+        workSummaries: [{ id: 'delivery', name: 'DELIVERY', revision: 2, model: 'rnd_2027', digest: 'dd', fromQuarter: '2027Q1', throughQuarter: null,
+            roleTypes: { parent: { id: '10500', name: 'Initiative', hierarchyLevel: 2 } } }],
+    });
+    const keys = Array.from({ length: 101 }, (_, n) => `SYN-${n + 1}`);
+    value.scope.excludedEpicSet = new Set(keys.slice(0, 100));
+    const lookups = [];
+    let failLookups = false;
+    const priorFetch = global.fetch, priorWindow = global.window;
+    global.window = { setTimeout: (fn, ms) => setTimeout(fn, ms === 120 ? 1 : ms), clearTimeout };
+    global.fetch = async (url) => {
+        const target = new URL(String(url));
+        if (target.pathname === '/api/settings/capacity-issues') {
+            const batch = target.searchParams.get('keys').split(',');
+            lookups.push(batch);
+            if (failLookups) return new Response(JSON.stringify({ error: 'jira_unavailable' }), { status: 502 });
+            return new Response(JSON.stringify({ issues: batch.map(key => ({ key, summary: key, issueType: { id: '10500', name: 'Initiative', hierarchyLevel: 2 } })) }));
+        }
+        return new Response(JSON.stringify({ data: { issues: [], meta: { warnings: [] } }, cached: false }));
+    };
+    const render = async () => { runtime.render(() => hooks.useStatsDerivedB(value)); await nextStatsTick(); await nextStatsTick(); };
+    try {
+        await render();
+        assert.deepEqual(lookups.map(batch => batch.length), [100], 'one lookup for 100 distinct keys');
+        value.scope.adHocEpicSet = new Set([keys[100], keys[0].toLowerCase()]);
+        await render();
+        assert.deepEqual(lookups.slice(1).map(batch => batch.length), [100, 1], 'two sequential batches for 101 distinct keys');
+        await render();
+        value.statsView = 'monoCrossShare';
+        await render();
+        value.statsView = 'excludedCapacity';
+        await render();
+        assert.equal(lookups.length, 3, 'a complete cached result is reused on re-render and re-entry; other views send nothing');
+        value.scope.excludedEpicSet = new Set();
+        value.scope.adHocEpicSet = new Set();
+        await render();
+        assert.equal(lookups.length, 3, 'empty lists send nothing');
+        value.scope.excludedEpicSet = new Set(['SYN-500']);
+        failLookups = true;
+        await render();
+        assert.equal(lookups.length, 4);
+        failLookups = false;
+        value.excludedCapacityRefreshNonce += 1;
+        await render();
+        assert.equal(lookups.length, 5, 'a failed lookup is not cached: Refresh retries it');
+        value.workSummaries = [];
+        value.scope.excludedEpicSet = new Set(['SYN-600']);
+        await render();
+        assert.equal(lookups.length, 5, 'unpromoted workspaces never look keys up');
+    } finally {
+        runtime.close();
+        global.fetch = priorFetch;
+        global.window = priorWindow;
     }
 });

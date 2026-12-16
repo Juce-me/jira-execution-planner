@@ -396,3 +396,23 @@ test('when every Sprint failed the totals are hidden, never shown as zero, and t
         assert.equal((html.match(/data-stats-unavailable-sprint=/g) || []).length, 3);
     }
 });
+
+// Plan EXEC-statistics-source-fixes-and-era-compatibility, Task 10: the key-applicability statement in both capacity range views.
+test('Excluded Capacity and Project Track state when a Department key list does not apply or could not be checked', () => {
+    const notes = [
+        { id: 'delivery:excluded', state: 'does_not_apply', text: 'No Excluded capacity key is an Initiative in DELIVERY, so nothing is excluded in its Sprints. To exclude its work, add Initiative keys in Settings → Departments → Excluded capacity.' },
+        { id: 'delivery:adHoc', state: 'unchecked', text: 'The Ad Hoc capacity keys could not be checked against DELIVERY. Use "Refresh tasks and sprints from Jira" in the header to check again.' },
+    ];
+    for (const view of ['excludedCapacity', 'projectTrack']) {
+        const props = rangeProps(view, { loaded: ['11', '12', '13'], reasons: {} });
+        props.stats.capacityKeyNotes = notes;
+        const html = render(props);
+        assert.equal((html.match(/data-stats-key-applicability=/g) || []).length, 2, view);
+        assert.ok(html.includes('data-stats-key-applicability="does_not_apply"'));
+        assert.ok(textOf(html).includes(notes[0].text) && textOf(html).includes(notes[1].text));
+        assert.equal((html.match(/<div class="stats-note" data-stats-key-applicability/g) || []).length, 2, 'existing stats-note class, no new one');
+    }
+    const mono = rangeProps('monoCrossShare', { loaded: ['11', '12', '13'], reasons: {} });
+    mono.stats.capacityKeyNotes = notes;
+    assert.equal(render(mono).includes('data-stats-key-applicability'), false, 'Mono vs Cross does not use the Department lists');
+});

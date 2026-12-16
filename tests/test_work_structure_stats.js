@@ -212,3 +212,51 @@ test('EPM rollup requests carry the selected quarter/configuration; metadata req
     await api.fetchEpmAllProjectsRollup('http://backend', { tab: 'active', sprint: '91' });
     assert.equal(new URL(urls[0]).searchParams.has('quarter'), false);
 });
+
+// Plan EXEC-statistics-source-fixes-and-era-compatibility, Task 10: Department key lists checked against each configuration's parent.
+const DELIVERY_SUMMARY = { id: 'delivery', name: 'DELIVERY', model: 'rnd_2027', digest: 'dd',
+    roleTypes: { parent: { id: '10500', name: 'Initiative', hierarchyLevel: 2 }, planning: { id: '10001', name: 'Epic', hierarchyLevel: 1 } } };
+const LEGACY_COMPAT = { id: 'legacy', name: 'Legacy', model: 'legacy', digest: 'dl', roleTypes: { parent: { id: null, name: 'Epic', hierarchyLevel: 1 } } };
+const LEGACY_CONFIGURED = { ...LEGACY_COMPAT, roleTypes: { parent: { id: '10000', name: 'Epic', hierarchyLevel: 1 } } };
+const type = (id, name) => ({ id, name, hierarchyLevel: 1 });
+
+test('capacity key batches normalize, deduplicate and sort the union in batches of at most 100', () => {
+    const keys = Array.from({ length: 101 }, (_, n) => `SYN-${n + 1}`);
+    const plain = value => JSON.parse(JSON.stringify(value));
+    const batches = plain(scope.capacityKeyBatches(new Set(keys.slice(0, 60)), [...keys.slice(40), ' syn-1 ', '']));
+    assert.deepEqual(batches.map(batch => batch.length), [100, 1]);
+    assert.equal(new Set(batches.flat()).size, 101);
+    assert.deepEqual(batches.flat(), [...batches.flat()].sort());
+    assert.deepEqual(plain(scope.capacityKeyBatches(new Set(keys.slice(0, 100)))).map(batch => batch.length), [100]);
+    assert.deepEqual(plain(scope.capacityKeyBatches(new Set(), [])), []);
+});
+
+test('a key list applies by type id for DELIVERY and configured Legacy parents, and by the Epic name only in Legacy compatibility', () => {
+    const types = { 'SYN-1': type('10000', 'Epic'), 'SYN-2': type('10500', 'Initiative'), 'SYN-3': type('10999', 'Epic') };
+    assert.equal(scope.keyListApplicability(['SYN-1'], types, DELIVERY_SUMMARY.roleTypes), 'does_not_apply');
+    assert.equal(scope.keyListApplicability(['SYN-1', 'SYN-2'], types, DELIVERY_SUMMARY.roleTypes), 'applies');
+    assert.equal(scope.keyListApplicability(['SYN-3'], types, LEGACY_CONFIGURED.roleTypes), 'does_not_apply', 'a configured Legacy parent compares ids, not names');
+    assert.equal(scope.keyListApplicability(['SYN-3'], types, LEGACY_COMPAT.roleTypes), 'applies', 'compatibility compares the Epic name');
+    assert.equal(scope.keyListApplicability(['SYN-2'], types, LEGACY_COMPAT.roleTypes), 'does_not_apply');
+    assert.equal(scope.keyListApplicability([], types, DELIVERY_SUMMARY.roleTypes), 'empty');
+});
+
+test('anything not fully checked is "could not be checked", never "does not apply"', () => {
+    const types = { 'SYN-1': type('10000', 'Epic'), 'SYN-4': { name: 'Epic' } };
+    assert.equal(scope.keyListApplicability(['SYN-1', 'SYN-9'], types, DELIVERY_SUMMARY.roleTypes), 'unchecked', 'an omitted key');
+    assert.equal(scope.keyListApplicability(['SYN-4'], types, DELIVERY_SUMMARY.roleTypes), 'unchecked', 'no type id to compare');
+    assert.equal(scope.keyListApplicability(['SYN-1'], null, DELIVERY_SUMMARY.roleTypes), 'unchecked', 'a failed lookup');
+    assert.equal(scope.keyListApplicability(['SYN-1'], types, null), 'unchecked', 'no role capture');
+    assert.equal(scope.keyListApplicability(['SYN-1'], types, { parent: { id: null, name: '' } }), 'unchecked');
+    assert.equal(scope.keyListApplicability(['SYN-1', 'SYN-9'], { ...types, 'SYN-1': type('10500', 'Initiative') }, DELIVERY_SUMMARY.roleTypes), 'applies', 'one known match applies');
+});
+
+test('capacity key notes name the list, the configuration, its parent word and the next action', () => {
+    const excluded = scope.capacityKeyNote({ state: 'does_not_apply', list: 'excluded', summary: DELIVERY_SUMMARY });
+    assert.equal(excluded, 'No Excluded capacity key is an Initiative in DELIVERY, so nothing is excluded in its Sprints. To exclude its work, add Initiative keys in Settings → Departments → Excluded capacity.');
+    assert.equal(scope.capacityKeyNote({ state: 'does_not_apply', list: 'adHoc', summary: LEGACY_COMPAT }),
+        'No Ad Hoc capacity key is an Epic in Legacy, so nothing counts as Ad Hoc in its Sprints. To count its Ad Hoc work, add Epic keys in Settings → Departments → Ad Hoc capacity.');
+    assert.equal(scope.capacityKeyNote({ state: 'unchecked', list: 'excluded', summary: DELIVERY_SUMMARY }),
+        'The Excluded capacity keys could not be checked against DELIVERY. Use "Refresh tasks and sprints from Jira" in the header to check again.');
+    for (const state of ['applies', 'empty']) assert.equal(scope.capacityKeyNote({ state, list: 'excluded', summary: DELIVERY_SUMMARY }), null);
+});

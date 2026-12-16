@@ -57,6 +57,8 @@ async function mockApp(page, {
         epmRollup: id => (id === 'delivery' ? DELIVERY_ROLLUP : LEGACY_ROLLUP),
         // Per-Sprint source replies (plan EXEC-statistics-source-fixes, Task 5): failures and delays by Sprint id.
         source: { fail: {}, delay: {}, hold: {} },
+        // Department capacity key lookups (plan Task 10): every key is a Legacy Epic unless a test says otherwise.
+        capacityIssues: { fail: false, type: () => ({ id: '10000', name: 'Epic', hierarchyLevel: 1 }) },
     };
     await installDashboardShell(page);
     await page.route('**/frontend/dist/dashboard.js', route => route.fulfill({ status: 200, contentType: 'application/javascript', body: sourceDashboardJs }));
@@ -101,7 +103,11 @@ async function mockApp(page, {
             if (delay) await new Promise(resolve => setTimeout(resolve, delay));
             if (!id) return json({ error: 'configuration_required' }, 409);
             if ((state.missing[id] || []).length) return json({ error: 'configuration_incomplete' }, 409);
-            return json({ sprints: state.catalogs[id] || [], context: { configurationId: id, configurationRevision: Number(url.searchParams.get('configurationRevision')) } });
+            const revision = Number(url.searchParams.get('configurationRevision'));
+            // One browser context and a validated cache stamp per configuration: the range views may read another configuration's catalog.
+            const cache = { identity: 'synthetic-catalog', browserContextId: 'synthetic-browser', validatedAt: '2026-12-01T00:00:00Z', catalogVersion: `v-${id}`,
+                configurationId: id, configurationRevision: revision };
+            return json({ sprints: state.catalogs[id] || [], cache, context: { configurationId: id, configurationRevision: revision } });
         }
         if (p === '/api/stats/epic-cohort' && request.method() === 'POST') {
             const id = body?.configurationId || '';
@@ -138,6 +144,11 @@ async function mockApp(page, {
             const sourceConfiguration = body?.configurationId || ((body?.sprintIds || []).map(String).includes('91') ? 'delivery' : 'legacy');
             return json({ data: { issues: statIssues(sourceConfiguration), meta: { warnings: [], queryPages: 1, loadedSprintCount: 1, totalSprintCount: 1 } } });
         }
+        if (p === '/api/settings/capacity-issues') {
+            if (state.capacityIssues.fail) return json({ error: 'Failed to fetch capacity issues' }, 502);
+            const keys = (url.searchParams.get('keys') || '').split(',').filter(Boolean);
+            return json({ issues: keys.map(key => ({ key, summary: `Synthetic ${key}`, issueType: state.capacityIssues.type(key) })) });
+        }
         if (p === '/api/missing-info') return json({ issues: [], epics: [] });
         if (p === '/api/projects') return json({ projects: [] });
         if (p === '/api/boards') return json({ boards: [] });
@@ -162,6 +173,14 @@ async function start(page, options) {
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
     await quiet(page);
     return state;
+}
+// Picks a Statistics range by Sprint id through the range control's own dropdowns (start, then end).
+async function pickRange(page, prefix, startId, endId) {
+    const group = page.locator(`.stats-view.open [data-stats-range="${prefix}"]`);
+    for (const [end, value] of [['start', startId], ['end', endId]]) {
+        await group.locator(`[data-range-end="${end}"] .sprint-dropdown-toggle`).click();
+        await group.locator(`[data-range-end="${end}"] [data-range-value="${value}"]`).click();
+    }
 }
 async function chooseQuarter(page, quarter) {
     await trigger(page).click();
@@ -407,6 +426,10 @@ test('DELIVERY Effort Split adds a No Allocation series last; Legacy keeps four'
     await expect(chart.locator('.effort-type-split-segment.none')).toHaveCount(0);
 
     await chooseQuarter(page, '2026Q4');
+    // The 2027Q1 range stays valid from the Legacy quarter (the other configuration's catalog offers it), so No Allocation remains.
+    await expect(chart.locator('.effort-type-split-legend button')).toHaveText(['Excluded Capacity', 'Ad Hoc', 'Product', 'Tech', 'No Allocation']);
+    // A Legacy-only range keeps four series.
+    await pickRange(page, 'excluded-capacity-sprint', '7', '7');
     await expect(chart.locator('.effort-type-split-segment.product')).toBeVisible();
     await expect(chart.locator('.effort-type-split-legend button')).toHaveText(['Excluded Capacity', 'Ad Hoc', 'Product', 'Tech']);
     await expect(chart.locator('.effort-type-split-segment.none')).toHaveCount(0);
@@ -662,3 +685,237 @@ test('expired authentication on a Sprint read locks the app instead of showing a
     expect(sourceCalls(state).length).toBeGreaterThanOrEqual(1);
     await expect(page.locator('[data-stats-unavailable-sprint="6"]')).toHaveCount(0);
 });
+
+// Plan EXEC-statistics-source-fixes-and-era-compatibility, Step 2 (Tasks 6-11): a range may cross the configuration boundary.
+// The other configuration's catalog is read only inside a range view; each Sprint keeps its own stamp rule.
+const siblingReads = (state, id) => state.log.filter(call => call.pathname === '/api/sprints' && call.params.configurationId === id);
+const phaseCalls = state => state.log.filter(call => call.pathname === '/api/stats/project-track-phase-durations');
+const ALL_RANGE = [...RANGE_SPRINTS.legacy, ...RANGE_SPRINTS.delivery];
+const nameOf = id => ALL_RANGE.find(sprint => String(sprint.id) === String(id))?.name;
+
+for (const scenario of [
+    { name: 'Legacy-viewed range into DELIVERY', era: 'legacy', viewed: RANGE_SPRINTS.legacy[2], start: RANGE_SPRINTS.legacy[1], end: RANGE_SPRINTS.delivery[0],
+        other: 'delivery', stamped: ['2026Q3', '2026Q4'], unstamped: ['2027Q1'], label: '2026Q4 · Legacy → 2027Q1 · DELIVERY', shot: 'laptop', viewport: { width: 1280, height: 900 } },
+    { name: 'DELIVERY-viewed range back into Legacy', era: 'delivery', viewed: RANGE_SPRINTS.delivery[1], start: RANGE_SPRINTS.legacy[2], end: RANGE_SPRINTS.delivery[1],
+        other: 'legacy', stamped: ['2027Q1', '2027Q2'], unstamped: ['2026Q4'], label: '2026Q4 · Legacy → 2027Q2 · DELIVERY', shot: 'wide', viewport: { width: 1728, height: 1000 } },
+]) {
+    test(`a ${scenario.name} reads each Sprint under its own rule and marks the boundary once`, async ({ page }) => {
+        const state = await openRange(page, { era: scenario.era, viewed: scenario.viewed, start: scenario.start, end: scenario.end, viewport: scenario.viewport });
+        const total = scenario.stamped.length + scenario.unstamped.length;
+        await settledSources(page, state, total);
+        // The header's existing quarter-marker read at startup, plus the range views' one validated read.
+        expect(siblingReads(state, scenario.other)).toHaveLength(2);
+        // The range picker offers both configurations' Sprints.
+        const startToggle = openView(page).locator('[data-stats-range="excluded-capacity-sprint"] [data-range-end="start"] .sprint-dropdown-toggle');
+        await startToggle.click();
+        const offered = await openView(page).locator('[data-stats-range="excluded-capacity-sprint"] [data-range-end="start"] [data-range-value]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-range-value')));
+        expect(offered.sort()).toEqual(ALL_RANGE.map(sprint => String(sprint.id)).sort());
+        await startToggle.click();
+        // Viewed-era Sprints carry their own quarter; the other era's Sprint is unstamped (the server admits it by id).
+        const calls = sourceCalls(state);
+        expect(calls.map(call => nameOf(call.body.sprintIds[0])).sort()).toEqual([...scenario.stamped, ...scenario.unstamped].sort());
+        for (const call of calls) {
+            const name = nameOf(call.body.sprintIds[0]);
+            if (scenario.stamped.includes(name)) expect(call.body).toMatchObject({ quarter: name, configurationId: scenario.era });
+            else { expect('quarter' in call.body).toBe(false); expect('configurationId' in call.body).toBe(false); }
+        }
+        await expect(openView(page).locator('[data-stats-unavailable-note]')).toHaveCount(0);
+        // One scope line naming each era's last Sprint and both units, independent of the header; one boundary note; one divider
+        // that never takes the pointer.
+        await expect(openView(page).locator('[data-stats-work-scope="range"]')).toHaveCount(1);
+        await expect(openView(page).locator('[data-stats-work-scope="range"]')).toHaveText(`Range ${scenario.label} · Stories / Epics grouped by Epic / Initiative`);
+        const note = openView(page).locator('[data-stats-era-boundary]');
+        await expect(note).toHaveCount(1);
+        await expect(note).toContainText('Points are summed as recorded.');
+        const divider = openView(page).locator('.excluded-capacity-line-chart [data-stats-era-divider]');
+        await expect(divider).toHaveCount(1);
+        expect(await divider.evaluate(node => getComputedStyle(node).pointerEvents)).toBe('none');
+        // Effort Split shows No Allocation because the range holds DELIVERY work, whichever quarter is viewed.
+        await expect(openView(page).locator('.effort-type-split-legend-item.none')).toHaveCount(1);
+        // Hover readouts on both sides of the divider, pointer-positioned inside the chart.
+        const capture = openView(page).locator('.excluded-capacity-line-hover-capture').first();
+        await capture.evaluate(node => node.scrollIntoView({ block: 'center' }));
+        const chartBox = await openView(page).locator('.excluded-capacity-line-chart').first().boundingBox();
+        const points = await firstSeries(page).locator('.excluded-capacity-line-point').evaluateAll(nodes => nodes.map(node => { const r = node.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }));
+        expect(points).toHaveLength(total);
+        const dividerX = await divider.evaluate(node => { const r = node.getBoundingClientRect(); return r.x + r.width / 2; });
+        expect(points[0].x).toBeLessThan(dividerX);
+        expect(points[points.length - 1].x).toBeGreaterThan(dividerX);
+        for (const [index, quarter] of [[0, nameOf(scenario.start.id)], [points.length - 1, nameOf(scenario.end.id)]]) {
+            const point = points[index];
+            await page.mouse.move(point.x + (index === 0 ? 4 : -4), point.y - 6);
+            const bubble = page.locator('.excluded-capacity-line-hover-bubble');
+            await expect(bubble).toBeVisible();
+            await expect(bubble).toContainText(quarter);
+            const box = await bubble.boundingBox();
+            expect(box.x).toBeGreaterThanOrEqual(chartBox.x - 0.5);
+            expect(box.x + box.width).toBeLessThanOrEqual(chartBox.x + chartBox.width + 0.5);
+            expect(box.y).toBeGreaterThanOrEqual(chartBox.y - 0.5);
+            expect(box.y + box.height).toBeLessThanOrEqual(chartBox.y + chartBox.height + 0.5);
+        }
+        await page.mouse.move(0, 0);
+        // Settled geometry: the scope line and the note stay inside the panel, unclipped, above the chart.
+        const geometry = await page.evaluate(() => {
+            const view = document.querySelector('.stats-view.open');
+            const box = node => node.getBoundingClientRect();
+            const nodes = [view.querySelector('[data-stats-work-scope="range"]'), view.querySelector('[data-stats-era-boundary]')];
+            const chartTop = box(view.querySelector('.excluded-capacity-line-chart')).top;
+            return nodes.map(node => ({ inside: box(node).left >= box(view).left - 0.5 && box(node).right <= box(view).right + 0.5,
+                above: box(node).bottom <= chartTop + 0.5, clipped: node.scrollWidth > node.clientWidth + 1 }));
+        });
+        expect(geometry).toEqual([{ inside: true, above: true, clipped: false }, { inside: true, above: true, clipped: false }]);
+        await openView(page).screenshot({ path: path.join(shotDir, `range-mixed-${scenario.era}-excluded-capacity-${scenario.shot}.png`), animations: 'disabled' });
+        // Mono vs Cross: one row per Sprint plus the total, all loaded, the same note.
+        await chooseView(page, 'Mono vs Cross');
+        await expect(openView(page).locator('.epic-mode-row')).toHaveCount(total + 1);
+        await expect(openView(page).locator('.stats-card', { hasText: 'Range' })).toContainText(`${total} of ${total} loaded`);
+        await expect(openView(page).locator('[data-stats-era-boundary]')).toHaveCount(1);
+        await openView(page).screenshot({ path: path.join(shotDir, `range-mixed-${scenario.era}-mono-vs-cross-${scenario.shot}.png`), animations: 'disabled' });
+        // Project Track (Epic mode): one divider, and one phase request per configuration owning parents, each with its own stamp.
+        await chooseView(page, 'Project Track');
+        await expect(openView(page).locator('.project-track-sprint-segment')).toHaveCount(total);
+        await expect(openView(page).locator('.project-track-sprint-svg [data-stats-era-divider]')).toHaveCount(1);
+        await expect.poll(() => phaseCalls(state).length).toBe(2);
+        const phases = phaseCalls(state).map(call => call.body);
+        expect(phases.map(body => body.configurationId).sort()).toEqual(['delivery', 'legacy']);
+        for (const body of phases) {
+            const owned = body.configurationId === 'legacy' ? RANGE_SPRINTS.legacy : RANGE_SPRINTS.delivery;
+            expect(owned.map(sprint => sprint.name)).toContain(body.quarter);
+            expect(body.epicKeys.length).toBeGreaterThan(0);
+        }
+        expect(new Set(phases.flatMap(body => body.epicKeys)).size).toBe(phases.reduce((sum, body) => sum + body.epicKeys.length, 0));
+        await openView(page).screenshot({ path: path.join(shotDir, `range-mixed-${scenario.era}-project-track-${scenario.shot}.png`), animations: 'disabled' });
+        // Neither the views nor the scope switch read a Sprint again.
+        expect(sourceCalls(state)).toHaveLength(total);
+        expect(siblingReads(state, scenario.other)).toHaveLength(2);
+    });
+}
+
+test('the range views add one read of the other configuration\'s catalog when one opens, and none outside them', async ({ page }) => {
+    const state = await start(page, { prefs: LEAD_PREFS, legacySprints: RANGE_SPRINTS.legacy, deliverySprints: RANGE_SPRINTS.delivery });
+    await expect.poll(() => cohortCalls(state).length).toBeGreaterThan(0);
+    await quiesce(page, state, 400);
+    // The header's quarter markers already read it once at startup (useSiblingQuarterStates); Lead Times adds nothing.
+    const startup = siblingReads(state, 'delivery').length;
+    expect(startup).toBe(1);
+    await chooseView(page, 'Excluded Capacity');
+    await expect.poll(() => siblingReads(state, 'delivery').length).toBe(startup + 1);
+    await chooseView(page, 'Mono vs Cross');
+    await chooseView(page, 'Lead Times');
+    await chooseView(page, 'Project Track');
+    await quiesce(page, state, 400);
+    expect(siblingReads(state, 'delivery')).toHaveLength(startup + 1);
+});
+
+const capacityLookups = state => state.log.filter(call => call.pathname === '/api/settings/capacity-issues');
+const LEGACY_KEYS = count => Array.from({ length: count }, (_, index) => `LEG-${index + 1}`);
+const withInitiativeRole = state => { state.summaries[1].roleTypes = { parent: { id: '10500', name: 'Initiative' }, child: { id: '10600', name: 'Epic' } }; };
+
+test('a DELIVERY-only range viewed from Legacy has no divider, and says a Legacy-only key list excludes nothing there', async ({ page }) => {
+    const state = await openRange(page, { era: 'legacy', viewed: RANGE_SPRINTS.legacy[2], start: RANGE_SPRINTS.delivery[0], end: RANGE_SPRINTS.delivery[1],
+        groupExtra: { excludedCapacityEpics: LEGACY_KEYS(101) }, prepare: withInitiativeRole });
+    await settledSources(page, state, 2);
+    // Opposite-era single range: both Sprints unstamped, no boundary, the range's own words.
+    for (const call of sourceCalls(state)) expect('quarter' in call.body).toBe(false);
+    await expect(openView(page).locator('[data-stats-era-boundary]')).toHaveCount(0);
+    await expect(openView(page).locator('[data-stats-era-divider]')).toHaveCount(0);
+    await expect(openView(page).locator('[data-stats-work-scope="range"]')).toContainText('DELIVERY');
+    // 101 distinct keys: two lookups (100 + 1), and one statement naming where to fix it.
+    const note = openView(page).locator('[data-stats-key-applicability]');
+    await expect(note).toHaveCount(1);
+    await expect(note).toHaveText('No Excluded capacity key is an Initiative in DELIVERY, so nothing is excluded in its Sprints. To exclude its work, add Initiative keys in Settings → Departments → Excluded capacity.');
+    const lookups = capacityLookups(state);
+    expect(lookups.map(call => call.params.keys.split(',').length)).toEqual([100, 1]);
+    const geometry = await note.evaluate(node => {
+        const view = node.closest('.stats-view').getBoundingClientRect();
+        const box = node.getBoundingClientRect();
+        return { inside: box.left >= view.left - 0.5 && box.right <= view.right + 0.5, clipped: node.scrollWidth > node.clientWidth + 1 };
+    });
+    expect(geometry).toEqual({ inside: true, clipped: false });
+    await openView(page).screenshot({ path: path.join(shotDir, 'range-delivery-from-legacy-key-applicability-laptop.png'), animations: 'disabled' });
+    // A complete result is reused on re-entry and in Project Track: no further lookup.
+    await chooseView(page, 'Lead Times');
+    await chooseView(page, 'Excluded Capacity');
+    await chooseView(page, 'Project Track');
+    await expect(openView(page).locator('[data-stats-key-applicability]')).toHaveCount(1);
+    await quiesce(page, state, 400);
+    expect(capacityLookups(state)).toHaveLength(2);
+});
+
+test('a failed key lookup says the list could not be checked, and the header Refresh checks again', async ({ page }) => {
+    const state = await openRange(page, { era: 'delivery', groupExtra: { excludedCapacityEpics: LEGACY_KEYS(3) },
+        prepare: s => { withInitiativeRole(s); s.capacityIssues.fail = true; } });
+    await settledSources(page, state, 2);
+    const note = openView(page).locator('[data-stats-key-applicability]');
+    await expect(note).toHaveText('The Excluded capacity keys could not be checked against DELIVERY. Use "Refresh tasks and sprints from Jira" in the header to check again.');
+    const failed = capacityLookups(state).length;
+    expect(failed).toBe(1);
+    state.capacityIssues.fail = false;
+    state.capacityIssues.type = key => (key === 'LEG-2' ? { id: '10500', name: 'Initiative', hierarchyLevel: 2 } : { id: '10000', name: 'Epic', hierarchyLevel: 1 });
+    await page.locator('button[aria-label="Refresh tasks and sprints from Jira"]').click();
+    await expect.poll(() => capacityLookups(state).length).toBe(failed + 1);
+    // One Initiative key now applies: no statement.
+    await expect(note).toHaveCount(0);
+});
+
+test('an empty key list and a view outside the range views never look keys up', async ({ page }) => {
+    const state = await start(page, { prefs: LEAD_PREFS, legacySprints: RANGE_SPRINTS.legacy, deliverySprints: RANGE_SPRINTS.delivery, groupExtra: { excludedCapacityEpics: LEGACY_KEYS(3) } });
+    await expect.poll(() => cohortCalls(state).length).toBeGreaterThan(0);
+    await quiesce(page, state, 400);
+    expect(capacityLookups(state)).toHaveLength(0);
+    await page.close();
+    const second = await page.context().newPage();
+    const empty = await openRange(second, { era: 'delivery', groupExtra: { excludedCapacityEpics: [] }, prepare: withInitiativeRole });
+    // An empty Excluded list loads no source either (the view asks for one); nothing is looked up.
+    await quiesce(second, empty, 400);
+    expect(capacityLookups(empty)).toHaveLength(0);
+    await expect(second.locator('.stats-view.open [data-stats-key-applicability]')).toHaveCount(0);
+});
+
+// Design section 3 example across 2026Q4 and 2027Q1: one Team, a 5 SP Legacy Story under an Epic and an 8 SP DELIVERY Epic
+// under an Initiative, both parents listed as Excluded capacity.
+const SECTION3 = { legacy: RANGE_SPRINTS.legacy[2], delivery: RANGE_SPRINTS.delivery[0] };
+const section3Rows = link => sprint => {
+    if (!sprint) return [];
+    const legacy = String(sprint.id) === String(SECTION3.legacy.id);
+    const row = legacy
+        ? { id: '7001', key: 'LEG-501', type: 'Story', points: 5, parent: 'LEG-500', model: null }
+        : { id: '9101', key: 'DEL-801', type: 'Epic', points: 8, parent: 'DEL-800', model: 'rnd_2027' };
+    const fields = {
+        summary: `Synthetic ${row.key}`, status: { name: 'Done' }, priority: { name: 'Medium' }, issuetype: { name: row.type }, customfield_10004: row.points,
+        epicKey: row.parent, parentSummary: `Synthetic ${row.parent}`, projectKey: row.key.split('-')[0], teamId: 'team-platform', teamName: 'Platform Team',
+        sprint: [sprint], customfield_10101: [sprint],
+    };
+    if (link === 'leaf') fields.lineage = { state: 'valid', headKey: 'DEL-801' };
+    if (link === 'parent') fields.epicLineage = { state: 'valid', headKey: 'DEL-800' };
+    return [{ id: row.id, key: row.key, fields }];
+};
+// Per-Sprint views keep each member in its own Sprint (5 and 8); range-once views (Effort Split, Project Track) count 13 for
+// independent work, 5 when the leaves are one lineage (earliest member), and 13 when only the parents are linked.
+for (const { link, rangeTotal } of [{ link: 'none', rangeTotal: 13 }, { link: 'leaf', rangeTotal: 5 }, { link: 'parent', rangeTotal: 13 }]) {
+    test(`design section 3 example (${link} link) gives the same Story Points from either header quarter`, async ({ browser }) => {
+        const readings = [];
+        for (const viewed of [SECTION3.legacy, SECTION3.delivery]) {
+            // A fresh context per header quarter: saved preferences live in the context's storage.
+            const context = await browser.newContext();
+            const page = await context.newPage();
+            const state = await openRange(page, { era: viewed === SECTION3.legacy ? 'legacy' : 'delivery', viewed, start: SECTION3.legacy, end: SECTION3.delivery,
+                sourceRows: section3Rows(link), groupExtra: { excludedCapacityEpics: ['LEG-500', 'DEL-800'] } });
+            await settledSources(page, state, 2);
+            const split = await openView(page).locator('.effort-type-split-chart').innerText();
+            await chooseView(page, 'Mono vs Cross');
+            const footprint = await openView(page).locator('.epic-mode-row').evaluateAll(rows => rows.map(row => row.innerText.replace(/\s+/g, ' ').trim()));
+            await chooseView(page, 'Project Track');
+            const track = await openView(page).locator('.stats-card, .project-track-totals, h4').first().evaluate(node => node.closest('.stats-view').innerText);
+            readings.push({ split, footprint, track });
+            expect(split).toContain(`Platform Team\n${rangeTotal.toFixed(1)} SP`);
+            expect(footprint).toEqual([
+                expect.stringContaining('Total'), expect.stringMatching(/^2026Q4 0\.0 cross 5\.0 total/), expect.stringMatching(/^2027Q1 0\.0 cross 8\.0 total/),
+            ]);
+            expect(track).toContain(`No track ${rangeTotal} SP`);
+            expect(sourceCalls(state)).toHaveLength(2);
+            await context.close();
+        }
+        expect(readings[1]).toEqual(readings[0]);
+    });
+}

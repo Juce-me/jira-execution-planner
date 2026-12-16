@@ -2756,7 +2756,7 @@ test('Statistics sprint range lists Sprints newest first, in the header Sprint s
     }
 });
 
-test('Project Track tab renders filter bar, mode title, totals, per-sprint and breakdown charts', async ({ page }) => {
+test('Project Track tab renders filter bar, totals, per-sprint and breakdown charts', async ({ page }) => {
     const calls = [];
     const apiMocks = await installApiMocks(page, calls, {
         excludedCapacityEpics: ['BAU-EPIC'],
@@ -2905,8 +2905,7 @@ test('Project Track tab renders filter bar, mode title, totals, per-sprint and b
     // Mode label is "Mode", never "Metric".
     await expect(statsView).not.toContainText('Metric');
 
-    // Mode title defaults to EPIC MODE.
-    await expect(statsView.locator('.project-track-mode-title')).toHaveText('EPIC MODE');
+    await expect(statsView.locator('.project-track-mode-title')).toHaveCount(0);
 
     // Totals bar: product side, Epic mode => Committed 13 SP, Flexible 3 SP, total 16 SP.
     const totalsBar = statsView.locator('.project-track-totals .stacked-bar');
@@ -2991,9 +2990,9 @@ test('Project Track tab renders filter bar, mode title, totals, per-sprint and b
     await expect(statsView.locator('.project-track-totals .stacked-bar-row-total')).toHaveText('20 SP');
     await expect(totalsSegments.filter({ hasText: 'Committed 17 SP' })).toBeVisible();
 
-    // Switch Mode -> Team: title flips, heading switches to By team, rows now per team.
+    // Switch Mode -> Team: heading switches to By team, rows now per team.
     await modeControl.getByRole('radio', { name: 'Team' }).click();
-    await expect(statsView.locator('.project-track-mode-title')).toHaveText('TEAM MODE');
+    await expect(statsView.getByRole('radiogroup', { name: 'Mode' }).getByRole('radio', { name: 'Team' })).toBeChecked();
     await expect(statsView.getByText('By team')).toBeVisible();
     await expect(statsView.getByText('By assignee')).toHaveCount(0);
     const teamRows = statsView.locator('.project-track-card', { hasText: 'By team' }).locator('.stacked-bar-row');
@@ -3112,7 +3111,7 @@ async function openProjectTrackStrips(page, calls, { board = stripBoardColumns, 
     await page.goto(`${appBaseUrl}/`, { waitUntil: 'networkidle' });
     await waitForCallCount(calls, call => call.pathname === '/api/stats/excluded-capacity-source', 1);
     const statsView = page.locator('.stats-view.open');
-    await expect(statsView.locator('.project-track-mode-title')).toHaveText('TEAM MODE');
+    await expect(statsView.getByRole('radiogroup', { name: 'Mode' }).getByRole('radio', { name: 'Team' })).toBeChecked();
     return { apiMocks, statsView };
 }
 
@@ -3216,7 +3215,7 @@ test('Project Track Team mode strips split each track by Board column with a hov
     // Epic mode: no strips, closed Epics excluded again; switching back adds no request beyond the phase fetch.
     const modeControl = statsView.locator('.project-track-controls').getByRole('radiogroup', { name: 'Mode' });
     await modeControl.getByRole('radio', { name: 'Epic' }).click();
-    await expect(statsView.locator('.project-track-mode-title')).toHaveText('EPIC MODE');
+    await expect(statsView.getByRole('radiogroup', { name: 'Mode' }).getByRole('radio', { name: 'Epic' })).toBeChecked();
     await expect(statsView.locator('.stacked-bar-strip')).toHaveCount(0);
     await waitForCallCount(calls, call => call.pathname === '/api/stats/project-track-phase-durations', 1);
     await expect(statsView.locator('.project-track-phase-section .project-track-phase-summary')).toBeVisible();

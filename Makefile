@@ -1,6 +1,6 @@
 PYTHON_TEST_RUNNER = .venv/bin/python tests/run_isolated_runtime_tests.py --node "$(shell command -v node)"
 
-.PHONY: install build test test-security test-frontend-unit test-frontend-ui verify preflight run
+.PHONY: install build test test-security test-frontend-unit test-frontend-ui verify-fast verify preflight run
 
 install:
 	python3 -m venv .venv
@@ -22,6 +22,9 @@ test-frontend-unit:
 
 test-frontend-ui:
 	npm run test:frontend:ui -- $(ARGS)
+
+verify-fast:
+	$(or $(JEP_TEST_PYTHON),.venv/bin/python) -m unittest tests.test_agents_md_learnings tests.test_project_packaging tests.test_container_packaging tests.test_postgresql_runner_contract
 
 verify:
 	.venv/bin/python scripts/verify_tests.py $(ARGS)

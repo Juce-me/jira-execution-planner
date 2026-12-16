@@ -266,6 +266,10 @@ Run the full delivery check with:
 make verify
 ```
 
+Before pushing code or opening a PR, run `make verify-fast` first. It checks packaging, GitHub workflow contracts and merge-sensitive documents without starting Docker or a database. Set `JEP_TEST_PYTHON` to an existing project virtual environment’s Python in a worktree without its own. This check supplements full verification.
+
+The GitHub container and PostgreSQL jobs pull Docker Official Images through `mirror.gcr.io/library` to avoid Docker Hub login throttling on hosted runners. Local Docker builds default to `docker.io/library`. When changing images or registries, verify that the mirror serves both Dockerfile tags and the exact PostgreSQL digest before publication. A local contract test cannot confirm registry availability.
+
 Full verification has no overall cutoff. Later stages run after a nonzero stage exit and every required stage must pass. Individual test and fixture timeouts and bounded owned-process cleanup still apply. The runner records elapsed time, logs and `result.json` under gitignored `tmp/verification/`. Use Node 20 and the documented PostgreSQL binaries with dependencies installed. A repository-common advisory slot serializes cooperating full runs across worktrees. Coordinate older or custom runners separately to avoid CPU, disk, and database contention.
 
 Existing `make verify ARGS=--no-deadline` invocations are equivalent to `make verify`.
@@ -346,8 +350,6 @@ DATABASE_URL/TEST_DATABASE_URL behavior.
 No live Cloud SQL verification is claimed by the unit test suite. A live claim
 requires a separately approved instance, identity, private network path, and TLS
 configuration.
-
-GitHub Actions uses `mirror.gcr.io/library` for the Node and Python base images and the digest-pinned PostgreSQL service. Local Docker builds default to `docker.io/library`.
 
 `PORT=5050` is the container/Gunicorn listener port. `SERVER_PORT` remains a local Flask compatibility setting for source-checkout runs. The Docker image defaults to `APP_BIND_HOST=0.0.0.0` and `ALLOW_NETWORK_BIND=true` so GCP service networking can reach Gunicorn; startup preflight still fails closed unless hosted OAuth sets `SESSION_COOKIE_SECURE=true`, a real `FLASK_SECRET_KEY`, and an explicit `APP_ALLOWED_ORIGINS` value matching the HTTPS origin.
 

@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { isAuthenticationRequiredError } from '../api/authRequired.js';
 import { admitCohortResult, aggregateCohortSummary, buildCohortGridModel, buildCohortQueryKey, buildCohortRequest, cohortConfigurationFailure, buildCompletedEpicsBars, buildOpenEpicsBars, buildQuarterOptions, createdRangeOf, deriveProjectOptions, filterCohortIssues, getCurrentQuarterLabel, normalizeCohortStatus, selectLastClosedEpics } from '../cohort/cohortUtils.js';
-import { buildDefaultExcludedCapacityRange, buildEpicTeamCrossShareLineSeries, buildEpicTeamModeOverall, buildEpicTeamModeSprintRows, buildEffortTypeSplitRows, buildExcludedCapacityLineSeries, buildExcludedCapacityTimeSeries, buildExcludedEpicCatalog, getSprintRange, loadExcludedCapacityStatsSourceChunks, mergeExcludedCapacityStatsSourceChunks, sortSprintsNewestFirst, summarizeEffortTypeSplitTotals } from './excludedCapacityStats.js';
+import { buildDefaultExcludedCapacityRange, buildEpicTeamCrossShareLineSeries, buildEpicTeamModeOverall, buildEpicTeamModeSprintRows, buildEffortTypeSplitRows, buildExcludedCapacityLineSeries, buildExcludedCapacityTimeSeries, buildExcludedEpicCatalog, getSprintRange, loadExcludedCapacityStatsSourceChunks, mergeExcludedCapacityStatsSourceChunks, shouldStoreRangeResult, sortSprintsNewestFirst, summarizeEffortTypeSplitTotals, withChunkSprintId } from './excludedCapacityStats.js';
 import { buildBurnoutChartModel } from './burnoutChartUtils.js';
 import { collapseCohortLineages } from './statsLineage.js';
 import { buildLocalStatsFromTasks, computePriorityWeighted, computeRate, getPriorityLabel } from './statsUtils.js';
@@ -706,14 +706,15 @@ export function useStatsDerivedB({
             const sprintKey = id => `sprint::${id}::${excludedCapacityScopedTeamSignature || 'all'}::department:${departmentAllocationKey}${statsWorkCatalogKey ? `::cfg:${statsWorkCatalogKey}` : ''}`;
             return runAutomaticStatsRead(automatic, 'stats_excluded_capacity', issueEditStateRef,
                 signal => requestExcludedCapacityStatsSource(BACKEND_URL, { sprintIds: [sprintId], teamIds: excludedCapacityScopedTeamIds, groupId: activeGroupId, refresh: true, signal, context: sprintScoped(sprintId) }),
-                chunk => {
-                    const chunks = excludedCapacitySprintIds.map(id => id === sprintId ? chunk : excludedCapacityCacheRef.current[sprintKey(id)]);
+                payload => {
+                    const chunk = withChunkSprintId(payload, sprintId);
+                    const chunks = excludedCapacitySprintIds.map(id => id === sprintId ? chunk : excludedCapacityCacheRef.current[sprintKey(id)] && withChunkSprintId(excludedCapacityCacheRef.current[sprintKey(id)], id));
                     // A missing untouched chunk is not permission to shrink the held chart.
                     if (chunks.some(value => !value) || !excludedCapacitySprintIds.includes(sprintId)) return false;
                     const data = mergeExcludedCapacityStatsSourceChunks(chunks, { loadedSprintCount: chunks.length, totalSprintCount: chunks.length });
                     automaticExcludedDataRef.current = { data, projectTrackMode, phaseFacets: JSON.stringify([projectTrackCapacitySide, projectTrackExcludeAdHoc, projectTrackExcludeExcludedCapacity]) };
                     excludedCapacityCacheRef.current[sprintKey(sprintId)] = chunk;
-                    excludedCapacityCacheRef.current[`range::${excludedCapacityQueryKey}`] = data;
+                    if (shouldStoreRangeResult(data.meta, excludedCapacitySprintIds)) excludedCapacityCacheRef.current[`range::${excludedCapacityQueryKey}`] = data;
                     setExcludedCapacityData(data);
                 });
         }
@@ -782,11 +783,13 @@ export function useStatsDerivedB({
                 });
                 if (!response.ok) {
                     const err = await response.json().catch(() => ({}));
-                    throw new Error(err.error || err.message || `Excluded capacity fetch failed (${response.status})`);
+                    // Only the code travels on; the Jira failure body names no code, so it is named here.
+                    const code = err.error === 'Failed to fetch excluded-capacity stats source' ? 'jira_unavailable' : err.error;
+                    throw Object.assign(new Error(`Excluded capacity fetch failed (${response.status})`), { code, status: response.status });
                 }
                 const payload = await response.json();
                 chunkKinds.push(payload.cached);
-                const data = payload?.data || null;
+                const data = payload?.data ? withChunkSprintId(payload.data, sprintId) : null;
                 if (data && issueEditStateRef.current.isCurrentAggregateRead(readToken)) {
                     excludedCapacityCacheRef.current[sprintCacheKey] = data;
                 }
@@ -813,6 +816,7 @@ export function useStatsDerivedB({
                 const result = await loadExcludedCapacityStatsSourceChunks(excludedCapacitySprintIds, fetchSprintChunk, {
                     maxConcurrent: EXCLUDED_CAPACITY_STATS_SOURCE_CONCURRENCY,
                     isCancelled: () => cancelled,
+                    isFatalError: isAuthenticationRequiredError,
                     onProgress: (chunks, progressMeta) => {
                         if (cancelled || !issueEditStateRef.current.isCurrentAggregateRead(readToken)) return;
                         setExcludedCapacityData(mergeExcludedCapacityStatsSourceChunks(chunks, {
@@ -822,20 +826,19 @@ export function useStatsDerivedB({
                     }
                 });
                 if (cancelled || !issueEditStateRef.current.isCurrentAggregateRead(readToken)) return;
-                if (result.errors.length === excludedCapacitySprintIds.length) {
-                    throw new Error('Excluded capacity source failed for all selected sprints.');
-                }
+                // Every Sprint failing keeps its reasons and recovery sentences; it is never a zero chart or a generic error.
                 const data = mergeExcludedCapacityStatsSourceChunks(result.chunks, {
-                    loadedSprintCount: result.chunks.length,
+                    loadedSprintCount: result.loadedSprintCount,
                     totalSprintCount: excludedCapacitySprintIds.length
                 });
-                excludedCapacityCacheRef.current[rangeCacheKey] = data;
+                if (shouldStoreRangeResult(data.meta, excludedCapacitySprintIds)) excludedCapacityCacheRef.current[rangeCacheKey] = data;
                 setExcludedCapacityData(data);
-                recordExplicit?.({ cached: chunkKinds.every(value => value === false) ? false : chunkKinds.some(value => value === true) ? true : undefined }, started, result.errors.length ? 'partial' : 'unknown');
-                trackApiResult('stats_source', { featureName: 'stats', method: 'POST', status: 200, durationMs: (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - analyticsStartedAt, cacheState: forceRefresh ? 'refresh' : 'unknown' });
+                if (result.loadedSprintCount > 0) recordExplicit?.({ cached: chunkKinds.every(value => value === false) ? false : chunkKinds.some(value => value === true) ? true : undefined }, started, result.errors.length ? 'partial' : 'unknown');
+                trackApiResult('stats_source', { featureName: 'stats', method: 'POST', status: result.loadedSprintCount > 0 ? 200 : 500, durationMs: (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - analyticsStartedAt, cacheState: forceRefresh ? 'refresh' : 'unknown' });
             } catch (err) {
                 if (cancelled) return;
                 if (isAuthenticationRequiredError(err)) return;
+                if (err?.code === 'configuration_context_changed') return;
                 if (err?.name === 'AbortError') {
                     setExcludedCapacityError('Excluded capacity sprint request timed out (30s). Narrow the sprint range or team filter.');
                 } else {

@@ -438,7 +438,7 @@ test('mergeExcludedCapacityStatsSourceChunks deduplicates sprint chunks and supp
 });
 
 test('loadExcludedCapacityStatsSourceChunks loads sprint chunks with bounded concurrency and keeps partial failures', async () => {
-    const { loadExcludedCapacityStatsSourceChunks } = await loadModule();
+    const { loadExcludedCapacityStatsSourceChunks, mergeExcludedCapacityStatsSourceChunks } = await loadModule();
     const activeCounts = [];
     let active = 0;
     const releases = [];
@@ -450,7 +450,7 @@ test('loadExcludedCapacityStatsSourceChunks loads sprint chunks with bounded con
         });
         active -= 1;
         if (sprintId === '102') {
-            throw new Error('Jira timeout');
+            throw Object.assign(new Error('Excluded capacity fetch failed (409)'), { code: 'sprint_catalog_mismatch' });
         }
         return {
             issues: [story({ key: `SYN-${sprintId}`, epicKey: 'BAU-1', teamId: 'team-alpha', teamName: 'Alpha', sprintId, sprintName: sprintId, points: 1 })],
@@ -462,7 +462,7 @@ test('loadExcludedCapacityStatsSourceChunks loads sprint chunks with bounded con
     const loading = loadExcludedCapacityStatsSourceChunks(['101', '102', '103'], fetchSprintChunk, {
         maxConcurrent: 2,
         onProgress: (chunks, meta) => {
-            progress.push({ loaded: meta.loadedSprintCount, chunks: chunks.length });
+            progress.push({ loaded: meta.loadedSprintCount, failed: meta.failedSprintIds.length, chunks: chunks.length });
         }
     });
     while (releases.length < 2) {
@@ -477,12 +477,63 @@ test('loadExcludedCapacityStatsSourceChunks loads sprint chunks with bounded con
     releases.forEach(resolve => resolve());
     const result = await loading;
 
-    assert.equal(result.errors.length, 1);
-    assert.equal(result.errors[0].sprintId, '102');
+    assert.deepEqual(result.errors, [{ sprintId: '102', reason: 'sprint_catalog_mismatch' }]);
     assert.equal(result.chunks.length, 3);
+    assert.equal(result.loadedSprintCount, 2, 'a failed Sprint is not loaded');
     assert.deepEqual(result.chunks.map(chunk => chunk.issues.length), [1, 0, 1]);
-    assert.ok(result.chunks[1].meta.warnings[0].includes('102'));
-    assert.deepEqual(progress.map(item => item.loaded), [1, 2, 3]);
+    assert.deepEqual(result.chunks.map(chunk => chunk.meta.sprintId), ['101', '102', '103']);
+    assert.deepEqual(result.chunks[1].meta.warnings, [], 'the raw failure never reaches the warnings block');
+    assert.deepEqual(result.chunks[1].meta.unavailableReasons, { 102: 'sprint_catalog_mismatch' });
+    assert.deepEqual(progress.map(item => [item.loaded, item.failed]), [[1, 0], [1, 1], [2, 1]]);
+    const merged = mergeExcludedCapacityStatsSourceChunks(result.chunks, { loadedSprintCount: result.loadedSprintCount, totalSprintCount: 3 });
+    assert.equal(merged.meta.loadedSprintCount, 2);
+    assert.deepEqual(merged.meta.loadedSprintIds, ['101', '103']);
+    assert.deepEqual(merged.meta.unavailableSprintIds, ['102']);
+    assert.deepEqual(merged.meta.unavailableReasons, { 102: 'sprint_catalog_mismatch' });
+    assert.deepEqual(merged.meta.warnings, []);
+});
+
+test('failure reasons: known server codes are kept, timeouts named, anything else unknown', async () => {
+    const { sourceFailureReason } = await loadModule();
+    for (const code of ['sprint_catalog_mismatch', 'sprint_catalog_pending', 'configuration_incomplete', 'config_storage_unavailable', 'invalid_quarter', 'jira_unavailable']) {
+        assert.equal(sourceFailureReason(Object.assign(new Error('x'), { code })), code);
+    }
+    assert.equal(sourceFailureReason(Object.assign(new Error('request timed out after 30s'), { name: 'ExcludedCapacitySprintTimeout' })), 'timeout');
+    assert.equal(sourceFailureReason(Object.assign(new Error('x'), { code: 'department_not_found' })), 'unknown');
+    assert.equal(sourceFailureReason(new Error('Upstream said <b>no</b>')), 'unknown');
+    assert.equal(sourceFailureReason(null), 'unknown');
+});
+
+test('the loader propagates authentication and superseded aborts without failure chunks', async () => {
+    const { loadExcludedCapacityStatsSourceChunks } = await loadModule();
+    const auth = Object.assign(new Error('auth'), { name: 'AuthenticationRequiredError' });
+    await assert.rejects(loadExcludedCapacityStatsSourceChunks(['101', '102'], async id => { if (id === '102') throw auth; return { issues: [], meta: {} }; }, {
+        maxConcurrent: 1, isFatalError: error => error?.name === 'AuthenticationRequiredError',
+    }), error => error === auth);
+    const stale = Object.assign(new Error('stale'), { name: 'AbortError', code: 'configuration_context_changed' });
+    await assert.rejects(loadExcludedCapacityStatsSourceChunks(['101'], async () => { throw stale; }), error => error === stale);
+});
+
+test('a range result is stored only when every requested Sprint loaded', async () => {
+    const { shouldStoreRangeResult } = await loadModule();
+    const meta = (loaded, failed = []) => ({ loadedSprintIds: loaded, unavailableSprintIds: failed });
+    assert.equal(shouldStoreRangeResult(meta(['1', '2', '3']), ['1', '2', '3']), true);
+    assert.equal(shouldStoreRangeResult(meta(['1', '3'], ['2']), ['1', '2', '3']), false, 'partial');
+    assert.equal(shouldStoreRangeResult(meta(['1', '3']), ['1', '2', '3']), false, 'pending');
+    assert.equal(shouldStoreRangeResult(meta([], ['1']), ['1']), false, 'all failed');
+    assert.equal(shouldStoreRangeResult(meta(['1', '2'], ['2']), ['1', '2']), false, 'a failure always blocks');
+    assert.equal(shouldStoreRangeResult(null, ['1']), false);
+    assert.equal(shouldStoreRangeResult(meta([]), []), false, 'empty range');
+});
+
+test('a chunk keeps its Sprint id without mutating the cached payload', async () => {
+    const { withChunkSprintId } = await loadModule();
+    const cached = Object.freeze({ issues: [], meta: Object.freeze({ warnings: [] }) });
+    const stamped = withChunkSprintId(cached, 101);
+    assert.equal(stamped.meta.sprintId, '101');
+    assert.equal(cached.meta.sprintId, undefined);
+    assert.equal(withChunkSprintId(stamped, '101'), stamped, 'already stamped is reused');
+    assert.deepEqual(withChunkSprintId(null, '7').meta, { warnings: [], sprintId: '7' });
 });
 
 test('buildEpicTeamModeShare classifies cross only from story teams in the same sprint', async () => {

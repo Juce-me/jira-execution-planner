@@ -258,6 +258,33 @@ function mergeIssuePayload(existing, incoming) {
     };
 }
 
+// Every client chunk names its Sprint (`meta.sprintId`), on a copy so a cached payload is never mutated.
+export function withChunkSprintId(chunk, sprintId) {
+    const id = normalizeId(sprintId);
+    const source = chunk || { issues: [], meta: { warnings: [] } };
+    if (source.meta?.sprintId === id) return source;
+    return { ...source, meta: { warnings: [], ...(source.meta || {}), sprintId: id } };
+}
+
+// Failure reasons are codes the panel turns into sentences; upstream text never reaches the page.
+export const SOURCE_FAILURE_REASONS = Object.freeze(['sprint_catalog_mismatch', 'sprint_catalog_pending', 'configuration_incomplete',
+    'config_storage_unavailable', 'invalid_quarter', 'jira_unavailable', 'timeout', 'unknown']);
+export function sourceFailureReason(error) {
+    if (error?.name === 'ExcludedCapacitySprintTimeout') return 'timeout';
+    const code = String(error?.code || '');
+    return code && code !== 'timeout' && code !== 'unknown' && SOURCE_FAILURE_REASONS.includes(code) ? code : 'unknown';
+}
+
+// A range result is kept under its range key only when every requested Sprint loaded: a partial result is
+// recomputed on the next non-forced load, which then fetches only the missing Sprints.
+export function shouldStoreRangeResult(meta, requestedSprintIds) {
+    const requested = (requestedSprintIds || []).map(normalizeId).filter(Boolean);
+    if (!meta || !requested.length) return false;
+    if ((meta.unavailableSprintIds || []).length) return false;
+    const loaded = new Set((meta.loadedSprintIds || []).map(normalizeId));
+    return requested.every(id => loaded.has(id));
+}
+
 export function mergeExcludedCapacityStatsSourceChunks(chunks, options = {}) {
     const issuesByKey = new Map();
     const warnings = [];
@@ -265,6 +292,8 @@ export function mergeExcludedCapacityStatsSourceChunks(chunks, options = {}) {
     let queryPages = 0;
     let issueLimit = 0;
     const unavailableSprintIds = [];
+    const loadedSprintIds = [];
+    const unavailableReasons = {};
     (chunks || []).filter(Boolean).forEach(chunk => {
         (chunk.issues || []).forEach(issue => {
             const issueKey = normalizeKey(issue?.key || issue?.id || '');
@@ -273,7 +302,13 @@ export function mergeExcludedCapacityStatsSourceChunks(chunks, options = {}) {
         });
         const meta = chunk.meta || {};
         // A failed Sprint source is unavailable, which a loaded Sprint with no work (zero) is not.
-        if (meta.unavailableSprintId) unavailableSprintIds.push(String(meta.unavailableSprintId));
+        if (meta.unavailableSprintId) {
+            const id = String(meta.unavailableSprintId);
+            if (!unavailableSprintIds.includes(id)) unavailableSprintIds.push(id);
+            unavailableReasons[id] = meta.unavailableReasons?.[id] || 'unknown';
+        } else if (meta.sprintId && !loadedSprintIds.includes(String(meta.sprintId))) {
+            loadedSprintIds.push(String(meta.sprintId));
+        }
         queryPages += Number(meta.queryPages || 0);
         issueLimit = Math.max(issueLimit, Number(meta.issueLimit || 0));
         (meta.warnings || []).forEach(warning => {
@@ -283,7 +318,7 @@ export function mergeExcludedCapacityStatsSourceChunks(chunks, options = {}) {
             warnings.push(text);
         });
     });
-    const loadedSprintCount = Number(options.loadedSprintCount ?? (chunks || []).filter(Boolean).length);
+    const loadedSprintCount = Number(options.loadedSprintCount ?? (chunks || []).filter(chunk => chunk && !chunk.meta?.unavailableSprintId).length);
     const totalSprintCount = Number(options.totalSprintCount ?? loadedSprintCount);
     return {
         issues: Array.from(issuesByKey.values()),
@@ -295,19 +330,23 @@ export function mergeExcludedCapacityStatsSourceChunks(chunks, options = {}) {
             issueLimit,
             loadedSprintCount,
             totalSprintCount,
-            unavailableSprintIds
+            loadedSprintIds,
+            unavailableSprintIds,
+            unavailableReasons
         }
     };
 }
 
 function buildSprintSourceFailureChunk(sprintId, error) {
-    const message = String(error?.message || error || 'failed to load').trim();
+    const id = normalizeId(sprintId);
     return {
         issues: [],
         meta: {
-            warnings: [`Sprint ${sprintId} excluded capacity source failed: ${message}`],
+            warnings: [],
             queryPages: 0,
-            unavailableSprintId: sprintId
+            sprintId: id,
+            unavailableSprintId: id,
+            unavailableReasons: { [id]: sourceFailureReason(error) }
         }
     };
 }
@@ -324,12 +363,15 @@ export async function loadExcludedCapacityStatsSourceChunks(sprintIds, fetchSpri
     let nextIndex = 0;
     let loadedSprintCount = 0;
     const isCancelled = typeof options.isCancelled === 'function' ? options.isCancelled : () => false;
+    // Expired authentication and superseded requests are not Sprint failures: they end the whole load.
+    const isFatalError = typeof options.isFatalError === 'function' ? options.isFatalError : () => false;
 
     const emitProgress = () => {
         if (isCancelled() || typeof options.onProgress !== 'function') return;
         options.onProgress(chunks.filter(Boolean), {
             loadedSprintCount,
             totalSprintCount: ids.length,
+            failedSprintIds: errors.map(item => item.sprintId),
             errors: errors.slice()
         });
     };
@@ -341,17 +383,14 @@ export async function loadExcludedCapacityStatsSourceChunks(sprintIds, fetchSpri
             if (index >= ids.length) return;
             const sprintId = ids[index];
             try {
-                chunks[index] = await fetchSprintChunk(sprintId, index) || { issues: [], meta: { warnings: [] } };
+                chunks[index] = withChunkSprintId(await fetchSprintChunk(sprintId, index), sprintId);
+                loadedSprintCount += 1;
             } catch (err) {
-                if (err?.name === 'AbortError') throw err;
+                if (err?.name === 'AbortError' || isFatalError(err)) throw err;
                 const failureChunk = buildSprintSourceFailureChunk(sprintId, err);
                 chunks[index] = failureChunk;
-                errors.push({
-                    sprintId,
-                    message: failureChunk.meta.warnings[0]
-                });
+                errors.push({ sprintId, reason: failureChunk.meta.unavailableReasons[sprintId] });
             }
-            loadedSprintCount += 1;
             emitProgress();
         }
     };
@@ -359,7 +398,8 @@ export async function loadExcludedCapacityStatsSourceChunks(sprintIds, fetchSpri
     await Promise.all(Array.from({ length: maxConcurrent }, loadNext));
     return {
         chunks: chunks.filter(Boolean),
-        errors
+        errors,
+        loadedSprintCount
     };
 }
 

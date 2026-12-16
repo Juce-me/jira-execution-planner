@@ -868,3 +868,82 @@ test('Lead Times lineage filters run on the loaded data and a filter change send
         assert.equal(keyOf(filters), base, JSON.stringify(filters));
     }
 });
+
+// Plan EXEC-statistics-source-fixes-and-era-compatibility, Task 2: a partial range is never range-cached.
+test('partial range: re-entry fetches only the failed Sprint, header Refresh refetches all, recorder and telemetry once', async () => {
+    const runtime = effectRuntime(), hooks = loadHooks({ reactRuntime: runtime.react }), value = automaticStatsInputs('excludedCapacity');
+    value.availableSprints = [{ id: 's1', name: 'First', startDate: '2026-04-01' }, { id: 's2', name: 'Second', startDate: '2026-05-01' }, { id: 's3', name: 'Third', startDate: '2026-06-01' }];
+    Object.assign(value, { excludedCapacityStartSprintId: 's1', excludedCapacityEndSprintId: 's3', excludedCapacityForceRefreshRef: { current: false } });
+    value.scope.excludedEpicSet = new Set(['DEMO-E1']);
+    let marked = false, failing = new Set(['s2']);
+    const recorded = [], tracked = [], requests = [];
+    value.automaticRefreshRef.createExplicitRecorder = () => {
+        if (!marked) return null;
+        const record = (_payload, _started, coverage = 'unknown') => { recorded.push(coverage); marked = false; };
+        record.retire = () => { marked = false; };
+        return record;
+    };
+    value.trackApiResult = (_surface, detail) => tracked.push(detail.status);
+    value.setExcludedCapacityData = data => { value.excludedCapacityData = data; };
+    const priorFetch = global.fetch, priorWindow = global.window;
+    global.window = { setTimeout: (fn, ms) => setTimeout(fn, ms === 120 ? 1 : ms), clearTimeout };
+    global.fetch = async (_url, options) => {
+        const body = JSON.parse(options.body); requests.push(body);
+        const sprint = body.sprintIds[0];
+        if (failing.has(sprint)) return new Response(JSON.stringify({ error: 'sprint_catalog_mismatch', message: 'The Sprint does not belong to this configuration.' }), { status: 409 });
+        return new Response(JSON.stringify({ data: { issues: [{ key: `DEMO-${sprint}`, fields: { epicKey: 'DEMO-E1', customfield_10004: 2, customfield_10101: [{ id: sprint, name: sprint }] } }], meta: { warnings: [] } }, cached: false }));
+    };
+    const render = () => runtime.render(() => hooks.useStatsDerivedB(value));
+    try {
+        render(); await nextStatsTick();
+        assert.deepEqual(requests.map(body => body.sprintIds[0]).sort(), ['s1', 's2', 's3']);
+        assert.equal(value.excludedCapacityData.meta.loadedSprintCount, 2);
+        assert.deepEqual(value.excludedCapacityData.meta.unavailableReasons, { s2: 'sprint_catalog_mismatch' });
+        assert.deepEqual(value.excludedCapacityData.meta.warnings, []);
+        assert.equal(Object.keys(value.excludedCapacityCacheRef.current).some(key => key.startsWith('range::')), false, 'partial result is not range-cached');
+        assert.deepEqual(recorded, [], 'ordinary load records no explicit coverage');
+        assert.deepEqual(tracked, [200], 'one aggregate result per completed partial load');
+
+        requests.length = 0; value.statsView = 'burnout'; render(); value.statsView = 'excludedCapacity'; render(); await nextStatsTick();
+        assert.deepEqual(requests.map(body => body.sprintIds[0]), ['s2'], 're-entry fetches only the missing Sprint');
+        assert.deepEqual(recorded, [], 're-entry is not a marked refresh');
+        assert.deepEqual(tracked, [200, 200]);
+
+        requests.length = 0; marked = true; value.excludedCapacityForceRefreshRef.current = true; value.excludedCapacityRefreshNonce++; render(); await nextStatsTick();
+        assert.deepEqual(requests.map(body => body.sprintIds[0]).sort(), ['s1', 's2', 's3'], 'header Refresh refetches every Sprint');
+        assert.ok(requests.every(body => body.refresh === true));
+        assert.deepEqual(recorded, ['partial'], 'one partial coverage result on the marked partial Refresh');
+
+        requests.length = 0; failing = new Set(); value.statsView = 'burnout'; render(); value.statsView = 'excludedCapacity'; render(); await nextStatsTick();
+        assert.deepEqual(requests.map(body => body.sprintIds[0]), ['s2'], 'successful retry of the missing Sprint');
+        assert.equal(value.excludedCapacityData.meta.loadedSprintCount, 3);
+        assert.deepEqual(value.excludedCapacityData.meta.unavailableSprintIds, []);
+        assert.equal(Object.keys(value.excludedCapacityCacheRef.current).some(key => key.startsWith('range::')), true, 'complete result is range-cached');
+        assert.equal(value.issueEditStateRef.current.leases, 0);
+    } finally { runtime.close(); global.fetch = priorFetch; global.window = priorWindow; }
+});
+
+test('every Sprint failing keeps reasons, never a generic error, and expired authentication creates no failure chunk', async () => {
+    for (const mode of ['all_failed', 'auth']) {
+        const runtime = effectRuntime(), hooks = loadHooks({ reactRuntime: runtime.react }), value = automaticStatsInputs('excludedCapacity');
+        value.scope.excludedEpicSet = new Set(['DEMO-E1']);
+        const errors = []; value.setExcludedCapacityError = message => errors.push(message);
+        value.setExcludedCapacityData = data => { value.excludedCapacityData = data; };
+        const priorFetch = global.fetch, priorWindow = global.window;
+        global.window = { setTimeout: (fn, ms) => setTimeout(fn, ms === 120 ? 1 : ms), clearTimeout };
+        global.fetch = async () => {
+            if (mode === 'auth') throw Object.assign(new Error('auth'), { name: 'AuthenticationRequiredError' });
+            return new Response(JSON.stringify({ error: 'sprint_catalog_pending' }), { status: 503 });
+        };
+        try {
+            runtime.render(() => hooks.useStatsDerivedB(value)); await nextStatsTick();
+            assert.equal(errors.filter(Boolean).length, 0, `${mode}: no generic error text`);
+            if (mode === 'all_failed') {
+                assert.equal(value.excludedCapacityData.meta.loadedSprintCount, 0);
+                assert.deepEqual(value.excludedCapacityData.meta.unavailableReasons, { s1: 'sprint_catalog_pending', s2: 'sprint_catalog_pending' });
+            } else {
+                assert.equal(value.excludedCapacityData ?? null, null, 'auth: nothing is published');
+            }
+        } finally { runtime.close(); global.fetch = priorFetch; global.window = priorWindow; }
+    }
+});

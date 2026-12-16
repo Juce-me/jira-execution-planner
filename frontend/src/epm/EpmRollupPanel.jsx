@@ -678,7 +678,7 @@ export function EpmRollupPanel({
     }
 
     if (!selectedEpmProject && (Array.isArray(epmRollupBoards) || epmRollupLoading)) {
-        if (epmRollupLoading) {
+        if (epmRollupLoading && !epmRollupBoards?.length) {
             return (
                 <LoadingState
                     title="Loading Jira issues"
@@ -691,8 +691,8 @@ export function EpmRollupPanel({
                 className={`task-list epm-issue-board epm-portfolio-board ${issueCardContext.dependencyContext?.activeDependencyFocus ? 'focus-mode' : ''}`}
                 onClick={issueCardContext.onDependencyFocusClick}
             >
-                {renderDuplicatesCallout()}
-                {epmAggregateTruncated && (
+                {!epmRollupLoading && renderDuplicatesCallout()}
+                {!epmRollupLoading && epmAggregateTruncated && (
                     <div className="group-field-helper">
                         This rollup is truncated; narrow the label or Jira scope.
                     </div>
@@ -706,7 +706,7 @@ export function EpmRollupPanel({
                 {epmRollupBoards.map(({ project, tree }) => {
                     const collapsed = isCollapsed(project);
                     const projectKey = getProjectKey(project);
-                    const projectLoading = epmProjectRollupLoadingIds?.has?.(projectKey);
+                    const projectLoading = epmRollupLoading || epmProjectRollupLoadingIds?.has?.(projectKey);
                     return (
                         <section
                             className={`epm-project-board ${collapsed ? 'is-collapsed' : ''}`}

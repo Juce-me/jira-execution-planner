@@ -108,7 +108,7 @@ function normalEngLoadEffect({ cached = true, overrides = {} } = {}) {
     const scopeKey = 'planning::sample-sprint::sample-group';
     const outcomes = { APPLIED: 'applied', IGNORED: 'ignored', AUTH_REQUIRED: 'auth_required', NON_AUTH_FAILURE: 'non_auth_failure' };
     const inputs = {
-        selectedView: 'eng', isStatsSourceOnlyStatsView: false, boardScopeRequested: false, showMyTeam: false,
+        selectedView: 'eng', restoringEpm: false, isStatsSourceOnlyStatsView: false, boardScopeRequested: false, showMyTeam: false,
         sprintCatalogReady: true, sprintCatalogState: { selectionPreserved: false }, sprintsLoading: false,
         selectedSprint: 'sample-sprint', selectedSprintInfo: { id: 'sample-sprint' },
         activeGroupAllocationSignature: '[]', loadedAllocationSignatureRef: { current: '[]' },
@@ -165,6 +165,7 @@ test('a pending shareable link holds the normal ENG load until it is released, u
 
 for (const [name, surface] of [
     ['another top-level view', { selectedView: 'epm' }],
+    ['the temporary ENG view during EPM startup', { restoringEpm: true }],
     ['a source-only Statistics tab', { isStatsSourceOnlyStatsView: true }],
     ['the strict Board', { boardScopeRequested: true }],
 ]) test(`normal ENG acquisition stays suppressed in ${name}, except for a pending Planning recovery`, () => {

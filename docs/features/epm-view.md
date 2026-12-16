@@ -6,6 +6,12 @@ Use the header `ENG | EPM` switch to move between team delivery and project deli
 
 The EPM view has two surfaces chosen by the **Projects | Scenario** switch in the header: Projects is the project board described below, Scenario is the [Scenario Planner](scenario-planner.md), which no longer exists as an ENG mode. The switch is the shared segmented control and sits right-aligned beside the Sprint, Group and Team controls; the header keeps its height and position when you change surface. On Scenario the Project picker, sub-goal controls, Sort, state tabs and collapse-all are hidden, EPM project and rollup reads are paused (not cleared), and Projects loads them again on return. Scenario is disabled, with the reason shown, until the workspace is configured, the Sprint catalog has validated, a non-completed Sprint is selected and the Department has Team ids. EPM visibility gates only reaching Scenario in the UI; a dirty Scenario draft is kept when EPM access is lost (see [Scenario Planner](scenario-planner.md#when-epm-access-is-lost)). The surface is not saved: a page load starts on Projects.
 
+When reopening a saved EPM view, the dashboard waits for the access check before starting ordinary ENG task and alert reads. If EPM is unavailable, ENG loads as usual. Pending Planning recovery still runs.
+
+In Active and Backlog, **All projects** shows Home cards as soon as the current project list is available while Jira loads. Expand a card to see loading progress. It stays expanded when issues arrive. Priority sorting and issue search can change the order and matching cards once Jira supplies the issues. A saved single project requests its rollup once for the selected scope.
+
+This loading state adds no analytics event. The existing expand and collapse actions still apply. The operational load measures still record project list arrival and the completed Jira paint separately.
+
 The Jira rollup toggle uses the shared button overlay and blue ring. Collapse all
 and the settings gear use tinted circles; project, update and duplicate-issue links
 underline. Passive project status keeps its resting appearance. EPM project status reuses the ENG epic status pill; the project board header does not show the Jira label, and the duplicates callout shows it as Jira-key text. The project name, Home update text and owner avatar use the app font, like the rest of the dashboard.
@@ -28,6 +34,8 @@ The EPM settings panel auto-detects the Atlassian site from Jira, then lets oper
 EPM Jira queries stay scoped to the Jira projects in `dashboard-config.json -> projects.selected`. If an Atlassian Home project maps to Jira work outside that set, add the Jira project in Settings first.
 
 The EPM config v2 shape stores `epm.labelPrefix`, plus one Project row per rollup with `name`, exact Jira `label`, and optional `homeProjectId`. `labelPrefix` only filters label autocomplete in `Settings -> EPM`; rollup queries use the saved full label exactly, with no wildcard or fallback.
+
+When Home metadata is uncached, EPM reads each goal’s children and linked projects at the same time. It finishes both reads before moving to the next goal, keeping at most two Home requests in flight per discovery. Projects retain their saved sub-goal order and breadth-first ordering within each sub-goal.
 
 Project rollups use three Jira queries:
 

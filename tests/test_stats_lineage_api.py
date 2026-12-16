@@ -6,6 +6,7 @@ Synthetic keys only (LEG-*, DLV-*). The Jira ``issuelinks`` stubs follow the sta
 import hashlib
 import json
 import re
+from datetime import date
 from unittest.mock import Mock, patch
 
 import jira_server
@@ -396,7 +397,8 @@ class CohortLineageTests(CohortLineageBase):
         self.assertEqual(set(lineage['head']), {'summary', 'team', 'assignee', 'jiraStatus'})
         self.assertEqual((lineage['head']['summary'], lineage['head']['jiraStatus']), ('Row DLV-I1', 'Done'))
         self.assertEqual(data['meta']['lineage'], {'computed': True, 'leafComputed': False, 'valid': 1, 'ambiguous': 0,
-                                                   'incomplete': 0, 'overlapSkipped': 0, 'counterpartPages': 1})
+                                                   'incomplete': 0, 'overlapSkipped': 0, 'counterpartPages': 1,
+                                                   'otherTypeLinked': 0, 'linkTypesSeen': []})
         (payload, kwargs), = search.counterpart_calls()
         self.assertEqual(counterpart_keys(payload['jql']), ['DLV-I1'])
         self.assertIsNotNone(kwargs.get('context'))
@@ -783,6 +785,200 @@ class CohortLineageOverlapTests(CohortLineageBase):
         self.assertNotIn('lineage', self.rows(data)['LEG-E1'])
         self.assertEqual(data['meta']['lineage']['overlapSkipped'], 1)
         self.assertEqual(search.counterpart_calls(), [])
+
+    def test_overlapping_project_other_type_link_never_counted(self):
+        row = cohort_issue('LEG-E1', LEG_EPIC, created='2026-10-05', links=[real_link('DLV-I1', DLV_INITIATIVE, link_type=BLOCKS_TYPE)])
+        lineage = self.created(legacy_created(row))['meta']['lineage']
+        self.assertEqual((lineage['otherTypeLinked'], lineage['linkTypesSeen']), (0, []))
+
+
+# Task 12 (EXEC-statistics-source-fixes-and-era-compatibility): the Jira shape recorded in design F-C.
+RELATES_TYPE = {'id': '10003', 'name': 'Relates', 'inward': 'relates to', 'outward': 'relates to'}
+BLOCKS_TYPE = {'id': '10000', 'name': 'Blocks', 'inward': 'is blocked by', 'outward': 'blocks'}
+CLONERS_TYPE = {'id': '10001', 'name': 'Cloners', 'inward': 'is cloned by', 'outward': 'clones'}
+HIERARCHY_LEVELS = {'Epic': 1, 'Story': 0, 'Initiative': 2}
+STATUS_CATEGORIES = {'To Do': ('2', 'new', 'To Do'), 'Done': ('3', 'done', 'Done'), 'Killed': ('3', 'done', 'Done'),
+                     'Incomplete': ('3', 'done', 'Done')}
+
+
+def real_fields(fields, issue_type, planning=False):
+    """``fields`` with the Jira extras: ``status.statusCategory``, ``priority``, ``issuetype.hierarchyLevel``."""
+    status = fields['status']['name']
+    category = STATUS_CATEGORIES.get(status, ('4', 'indeterminate', 'In Progress'))
+    fields['status'] = {'id': '1', 'name': status, 'statusCategory': dict(zip(('id', 'key', 'name'), category))}
+    fields['priority'] = {'id': '3', 'name': 'Medium'}
+    fields['issuetype'] = {**issue_type, 'hierarchyLevel': HIERARCHY_LEVELS[issue_type['name']],
+                           **({'subtask': False} if planning else {})}
+    return fields
+
+
+def real_link(key, issue_type, *, inward=False, link_type=RELATES_TYPE, status='In Progress', planning=False):
+    end = stub(key, issue_type, status=status)
+    real_fields(end['fields'], issue_type, planning)
+    return {'id': f'link-{key}', 'type': dict(link_type), ('inwardIssue' if inward else 'outwardIssue'): end}
+
+
+def real_cohort_issue(key, issue_type, **kwargs):
+    issue = cohort_issue(key, issue_type, **kwargs)
+    real_fields(issue['fields'], issue_type)
+    return issue
+
+
+class CohortRealShapeTests(CohortLineageBase):
+    def test_initiative_created_in_legacy_owned_quarter_with_no_child_epics_and_open_legacy_epic(self):
+        source = real_cohort_issue('LEG-E1', LEG_EPIC, created='2026-10-05', status='To Do',
+                                   links=[real_link('DLV-I1', DLV_INITIATIVE, inward=True, status='To Do')])
+        head = real_cohort_issue('DLV-I1', DLV_INITIATIVE, created='2026-11-15', status='To Do',
+                                 links=[real_link('LEG-E1', LEG_EPIC, status='To Do')])
+        search = legacy_created(source, counterparts=[head])
+        data = self.created(search)
+        self.assertEqual(list(self.rows(data)), ['LEG-E1'])
+        lineage = self.rows(data)['LEG-E1']['lineage']
+        self.assertEqual((lineage['headKey'], lineage['sourceKeys'], lineage['startDate'], lineage['startQuarter']),
+                         ('DLV-I1', ['LEG-E1'], '2026-10-05', '2026Q4'))
+        self.assertEqual((lineage['endDate'], lineage['leadTimeDays']),
+                         (None, (date.today() - date(2026, 10, 5)).days))
+        self.assertEqual({m['key']: m['inFetchedSet'] for m in lineage['members']}, {'DLV-I1': False, 'LEG-E1': True})
+        self.assertEqual([counterpart_keys(p['jql']) for p, _ in search.counterpart_calls()], [['DLV-I1']])
+
+    def test_last_n_with_legacy_selector_annotates_lineage(self):
+        source = real_cohort_issue('LEG-E1', LEG_EPIC, created='2026-06-01', status='Done', resolved='2026-11-20',
+                                   links=[real_link('DLV-I1', DLV_INITIATIVE, inward=True, status='To Do')])
+        other = real_cohort_issue('LEG-E2', LEG_EPIC, created='2026-06-02', status='Done', resolved='2026-11-10')
+        head = real_cohort_issue('DLV-I1', DLV_INITIATIVE, created='2027-01-10', status='To Do',
+                                 links=[real_link('LEG-E1', LEG_EPIC, status='Done')])
+        search = CohortSearch((r'issuetype = Epic .*resolutiondate is not EMPTY', [source, other]), counterparts=[head])
+        data = self.last_n(search, selectors=LEGACY_SELECTORS)
+        rows = self.rows(data)
+        self.assertEqual(sorted(rows), ['LEG-E1', 'LEG-E2'])
+        self.assertEqual((rows['LEG-E1']['lineage']['headKey'], rows['LEG-E1']['lineage']['sourceKeys']), ('DLV-I1', ['LEG-E1']))
+        self.assertEqual(rows['LEG-E1']['lineage']['endDate'], None)
+        self.assertNotIn('lineage', rows['LEG-E2'])
+        self.assertEqual((data['meta']['lineage']['valid'], data['meta']['lineage']['incomplete']), (1, 0))
+
+    def test_counterpart_returned_without_its_back_link_still_merges(self):
+        source = real_cohort_issue('LEG-E1', LEG_EPIC, created='2026-10-05', status='Killed', resolved='2026-11-20',
+                                   links=[real_link('DLV-I1', DLV_INITIATIVE, inward=True)])
+        head = real_cohort_issue('DLV-I1', DLV_INITIATIVE, created='2027-01-10', status='Done', resolved='2027-03-01')
+        data = self.created(legacy_created(source, counterparts=[head]))
+        lineage = self.rows(data)['LEG-E1']['lineage']
+        self.assertEqual((lineage['headKey'], lineage['status'], lineage['endDate']), ('DLV-I1', 'Done', '2027-03-01'))
+        self.assertEqual(data['meta']['lineage']['valid'], 1)
+
+    def test_unset_lineage_switch_defaults_on(self):
+        import os
+        with patch.dict('os.environ'):
+            os.environ.pop('STATS_LINEAGE_LINKS', None)
+            self.assertTrue(jira_server.stats_lineage_links_enabled())
+            source = real_cohort_issue('LEG-E1', LEG_EPIC, created='2026-10-05', status='Killed', resolved='2026-11-20',
+                                       links=[real_link('DLV-I1', DLV_INITIATIVE, inward=True)])
+            head = real_cohort_issue('DLV-I1', DLV_INITIATIVE, created='2027-01-10', status='To Do',
+                                     links=[real_link('LEG-E1', LEG_EPIC, status='Killed')])
+            search = legacy_created(source, counterparts=[head])
+            data = self.created(search)
+        self.assertTrue(all('issuelinks' in p['fields'] for p, _ in search.calls))
+        self.assertEqual(self.rows(data)['LEG-E1']['lineage']['headKey'], 'DLV-I1')
+
+    def test_parent_only_link_one_lineage_with_earliest_creation_and_open_head_after_legacy_epic_closes(self):
+        legacy = real_cohort_issue('LEG-E1', LEG_EPIC, created='2026-10-05', status='Done', resolved='2026-11-20',
+                                   links=[real_link('DLV-I1', DLV_INITIATIVE, inward=True, status='In Progress')])
+        head = real_cohort_issue('DLV-I1', DLV_INITIATIVE, created='2027-01-10', status='In Progress',
+                                 links=[real_link('LEG-E1', LEG_EPIC, status='Done')])
+        search = CohortSearch((r'issuetype = Epic AND', [legacy]),
+                              (r'issuetype = 10002 AND parent is not EMPTY', [leaf('DLV-11', 'DLV-I1')]),
+                              (r'issuetype = 10001', [head]))
+        data = self.created(search, start='2026Q4', end='2027Q1')
+        rows = self.rows(data)
+        self.assertEqual(sorted(rows), ['DLV-I1', 'LEG-E1'])
+        self.assertEqual(rows['DLV-I1']['lineage'], rows['LEG-E1']['lineage'])
+        lineage = rows['DLV-I1']['lineage']
+        self.assertEqual((lineage['id'], lineage['startDate'], lineage['endDate'], lineage['status']),
+                         ('DLV-I1,LEG-E1', '2026-10-05', None, 'open'))
+        self.assertEqual(lineage['leadTimeDays'], (date.today() - date(2026, 10, 5)).days)
+        self.assertEqual(data['meta']['lineage']['valid'], 1)
+        self.assertEqual(search.counterpart_calls(), [])
+
+    def test_leaf_link_alone_cannot_join_the_parents(self):
+        # The Legacy Story <-> DELIVERY Epic link sits on the leaves; the parents carry no link of their own.
+        legacy = real_cohort_issue('LEG-E1', LEG_EPIC, created='2026-10-05', status='Done', resolved='2026-11-20')
+        stray = real_cohort_issue('LEG-E2', LEG_EPIC, created='2026-10-06', status='To Do',
+                                  links=[real_link('DLV-10', DLV_EPIC, inward=True)])
+        search = legacy_created(legacy, stray)
+        data = self.created(search)
+        self.assertTrue(all('lineage' not in row for row in data['issues']))
+        self.assertEqual((data['meta']['lineage']['valid'], data['meta']['lineage']['incomplete']), (0, 0))
+        self.assertEqual(search.counterpart_calls(), [])
+
+
+class CohortOtherLinkTypeTests(CohortLineageBase):
+    """Task 13: Legacy <-> DELIVERY parent pairs linked only by another type are counted, never combined."""
+
+    def meta(self, *rows, **kwargs):
+        search = legacy_created(*rows, **kwargs)
+        data = self.created(search)
+        return data, data['meta']['lineage'], search
+
+    def test_other_type_pair_counted_listed_and_never_combined(self):
+        row = real_cohort_issue('LEG-E1', LEG_EPIC, created='2026-10-05',
+                                links=[real_link('DLV-I1', DLV_INITIATIVE, link_type=BLOCKS_TYPE)])
+        data, lineage, search = self.meta(row, counterparts=[DLV_I1_LATE])
+        self.assertEqual((lineage['otherTypeLinked'], lineage['linkTypesSeen']), (1, ['Blocks']))
+        self.assertEqual((lineage['valid'], lineage['incomplete']), (0, 0))
+        self.assertNotIn('lineage', self.rows(data)['LEG-E1'])
+        self.assertEqual(search.counterpart_calls(), [])
+
+    def test_multiple_types_and_both_directions_dedupe_by_unordered_pair(self):
+        rows = [real_cohort_issue('LEG-E1', LEG_EPIC, created='2026-10-05', links=[
+                    real_link('DLV-I1', DLV_INITIATIVE, link_type=BLOCKS_TYPE),
+                    real_link('DLV-I1', DLV_INITIATIVE, inward=True, link_type=BLOCKS_TYPE),
+                    real_link('DLV-I1', DLV_INITIATIVE, inward=True, link_type=CLONERS_TYPE)]),
+                real_cohort_issue('LEG-E2', LEG_EPIC, created='2026-10-06', links=[
+                    real_link('DLV-I2', DLV_INITIATIVE, link_type=CLONERS_TYPE)])]
+        _data, lineage, _search = self.meta(*rows)
+        self.assertEqual((lineage['otherTypeLinked'], lineage['linkTypesSeen']), (2, ['Blocks', 'Cloners']))
+
+    def test_dual_link_with_relates_is_subtracted_and_merges(self):
+        row = real_cohort_issue('LEG-E1', LEG_EPIC, created='2026-10-05', status='Killed', resolved='2026-11-20',
+                                links=[real_link('DLV-I1', DLV_INITIATIVE, link_type=BLOCKS_TYPE)])
+        head = real_cohort_issue('DLV-I1', DLV_INITIATIVE, created='2027-01-10', status='Done', resolved='2027-03-01',
+                                 links=[real_link('LEG-E1', LEG_EPIC, status='Killed')])
+        # The Blocks link is on the Legacy row, the Relates link only on the head: the pair is linked by Relates.
+        row['fields']['issuelinks'].append(real_link('DLV-I1', DLV_INITIATIVE, inward=True))
+        data, lineage, _search = self.meta(row, counterparts=[head])
+        self.assertEqual((lineage['otherTypeLinked'], lineage['linkTypesSeen'], lineage['valid']), (0, [], 1))
+        self.assertEqual(self.rows(data)['LEG-E1']['lineage']['headKey'], 'DLV-I1')
+
+    def test_relates_subtraction_follows_alias_reconciliation(self):
+        # The moved head (new key, same id) carries only a Blocks link back; its Relates pair is the aliased one.
+        row = real_cohort_issue('LEG-E1', LEG_EPIC, created='2026-10-05', status='Killed', resolved='2026-11-20',
+                                links=[real_link('DLV-I1', DLV_INITIATIVE, inward=True)])
+        moved = real_cohort_issue('DLV-I7', DLV_INITIATIVE, created='2027-01-10', status='Done', resolved='2027-03-01',
+                                  issue_id='id-DLV-I1', links=[real_link('LEG-E1', LEG_EPIC, link_type=BLOCKS_TYPE)])
+        data, lineage, _search = self.meta(row, counterpart_reply=lambda keys: [moved])
+        self.assertEqual(self.rows(data)['LEG-E1']['lineage']['headKey'], 'DLV-I7')
+        self.assertEqual((lineage['otherTypeLinked'], lineage['linkTypesSeen']), (0, []))
+
+    def test_same_era_level_mismatch_and_pairs_not_touching_rows_never_counted(self):
+        row = real_cohort_issue('LEG-E1', LEG_EPIC, created='2026-10-05', status='Killed', resolved='2026-11-20', links=[
+            real_link('LEG-E5', LEG_EPIC, link_type=BLOCKS_TYPE),
+            real_link('DLV-10', DLV_EPIC, link_type=BLOCKS_TYPE),
+            real_link('DLV-I1', DLV_INITIATIVE, inward=True)])
+        # The read head has a Blocks link to a Legacy Epic that is not a returned row.
+        head = real_cohort_issue('DLV-I1', DLV_INITIATIVE, created='2027-01-10', status='Done', resolved='2027-03-01',
+                                 links=[real_link('LEG-E1', LEG_EPIC), real_link('LEG-E8', LEG_EPIC, link_type=BLOCKS_TYPE)])
+        _data, lineage, search = self.meta(row, counterparts=[head])
+        self.assertEqual((lineage['otherTypeLinked'], lineage['linkTypesSeen'], lineage['valid']), (0, [], 1))
+        self.assertEqual([counterpart_keys(p['jql']) for p, _ in search.counterpart_calls()], [['DLV-I1']])
+
+    def test_no_other_type_reads_and_absent_when_lineage_is_off(self):
+        row = real_cohort_issue('LEG-E1', LEG_EPIC, created='2026-10-05',
+                                links=[real_link('DLV-I1', DLV_INITIATIVE, link_type=BLOCKS_TYPE)])
+        _data, _lineage, search = self.meta(row)
+        self.assertEqual(len(search.calls), 1)
+        with patch.dict('os.environ', {'STATS_LINEAGE_LINKS': 'false'}):
+            data = self.created(legacy_created(row))
+        self.assertNotIn('lineage', data['meta'])
+        self.assertNotIn('otherTypeLinked', json.dumps(data))
 
 
 class CohortLineageNoRequestContextTests(WorkStructureRouteBase):

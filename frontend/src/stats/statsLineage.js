@@ -83,6 +83,9 @@ export function lineageNoteText(meta, { shown = 0, heldBack = 0, words, headWord
         parts.push(`${held} Legacy ${held === 1 ? legacy : pluralizeEntityName(legacy)} ${held === 1 ? 'is' : 'are'} related to more than one DELIVERY ${heads.parent} and ${held === 1 ? 'is' : 'are'} counted as open until one is kept.`);
     }
     if (incomplete) parts.push(`Couldn\u2019t read the Legacy history of ${countOf(incomplete, words)}.`);
+    // Task 13: Legacy <-> DELIVERY pairs linked only by another link type are never combined; say so with the next action.
+    const otherType = Number(meta.otherTypeLinked) || 0;
+    if (otherType) parts.push(`${otherType} Legacy\u2013DELIVERY ${otherType === 1 ? 'pair is' : 'pairs are'} linked with a type other than Relates, so ${otherType === 1 ? 'it is' : 'they are'} not combined. If the work continues in DELIVERY, link the pair with Relates in Jira.`);
     return parts.join(' ');
 }
 

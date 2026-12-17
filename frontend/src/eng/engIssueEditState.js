@@ -208,7 +208,7 @@ export function createEngIssueEditState(options = {}) {
         const revision = options.mappingRevision === undefined ? mutation.mappingRevision : options.mappingRevision;
         if (mutation.unknown && (!revision || revision !== mutation.mappingRevision)) return false;
         observations.set(observationKey(mutation.issueKey, mutation.field), {
-            issueKey: mutation.issueKey, field: mutation.field, value, version: ++clock,
+            issueKey: mutation.issueKey, field: mutation.field, value, version: ++clock, confirmed: true,
         });
         generation += 1;
         mutation.unknown = false;
@@ -256,11 +256,11 @@ export function createEngIssueEditState(options = {}) {
         }
         return next;
     });
-    // The status/priority part of `reconcileIssues` alone, for reads that must not record other fields as observations
+    // The status/priority/assignee part of `reconcileIssues` alone, for reads that must not record other fields as observations
     // (readiness epics): a confirmed edit newer than the read's start replaces the read's value.
-    const reconcilePlanningFields = (issues, token) => (Array.isArray(issues) ? issues : []).map(issue => PLANNING_FIELDS.reduce((next, field) => {
+    const reconcilePlanningFields = (issues, token) => (Array.isArray(issues) ? issues : []).map(issue => [...PLANNING_FIELDS, 'assignee'].reduce((next, field) => {
         const latest = observations.get(observationKey(issue?.key, field));
-        return latest && latest.version > (token?.version || 0) ? patchIssue(next, field, latest.value) : next;
+        return latest && (field !== 'assignee' || latest.confirmed) && latest.version > (token?.version || 0) ? patchIssue(next, field, latest.value) : next;
     }, issue));
     // Planning registry. Reservations are NON-BUMPING: unlike beginMutation/confirmMutation/markUnknown
     // they never advance `generation`, because that would invalidate in-flight aggregate reads and

@@ -194,6 +194,16 @@ class StoryReadinessProjectionTests(unittest.TestCase):
             {"id": "team-b", "name": "Beta", "reason": "no_stories"},
         ])
 
+    def test_create_defaults_omit_invalid_ids_and_unrelated_components(self):
+        payload = _complete_input()
+        parent = payload["epics"][0]
+        parent.update(createPriorityId="3&other=4", components=["UI"], createComponents=[
+            {"id": "4", "name": "Other"}, {"id": "not-an-id", "name": "UI"},
+        ])
+        projected = project_story_readiness(payload)["epics"][0]
+        self.assertEqual(projected["priority"], {"name": "High"})
+        self.assertNotIn("componentIdsByName", projected)
+
     def test_partial_coverage_uses_reason_table_and_rejects_raw_team_only(self):
         children = [
             {"key": "STORY-1", "epicKey": "PROD-1", "statusName": "In Progress",
@@ -986,8 +996,14 @@ class NewModelStoryReadinessTests(unittest.TestCase):
                                             'isLast': True})
             if 'issuetype = 10002' in jql:
                 return _FakeResponse(200, {'issues': [self.epic('PLAN-11', 'PLAN-1', 'team-a', '42')], 'isLast': True})
-            return _FakeResponse(200, {'issues': [self.initiative('PLAN-1', ['alias_a', 'alias_b'])], 'isLast': True})
+            parent = self.initiative('PLAN-1', ['alias_a', 'alias_b'])
+            parent['fields']['priority'] = {'id': '5', 'name': 'High', 'iconUrl': 'not forwarded'}
+            parent['fields']['components'] = [{'id': '28', 'name': 'Group'}, {'id': 'invalid', 'name': 'Other'}]
+            return _FakeResponse(200, {'issues': [parent], 'isLast': True})
         result, calls = self.compute(search)
+        self.assertEqual(result['epics'][0]['priority'], {'id': '5', 'name': 'High'})
+        self.assertEqual(result['epics'][0]['components'], ['Group', 'Other'])
+        self.assertEqual(result['epics'][0]['componentIdsByName'], {'Group': '28'})
         self.assertEqual([item['key'] for item in result['epics']], ['PLAN-1'])
         self.assertEqual(result['epics'][0]['missingTeams'],
                          [{'id': 'team-b', 'name': 'Beta', 'reason': 'team_uncovered'}])

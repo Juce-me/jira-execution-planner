@@ -1,3 +1,5 @@
+import { AVATAR_HOSTS } from '../ui/avatarHosts.js';
+
 const STORY_POINTS_LEXEME = /^(?:0|[1-9]\d*)(?:\.\d+)?$/;
 
 // Rounds decimal text half-up to hundredths on its digits, so 1.005 -> 1.01 where binary floats give 1.
@@ -69,4 +71,40 @@ export function normalizeIssueUserSuggestions(me, options, maximum = 5, query = 
 export function staleAckAction(ack) {
     if (!ack || ack.field !== 'storyPoints' || !ack.issueKey) return { kind: 'none' };
     return { kind: 'patch', issueKey: ack.issueKey, jiraField: 'customfield_10004', value: ack.value, cohort: false };
+}
+
+export function assigneeIdentity(person) {
+    if (person === null) return null;
+    return typeof person?.accountId === 'string' ? person.accountId.trim() || undefined : undefined;
+}
+
+export function assigneePerson(person) {
+    const accountId = assigneeIdentity(person);
+    const displayName = typeof person?.displayName === 'string' ? person.displayName.trim() : '';
+    if (!accountId || !displayName || person.active === false || person.synthetic) return null;
+    const avatarUrl = person.avatarUrl;
+    const safe = typeof avatarUrl === 'string' && AVATAR_HOSTS.some(host => avatarUrl.startsWith(`https://${host}/`));
+    return Object.freeze({ accountId, displayName, ...(safe ? { avatarUrl } : {}) });
+}
+
+export function assigneeSuggestions(me, candidates, query) {
+    const seen = new Set();
+    const matches = [];
+    for (const candidate of [me, ...candidates]) {
+        if (!matchesIssueUserQuery(candidate, query)) continue;
+        const person = assigneePerson(candidate);
+        if (!person || seen.has(person.accountId)) continue;
+        seen.add(person.accountId);
+        const eligibility = person.accountId === me?.accountId ? me.eligibility : candidate.eligibility;
+        matches.push({ ...person, eligibility: eligibility || 'unverified' });
+        if (matches.length === 5) break;
+    }
+    return matches;
+}
+
+export function validAssigneeMetadata(editor, result) {
+    return result?.issueKey === editor.issueKey && result.field === 'assignee'
+        && typeof result.mappingRevision === 'string' && Boolean(result.mappingRevision.trim())
+        && typeof result.baseUpdated === 'string' && Boolean(result.baseUpdated.trim())
+        && assigneeIdentity(result.currentValue) !== undefined;
 }

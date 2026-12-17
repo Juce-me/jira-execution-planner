@@ -102,12 +102,14 @@ glyph) to Jira's classic create screen, `/secure/CreateIssueDetails!init.jspa`, 
 `frontend/src/eng/jiraCreateLink.js` from the row's own data. The user confirms in Jira; the app writes nothing and adds no route.
 It prefills the summary (the parent's, bounded to 255), Epic Name (`customfield_10608`), a plain-text description ("Part of <parent
 key>: <parent summary>", Team, Sprint, and why it was opened), Team (`customfield_30101`, the requirement's Team id) and Sprint
-(`customfield_10101`, the numeric Sprint id), plus `parent` and `customfield_30102` (Parent Link) with the parent's issue id. These
-field ids are this deployment's (one constants module; Team and Sprint match the backend defaults, and the configured ids are not
-threaded through). Verified on a real Jira Cloud create screen for the Epic type: summary, description, Epic Name, Team and Sprint
-prefill; Priority and Project Track do not (they stay unset); system `parent` did not prefill, and Parent Link is unconfirmed (the
-form did not show it), so the parent key is also in the description for the user to pick. Parameters without a value are left out
-(no parent params without the parent's issue id), the description shrinks first past about 1800 characters, and the link is empty,
+(`customfield_10101`, the numeric Sprint id), plus `parent` with the parent's key or, if absent, its issue id.
+The description keeps the parent key because Jira can leave Parent blank. Project Track stays unset.
+For DELIVERY, the link supplies the parent's numeric Priority id and one Component id. It uses the first Department component
+also present on the parent, in configuration order, matching trimmed names without regard to case. If none has a usable id,
+the link looks up only the first configured component and uses it only for the same project. Missing or unresolved fields
+keep Jira's defaults. A live Epic form confirmed Priority and Component prefill without submitting the form.
+The Team and Sprint field ids are deployment constants. Parameters without a value are left out,
+the description shrinks first past about 1800 characters, and the link is empty,
 so the text "Not created" stays, until the project id and the issue type id are known. Those ids come from the existing read routes
 `GET /api/projects?query=<KEY>&limit=25` (the exact key's `id`) and the issue type's id: the saved work configuration's own id for the
 child type when it has one (`entityNames.childTypeId`, no request), otherwise `GET /api/issue-types` (the non-subtask type named like
@@ -303,6 +305,8 @@ adds shared column layouts without changing existing definitions or values; `202
 acceptance require separate verification with an approved disposable Jira issue.
 
 Story Points edits use only the in-cell input: Enter saves to Jira, Escape cancels, and leaving the input discards the unsaved value. No Save/Cancel buttons are shown.
+You can type immediately and press Enter while Jira checks editability. If the original points have changed, reload before saving.
+An accepted edit stays visible while you work on the next row. Its result cannot close or reset that row's input.
 
 The Epics/Stories switch is the same DOM node in the Filters row before, during and after sticky mode, and its position does not change when the first scroll activates the sticky stack. With the table header docked, the pinned stack (compact header, Filters, capacity overview and header) is 173.5 px; selection and review drafts are preserved. Without a Filters row to host it (local test harnesses), the controls render above the table instead.
 

@@ -156,9 +156,13 @@ export function alertCallsFor(update, { isFutureSprint = false, isCatchUp = fals
     return ALERT_CALL_ORDER.filter(call => calls.has(call));
 }
 
-// Which epic-scoped alert calls an inline edit needs (Task 13b), in the `ALERT_CALL_ORDER` order. Only a status edit in Catch Up re-checks:
+// Which epic-scoped alert calls an inline edit needs (Task 13b), in the `ALERT_CALL_ORDER` order. Status and Assignee edits in Catch Up re-check:
 // priority feeds no alert rule, Missing Info does not follow a status change (same as `alertCallsFor`), and an unknown field asks for nothing.
-export function alertCallsForEdit({ field, isFutureSprint = false, isCatchUp = false, workModel } = {}) {
+export function alertCallsForEdit({ field, role, isFutureSprint = false, isCatchUp = false, workModel } = {}) {
+    if (isCatchUp && field === 'assignee') {
+        if (role === 'child') return isFutureSprint ? ['epicAlerts'] : [];
+        if (role === 'parent') return isFutureSprint && !isCombinedWorkModel(workModel) ? ['epicAlerts', 'backlog'] : ['epicAlerts'];
+    }
     if (!isCatchUp || field !== 'status') return [];
     const calls = new Set(['readyToClose', 'epicAlerts', 'readiness']);
     if (isFutureSprint && !isCombinedWorkModel(workModel)) calls.add('backlog');

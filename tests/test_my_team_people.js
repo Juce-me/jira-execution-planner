@@ -284,3 +284,34 @@ test('People stays mounted while the Team lists tickets even when they sum to ze
     assert.equal(hasRenderableTickets([{ issues: [] }, {}]), false);
     assert.equal(hasRenderableTickets(undefined), false);
 });
+
+test('My Team drop, confirmation and retry cannot replace a Board assignment with unknown outcome', async () => {
+    const { runAssignDrop, confirmAssignDrop, createDropGate } = await load();
+    const { createEngIssueFieldEditController } = await import('../frontend/src/eng/useEngIssueFieldEdits.js');
+    const scope = { principal: 'one', workspace: 'space', site: 'site', group: 'group', sprintValue: '2027Q1', teamId: 'team' };
+    const issueKey = 'DEMO-1', field = 'assignee';
+    let sends = 0;
+    const edits = createEngIssueFieldEditController({
+        getAdmittedScope: () => scope, isAuthLocked: () => false,
+        fetchEditableField: async () => ({ issueKey, field, editable: true, baseUpdated: 'one', mappingRevision: 'rev', currentValue: null }),
+        updateField: async (_, key, body, { shouldSend }) => {
+            if (shouldSend()) sends++;
+            throw new Error('timeout');
+        },
+    });
+    await edits.openEditor({ issueKey, field, sourceSurface: 'board', ordinaryInline: true, currentValue: null });
+    await edits.submit(OWNER);
+    edits.contextChanged();
+    const gate = createDropGate();
+    const open = () => edits.openEditor({ issueKey, field, sourceSurface: 'my_team', scope });
+    const drop = await runAssignDrop({ edits, gate, issueKey, person: LEAD, open });
+    assert.equal(drop.status, 'unconfirmed');
+    assert.match(edits.getState().errorMessage, /Board/);
+    const review = await runAssignDrop({ edits, gate, issueKey, person: LEAD, open, ownerAtDragStart: OWNER.accountId });
+    assert.equal(review.status, 'review');
+    assert.equal(await confirmAssignDrop({ edits, gate, issueKey, editorId: review.editor.id, person: LEAD }), 'unconfirmed');
+    edits.setDraft('proposed');
+    assert.equal(await edits.retryDraft(LEAD), null);
+    assert.equal(edits.getAssigneeOperation(issueKey).owner, 'inline');
+    assert.equal(sends, 1);
+});

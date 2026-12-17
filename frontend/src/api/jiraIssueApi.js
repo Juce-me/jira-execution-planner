@@ -82,6 +82,7 @@ export function fetchEditableIssueField(backendUrl, issueKey, field, { signal, s
 
 export async function searchIssueFieldUsers(backendUrl, issueKey, payload, { signal, stamp } = {}) {
     const { csrfToken } = await fetchCsrfToken(backendUrl);
+    signal?.throwIfAborted();
     return trackedFetch('jira_issue_field_edits', issueFieldUrl(backendUrl, issueKey, 'user-options'), {
         method: 'POST', cache: 'no-cache', signal, headers: headers(csrfToken || ''),
         body: JSON.stringify(stampWriteBody(payload, stamp)),

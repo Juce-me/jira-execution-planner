@@ -96,6 +96,12 @@ export function EpicBlock({
         || priorityTransitionActiveKey === epicGroup.key
         || projectTrackTransitionActiveKey === epicGroup.key
         || issueFieldEdits.activeEditor?.issueKey === epicGroup.key;
+    const host = React.useId();
+    const assignee = issueFieldEditsEnabled && epicGroup.key !== 'NO_EPIC' && issueFieldEdits.assigneeProps?.({
+        issueKey: epicGroup.key, currentValue: epicInfo?.assignee, host,
+        role: 'parent', issueKind: entityNames.parentKind, sourceSurface: statusTransitionSourceSurface,
+    });
+    const displayAssignee = assignee ? assignee.currentValue : epicInfo?.assignee;
     const renderEpicPersonEditor = (field, label, value) => {
         const editableEpic = issueFieldEditsEnabled && epicGroup.key !== 'NO_EPIC' && Boolean(epicInfo), active = editableEpic && issueFieldEdits.activeEditor?.issueKey === epicGroup.key && issueFieldEdits.activeEditor.field === field;
         const displayName = value?.displayName || (field === 'deliveryOwner' ? 'Not set' : 'Unassigned');
@@ -122,7 +128,8 @@ export function EpicBlock({
                         <IssuePersonEditor issueKey={epicGroup.key} field={field} fieldLabel={label} currentValue={value} isOpen={active} metadata={active ? issueFieldEdits.metadata : null}
                             suggestions={active ? issueFieldEdits.suggestions : []} query={active ? issueFieldEdits.searchQuery : ''} loading={active && issueFieldEdits.status === 'loading'} searching={active && issueFieldEdits.searching}
                             submitting={active && ['queued', 'saving'].includes(issueFieldEdits.status)} pending={issueFieldEdits.pendingIssueKeys.has(epicGroup.key)} error={active ? issueFieldEdits.errorMessage : ''} statusMessage={active && issueFieldEdits.status === 'confirmed' ? 'Saved in Jira.' : active && issueFieldEdits.outcome?.status === 'observed' ? 'Current value loaded from Jira.' : ''} recoveryMode={active && issueFieldEdits.status === 'conflict' ? 'reload' : active && issueFieldEdits.status === 'unknown' ? 'check_jira' : ''} configurationChanged={active && issueFieldEdits.outcome?.configurationChanged === true} jiraUrl={jiraUrl}
-                            onOpen={() => issueFieldEdits.openEditor({ issueKey: epicGroup.key, field, issueKind: entityNames.parentKind, sourceSurface: statusTransitionSourceSurface })} onClose={issueFieldEdits.closeEditor} onSearch={issueFieldEdits.search} onSelect={issueFieldEdits.submit} onReload={issueFieldEdits.reload} onCheckJira={issueFieldEdits.checkJira} />
+                            onOpen={() => issueFieldEdits.openEditor({ issueKey: epicGroup.key, field, issueKind: entityNames.parentKind, sourceSurface: statusTransitionSourceSurface })} onClose={issueFieldEdits.closeEditor} onSearch={issueFieldEdits.search} onSelect={issueFieldEdits.submit} onReload={issueFieldEdits.reload} onCheckJira={issueFieldEdits.checkJira}
+                            {...(field === 'assignee' && assignee)} />
                     </span>
                 )}
             </EpicHeaderValueReadout>
@@ -313,14 +320,14 @@ export function EpicBlock({
                         {(epicInfo?.assignee?.displayName || (issueFieldEditsEnabled && epicGroup.key !== 'NO_EPIC' && epicInfo)) && (
                             <span className="task-assignee epic-assignee">
                                 <span className="task-assignee-icon" aria-hidden="true">
-                                    <PersonAvatar avatarUrl={epicInfo?.assignee?.avatarUrl}>
+                                    <PersonAvatar avatarUrl={displayAssignee?.avatarUrl}>
                                         <svg viewBox="0 0 24 24" fill="none">
                                             <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4z" stroke="currentColor" strokeWidth="2" />
                                             <path d="M4 20c0-3.31 3.58-6 8-6s8 2.69 8 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
                                         </svg>
                                     </PersonAvatar>
                                 </span>
-                                {renderEpicPersonEditor('assignee', 'Assignee', epicInfo?.assignee)}
+                                {renderEpicPersonEditor('assignee', 'Assignee', displayAssignee)}
                             </span>
                         )}
                     </div>

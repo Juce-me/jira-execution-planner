@@ -160,6 +160,11 @@ export default function IssueCard({
         // decides the write target from the mapped type; a parent never renders as a card, so this opens nothing new.
         && (isPlanningLeaf ?? ['story', 'epic'].includes(String(task.fields.issuetype?.name || '').trim().toLowerCase()))
         && task.fields.issuetype?.subtask !== true;
+    const host = React.useId();
+    const assignee = fieldEditingEnabled && issueFieldEdits.assigneeProps?.({
+        issueKey: task.key, currentValue: task.fields.assignee, host,
+        role: 'child', issueKind: (entityNames || LEGACY_NAMES).childKind, sourceSurface: statusTransitionSourceSurface,
+    });
     // An editor opened by an alert row (`host`, #311) is that row's: one issue key has one open editor, never the card's too.
     const fieldIsActive = field => fieldEditingEnabled
         && issueFieldEdits.activeEditor?.issueKey === task.key
@@ -318,7 +323,7 @@ export default function IssueCard({
                     {(task.fields.assignee || fieldEditingEnabled) && (
                         <span className="task-assignee">
                             <span className="task-assignee-icon" aria-hidden="true">
-                                <PersonAvatar avatarUrl={task.fields.assignee?.avatarUrl}>
+                                <PersonAvatar avatarUrl={(assignee ? assignee.currentValue : task.fields.assignee)?.avatarUrl}>
                                     <svg viewBox="0 0 24 24" fill="none">
                                         <path d="M12 12a4.5 4.5 0 1 0-4.5-4.5A4.5 4.5 0 0 0 12 12Z" stroke="currentColor" strokeWidth="1.6"/>
                                         <path d="M4 20c1.8-4 6-5.5 8-5.5S18.2 16 20 20" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/>
@@ -333,6 +338,7 @@ export default function IssueCard({
                                     query={fieldIsActive('assignee') ? issueFieldEdits.searchQuery : ''}
                                     searching={fieldIsActive('assignee') && issueFieldEdits.searching}
                                     onSearch={issueFieldEdits.search} onSelect={issueFieldEdits.submit}
+                                    {...assignee}
                                 />
                             ) : task.fields.assignee.displayName}
                         </span>

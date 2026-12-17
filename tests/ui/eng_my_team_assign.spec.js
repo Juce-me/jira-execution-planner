@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
-const { appBaseUrl, SPRINTS, installMyTeamFixture, readinessBody, rosterBody, tasksBody, settle } = require('./my_team_fixture');
+const { appBaseUrl, SPRINTS, engMode, installMyTeamFixture, readinessBody, rosterBody, tasksBody, settle } = require('./my_team_fixture');
 
 const MY_TEAM_PREFS = { showMyTeam: true, showPlanning: false, showStats: false, showBoard: false };
 const SHOTS = path.join(__dirname, '..', '..', 'tmp', 'my-team-assign');
@@ -20,7 +20,7 @@ const leaf = (key, points, assignee) => ({
     },
 });
 
-async function open(page, { fail = false } = {}) {
+async function open(page, { fail = false, uncertain = null } = {}) {
     const jira = { assignee: { 'ALP-21': null, 'ALP-22': null }, posts: [], gets: [] };
     const issues = () => Object.entries(jira.assignee).map(([key, who]) => leaf(key, key === 'ALP-21' ? 3 : 2, who));
     await installMyTeamFixture(page, {
@@ -47,6 +47,10 @@ async function open(page, { fail = false } = {}) {
         }
         const body = request.postDataJSON();
         jira.posts.push({ key, path: url.pathname, body, headers: request.headers() });
+        if (uncertain && key === 'ALP-21') {
+            await uncertain;
+            return route.fulfill({ status: 503, json: { error: 'write_outcome_unknown', issueKey: key, field: 'assignee' } });
+        }
         if (fail) return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'jira_field_rejected', message: 'synthetic' }) });
         jira.assignee[key] = { accountId: body.value.accountId, displayName: body.value.displayName };
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
@@ -121,4 +125,32 @@ test('a refused drop keeps the ticket Unassigned and says why with a Discard act
     await expect(issueRow(page, 'ALP-22')).toBeVisible();
     await note.getByRole('button', { name: 'Discard' }).click();
     await expect(note).toHaveCount(0);
+});
+
+test('My Team keeps ownership of an uncertain assignment across a Planning visit', async ({ page }) => {
+    let release;
+    const uncertain = new Promise(resolve => { release = resolve; });
+    const jira = await open(page, { uncertain });
+    await issueRow(page, 'ALP-21').getByRole('combobox', { name: /Assignee/ }).click();
+    await page.getByRole('option', { name: /Viewer Person/ }).click();
+    await expect.poll(() => jira.posts.length).toBe(1);
+    await engMode(page, 'Planning').click();
+    await page.getByRole('radio', { name: 'Epics', exact: true }).click();
+    release();
+    const table = page.locator('.planning-review-table tbody');
+    const control = key => table.locator(`[data-issue-key="${key}"]`).getByRole('combobox', { name: /Assignee/ });
+    await expect(control('ALP-21')).toHaveAttribute('title', /My Team/);
+    await control('ALP-21').click();
+    await expect(page.getByRole('option', { name: /Viewer Person/ })).toHaveCount(0);
+    await expect(page.locator('.issue-person-editor-menu')).toContainText('My Team');
+    await control('ALP-21').press('Escape');
+    await control('ALP-22').click();
+    await page.getByRole('option', { name: /Viewer Person/ }).click();
+    await expect.poll(() => jira.posts.map(post => post.key)).toEqual(['ALP-21', 'ALP-22']);
+    await engMode(page, 'My Team').click();
+    await page.locator('.my-team-people-row.is-unassigned').click();
+    await page.getByRole('button', { name: 'Review', exact: true }).click();
+    await page.getByRole('button', { name: 'Check Jira', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Check Jira', exact: true })).toHaveCount(0);
+    expect(jira.posts).toHaveLength(2);
 });

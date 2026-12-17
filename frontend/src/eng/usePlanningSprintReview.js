@@ -156,13 +156,14 @@ export function createPlanningSprintReviewController({ backendUrl = '', fetchSch
     }
     async function load({ force = false, options = {} } = {}) {
         const automatic = options.automatic === true;
+        const silent = force && options.silent && state.schemaLoaded;
         const outcome = status => automatic ? { status } : status === 'ok';
         if (!active || !state.sprintId || !state.groupId || !state.contextKey || disposed || state.saving || (automatic && (blockedDuringOwnRead() || options.signal?.aborted || options.shouldApply?.() === false))) return outcome('ignored');
         if (runningRead) {
             loadQueued ||= { force: false, options: {}, waiters: [], manual: false };
             loadQueued.force ||= force;
             if (!automatic && (force || loadQueued.options.signal?.aborted)) {
-                loadQueued.manual = true; loadQueued.options = {};
+                loadQueued.manual = true; loadQueued.options = silent ? options : {};
                 loadQueued.waiters.splice(0).forEach(waiter => waiter.resolve({ status: 'ignored' }));
             } else if (automatic && !loadQueued.manual) loadQueued.options = options;
             if (!automatic) return false;
@@ -178,7 +179,7 @@ export function createPlanningSprintReviewController({ backendUrl = '', fetchSch
         }
         const thisGeneration = generation, thisEpoch = writeEpoch;
         const { sprintId, groupId } = state;
-        const restore = !automatic && force ? { savedCells: state.savedCells, unavailableIssueIds: state.unavailableIssueIds, loadedIds } : null;
+        const restore = !automatic && !silent && force ? { savedCells: state.savedCells, unavailableIssueIds: state.unavailableIssueIds, loadedIds } : null;
         const read = {}; runningRead = read;
         const controller = new AbortController();
         const lifetimeSignal = lifetime.signal;
@@ -187,9 +188,11 @@ export function createPlanningSprintReviewController({ backendUrl = '', fetchSch
         options.signal?.addEventListener('abort', abort, { once: true });
         const signal = controller.signal;
         let staged = { ...state }, stagedIds = new Set(loadedIds), projection = null, stageShared = shared();
-        const current = () => generation === thisGeneration && !disposed && !signal.aborted && (!automatic || thisEpoch === writeEpoch && (!blockedDuringOwnRead() && options.shouldApply?.() !== false));
-        const publish = patch => { if (automatic || stageShared) staged = { ...staged, ...patch }; else { emit(patch); staged = state; } };
-        if (!automatic) emit({ loading: true, forceLoading: force, error: '', progress: { completed: 0, total: 0 } });
+        const current = () => generation === thisGeneration && !disposed && !signal.aborted
+            && (!silent || (!state.saving && !state.discarding && !state.unconfirmed && writeEpoch === thisEpoch))
+            && (!automatic || thisEpoch === writeEpoch && (!blockedDuringOwnRead() && options.shouldApply?.() !== false));
+        const publish = patch => { if (automatic || stageShared || silent) staged = { ...staged, ...patch }; else { emit(patch); staged = state; } };
+        if (!automatic && !silent) emit({ loading: true, forceLoading: force, error: '', progress: { completed: 0, total: 0 } });
         try {
             if (force || !state.schemaLoaded || shared() && planProjectionSignature !== candidateIds().sort().join('|')) {
                 const schema = fromServer(await fetchSchema(backendUrl, sprintId, { signal, groupId }));
@@ -217,7 +220,8 @@ export function createPlanningSprintReviewController({ backendUrl = '', fetchSch
                     // draft and its bases, but never keep the prior read/save authority enabled.
                     emit({ planEnabled: true, planReady: false, reviewCapabilities: staged.reviewCapabilities,
                         capabilities: staged.capabilities, planCapabilities: staged.planCapabilities, groupBlocked: false });
-                } else if (automatic && current()) { loadedIds = stagedIds; emit({ ...staged, groupBlocked: false }); }
+                } else if (silent && current()) emit({ capabilities: staged.capabilities, groupBlocked: false });
+                else if (automatic && current()) { loadedIds = stagedIds; emit({ ...staged, groupBlocked: false }); }
                 else if (!automatic) emit({ groupBlocked: false });
                 return outcome('ok');
             }
@@ -230,7 +234,7 @@ export function createPlanningSprintReviewController({ backendUrl = '', fetchSch
             }
             const total = batches.reduce((sum, batch) => sum + batch.issueIds.length, 0);
             let completed = 0;
-            if (!automatic) emit({ progress: { completed, total } });
+            if (!automatic && !silent) emit({ progress: { completed, total } });
             for (const batch of batches) {
                 if (!current()) return outcome('ignored');
                 let data;
@@ -253,8 +257,8 @@ export function createPlanningSprintReviewController({ backendUrl = '', fetchSch
                 for (const cell of data.cells || []) if (!automatic || (cell.rowKind === batch.rowKind && batch.issueIds.includes(cell.issueId) && !unavailable.has(cell.issueId))) savedCells[reviewCellKey(cell.rowKind, cell.issueId, cell.columnId)] = cell;
                 batch.issueIds.forEach(id => { if (unavailable.has(id)) stagedIds.delete(`${batch.rowKind}:${id}`); else stagedIds.add(`${batch.rowKind}:${id}`); });
                 completed += batch.issueIds.length;
-                publish({ savedCells, ...(!automatic ? { progress: { completed, total } } : {}), unavailableIssueIds: [...new Set([...(staged.unavailableIssueIds || []).filter(id => !batch.issueIds.includes(id)), ...unavailable])] });
-                if (!automatic) loadedIds = stagedIds;
+                publish({ savedCells, ...(!automatic && !silent ? { progress: { completed, total } } : {}), unavailableIssueIds: [...new Set([...(staged.unavailableIssueIds || []).filter(id => !batch.issueIds.includes(id)), ...unavailable])] });
+                if (!automatic && !silent) loadedIds = stagedIds;
             }
             if (!current()) return outcome('ignored');
             if (projection) {
@@ -273,7 +277,7 @@ export function createPlanningSprintReviewController({ backendUrl = '', fetchSch
                 publish({ savedCells, unavailableIssueIds: [...new Set([...(staged.unavailableIssueIds || []).filter(id => !requestedIds.has(id)), ...projection.unavailableIssueIds])] });
             }
             loadedIds = stagedIds; deferredRead = false;
-            if (stageShared && !automatic) {
+            if ((stageShared || silent) && !automatic) {
                 // Typing can continue during an ordinary Refresh. Publish server baselines without
                 // replacing edits or their original CAS revisions captured while the read was pending.
                 for (const key of ['drafts', 'schemaChanges']) staged[key] = state[key];
@@ -291,14 +295,14 @@ export function createPlanningSprintReviewController({ backendUrl = '', fetchSch
                     staged.error = 'The shared review changed. Your draft is preserved.';
                 }
             }
-            emit(automatic || stageShared ? { ...staged, groupBlocked: false } : { groupBlocked: false });
+            emit(automatic || stageShared || silent ? { ...staged, groupBlocked: false } : { groupBlocked: false });
             return outcome('ok');
         } catch (error) {
             if (automatic && error.name === 'AuthenticationRequiredError') throw error;
             if (automatic && stageShared && current() && error.name !== 'AbortError') emit({ planReady: false, planStale: true, error: 'The shared plan could not be refreshed. Retry before making changes.' });
             // A manual refresh that fails part-way restores the pre-refresh cells, so no mixed-vintage cells remain.
             if (restore && generation === thisGeneration && !disposed) { loadedIds = restore.loadedIds; emit({ savedCells: restore.savedCells, unavailableIssueIds: restore.unavailableIssueIds }); }
-            if (!automatic && generation === thisGeneration && error.name !== 'AbortError' && error.name !== 'AuthenticationRequiredError') emit({ ...(stageShared ? { planReady: false } : {}), error: 'Review could not be loaded. Your draft is preserved.' });
+            if (!automatic && (!silent || current()) && generation === thisGeneration && error.name !== 'AbortError' && error.name !== 'AuthenticationRequiredError') emit({ ...(stageShared ? { planReady: false } : {}), error: 'Review could not be loaded. Your draft is preserved.' });
             return outcome(error.name === 'AbortError' || !current() ? 'ignored' : 'failed');
         } finally {
             lifetimeSignal.removeEventListener('abort', abort); options.signal?.removeEventListener('abort', abort);

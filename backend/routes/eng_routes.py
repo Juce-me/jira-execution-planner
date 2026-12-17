@@ -563,6 +563,7 @@ def _story_readiness_compute(context, requested, group_snapshot, projects, confi
                     initiative = None
                     if parent_type:
                         ancestor_misses.append(str(row.get('key') or ''))
+            priority = fields.get('priority') if isinstance(fields.get('priority'), dict) else {}
             epics.append({
                 'id': str(row.get('id') or ''),
                 'team': fields.get(team_field),
@@ -570,8 +571,9 @@ def _story_readiness_compute(context, requested, group_snapshot, projects, confi
                 'key': str(row.get('key') or '').strip().upper(),
                 'summary': str(fields.get('summary') or '').strip(),
                 'status': {'name': str((fields.get('status') or {}).get('name') or '').strip()},
-                'priority': ({'name': str((fields.get('priority') or {}).get('name') or '').strip()}
-                             if fields.get('priority') else None),
+                'priority': priority or None,
+                'createComponents': fields.get('components') if new_model else None,
+                'createPriorityId': priority.get('id') if new_model else None,
                 'assignee': shape_jira_person(fields.get('assignee'), avatar=True),
                 'labels': fields.get('labels') if isinstance(fields.get('labels'), list) else [],
                 'components': [item['name'] for item in (fields.get('components') or []) if isinstance(item, dict) and item.get('name')],

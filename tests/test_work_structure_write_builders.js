@@ -285,3 +285,30 @@ test('excluded-capacity source: a per-Sprint stamp is still aborted when the vie
         await assert.rejects(pending, error => error.name === 'AbortError' && error.code === 'configuration_context_changed');
     } finally { setActiveWorkContext(null); fetchStub.restore(); }
 });
+
+test('Assignee search preserves the explicit opening stamp across a CSRF wait, including no configuration', async () => {
+    const api = await loadIssueApi();
+    const { setActiveWorkContext } = await loadContext();
+    const fetchStub = installFetch(ok);
+    try {
+        for (const stamp of [STAMP, null]) {
+            setActiveWorkContext(stamp);
+            const pending = api.searchIssueFieldUsers('', 'PLAN-1', { field: 'assignee', query: 'abc' }, { stamp });
+            setActiveWorkContext(contextFor(SUMMARY, '2027Q3'));
+            await pending;
+            assert.deepEqual(fetchStub.calls.at(-1).body.configuration, stamp || undefined);
+        }
+    } finally { fetchStub.restore(); setActiveWorkContext(null); }
+});
+
+test('superseding an Assignee query during CSRF sends no user-options request', async () => {
+    const api = await loadIssueApi();
+    const fetchStub = installFetch(ok);
+    const controller = new AbortController();
+    try {
+        const pending = api.searchIssueFieldUsers('', 'PLAN-1', { field: 'assignee', query: 'abc' }, { stamp: STAMP, signal: controller.signal });
+        controller.abort();
+        await assert.rejects(pending, { name: 'AbortError' });
+        assert.deepEqual(fetchStub.calls, []);
+    } finally { fetchStub.restore(); }
+});

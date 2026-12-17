@@ -313,6 +313,11 @@ export function buildEngWorkHierarchy({
             }
             const existing = epicGroupsByKey.get(epicKey);
             const epic = mergeEpic(existing?.epic, readinessEpic, diagnostics, epicKey);
+            // Bulk details carry a name only. Keep the creation ID from readiness only for that same priority.
+            if (combinedLane && !epic.priority?.id && readinessEpic.priority?.id
+                && text(epic.priority?.name ?? epic.priority) === text(readinessEpic.priority.name)) {
+                epic.priority = readinessEpic.priority;
+            }
             const seenTeams = new Set();
             const requirements = [];
             const missingTeams = Array.isArray(readinessEpic.missingTeams) ? readinessEpic.missingTeams : [];

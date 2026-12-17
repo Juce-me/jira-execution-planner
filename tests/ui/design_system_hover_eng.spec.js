@@ -380,17 +380,19 @@ for(const mode of ['catch-up','board']) {
 
 test('mounted inline editors retain amber ink, underline feedback and disabled pending state',async({page},testInfo)=>{
     testInfo.setTimeout(90000);
-    const ctx=await openSurface(page,'catch-up');
-    const person=page.locator('.task-item input.issue-person-editor-trigger').first();
+    const ctx=await openSurface(page,'catch-up',{beforeNavigate:({scenario})=>{
+        scenario.stories.find(story=>story.key==='E1-S01').fields.assignee.accountId='owner';
+    }});
+    const person=page.locator('.task-item[data-issue-key="E1-S01"] input.issue-person-editor-trigger');
     const proof=await hoverEvidence(page,person,testInfo,'catch-up-person-inline');
     if(process.env.JEP_HOVER_CAPTURE_ONLY!=='1') {
         const border=await person.evaluate(node=>getComputedStyle(node).borderBottomColor);
         expect(border).toBe(proof.hover.color); expect(proof.hover.shadow).toBe('none');
         expect(proof.hover.color).toBe(proof.rest.color); expect(proof.hover.fill).toEqual(proof.rest.fill);
     }
-    ctx.respond(/\/api\/issues\/[^/]+\/editable-fields/,({json})=>json({editable:true,currentValue:{accountId:'owner',displayName:'Story Owner'},me:{accountId:'me',displayName:'Synthetic Me'},mappingRevision:'synthetic-revision'}));
+    ctx.respond(/\/api\/issues\/[^/]+\/editable-fields/,({json})=>json({issueKey:'E1-S01',field:'assignee',baseUpdated:'base-1',editable:true,currentValue:{accountId:'owner',displayName:'Story Owner'},me:{accountId:'me',displayName:'Synthetic Me'},mappingRevision:'synthetic-revision'}));
     await person.click();
-    const option=page.locator('.issue-person-editor-option').first();
+    const option=page.getByRole('option',{name:/Synthetic Me/});
     await hoverEvidence(page,option,testInfo,'catch-up-person-selected-option',{unchangedFill:false});
     if(process.env.JEP_HOVER_CAPTURE_ONLY!=='1') expect(await option.evaluate(node=>getComputedStyle(node).boxShadow)).toBe('none');
     let release;const hold=new Promise(resolve=>{release=resolve;});

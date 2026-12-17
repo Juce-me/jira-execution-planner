@@ -14,13 +14,14 @@ export const RefreshGlyph = (props) => (
 export default function EpicRefreshButton({
     epicKey,
     epicName,
+    parentName = 'epic',
     state = 'idle',
     onRefresh,
     errorLabel = 'Epic refresh failed. Try again.',
 }) {
     const busy = state === 'busy';
     const name = epicName || epicKey;
-    const label = busy ? `Refreshing ${name}` : state === 'error' ? errorLabel : `Refresh epic ${name}`;
+    const label = busy ? `Refreshing ${name}` : state === 'error' ? errorLabel : `Refresh ${parentName} ${name}`;
     return (
         <IconButton
             size="sm"

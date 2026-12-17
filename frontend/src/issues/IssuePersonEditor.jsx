@@ -13,10 +13,39 @@ function optionDisabled(person) {
     return person?.eligibility === 'ineligible' || person?.disabled === true;
 }
 
+// One issue may have several mounted controls (for example a Board card and its panel).
+// Prefer the opener and hand the announcement to a surviving copy on unmount.
+const errorHosts = new Map();
+function useErrorAnnouncement(key, host, origin) {
+    const [announce, setAnnounce] = React.useState(false);
+    React.useLayoutEffect(() => {
+        if (!key) return;
+        const hosts = errorHosts.get(key) || new Set();
+        errorHosts.set(key, hosts);
+        const entry = { preferred: host === origin, setAnnounce };
+        const elect = () => {
+            const owner = [...hosts].find(item => item.preferred) || hosts.values().next().value;
+            hosts.forEach(item => item.setAnnounce(item === owner));
+        };
+        hosts.add(entry);
+        elect();
+        return () => {
+            hosts.delete(entry);
+            if (hosts.size) elect();
+            else errorHosts.delete(key);
+        };
+    }, [key, host, origin]);
+    return Boolean(key && announce);
+}
+
 export default function IssuePersonEditor({
     issueKey,
     field = 'assignee',
     fieldLabel = 'Assignee',
+    ordinaryInline = false,
+    operation,
+    host,
+    onDismissError,
     currentValue = null,
     isOpen = false,
     metadata = null,
@@ -57,6 +86,11 @@ export default function IssuePersonEditor({
     const wasSubmittingRef = React.useRef(false);
     const listId = React.useId().replace(/:/g, '');
     const recoveryLocked = recoveryMode === 'reload' || recoveryMode === 'check_jira';
+    const inline = ordinaryInline && field === 'assignee';
+    const blocked = !inline && loading;
+    const canChoose = (inline && loading) || metadata?.editable === true;
+    const inlineError = inline && operation && error;
+    const announce = useErrorAnnouncement(inlineError ? issueKey : null, host, operation?.host);
     const effectiveQuery = query === undefined ? localQuery : String(query || '');
     const effectivePortalTarget = portalTarget === undefined
         ? (typeof document === 'undefined' ? null : document.body)
@@ -69,14 +103,15 @@ export default function IssuePersonEditor({
             const accountId = String(person?.accountId || '').trim();
             const displayName = String(person?.displayName || '').trim();
             if (!accountId || !displayName || seen.has(accountId) || values.length >= maxOptions) return;
-            if (editingStarted && matchQuery && !matchQuery(person, effectiveQuery)) return;
+            if (!inline && editingStarted && matchQuery && !matchQuery(person, effectiveQuery)) return;
             seen.add(accountId);
             values.push(person);
         };
-        if (metadata) append(metadata.me);
+        // Inline suggestions already match (including email) and merge issue-specific Me eligibility.
+        if (!inline && metadata) append(metadata.me);
         (Array.isArray(suggestions) ? suggestions : []).forEach(append);
         return values;
-    }, [effectiveQuery, editingStarted, metadata, suggestions, matchQuery, maxOptions]);
+    }, [inline, effectiveQuery, editingStarted, metadata, suggestions, matchQuery, maxOptions]);
     const explicitIndex = options.findIndex(person => person.accountId === activeAccountId && !optionDisabled(person));
     const activeIndex = explicitIndex >= 0 ? explicitIndex : options.findIndex(person => !optionDisabled(person));
 
@@ -86,7 +121,7 @@ export default function IssuePersonEditor({
         portalTarget: effectivePortalTarget,
         active: isOpen,
         onDismiss: () => onClose?.('outside'),
-        restoreFocusOnOutside: true,
+        restoreFocusOnOutside: !inline,
         useVisualViewport,
         dependencies: [loading, searching, error, options.length],
     });
@@ -99,10 +134,10 @@ export default function IssuePersonEditor({
     }, [isOpen]);
 
     React.useLayoutEffect(() => {
-        if (!isOpen || loading || editingStarted) return;
+        if (!isOpen || blocked || editingStarted) return;
         inputRef.current?.focus();
         inputRef.current?.select();
-    }, [isOpen, loading, editingStarted]);
+    }, [isOpen, blocked, editingStarted]);
 
     React.useEffect(() => {
         if (wasSubmittingRef.current && !submitting) submittedRef.current = false;
@@ -110,12 +145,12 @@ export default function IssuePersonEditor({
     }, [submitting]);
 
     React.useEffect(() => {
-        if (!error) return;
+        if (inline || !error) return;
         submittedRef.current = false;
         setEditingStarted(false);
         setActiveAccountId(null);
         requestAnimationFrame(() => inputRef.current?.select());
-    }, [error]);
+    }, [error, inline]);
 
     const closeAndRestore = reason => {
         focusTrigger();
@@ -124,23 +159,25 @@ export default function IssuePersonEditor({
 
     const runRecovery = async () => {
         if (recoveryBusy) return;
+        if (inline) focusTrigger();
         setRecoveryBusy(true);
         try {
             if (recoveryMode === 'reload') await onReload?.();
             else if (recoveryMode === 'check_jira') await onCheckJira?.();
         } finally {
             setRecoveryBusy(false);
-            requestAnimationFrame(() => (inputRef.current?.disabled ? recoveryButtonRef.current : inputRef.current)?.focus());
+            if (!inline) requestAnimationFrame(() => (inputRef.current?.disabled ? recoveryButtonRef.current : inputRef.current)?.focus());
         }
     };
 
     const selectPerson = person => {
-        if (!person || optionDisabled(person) || submittedRef.current || submitting || recoveryLocked || metadata?.editable !== true) return;
+        if (!person || optionDisabled(person) || submittedRef.current || submitting || recoveryLocked || !canChoose) return;
         submittedRef.current = true;
-        if (String(metadata?.currentValue?.accountId || '') === String(person.accountId || '')) {
+        if (!inline && String(metadata?.currentValue?.accountId || '') === String(person.accountId || '')) {
             closeAndRestore('unchanged');
             return;
         }
+        if (inline) focusTrigger();
         onSelect?.(person);
     };
 
@@ -164,6 +201,9 @@ export default function IssuePersonEditor({
         } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
             moveActive(event.key === 'ArrowDown' ? 1 : -1);
+        } else if (inline && event.key === 'Enter' && recoveryLocked) {
+            event.preventDefault();
+            runRecovery();
         } else if (event.key === 'Enter' && activeIndex >= 0) {
             event.preventDefault();
             selectPerson(options[activeIndex]);
@@ -184,7 +224,7 @@ export default function IssuePersonEditor({
             }}
         >
             {loading && <div className="issue-person-editor-menu-note issue-person-editor-menu-loading">Loading people...</div>}
-            {!loading && error && <div className="issue-person-editor-menu-note issue-person-editor-menu-error" role="alert" aria-label={`${fieldLabel} error`}>{error}</div>}
+            {!loading && error && <div className="issue-person-editor-menu-note issue-person-editor-menu-error" role={inlineError ? undefined : "alert"} aria-label={`${fieldLabel} error`}>{error}</div>}
             {!loading && configurationChanged && (
                 <div className="issue-person-editor-menu-note">Jira field configuration changed. Review the issue in Jira before trying again.</div>
             )}
@@ -198,7 +238,7 @@ export default function IssuePersonEditor({
             {!loading && !searching && textLength(effectiveQuery) >= SEARCH_THRESHOLD && options.length === 0 && (
                 <div className="issue-person-editor-menu-note">No people found. Try a display name or check Jira.</div>
             )}
-            {!loading && options.length > 0 && (
+            {!blocked && options.length > 0 && (
                 <div id={`${listId}-options`} className="issue-person-editor-menu-options" role="listbox" aria-label={`${fieldLabel} people`}>
                     {options.map((person, index) => {
                         const isMe = person.accountId === metadata?.me?.accountId;
@@ -211,7 +251,7 @@ export default function IssuePersonEditor({
                                 role="option"
                                 aria-selected={index === activeIndex}
                                 aria-label={`${person.displayName}${isMe ? ', Me' : ''}`}
-                                disabled={optionDisabled(person) || submitting || recoveryLocked || metadata?.editable !== true}
+                                disabled={optionDisabled(person) || submitting || recoveryLocked || !canChoose}
                                 onPointerMove={() => { if (!optionDisabled(person)) setActiveAccountId(person.accountId); }}
                                 onClick={() => selectPerson(person)}
                             >
@@ -245,6 +285,12 @@ export default function IssuePersonEditor({
 
     return (
         <span className="issue-person-editor" ref={wrapperRef}>
+            {inlineError && !isOpen && <span className="issue-person-editor-menu-error" aria-hidden="true" title={error}>⚠</span>}
+            {inline && (inlineError || pending) && (
+                <span id={`${listId}-feedback`} className="planning-review-sr-only" role={announce ? 'alert' : undefined}>
+                    {inlineError || 'Saving Assignee.'}
+                </span>
+            )}
             <input
                 ref={node => {
                     triggerRef.current = node;
@@ -261,8 +307,11 @@ export default function IssuePersonEditor({
                 aria-autocomplete="list"
                 aria-activedescendant={isOpen && activeIndex >= 0 ? `${listId}-option-${activeIndex}` : undefined}
                 aria-busy={pending}
-                disabled={isOpen ? (loading || submitting || recoveryLocked || metadata?.editable !== true) : pending}
-                readOnly={!isOpen}
+                aria-describedby={inline && (inlineError || pending) ? `${listId}-feedback` : undefined}
+                aria-invalid={inlineError ? true : undefined}
+                title={inlineError || undefined}
+                disabled={isOpen ? (!inline && (loading || submitting || recoveryLocked || !canChoose)) : pending}
+                readOnly={!isOpen || submitting || recoveryLocked || !canChoose}
                 value={inputValue}
                 style={{ width: `${inputWidth}ch` }}
                 onPointerDown={(event) => event.stopPropagation()}
@@ -271,7 +320,7 @@ export default function IssuePersonEditor({
                     event.stopPropagation();
                     if (!isOpen) {
                         onOpen?.();
-                        event.currentTarget.select();
+                        if (!inline) event.currentTarget.select();
                     }
                 }}
                 onChange={event => {
@@ -284,6 +333,10 @@ export default function IssuePersonEditor({
                 }}
                 onKeyDown={event => {
                     event.stopPropagation();
+                    if (!isOpen && inlineError && !operation.locked && event.key === 'Escape') {
+                        onDismissError?.();
+                        return;
+                    }
                     if (!isOpen && (event.key === 'Enter' || event.key === ' ')) {
                         event.preventDefault();
                         onOpen?.();

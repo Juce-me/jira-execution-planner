@@ -80,7 +80,7 @@ export function usePlanningIssueEdits({ issueEditState, onReorderReleased }) {
             return keys.length ? { ...previous, keys } : null;
         });
     }, []);
-    const isHeld = React.useCallback(() => held(), []);
+    const isHeld = React.useCallback(key => key ? Object.values(holdsRef.current).includes(key) : held(), []);
 
     const planningOriginals = React.useMemo(() => {
         const live = originalsOf(issueEditState.planningOriginals());

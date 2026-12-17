@@ -149,7 +149,7 @@ export function mergeEngScopeEntries({ held = [], fetched = [], lane, protectedK
     if (lane?.status === 'denied' && lane.projectAccessStatus === 'inaccessible') return [];
     if (lane?.status !== 'ok') return held;
     const incoming = new Map(fetched.map(item => [item.key, item]));
-    const complete = lane.coverage === 'complete' && !lane.meta?.capped && !lane.meta?.epicKeysMissing?.length;
+    const complete = lane.coverage === 'complete' && lane.meta?.epicsInScopeComplete !== false && !lane.meta?.capped && !lane.meta?.epicKeysMissing?.length;
     const next = held.flatMap(item => {
         const snapshot = requestSnapshot.get(item.key);
         if (protectedKeys.has(item.key) || (snapshot && JSON.stringify(snapshot) !== JSON.stringify(item))) return [item];

@@ -140,6 +140,7 @@ export function useStoryReadiness({
     authRevision = '',
     configRevision = '',
     refreshRevision = 0,
+    retainSnapshot = false,
     issueEditState = null,
     requestStoryReadiness = fetchStoryReadiness,
     requestEpicReadiness = fetchEpicReadiness,
@@ -157,6 +158,8 @@ export function useStoryReadiness({
     const scopeRef = React.useRef(scope);
     scopeRef.current = scope;
 
+    const sameRead = value => value.readUnder?.scopeKey === scopeKey && value.readUnder.authRevision === authRevision
+        && value.readUnder.configRevision === configRevision;
     React.useEffect(() => {
         if (!shouldLoad) {
             setState(idleState());
@@ -176,7 +179,7 @@ export function useStoryReadiness({
         // The read token is finished exactly once, on commit, failure, abort or an ignored result.
         const readToken = issueEditState?.beginRead();
         const finishRead = () => issueEditState?.finishRead(readToken);
-        setState({ status: STORY_READINESS_STATUS.LOADING, snapshot: null, error: null, canRetry: false });
+        setState(previous => retainSnapshot && sameRead(previous) ? previous : { status: STORY_READINESS_STATUS.LOADING, snapshot: null, error: null, canRetry: false });
 
         void requestStoryReadiness(backendUrl, {
             sprint: scope.sprintId,
@@ -208,7 +211,7 @@ export function useStoryReadiness({
             const classified = classifyStoryReadinessError(error);
             if (!classified.canRetry) completedRefreshRevisionRef.current = refreshRevision;
             const { stale, reason, teams, missingFields, ...rest } = classified;
-            setState({ ...rest, snapshot: null, error: { code: classified.code, httpStatus: Number(error?.status) || 0, recoveryUrl: classified.recoveryUrl, reason, teams, missingFields } });
+            setState(previous => ({ ...rest, ...(retainSnapshot && rest.canRetry && sameRead(previous) ? { snapshot: previous.snapshot, readUnder: previous.readUnder, status: previous.status } : { snapshot: null }), error: { code: classified.code, httpStatus: Number(error?.status) || 0, recoveryUrl: classified.recoveryUrl, reason, teams, missingFields } }));
             if (stale) reportWorkContextStale(); // re-read the configuration summaries; the new context re-runs this read
         }).finally(finishRead);
 
@@ -287,5 +290,5 @@ export function useStoryReadiness({
         }
     }, [shouldLoad, backendUrl, requestEpicReadiness, issueEditState]);
 
-    return { ...state, scope, scopeKey, retry, applyIssueField, mergeEpic, patchEpic, loadEpic };
+    return { ...(state.snapshot && (!shouldLoad || !sameRead(state)) ? idleState() : state), scope, scopeKey, retry, applyIssueField, mergeEpic, patchEpic, loadEpic };
 }

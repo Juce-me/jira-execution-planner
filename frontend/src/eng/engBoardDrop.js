@@ -99,13 +99,13 @@ export function offeredStatusNames(options) {
 }
 
 // The one resolution rule (§6.4). `targetColumn` is a rendered column (engBoardColumns.js) or the
-// stored record — only `id` and `statuses` are read. Returns the column's statuses intersected
+// stored record. Returns the column's statuses intersected
 // with what Jira offers, IN COLUMN ORDER, so the menu reads the way the board does:
 //
 //   no-op     the source column, or nothing to drop on — nothing moves and nothing is asked
 //   refused   the column holds no status Jira will accept — nothing moves, and the card says why
-//   transition exactly one eligible status — go straight to it (still gated by D42 downstream)
-//   choose    several — ask, scoped to these statuses and no others
+//   transition eligible default or sole automatic choice — go straight to it (still gated by D42 downstream)
+//   choose    several or unavailable default — ask, scoped to these statuses and no others
 export function resolveBoardDrop({ sourceColumnId = null, targetColumn = null, offeredStatuses = [] } = {}) {
     if (!targetColumn || !targetColumn.id) return { outcome: 'no-op', statuses: [] };
     if (sourceColumnId && targetColumn.id === sourceColumnId) return { outcome: 'no-op', statuses: [] };
@@ -115,6 +115,11 @@ export function resolveBoardDrop({ sourceColumnId = null, targetColumn = null, o
         .filter((name) => offered.has(normalizeStatus(name)));
 
     if (!statuses.length) return { outcome: 'refused', statuses: [] };
+    if (targetColumn.defaultDropStatus) {
+        return statuses.includes(targetColumn.defaultDropStatus)
+            ? { outcome: 'transition', statuses: [targetColumn.defaultDropStatus] }
+            : { outcome: 'choose', statuses };
+    }
     if (statuses.length === 1) return { outcome: 'transition', statuses };
     return { outcome: 'choose', statuses };
 }

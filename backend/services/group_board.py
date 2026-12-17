@@ -222,10 +222,14 @@ def normalize_group_board(raw):
                 column_statuses.add(status)
                 seen_statuses.add(status)
                 statuses.append(status)
+        default_status = raw_column.get('defaultDropStatus')
+        if default_status is not None and default_status not in statuses:
+            errors.append(f'board column {label} must use a default drop status assigned to that column.')
         normalized_columns.append({
             'id': column_id,
             'name': name,
             'statuses': statuses,
+            **({'defaultDropStatus': default_status} if default_status in statuses else {}),
             'colour': colour,
             'star': star,
             'min': min_value,

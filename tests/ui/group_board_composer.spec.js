@@ -270,6 +270,21 @@ function hexToRgb(hex) {
 
 /* ── The reference configuration renders, and its invariants hold ───────────────────────────── */
 
+test('default on drop is scoped to the column and survives reopening the draft', async ({ page }) => {
+    await openComposer(page);
+    const select = page.getByLabel('Default on drop for In progress', { exact: true });
+    await expect(select).toHaveValue('');
+    await expect(select.locator('option')).toHaveText(['Automatic', 'In Progress', 'Release']);
+    await select.selectOption('In Progress');
+    const board = await page.evaluate(() => window.__groupBoardHarness.board);
+    expect(board.columns[5].defaultDropStatus).toBe('In Progress');
+    await openComposer(page, { initialBoard: JSON.stringify(board) });
+    await expect(select).toHaveValue('In Progress');
+    expect(await select.evaluate(el => el.offsetWidth <= el.closest('.board-column').clientWidth)).toBe(true);
+    await select.selectOption('');
+    expect(await page.evaluate(() => window.__groupBoardHarness.board.columns[5])).not.toHaveProperty('defaultDropStatus');
+});
+
 test('renders the §5.5 reference configuration', async ({ page }) => {
     await openComposer(page);
 

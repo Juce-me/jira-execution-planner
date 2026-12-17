@@ -381,6 +381,30 @@ test('a target column highlights in its own colour, and the highlight clears on 
 
 /* ── Resolving the drop: one, several, none (§6.4) ──────────────────────────────────────────── */
 
+test('an unavailable drop default asks even for a single alternative', async ({ page }) => {
+    const calls = [];
+    const columns = BOARD_COLUMNS.map(column => column.id === 'col-ready'
+        ? { ...column, defaultDropStatus: 'Analysis' } : column);
+    await openBoard(page, calls, { columns, offered: { ...OFFERED_TRANSITIONS, 'PLAT-1': ['To Do'] } });
+    await dragCard(page, 'PLAT-1', 'col-ready');
+    await expect(menuOptions(page)).toHaveText(['To Do']);
+    expect(transitionCalls(calls)).toHaveLength(0);
+});
+
+test('drop defaults use only the dragged key and still confirm Done with open stories', async ({ page }) => {
+    const calls = [];
+    const columns = BOARD_COLUMNS.map(column => column.id === 'col-done'
+        ? { ...column, defaultDropStatus: 'Done' } : column);
+    await openBoard(page, calls, { columns });
+    await dragCard(page, 'PLAT-1', 'col-done');
+    await expect(page.locator('.eng-board-drop-warn')).toHaveText('PLAT-1 has 3 open stories');
+    expect(transitionCalls(calls)).toHaveLength(0);
+    await page.keyboard.press('Escape');
+    await dragCard(page, 'CORE-2', 'col-done');
+    await expect.poll(() => transitionCalls(calls).map(call => call.body))
+        .toEqual([{ issueKeys: ['CORE-2'], targetStatus: 'Done' }]);
+});
+
 test('one eligible status transitions straight through, with the dragged epic as the only key', async ({ page }) => {
     const calls = [];
     await openBoard(page, calls);

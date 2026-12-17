@@ -365,6 +365,8 @@ test('editing columns round-trips through POST /api/groups-config and survives a
     await openBoardsTab(page, dialog);
 
     await dialog.locator('.board-column').first().locator('.board-column-name').fill('Backlog');
+    await dialog.getByLabel('Default on drop for In progress').selectOption('In Progress');
+    await dialog.getByLabel('Default on drop for Done').selectOption('Done');
     await dialog.getByRole('button', { name: /^Save$/ }).click();
     await expect(dialog).toHaveCount(0);
 
@@ -380,6 +382,10 @@ test('editing columns round-trips through POST /api/groups-config and survives a
     await page.getByRole('button', { name: 'Manage Departments' }).click();
     dialog = page.getByRole('dialog').first();
     await openBoardsTab(page, dialog);
+    await expect(dialog.getByLabel('Default on drop for In progress')).toHaveValue('In Progress');
+    await expect(dialog.getByLabel('Default on drop for Done')).toHaveValue('Done');
+    await dialog.getByLabel('Default on drop for Done').scrollIntoViewIfNeeded();
+    await dialog.locator('.board-columns').screenshot({ path: `${screenshotDir}/drop-defaults.png`, animations: 'disabled' });
     await expect(dialog.locator('.board-column').first().locator('.board-column-name')).toHaveValue('Backlog');
 });
 

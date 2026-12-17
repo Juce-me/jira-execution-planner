@@ -121,6 +121,7 @@ function renderColumn(source, epicGroups) {
         name: source.name,
         colour: BOARD_COLUMN_COLOURS.includes(source.colour) ? source.colour : DEFAULT_COLUMN_COLOUR,
         star: Boolean(source.star),
+        ...(source.defaultDropStatus ? { defaultDropStatus: source.defaultDropStatus } : {}),
         min: source.min ?? null,
         max: source.max ?? null,
         statuses: (source.statuses || []).slice(),

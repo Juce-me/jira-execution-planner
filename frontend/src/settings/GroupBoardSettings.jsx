@@ -857,6 +857,20 @@ export default function GroupBoardSettings(props) {
                     </label>
                 </div>
 
+                <label className="component-selector-label" data-settings-help="deptDropDefault">
+                    Default on drop
+                    <select
+                        className="team-search-input"
+                        aria-label={`Default on drop for ${column.name}`}
+                        value={column.defaultDropStatus || ''}
+                        disabled={!column.statuses.length}
+                        onChange={(event) => updateColumn(column.id, { defaultDropStatus: event.target.value })}
+                    >
+                        <option value="">Automatic</option>
+                        {column.statuses.map(status => <option key={status} value={status}>{status}</option>)}
+                    </select>
+                </label>
+
                 {breach ? (
                     <div className="group-modal-warning">
                         {epics} epics · {breach.by} {breach.dir === 'over' ? 'over max' : 'under min'} {breach.limit}

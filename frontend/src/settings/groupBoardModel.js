@@ -7,7 +7,7 @@
 // so a shape it rejects is not merely a failed save.
 //
 // Shapes
-//   column   { id, name, colour, star, min, max, statuses: [statusName, ...] }
+//   column   { id, name, colour, star, min, max, statuses: [statusName, ...], defaultDropStatus? }
 //   board    { columns: [column, ...] }   — absence is represented by an omitted group `board` key
 
 // §5.8 / D46: a closed enum, duplicated from BOARD_COLUMN_COLOURS in
@@ -215,16 +215,22 @@ export function buildStatusPickerRows({ columns = [], columnId = null, statuses 
     return [...orphans, ...elsewhere];
 }
 
+function withoutStatus(column, status) {
+    const next = { ...column, statuses: column.statuses.filter((held) => held !== status) };
+    if (next.defaultDropStatus === status) delete next.defaultDropStatus;
+    return next;
+}
+
 export function assignStatusToColumn(columns = [], status, columnId) {
     return columns.map((column) => {
+        if (column.id !== columnId) return withoutStatus(column, status);
         const without = column.statuses.filter((held) => held !== status);
-        if (column.id !== columnId) return { ...column, statuses: without };
         return { ...column, statuses: [...without, status] };
     });
 }
 
 export function removeStatusFromColumns(columns = [], status) {
-    return columns.map((column) => ({ ...column, statuses: column.statuses.filter((held) => held !== status) }));
+    return columns.map((column) => withoutStatus(column, status));
 }
 
 export function setStarredColumn(columns = [], columnId) {
@@ -376,6 +382,11 @@ function coerceColour(value) {
     return BOARD_COLUMN_COLOURS.includes(value) ? value : DEFAULT_COLUMN_COLOUR;
 }
 
+function dropDefault({ statuses, defaultDropStatus }) {
+    return typeof defaultDropStatus === 'string' && defaultDropStatus && Array.isArray(statuses)
+        && statuses.includes(defaultDropStatus) ? { defaultDropStatus } : {};
+}
+
 export function toStoredBoard(columns = [], doneEpicRetentionDays = DEFAULT_DONE_EPIC_RETENTION_DAYS, inheritColumnColours = false) {
     return {
         columns: columns.map((column) => ({
@@ -384,6 +395,7 @@ export function toStoredBoard(columns = [], doneEpicRetentionDays = DEFAULT_DONE
             statuses: column.statuses.slice(),
             colour: coerceColour(column.colour),
             star: Boolean(column.star),
+            ...dropDefault(column),
             min: draftBound(column.min),
             max: draftBound(column.max),
         })),
@@ -441,6 +453,7 @@ export function fromStoredBoard(board, { random = Math.random } = {}) {
             name: String(column.name || ''),
             colour: coerceColour(column.colour),
             star: Boolean(column.star),
+            ...dropDefault(column),
             min: draftBound(column.min),
             max: draftBound(column.max),
             // Filtered to strings, not merely sliced: a non-string entry (an object, in

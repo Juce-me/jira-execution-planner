@@ -16,6 +16,7 @@ function adaptColumn(column, savedById) {
         statuses: (column.statusNames || []).slice(),
         terminal: Boolean(column.terminal),
         star: Boolean(saved.star),
+        ...(saved.defaultDropStatus ? { defaultDropStatus: saved.defaultDropStatus } : {}),
         min: saved.min ?? null,
         max: saved.max ?? null,
         isUnconfigured: column.id === UNCONFIGURED_COLUMN_ID,

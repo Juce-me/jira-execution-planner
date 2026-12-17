@@ -34,7 +34,7 @@ async function buildDashboardBundle(sourceRoot, { instrumentBoardOwner = false }
 }
 
 async function installEngBoardDashboardFixture(page, {
-    sourceRoot, passthroughEngBoard = false, instrumentBoardOwner = false,
+    sourceRoot, passthroughEngBoard = false, instrumentBoardOwner = false, editFields = false,
 } = {}) {
     const diagnostics = { apiRoutes: [], boardRouteAction: null };
     await installDashboardShell(page);
@@ -59,6 +59,7 @@ async function installEngBoardDashboardFixture(page, {
         if (url.pathname === '/api/auth/refresh') return route.fulfill({ status: 204, body: '' });
         if (url.pathname === '/api/auth/status') return json({ authMode: 'atlassian_oauth', authenticated: true, email: 'profile@example.com' });
         if (url.pathname === '/api/config') return json({
+            ...(editFields ? { authMode: 'atlassian_oauth' } : {}),
             jiraUrl: 'https://jira.example', capacityProject: '', groupQueryTemplateEnabled: false,
             settingsAdminOnly: false, userCanEditSettings: true, boardAllWorkAvailable: true,
             projectsConfigured: true, epm: { version: 2, labelPrefix: '', scope: {}, projects: {} },

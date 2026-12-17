@@ -64,7 +64,7 @@ function epicPayload(firstEpicAssignee = 'Alice Adams', firstEpicStatus = null, 
             summary: index === 0 ? firstEpicSummary : `${key} epic summary`,
             status: index === 0 && firstEpicStatus !== null ? firstEpicStatus : status,
             priority: index === 0 && firstEpicPriority ? firstEpicPriority : priority,
-            assignee: omitFirstEpicAssignee && index === 0 ? null : (assigneeName ? { displayName: index === 0 ? firstEpicAssignee : assigneeName } : null),
+            assignee: omitFirstEpicAssignee && index === 0 ? null : (assigneeName ? { accountId: index === 0 ? 'old-owner' : undefined, displayName: index === 0 ? firstEpicAssignee : assigneeName } : null),
             projectTrack: index === 0 && firstEpicTrack !== null ? firstEpicTrack : projectTrack,
             updated: omitFirstEpicUpdated && index === 0 ? undefined : updated,
         };
@@ -96,7 +96,7 @@ function storyPayload(firstStoryAssignee = 'Planner', firstEpicStoryPoints = nul
                 status: { name: 'Done' },
                 priority: { name: priorityName },
                 issuetype: { name: 'Story' },
-                assignee: { displayName: index === 0 ? firstStoryAssignee : 'Planner' },
+                assignee: { accountId: index === 0 ? 'story-owner' : undefined, displayName: index === 0 ? firstStoryAssignee : 'Planner' },
                 updated: '2026-07-28T00:00:00.000+0000',
                 customfield_10004: key === 'PLAT-1' && firstEpicStoryPoints !== null
                     ? firstEpicStoryPoints / 2
@@ -209,12 +209,15 @@ async function installBoardFixture(page, fieldCalls = [], {
         if (editableMatch) {
             fieldCalls.push({ method: request.method(), pathname: url.pathname, body: requestBody });
             const field = url.searchParams.get('field');
-            return json({ issueKey: editableMatch[1], field, editable: true, currentValue: field === 'storyPoints' ? 1 : { accountId: 'old-owner', displayName: 'Alice Adams' }, baseUpdated: 'base-1', mappingRevision: 'map-1', me: field === 'storyPoints' ? null : { accountId: 'me', displayName: 'Current Person', eligibility: 'eligible' } });
+            const owner = editableMatch[1] === firstEpicKey
+                ? { accountId: 'old-owner', displayName: epicAssigneeName }
+                : { accountId: 'story-owner', displayName: storyAssigneeName };
+            return json({ issueKey: editableMatch[1], field, editable: true, currentValue: field === 'storyPoints' ? 1 : owner, baseUpdated: 'base-1', mappingRevision: 'map-1', me: field === 'storyPoints' ? null : { accountId: 'me', displayName: 'Current Person', eligibility: 'eligible' } });
         }
         if (/^\/api\/issues\/[^/]+\/user-options$/.test(url.pathname)) return json({ options: [] });
         if (/^\/api\/issues\/[^/]+\/field$/.test(url.pathname)) {
             fieldCalls.push({ method: request.method(), pathname: url.pathname, body: requestBody });
-            return json({ result: 'success', value: requestBody?.field === 'storyPoints' ? requestBody.value : { accountId: requestBody?.value?.accountId, displayName: 'Current Person' }, mappingRevision: 'map-1' });
+            return json({ issueKey: url.pathname.split('/')[3], field: requestBody.field, result: 'success', value: requestBody?.field === 'storyPoints' ? requestBody.value : { accountId: requestBody?.value?.accountId, displayName: 'Current Person' }, mappingRevision: 'map-1' });
         }
         if (url.pathname === '/api/auth/status') {
             return json({ authMode, authenticated: true, email: 'profile@example.com' });
@@ -719,7 +722,9 @@ test('Board field success propagates from card to the open panel without a task-
     const card = col(page, 'col-1a2b3c4d').locator('.ecard[data-epic-key="PLAT-1"]');
     await card.getByRole('combobox', { name: 'Assignee: Alice Adams' }).click();
     await page.getByRole('option', { name: /Current Person/ }).click();
-    await expect(card.locator('.eperson').first().getByRole('combobox')).toHaveValue('Current Person');
+    const assignee = card.locator('.eperson').first().getByRole('combobox');
+    await expect(assignee).toHaveValue('Current Person');
+    await expect(assignee).toHaveAttribute('aria-busy', 'false');
     expect(fieldCalls.filter(call => call.method === 'POST' && call.pathname.endsWith('/field'))).toHaveLength(1);
     await page.getByRole('button', { name: 'Filters' }).click();
     await card.locator('.ecard-open').click();
@@ -736,7 +741,9 @@ test('Catch Up confirmation reaches Planning and Story Points recalculate its se
     await page.screenshot({ path: path.join(screenshotDir, 'catch-up-inline-fields.png') });
     await story.getByRole('combobox', { name: 'Assignee: Planner' }).click();
     await page.getByRole('option', { name: /Current Person/ }).click();
-    await expect(story.locator('.task-assignee').getByRole('combobox')).toHaveValue('Current Person');
+    const assignee = story.locator('.task-assignee').getByRole('combobox');
+    await expect(assignee).toHaveValue('Current Person');
+    await expect(assignee).toHaveAttribute('aria-busy', 'false');
 
     await page.locator('.view-selector .eng-mode-control').getByRole('radio', { name: 'Planning' }).click();
     await expect(page.locator('.planning-panel.open')).toBeVisible();
@@ -754,6 +761,7 @@ test('Catch Up confirmation reaches Planning and Story Points recalculate its se
     await points.fill('2');
     await points.press('Enter');
     await expect(points).toHaveValue('2');
+    await expect(points).toHaveAttribute('aria-busy', 'false');
     await expect.poll(async () => Number((await selected.innerText()).match(/·\s*([\d.]+)\s*SP/)?.[1])).toBe(before + 1);
     await page.screenshot({ path: path.join(screenshotDir, 'planning-inline-story-points.png') });
     expect(fieldCalls.filter(call => call.method === 'POST' && call.pathname.endsWith('/field'))).toHaveLength(2);
@@ -1143,7 +1151,9 @@ for (const viewport of [{ width: 1440, height: 900 }]) {
         expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(viewport.width - 7);
         expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(viewport.height - 7);
         await page.getByRole('option', { name: /Current Person/ }).click();
-        await expect(card.locator('.eperson').first().getByRole('combobox')).toHaveValue('Current Person');
+        const assignee = card.locator('.eperson').first().getByRole('combobox');
+        await expect(assignee).toHaveValue('Current Person');
+        await expect(assignee).toHaveAttribute('aria-busy', 'false');
         await settle(page);
         expect(Math.abs(await card.evaluate(node => node.getBoundingClientRect().height) - beforeHeight)).toBeLessThanOrEqual(1);
         await page.screenshot({ path: path.join(screenshotDir, `board-after-${viewport.width}x${viewport.height}.png`) });

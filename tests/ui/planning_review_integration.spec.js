@@ -99,7 +99,7 @@ function makeStory(key, status, sprintId = futureSprintId, sprintName = futureSp
             status: { name: status },
             priority: { name: 'Major' },
             issuetype: { name: 'Story' },
-            assignee: { displayName: 'Alpha Owner' },
+            assignee: { accountId: 'owner', displayName: 'Alpha Owner' },
             customfield_10004: 1,
             epicKey,
             parentSummary: 'Future planning epic',
@@ -117,7 +117,7 @@ function makeEpic(sprintId = futureSprintId, sprintName = futureSprintName, epic
         key: epicKey,
         summary: 'Future planning epic',
         status: { name: 'In Progress' },
-        assignee: { displayName: 'Alpha Lead' },
+        assignee: { accountId: 'lead', displayName: 'Alpha Lead' },
         teamId: 'team-alpha',
         teamName: 'Alpha Team',
         labels: ['alpha_label'],
@@ -1853,4 +1853,420 @@ test('Planning summary specimen survives pending filter reconciliation', async (
     await expect(panel.getByRole('button', { name: 'Open planned stories in Jira', exact: true })).toBeEnabled();
     await expect(panel.locator('.planning-actions > .planning-stats')).toHaveText(worstCaseSummary.join(' · '));
     expect(errors).toEqual([]);
+});
+
+const owner389 = { accountId: 'owner', displayName: 'Alpha Owner' };
+const lead389 = { accountId: 'lead', displayName: 'Alpha Lead' };
+const assigneeResponse = (issueKey, currentValue) => ({ issueKey, field: 'assignee', editable: true, currentValue, mappingRevision: 'synthetic', baseUpdated: 'synthetic' });
+const planningStory = (page, name) => page.locator('tbody tr').filter({ has: page.getByRole('link', { name, exact: true }) });
+const groupRequests = fixture => fixture.calls.filter(call => ['/api/tasks-with-team-name', '/api/eng/story-readiness', '/api/eng/board', '/api/missing-info', '/api/backlog-epics', '/api/excluded-capacity'].includes(call.pathname)).length;
+
+for (const width of [1366, 1920]) test(`Planning local Assignee before metadata at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 1366 ? 768 : 1080 });
+    const fixture = await installPlanningFixture(page);
+    const { deferred } = require('./eng_epic_refresh_fixture');
+    const metadata = deferred(), write = deferred(), posts = [];
+    await page.route('**/api/issues/PLAN-1/editable-fields?*', async route => {
+        await metadata.promise;
+        return json(route, assigneeResponse('PLAN-1', owner389));
+    });
+    await page.route('**/api/issues/PLAN-2/editable-fields?*', route => json(route, assigneeResponse('PLAN-2', owner389)));
+    await page.route('**/api/issues/*/field', async route => {
+        posts.push([new URL(route.request().url()).pathname, requestBody(route.request())]);
+        await write.promise;
+        return json(route, { issueKey: 'PLAN-1', field: 'assignee', value: lead389, result: 'success' });
+    });
+    await openPlanning(page, { expectStories: false });
+    await page.getByRole('radio', { name: 'Stories', exact: true }).click();
+    const row = planningStory(page, 'PLAN-1'), input = row.getByRole('combobox', { name: /Assignee/ });
+    const next = planningStory(page, 'PLAN-2').getByRole('combobox', { name: /Assignee/ });
+    await expect(input).toBeVisible();
+    const bounds = await row.boundingBox(), reads = groupRequests(fixture);
+    await input.click();
+    await expect(input).toBeEditable();
+    await page.screenshot({ path: `tmp/389/after-${width}.png` });
+    await input.fill('Le');
+    const option = page.getByRole('option', { name: 'Alpha Lead' });
+    await expect(option).toBeVisible();
+    if (width === 1366) await input.press('Enter');
+    else await option.click();
+    await expect(input).toHaveValue('Alpha Lead');
+    await expect(input).toHaveAttribute('aria-expanded', 'false');
+    await next.click();
+    await next.fill('Ow');
+    expect(posts).toHaveLength(0);
+    metadata.resolve();
+    await expect.poll(() => posts.length).toBe(1);
+    expect(posts[0][0]).toBe('/api/issues/PLAN-1/field');
+    expect(posts[0][1]).toMatchObject({ field: 'assignee', value: { accountId: 'lead' }, baseValue: { accountId: 'owner' } });
+    await page.screenshot({ path: `tmp/389/saving-${width}.png` });
+    write.resolve();
+    await expect(input).toHaveAttribute('aria-busy', 'false');
+    await expect(input).toHaveValue('Alpha Lead');
+    await expect(next).toBeFocused();
+    await expect(next).toHaveValue('Ow');
+    expect(await row.boundingBox()).toEqual(bounds);
+    expect(groupRequests(fixture)).toBe(reads);
+    expect(posts).toHaveLength(1);
+});
+
+// Measure browser frame times separately from the controllable Jira wait. Opt in on an idle desktop.
+for (const width of [1366, 1920]) test(`Planning Assignee local paint budget at ${width}`, async ({ page }) => {
+    test.skip(!process.env.JEP_ASSIGNEE_TIMINGS, 'isolated latency measurement');
+    test.setTimeout(120000);
+    await page.setViewportSize({ width, height: width === 1366 ? 768 : 1080 });
+    const fixture = await installPlanningFixture(page);
+    const { deferred } = require('./eng_epic_refresh_fixture');
+    let gate, writes = 0;
+    await page.route('**/api/issues/PLAN-1/editable-fields?*', async route => {
+        await gate.promise;
+        return json(route, assigneeResponse('PLAN-1', owner389));
+    });
+    await page.route('**/api/issues/PLAN-1/field', route => {
+        writes++;
+        return json(route, { error: 'jira_edit_forbidden' }, 403);
+    });
+    await openPlanning(page);
+    await page.getByRole('radio', { name: 'Stories', exact: true }).click();
+    const row = planningStory(page, 'PLAN-1'), input = row.getByRole('combobox', { name: /Assignee/ });
+    const reads = groupRequests(fixture), samples = [];
+    for (let i = 0; i <= 20; i++) {
+        gate = deferred();
+        await input.click();
+        await expect(input).toBeEditable();
+        const sample = await input.evaluate(async element => {
+            const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+            async function measure(event, ready) {
+                const start = performance.now();
+                element.dispatchEvent(event);
+                while (!ready()) {
+                    await frame();
+                    if (performance.now() - start > 1000) throw new Error('Local response missing');
+                }
+                await frame();
+                return (await frame()) - start;
+            }
+            const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+            set.call(element, 'Le');
+            const matches = await measure(new InputEvent('input', { bubbles: true, data: 'Le' }), () => {
+                const options = document.querySelectorAll('.issue-person-editor-option');
+                return options.length === 1 && options[0].textContent.includes('Alpha Lead');
+            });
+            const selected = await measure(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }),
+                () => element.getAttribute('aria-expanded') === 'false' && element.value === 'Alpha Lead');
+            return { matches, selected };
+        });
+        expect(writes).toBe(i);
+        gate.resolve();
+        await expect(input).toHaveValue('Alpha Owner');
+        await expect(row.getByRole('alert')).toHaveCount(1);
+        if (!i) await page.screenshot({ path: `tmp/389/refusal-${width}.png` });
+        if (i) samples.push(sample);
+    }
+    expect(writes).toBe(21);
+    expect(groupRequests(fixture)).toBe(reads);
+    for (const metric of ['matches', 'selected']) {
+        const times = samples.map(sample => sample[metric]).sort((a, b) => a - b);
+        console.log(JSON.stringify({ width, metric, median: (times[9] + times[10]) / 2, p95: times[18], times }));
+        expect.soft(times[18]).toBeLessThanOrEqual(100);
+    }
+});
+
+test('Planning scoped refresh reads only the requested Epic and keeps the expanded sibling and draft mounted', async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await installPlanningFixture(page);
+    const { deferred } = require('./eng_epic_refresh_fixture');
+    const gate = deferred(), reads = [];
+    let updated = false;
+    const first = makeEpic(futureSprintId, futureSprintName, 'PLAN-101');
+    const sibling = { ...first, key: 'PLAN-102', id: '7002', summary: 'Sibling' };
+    const story = (key, parent) => makeStory(key, 'To Do', futureSprintId, futureSprintName, parent.key);
+    await page.route(/\/api\/eng\/sprints\/[^/?]+\/review(?:\?.*)?$/, route => json(route, { schemaRevision: 1, columns: [{ id: 'cost', rowKind: 'epic', label: 'Cost', type: 'number', aggregation: 'sum', order: 0 }], layouts: {}, capabilities: { canRead: true, canSave: true } }));
+    await page.route('**/api/tasks-with-team-name*', async route => {
+        const params = new URL(route.request().url()).searchParams;
+        const purpose = params.get('purpose'), scoped = purpose === 'epic-refresh';
+        if (purpose && !scoped) return route.fallback();
+        reads.push(Object.fromEntries(params));
+        if (scoped) await gate.promise;
+        const product = params.get('project') === 'product';
+        if (scoped) updated = true;
+        const parent = updated ? { ...first, summary: 'Updated parent' } : first;
+        const children = updated ? [story('PLAN-3', first), story('PLAN-4', first)] : [story('PLAN-1', first)];
+        const epics = !product ? [] : scoped ? [parent] : [parent, sibling];
+        const issues = !product ? [] : scoped ? children : [...children, story('PLAN-2', sibling)];
+        return json(route, { issues, epics: Object.fromEntries(epics.map(epic => [epic.key, epic])), epicsInScope: epics, names: {}, capped: false, epicKeysMissing: [], meta: { complete: true, epicsInScopeComplete: true, capped: false } });
+    });
+    await openPlanning(page);
+    await page.getByRole('button', { name: 'Show Stories of PLAN-102' }).click();
+    await page.getByRole('button', { name: 'Show Stories of PLAN-101' }).click();
+    await page.waitForLoadState('networkidle');
+    reads.length = 0;
+    const button = page.getByRole('button', { name: 'Refresh Epic PLAN-101', exact: true });
+    const row = page.locator('tbody tr[data-issue-key="PLAN-101"]');
+    const height = (await row.boundingBox()).height;
+    await button.hover();
+    await button.focus();
+    await expect(button).toBeFocused();
+    expect((await row.boundingBox()).height).toBe(height);
+    await button.press('Enter');
+    const busy = page.locator('[data-epic-refresh="PLAN-101"]');
+    await expect(busy).toHaveAttribute('aria-busy', 'true');
+    await busy.press('Enter');
+    expect((await row.boundingBox()).height).toBe(height);
+    const input = page.getByRole('textbox', { name: 'Cost for PLAN-102', exact: true });
+    await input.fill('17');
+    await input.evaluate(node => { window.costNode = node; node.setSelectionRange(0, 1); });
+    gate.resolve();
+    await expect(row.locator('.planning-review-summary')).toContainText('Updated parent');
+    await expect(row.locator('.planning-review-storyPoints')).toHaveText('2');
+    await row.evaluate(node => Promise.allSettled(node.parentElement.getAnimations({ subtree: true }).filter(animation => animation.effect.getTiming().duration === 200).map(animation => animation.finished)));
+    await page.screenshot({ path: 'tmp/389/scoped-refresh.png' });
+    expect(await page.locator('tbody tr[data-issue-key]').evaluateAll(nodes => nodes.map(node => node.dataset.issueKey))).toEqual(['PLAN-101', 'PLAN-3', 'PLAN-4', 'PLAN-102', 'PLAN-2']);
+    await expect(page.locator('tbody tr[data-issue-key="PLAN-3"]')).toBeVisible();
+    await expect(page.locator('tbody tr[data-issue-key="PLAN-2"]')).toBeVisible();
+    await expect(page.locator('tbody tr[data-issue-key="PLAN-1"]')).toHaveCount(0);
+    expect(await input.evaluate(node => [node === window.costNode, node === document.activeElement, node.value, node.selectionStart, node.selectionEnd])).toEqual([true, true, '17', 0, 1]);
+    expect(reads.map(read => [read.purpose, read.epicKeys])).toEqual([['epic-refresh', 'PLAN-101'], ['epic-refresh', 'PLAN-101']]);
+    expect((await row.boundingBox()).height).toBe(height);
+    const totals = () => page.locator('.planning-review-table tbody tr[data-issue-key], .planning-review-table tfoot tr').evaluateAll(rows =>
+        rows.map(row => [row.dataset.issueKey, row.querySelector('.planning-review-storyPoints')?.textContent]));
+    const scopedTotals = await totals();
+    await page.getByRole('button', { name: 'Refresh tasks and sprints from Jira', exact: true }).click();
+    await expect.poll(() => reads.filter(read => !read.purpose).length).toBe(2);
+    await page.waitForLoadState('networkidle');
+    expect(await totals()).toEqual(scopedTotals);
+    await expect(input).toHaveValue('17');
+});
+
+test('manual Planning refresh accepts changes without replacing an in-progress review input', async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    const { state } = await automaticPlanningFixture(page);
+    const { deferred } = require('./eng_epic_refresh_fixture');
+    const gate = deferred();
+    state.remote = true;
+    await page.getByRole('button', { name: 'Show Stories of PLAN-EPIC' }).click();
+    await page.route('**/api/tasks-with-team-name*', async route => {
+        const params = new URL(route.request().url()).searchParams;
+        if (params.get('purpose')) return route.fallback();
+        await gate.promise;
+        const product = params.get('project') === 'product';
+        const epic = { ...makeEpic(), summary: 'Updated planning Epic' };
+        const issues = product ? [futureStories[0], futureStories[2], makeStory('PLAN-4', 'To Do')] : [];
+        return json(route, { issues, epics: product ? { [epic.key]: epic } : {}, epicsInScope: product ? [epic] : [], names: {}, meta: { complete: true, epicsInScopeComplete: true, capped: false } });
+    });
+    const input = page.getByRole('textbox', { name: 'Cost for PLAN-EPIC', exact: true });
+    await page.getByRole('button', { name: 'Refresh tasks and sprints from Jira', exact: true }).click();
+    await input.fill('321');
+    await input.evaluate(node => { window.costNode = node; node.setSelectionRange(1, 2); });
+    gate.resolve();
+    await expect(page.locator('tbody .planning-review-summary').first()).toContainText('Updated planning Epic');
+    await expect(page.locator('tbody .planning-review-summary[data-refresh="changed"]')).toHaveCount(1);
+    await expect(page.locator('tbody tr[data-refresh="added"]')).toHaveAttribute('data-issue-key', 'PLAN-4');
+    await expect(page.locator('tbody tr[data-refresh="removed"]')).toContainText('PLAN-2');
+    await page.screenshot({ path: 'tmp/389/manual-refresh.png' });
+    expect(await input.evaluate(node => [node === window.costNode, node === document.activeElement, node.value, node.selectionStart, node.selectionEnd])).toEqual([true, true, '321', 1, 2]);
+    await expect(page.locator('tbody [data-refresh]')).toHaveCount(0);
+    await expect(input).toHaveValue('321');
+});
+
+test('Planning transient failure retains the table and exposes a working Retry', async ({ page }) => {
+    const { state } = await automaticPlanningFixture(page);
+    const input = page.getByRole('textbox', { name: 'Cost for PLAN-EPIC', exact: true });
+    await input.evaluate(node => { window.costNode = node; });
+    let fail = true;
+    await page.route('**/api/tasks-with-team-name*', route => {
+        if (fail && !new URL(route.request().url()).searchParams.get('purpose')) return json(route, { error: 'unavailable' }, 503);
+        return route.fallback();
+    });
+    await page.getByRole('button', { name: 'Refresh tasks and sprints from Jira', exact: true }).click();
+    const retry = page.getByRole('button', { name: 'Refresh failed. Retry', exact: true });
+    await expect(retry).toBeVisible();
+    expect(await input.evaluate(node => node === window.costNode)).toBe(true);
+    fail = false;
+    state.remote = true;
+    await retry.click();
+    await expect(page.locator('tbody .planning-review-summary').first()).toContainText('Accepted automatic Epic');
+    await expect(retry).toHaveCount(0);
+    expect(await input.evaluate(node => node === window.costNode)).toBe(true);
+});
+
+test('Planning Check Jira recovers an uncertain selection once without disturbing the next editor', async ({ page }) => {
+    const fixture = await installPlanningFixture(page);
+    let writes = 0, reads = 0, searches = 0;
+    const delay = () => new Promise(resolve => setTimeout(resolve, 2000));
+    await page.route('**/api/issues/PLAN-1/editable-fields?*', async route => {
+        if (++reads === 1) await delay();
+        return json(route, assigneeResponse('PLAN-1', writes ? lead389 : owner389));
+    });
+    await page.route('**/api/issues/PLAN-1/user-options', async route => {
+        searches++;
+        await delay();
+        return json(route, { error: 'jira_read_failed' }, 502);
+    });
+    await page.route('**/api/issues/PLAN-1/field', async route => {
+        writes++;
+        await delay();
+        return json(route, { error: 'write_outcome_unknown' }, 502);
+    });
+    await page.route('**/api/issues/PLAN-2/editable-fields?*', route => json(route, assigneeResponse('PLAN-2', owner389)));
+    await openPlanning(page);
+    await page.getByRole('radio', { name: 'Stories', exact: true }).click();
+    const row = planningStory(page, 'PLAN-1'), input = row.getByRole('combobox', { name: /Assignee/ });
+    const next = planningStory(page, 'PLAN-2').getByRole('combobox', { name: /Assignee/ });
+    const before = groupRequests(fixture);
+    await input.click();
+    await input.fill('Lead');
+    const match = page.getByRole('option', { name: 'Alpha Lead' });
+    await expect(match).toBeVisible({ timeout: 1000 });
+    expect(searches).toBe(0);
+    await expect.poll(() => searches).toBe(1);
+    await expect(page.getByText('Searching Jira...')).toBeHidden();
+    await expect(input).toHaveValue('Lead');
+    await match.click();
+    await expect(input).toHaveValue('Alpha Lead');
+    await next.click();
+    await next.fill('Ow');
+    await expect(row.getByRole('alert')).toHaveCount(1);
+    await expect(next).toBeFocused();
+    await expect(next).toHaveValue('Ow');
+    await expect(input).toHaveValue('Alpha Owner');
+    await input.click();
+    await page.getByRole('button', { name: 'Check Jira' }).click();
+    await expect(input).toHaveValue('Alpha Lead');
+    await expect(row.getByRole('alert')).toHaveCount(0);
+    expect([reads, writes, searches, groupRequests(fixture)]).toEqual([2, 1, 1, before]);
+});
+
+test('Planning distinguishes name-only from explicit null and reconciles a no-op without posting', async ({ page }) => {
+    await installPlanningFixture(page);
+    const fresh = { accountId: 'fresh', displayName: 'Current Owner' };
+    const posts = [];
+    await page.route('**/api/tasks-with-team-name*', route => {
+        const params = new URL(route.request().url()).searchParams;
+        if (params.get('purpose') || params.get('project') !== 'product') return route.fallback();
+        const epic = makeEpic();
+        const issues = futureStories.map((story, index) => ({ ...story, fields: {
+            ...story.fields, assignee: [{ displayName: 'Old Owner' }, null, owner389][index],
+        } }));
+        return json(route, { issues, epics: { [epic.key]: epic }, epicsInScope: [epic], names: {} });
+    });
+    await page.route('**/api/issues/*/editable-fields?*', route => {
+        const key = new URL(route.request().url()).pathname.split('/')[3];
+        return json(route, assigneeResponse(key, { 'PLAN-1': fresh, 'PLAN-2': null, 'PLAN-3': lead389 }[key]));
+    });
+    await page.route('**/api/issues/*/field', route => {
+        const key = new URL(route.request().url()).pathname.split('/')[3];
+        posts.push([key, requestBody(route.request()).baseValue]);
+        return json(route, { issueKey: key, field: 'assignee', result: 'success', value: lead389 });
+    });
+    await openPlanning(page);
+    await page.getByRole('radio', { name: 'Stories', exact: true }).click();
+    for (const id of [1, 3, 2]) {
+        const input = planningStory(page, 'PLAN-' + id).getByRole('combobox', { name: /Assignee/ });
+        await input.click();
+        await input.fill('Le');
+        await input.press('Enter');
+        await expect(input).toHaveAttribute('aria-busy', 'false');
+        await expect(input).toHaveValue(id === 1 ? 'Current Owner' : 'Alpha Lead');
+        if (id === 1) {
+            await input.click();
+            await expect(page.getByRole('button', { name: 'Reload', exact: true })).toBeVisible();
+            await input.press('Escape');
+        }
+    }
+    expect(posts).toEqual([['PLAN-2', null]]);
+});
+
+for (const outcome of ['confirmed', 'rejected', 'unknown']) test(`Planning Story Points preserve the next draft when the previous save is ${outcome}`, async ({ page }) => {
+    await installPlanningFixture(page);
+    const { deferred } = require('./eng_epic_refresh_fixture');
+    const metadata = deferred(), write = deferred(), posts = [];
+    let reads = 0;
+    await page.route('**/api/issues/*/editable-fields?*', async route => {
+        const issueKey = new URL(route.request().url()).pathname.split('/')[3];
+        if (issueKey === 'PLAN-2') await metadata.promise;
+        const currentValue = issueKey === 'PLAN-1' && ++reads > 1 ? 5 : 1;
+        return json(route, { issueKey, field: 'storyPoints', editable: true, currentValue, mappingRevision: 'test', baseUpdated: 'original' });
+    });
+    await page.route('**/api/issues/*/field', async route => {
+        const key = new URL(route.request().url()).pathname.split('/')[3];
+        const body = requestBody(route.request());
+        posts.push([key, body.value, body.baseValue]);
+        if (key === 'PLAN-1') {
+            await write.promise;
+            if (outcome === 'rejected') return json(route, { error: 'jira_field_rejected' }, 409);
+            if (outcome === 'unknown') return json(route, { error: 'write_outcome_unknown' }, 502);
+        }
+        return json(route, { issueKey: key, field: 'storyPoints', result: 'success', value: body.value });
+    });
+    await openPlanning(page);
+    await page.getByRole('radio', { name: 'Stories', exact: true }).click();
+    const points = key => planningStory(page, key).getByRole('textbox', { name: 'Story Points' });
+    const first = points('PLAN-1'), next = points('PLAN-2');
+    await first.click();
+    await first.fill('5');
+    await first.press('Enter');
+    await expect.poll(() => posts.length).toBe(1);
+    await next.click();
+    await page.keyboard.type('8');
+    await expect(next).toHaveValue('8', { timeout: 800 });
+    metadata.resolve();
+    await expect(next).toHaveAttribute('aria-busy', 'false');
+    await expect(next).toHaveValue('8');
+    if (outcome === 'confirmed') await page.screenshot({ path: 'tmp/389/sp-after-pending.png' });
+    write.resolve();
+    await expect(first).toHaveAttribute('aria-busy', 'false');
+    await expect(next).toBeFocused();
+    await expect(next).toBeEditable();
+    await expect(next).toHaveValue('8');
+    if (outcome === 'confirmed') await page.screenshot({ path: 'tmp/389/sp-after-settled.png' });
+    else await expect(first).toHaveAttribute('aria-invalid', 'true');
+    await next.press('Enter');
+    await expect.poll(() => posts).toEqual([['PLAN-1', 5, 1], ['PLAN-2', 8, 1]]);
+    if (outcome === 'unknown') {
+        await first.click();
+        await expect(first).toBeEditable();
+        await expect(first).toHaveValue('5');
+        expect(reads).toBe(2);
+        expect(posts).toHaveLength(2);
+    }
+});
+
+test('Planning Story Points Enter before validation survives switching rows and out-of-order saves', async ({ page }) => {
+    await installPlanningFixture(page);
+    const { deferred } = require('./eng_epic_refresh_fixture');
+    const validation = deferred(), firstWrite = deferred(), posts = [];
+    await page.route('**/api/issues/*/editable-fields?*', async route => {
+        const issueKey = new URL(route.request().url()).pathname.split('/')[3];
+        if (issueKey === 'PLAN-1') await validation.promise;
+        return json(route, { issueKey, field: 'storyPoints', editable: true, currentValue: 1, mappingRevision: 'test', baseUpdated: 'original' });
+    });
+    await page.route('**/api/issues/*/field', async route => {
+        const issueKey = new URL(route.request().url()).pathname.split('/')[3];
+        const { value, baseValue } = requestBody(route.request());
+        posts.push([issueKey, value, baseValue]);
+        if (issueKey === 'PLAN-1') await firstWrite.promise;
+        return json(route, { issueKey, field: 'storyPoints', result: 'success', value });
+    });
+    await openPlanning(page);
+    await page.getByRole('radio', { name: 'Stories', exact: true }).click();
+    const points = key => planningStory(page, key).getByRole('textbox', { name: 'Story Points' });
+    const first = points('PLAN-1'), next = points('PLAN-2');
+    await first.click();
+    await first.fill('3');
+    await first.press('Enter');
+    await next.click();
+    await next.fill('13');
+    await expect(first).toHaveValue('3');
+    expect(posts).toEqual([]);
+    validation.resolve();
+    await expect.poll(() => posts.length).toBe(1);
+    await expect(next).toBeFocused();
+    await next.press('Enter');
+    await expect.poll(() => posts).toEqual([['PLAN-1', 3, 1], ['PLAN-2', 13, 1]]);
+    await expect(next).toHaveAttribute('aria-busy', 'false');
+    firstWrite.resolve();
+    await expect(first).toHaveAttribute('aria-busy', 'false');
+    await expect(first).toHaveValue('3');
+    await expect(next).toHaveValue('13');
 });

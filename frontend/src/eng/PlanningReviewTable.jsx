@@ -6,11 +6,12 @@ import ReviewColumnPopover from './PlanningPopover.jsx';
 import TrackedExternalLink from '../components/TrackedExternalLink.jsx';
 import JiraMarkIcon from '../ui/JiraMarkIcon.jsx';
 import { buildJiraBrowseLinkAnalytics, buildJiraCreateLinkAnalytics } from '../analytics/externalLinks.js';
-import { buildJiraCreateEpicUrl } from './jiraCreateLink.js';
-import { useJiraCreateTargets } from './jiraCreateTarget.js';
-import { reviewCellKey, newReviewColumnId, formatReviewDisplay, insertColumnId, nativeAnchorFor, DEFAULT_REVIEW_HIDDEN_COLUMNS, REVIEW_LIMIT_MESSAGES } from './planningReviewTableModel.js';
+import { buildJiraCreateEpicUrl, planningEpicDefaults } from './jiraCreateLink.js';
+import { jiraCreateTargetBoundary, useJiraCreateTargets } from './jiraCreateTarget.js';
+import { planningRowId, reviewCellKey, newReviewColumnId, formatReviewDisplay, insertColumnId, nativeAnchorFor, DEFAULT_REVIEW_HIDDEN_COLUMNS, REVIEW_LIMIT_MESSAGES } from './planningReviewTableModel.js';
 import { isInheritedHintDismissed } from './usePlanningGroupScope.js';
 import SegmentedControl from '../ui/SegmentedControl.jsx';
+import EpicRefreshButton from '../ui/EpicRefreshButton.jsx';
 import IconButton from '../ui/IconButton.jsx';
 import StatusPill from '../ui/StatusPill.jsx';
 import { PersonAvatarSlot } from '../ui/PersonAvatar.jsx';
@@ -20,14 +21,14 @@ import PlanningReviewBoundaryPlus from './PlanningReviewBoundaryPlus.jsx';
 import PlanningReviewColumnMenu from './PlanningReviewColumnMenu.jsx';
 import PlanningReviewStateCluster from './PlanningReviewStateCluster.jsx';
 import PlanningReviewDerivedCell from './PlanningReviewDerivedCell.jsx';
-import { usePlanningRowMotion } from './usePlanningRowMotion.js';
+import { usePlanningRefreshRows, usePlanningRowMotion } from './usePlanningRowMotion.js';
 import { takeInitialPlanningRowMode } from '../shareView/store.js';
 import { takeInitialPlanningSort } from '../shareView/store.js';
 import { peekInitialPlanningRowMode } from '../shareView/store.js';
 import { publishPlanningRowMode, publishPlanningSort, getRememberedPlanningSort, rememberPlanningSort, getRememberedPlanningRowMode, syncRememberedPlanningRowMode } from './planningRowModeChannel.js';
 import { getIssueStatusClassName } from '../issues/issueViewUtils.js';
 import { reviewLabels, reviewRowIssueKind } from './planningReviewKinds.js';
-import { resolveEntityNames } from './engWorkModel.js';
+import { isCombinedWorkModel, resolveEntityNames } from './engWorkModel.js';
 import { planningRelatedKeys, PLANNING_DETAILS_CATEGORIES } from './planningRowDetailsModel.js';
 import { buildPlanningReviewRows, buildPlanningReviewColumns, planningReviewChildRows, planningReviewRequirementRows, planningReviewHasChildRows, PLANNING_REVIEW_CHILD_COLUMNS, hasZeroStoryPoints, planningReviewZeroChildren, reviewSelectionState, reviewValue, selectedStoryPoints, sortPlanningReviewRows, planningReviewTotals } from './planningReviewTableModel.js';
 
@@ -186,7 +187,7 @@ export function PlanningReviewScopeDialog({ review, entityNames = null }) {
     </div></div>;
 }
 
-export default function PlanningReviewTable({ epicGroups = [], visibleTasks = [], selectedStoryKeys = new Set(), onToggleStory, onSelectStories, jiraUrl = '', review, getTeamInfo, admittedTeamCount, admittedProjectCount, renderPriorityIcon, renderEpicShareControl, renderFieldEditor, rowDetailsContext = {}, onReviewAction, toolbarHost, excludedEpicSet = new Set(), pendingOriginals = null, onHoldRow, confirmedEdit = null, onConfirmedEditHandled, isRowHeld, onInteractionChange, derived = true, groupName = '', resolveSprintName, inheritedHintDismissals = {}, onDismissInheritedHint, workModel, entityNames = null }) {
+export default function PlanningReviewTable({ workContext, departmentComponents, epicRefresh, refreshRevision, refreshScope, epicGroups = [], visibleTasks = [], selectedStoryKeys = new Set(), onToggleStory, onSelectStories, jiraUrl = '', review, getTeamInfo, admittedTeamCount, admittedProjectCount, renderPriorityIcon, renderEpicShareControl, renderFieldEditor, rowDetailsContext = {}, onReviewAction, toolbarHost, excludedEpicSet = new Set(), pendingOriginals = null, onHoldRow, confirmedEdit = null, onConfirmedEditHandled, isRowHeld, onInteractionChange, derived = true, groupName = '', resolveSprintName, inheritedHintDismissals = {}, onDismissInheritedHint, workModel, entityNames = null }) {
     const names = React.useMemo(() => entityNames || resolveEntityNames(workModel), [entityNames, workModel]);
     const labels = React.useMemo(() => reviewLabels(names), [names]);
     const kindOf = role => reviewRowIssueKind(role, names); // analytics kind of a row role
@@ -308,25 +309,44 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
     const displayed = editing || isRowHeld?.() || confirmedEdit?.keys?.length ? ordered : projectEngTableReadingOrder(ordered, readingPresentation, mode);
     // An open parent's children follow it in the Stories-view order; the reading anchor and the totals keep working on the parents alone.
     const childColumns = columns.filter(column => PLANNING_REVIEW_CHILD_COLUMNS.includes(column.id));
-    const tableRows = mode === 'epic' && expanded.size ? displayed.flatMap(row => {
+    const acceptedRows = mode === 'epic' && expanded.size ? displayed.flatMap(row => {
         if (!planningReviewHasChildRows(row) || !expanded.has(row.key)) return [row];
         const children = planningReviewChildRows(row, getTeamInfo).map(child => ({ ...child, accepted: selectedStoryPoints(child, selectedStoryKeys) }));
         const awaited = planningReviewRequirementRows(row, labels.child).map(placeholder => ({ ...placeholder, accepted: selectedStoryPoints(placeholder, selectedStoryKeys) }));
         return [row, ...sortPlanningReviewRows(children, activeSort, childColumns, review.cells, pendingOriginals, derivedContext), ...awaited];
     }) : displayed;
+    const tbodyRef = React.useRef(null);
+    const { tableRows, highlights, refreshMotion } = usePlanningRefreshRows({
+        tbodyRef, rows: acceptedRows, columns, cells: review.cells, derivedContext,
+        revision: refreshRevision, scope: JSON.stringify([refreshScope, review.groupId, mode]),
+        isHeld: row => Boolean(isRowHeld?.(row?.key) || (editing && (!row || row.id === editing))),
+    });
     // A placeholder's key cell links to Jira's create screen once the project and issue type ids are known; nothing is requested until a placeholder is on screen.
     const projectOfRow = row => row.project || String(row.epicKey || '').split('-')[0];
-    const createTargetFor = useJiraCreateTargets(tableRows.filter(row => row.rowKind === 'requirement' && row.epicKey).map(projectOfRow), labels.child, names.childTypeId);
+    const placeholders = tableRows.filter(row => row.rowKind === 'requirement' && row.epicKey);
+    const delivery = isCombinedWorkModel(names.model);
+    const configured = delivery ? (departmentComponents || []).filter(name => name?.trim()) : [];
+    const defaultsByParent = new Map();
+    if (delivery) for (const row of placeholders) {
+        if (!defaultsByParent.has(row.epicKey)) defaultsByParent.set(row.epicKey, planningEpicDefaults(row.requirements[0].epic, configured));
+    }
+    const needsFallback = configured.length && [...defaultsByParent.values()].some(entry => !entry.componentIds.length);
+    const scope = { configurationId: workContext?.id, configurationRevision: workContext?.revision };
+    const createTargetFor = useJiraCreateTargets(placeholders.map(projectOfRow), labels.child, names.childTypeId, {
+        boundary: delivery ? jiraCreateTargetBoundary({ jiraUrl, ...scope }) : '',
+        components: needsFallback ? { ...scope, quarter: workContext?.quarter, names: [configured[0]], projectOnly: true } : null,
+    });
     const createUrl = row => {
         const requirement = row.requirements?.[0];
-        const target = row.epicKey ? createTargetFor(projectOfRow(row)) : null;
-        return target ? buildJiraCreateEpicUrl({ jiraUrl, ...target, parent: { key: row.epicKey, id: row.epicIssueId, summary: row.epic }, team: requirement?.team, sprint: requirement?.sprint, names: { parent: labels.parent, child: labels.child } }) : '';
+        const defaults = defaultsByParent.get(row.epicKey);
+        const target = row.epicKey ? createTargetFor(projectOfRow(row), !defaults?.componentIds.length) : null;
+        return target ? buildJiraCreateEpicUrl({ jiraUrl, ...defaults, ...target, parent: { key: row.epicKey, id: row.epicIssueId, summary: row.epic }, team: requirement?.team, sprint: requirement?.sprint, names: { parent: labels.parent, child: labels.child } }) : '';
     };
     React.useLayoutEffect(() => { setEngReadingTableRows(displayed); }, [displayed]);
     React.useEffect(() => () => { setEngReadingTableRows([]); releaseEngReadingContext(); }, []);
     React.useLayoutEffect(() => { if (confirmedEdit?.keys?.length) releaseEngReadingContext(); }, [confirmedEdit]);
-    const tbodyRef = React.useRef(null);
-    usePlanningRowMotion({ tbodyRef, orderSignature: tableRows.map(row => `${row.rowKind}:${row.id || row.key}`).join('|'), pendingCount: pendingOriginals?.size || 0, confirmedEdit, ackConfirmed: onConfirmedEditHandled || (() => {}), isHeld: isRowHeld || (() => false) });
+
+    usePlanningRowMotion({ tbodyRef, refreshMotion, orderSignature: tableRows.map(planningRowId).join('|'), pendingCount: pendingOriginals?.size || 0, confirmedEdit, ackConfirmed: onConfirmedEditHandled || (() => {}), isHeld: isRowHeld || (() => false) });
     const totals = planningReviewTotals(rows, columns, review.cells, derivedContext);
     const editable = review.capabilities?.canSave && !review.saving && !review.discarding;
     const trackedAction = (action, params = {}) => onReviewAction?.(action, { mode, ...params });
@@ -339,10 +359,19 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
         const share = !row.synthetic && (row.rowKind === 'epic' || row.rowKind === 'story') ? renderEpicShareControl?.(row.key, row.rowKind) : null;
         const info = !row.synthetic && row.key ? <PlanningRowInfo row={row} labels={labels} dependencyData={rowDetailsContext.dependencyData} dependencyIncomplete={rowDetailsContext.dependencyIncomplete} expanded={expanded.has(row.key)} onToggleChildren={toggleExpanded} /> : null;
         const expander = mode === 'epic' && row.rowKind === 'epic' && !row.synthetic ? planningReviewHasChildRows(row) ? <ChildrenToggle row={row} open={expanded.has(row.key)} onToggle={toggleExpanded} labels={labels} /> : <span className="planning-review-expand" aria-hidden="true" /> : null;
+        const refresh = epicRefresh && !row.synthetic && row.rowKind === 'epic' && row.key
+            ? <EpicRefreshButton epicKey={row.key} parentName={labels.parent} state={epicRefresh.epicStates[row.key]}
+                errorLabel={`Refresh failed. Retry ${labels.parent} ${row.key}`} onRefresh={epicRefresh.refreshEpic} /> : null;
         if (!jiraLink && !share && !info && !expander) return title;
-        return <span className="planning-review-summary-line">{expander}{jiraLink}{title}{share}{info}</span>;
+        return <span className="planning-review-summary-line">{expander}{jiraLink}{title}{share}{refresh}{info}</span>;
     };
     const field = (row, fieldName, fallback) => !row.synthetic && renderFieldEditor ? (renderFieldEditor({ row, field: fieldName, value: fallback }) ?? fallback) : fallback;
+    const assigneeCell = row => {
+        if (row.synthetic) return '—';
+        const editor = field(row, 'assignee', row.assignee || 'Unassigned');
+        const person = editor?.props?.ordinaryInline ? editor.props.currentValue : (row.issue?.fields || row.issue)?.assignee;
+        return <span className="planning-review-person"><PersonAvatarSlot avatarUrl={person?.avatarUrl} />{editor}</span>;
+    };
     // The assignee capacity strip switches the rows through the same path without the analytics action (#323).
     const switchMode = React.useRef(null);
     switchMode.current = (next, chosen = false) => { releaseEngReadingContext(); if (editing) document.activeElement?.blur(); setEditing(null); chosenMode.current = chosen; setMode(next); setNewColumnId(''); };
@@ -520,6 +549,7 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
         </table>
     </div>;
     return <ReviewLabelsContext.Provider value={labels}><section className="planning-review-region" aria-label="Planning Sprint review">
+        <span className="planning-review-sr-only" role="status">{highlights?.count ? `${highlights.count} ${highlights.count === 1 ? 'row' : 'rows'} updated` : ''}</span>
         {toolbarHost ? createPortal(toolbar, toolbarHost) : toolbar}
         <PlanningReviewBoundaryPlus getLive={liveHeader} suspended={dragging || Boolean(openMenu) || !editable} onHover={setHotBoundary}
             onOpen={afterId => { setAddAfter(afterId); setOpenMenu('add'); setFormError(''); trackedAction('add_column_opened'); }} />
@@ -535,10 +565,17 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
         </div>}
         <div ref={scroller} className="planning-review-scroll" tabIndex={0} aria-label="Planning review spreadsheet">
             <table className={`planning-review-table${keyHidden ? ' planning-review-key-hidden' : ''}${dock?.header ? ' planning-review-header-docked' : ''}${dock?.footer ? ' planning-review-footer-docked' : ''}`}>{header()}
-            <tbody ref={tbodyRef}>{tableRows.map(row => <tr key={`${row.rowKind}:${row.id || row.key}`} data-planning-row-key={row.childRow ? undefined : row.id || row.key} data-row-kind={row.rowKind} data-epic-key={row.synthetic ? undefined : row.rowKind === 'epic' ? row.key : row.epicKey} data-review-row={`${row.rowKind}:${row.id || row.key}`} data-issue-key={row.synthetic ? undefined : row.key} className={[row.synthetic && 'planning-review-synthetic', row.rowKind === 'requirement' && row.childRow && 'planning-review-requirement-row', row.childRow && 'planning-review-child-row', hasZeroStoryPoints(row) && 'planning-review-zero-sp'].filter(Boolean).join(' ')}>
+            <tbody ref={tbodyRef}>{tableRows.map(row => row.departing
+                ? <tr key={planningRowId(row)} aria-hidden="true" data-refresh="removed" data-review-row={planningRowId(row)} className={row.childRow ? 'planning-review-child-row' : undefined}>
+                    <td className="planning-review-selection" />
+                    {columns.map(column => <td key={column.id} style={sizeStyle(column)} className={`planning-review-${column.id}${widthOf(column.id) ? ' planning-review-sized' : ''}`}>
+                        {column.id === 'key' ? row.key : column.id === 'summary' ? <span className="planning-review-truncated-value">{keyHidden && `${row.key} — `}{row.summary}</span> : null}
+                    </td>)}
+                </tr>
+                : <tr key={planningRowId(row)} data-refresh={highlights?.added.has(planningRowId(row)) ? 'added' : undefined} data-planning-row-key={row.childRow ? undefined : row.id || row.key} data-row-kind={row.rowKind} data-epic-key={row.synthetic ? undefined : row.rowKind === 'epic' ? row.key : row.epicKey} data-review-row={planningRowId(row)} data-issue-key={row.synthetic ? undefined : row.key} className={[row.synthetic && 'planning-review-synthetic', row.rowKind === 'requirement' && row.childRow && 'planning-review-requirement-row', row.childRow && 'planning-review-child-row', hasZeroStoryPoints(row) && 'planning-review-zero-sp'].filter(Boolean).join(' ')}>
                 {row.readingDeparture ? <td colSpan={columns.length + 1}><IssueCard task={row.issue} jiraUrl={jiraUrl} teamLabel={row.issue.fields?.teamName || ''} readingDeparture entityNames={names} /></td> : <>
                 <td className="planning-review-selection"><Selection row={row} selectedKeys={selectedStoryKeys} onToggleStory={onToggleStory} onSelectStories={onSelectStories} disabled={Boolean(review.discarding || review.unconfirmed || review.loading || review.planReady === false || review.capabilities?.canSave === false || row.rowKind === 'story' && review.unavailableIssueIds?.includes(row.issueId))} /></td>
-                {columns.map(column => <td key={column.id} style={sizeStyle(column)} className={`planning-review-${column.id}${column.custom || column.derived ? ' planning-review-custom' : ''} planning-review-${column.type === 'number' ? 'numeric' : 'text'}${movable(column)}${widthOf(column.id) ? ' planning-review-sized' : ''}`}>
+                {columns.map(column => <td key={column.id} data-refresh={highlights?.changed.get(planningRowId(row))?.has(column.id) ? 'changed' : undefined} style={sizeStyle(column)} className={`planning-review-${column.id}${column.custom || column.derived ? ' planning-review-custom' : ''} planning-review-${column.type === 'number' ? 'numeric' : 'text'}${movable(column)}${widthOf(column.id) ? ' planning-review-sized' : ''}`}>
                     {row.childRow && !PLANNING_REVIEW_CHILD_COLUMNS.includes(column.id) ? null
                         : column.derived ? <PlanningReviewDerivedCell row={row} column={column} review={review} derivedContext={derivedContext} />
                         : column.custom ? <CustomCell row={row} column={column} review={review} editing={editing === row.id} setEditing={setEditing} onHold={onHoldRow} focusNew={newColumnId === column.id && row === displayed.find(item => !item.synthetic && item.issueId)} />
@@ -552,7 +589,7 @@ export default function PlanningReviewTable({ epicGroups = [], visibleTasks = []
                         : column.id === labels.parentColumnId ? (row.epicKey ? <TrackedExternalLink href={`${jiraUrl.replace(/\/+$/, '')}/browse/${encodeURIComponent(row.epicKey)}`} className="task-key-link" target="_blank" rel="noopener noreferrer" analyticsMeta={buildJiraBrowseLinkAnalytics({ issueKind: kindOf('epic'), sourceSurface: 'planning' })}>{row.epic || row.epicKey}</TrackedExternalLink> : row.epic || '—')
                         : column.id === 'capacity' ? (row.synthetic ? '—' : field(row, 'inclusion', excludedEpicSet.has(String(row.rowKind === 'epic' ? row.key : row.epicKey || '').toUpperCase()) ? 'Excluded' : 'Included'))
                         : column.id === 'projectTrack' ? field(row, 'projectTrack', row.projectTrack || '—')
-                        : column.id === 'assignee' ? (row.synthetic ? '—' : <span className="planning-review-person"><PersonAvatarSlot avatarUrl={(row.issue?.fields || row.issue)?.assignee?.avatarUrl} />{field(row, 'assignee', row.assignee || 'Unassigned')}</span>)
+                        : column.id === 'assignee' ? assigneeCell(row)
                         : column.id === 'deliveryOwner' ? (row.synthetic || row.rowKind === 'story' ? '—' : <span className="planning-review-person"><PersonAvatarSlot avatarUrl={row.issue?.deliveryOwner?.avatarUrl} />{row.deliveryOwner || 'Not set'}</span>)
                         : column.id === 'status' ? (row.rowKind === 'requirement' ? 'Awaiting creation' : field(row, 'status', <StatusPill label={row.status || '—'} className={getIssueStatusClassName(row.status)} status={row.status} />)) : reviewValue(row, column, review.cells) || '—'}
                 </td>)}

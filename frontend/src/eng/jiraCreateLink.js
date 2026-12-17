@@ -38,10 +38,21 @@ function describe({ parent, team, sprint, names }) {
     return lines.join('\n');
 }
 
+// Only inherit a project-local ID from a component still on the parent. Department order breaks ties.
+export function planningEpicDefaults(parent, departmentComponents = []) {
+    const normalize = name => text(name).toLowerCase();
+    const available = new Map((parent?.components || []).map(component => {
+        const name = text(component?.name ?? component);
+        return [normalize(name), text(component?.id ?? parent.componentIdsByName?.[name])];
+    }));
+    const componentId = departmentComponents.map(name => available.get(normalize(name))).find(id => /^\d+$/.test(id));
+    return { priorityId: parent?.priority?.id, componentIds: componentId ? [componentId] : [] };
+}
+
 // A link to Jira's own create screen with the Team, Sprint, parent and a title filled in. The user confirms in Jira; nothing is
 // written from here. Returns '' when the site, project id or issue type id is unknown. Params with no value are left out; the
 // description is shortened first when the URL would pass a safe length. `parent` (the system Parent select, the old Parent Link field is retired) takes the parent's key, else its issue id. The reporter (the signed-in account) and the Department's component ids are sent when known (the key and summary stay in the description either way).
-export function buildJiraCreateEpicUrl({ jiraUrl, projectId, issueTypeId, parent, team, sprint, names, reporterAccountId = '', componentIds = [], fields = JIRA_CREATE_FIELDS } = {}) {
+export function buildJiraCreateEpicUrl({ jiraUrl, projectId, issueTypeId, parent, team, sprint, names, reporterAccountId = '', priorityId = '', componentIds = [], fields = JIRA_CREATE_FIELDS } = {}) {
     const base = text(jiraUrl).replace(/\/+$/, '');
     const pid = text(projectId), type = text(issueTypeId);
     if (!base || !pid || !type) return '';
@@ -60,6 +71,7 @@ export function buildJiraCreateEpicUrl({ jiraUrl, projectId, issueTypeId, parent
         add(fields.sprint, sprintId);
         add('parent', text(parent?.key) || parentId);
         add('reporter', text(reporterAccountId));
+        if (/^\d+$/.test(text(priorityId))) add('priority', text(priorityId));
         for (const id of componentIds || []) if (/^\d+$/.test(text(id))) params.append('components', text(id));
         return `${base}${CREATE_PATH}?${params.toString()}`;
     };

@@ -136,8 +136,8 @@ export function strictEngBoardMutationProps({ active, scopeType, coordinator, re
             } },
         projectTrack: { mutationCoordinator: coordinator,
             onProjectTrackSuccessRefresh: () => active ? refresh() : Promise.resolve() },
-        onFieldConfirmed({ issueKey, field, value, response, sourceSurface: editSurface }, applyField) {
-            applyField(issueKey, field === 'storyPoints' ? 'customfield_10004' : field, value);
+        onFieldConfirmed({ issueKey, field, value, response, role, sourceSurface: editSurface }, applyField) {
+            applyField(issueKey, field === 'storyPoints' ? 'customfield_10004' : field, value, ...(field === 'assignee' ? [{ role, sourceSurface: editSurface, outcome: response?.result }] : []));
             if (editSurface !== 'board' || !['sprint', 'storyPoints'].includes(field)) return;
             if (response?.updated) applyField(issueKey, 'updated', response.updated);
             if (field !== 'sprint' || response?.result === 'unchanged') return;

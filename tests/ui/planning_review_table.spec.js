@@ -48,13 +48,15 @@ test.beforeAll(() => {
             React.useEffect(()=>{window.heldRows=0;window.priorityEdit={start:(key,name)=>{setPending(map=>new Map(map).set(key,{priority:{name:'High'}}));setPrio(map=>({...map,[key]:name}))},confirm:(key,scrolled=false)=>{setPending(map=>{const next=new Map(map);next.delete(key);return next});setConfirmed(event=>({keys:[...new Set([...(event?.keys||[]),key])],latest:key,scrolled:new Set([...(event?.scrolled||[]),...(scrolled?[key]:[])])}))}}},[]);
             const [points,setPoints]=React.useState({});
             const withPrio=task=>prio[task.key]||points[task.key]!==undefined?{...task,fields:{...task.fields,...(prio[task.key]?{priority:{name:prio[task.key]}}:{}),...(points[task.key]!==undefined?{customfield_10004:points[task.key]}:{})}}:task;
-            const shown=stories.map(withPrio);const shownEpics=epics.map(group=>({...group,tasks:group.tasks.map(withPrio)}));
+            const [snapshot,replace]=React.useState({revision:0,stories});
+            window.harness.accept=(ids,scope='same')=>replace(previous=>({revision:previous.revision+1,scope,stories:ids.map(id=>stories[id-1]||{...stories[0],id:String(id),key:'DEMO-'+id})}));
+            const shown=snapshot.stories.map(withPrio);const shownEpics=snapshot.scope==='denied'?[]:epics.map(group=>({...group,tasks:group.tasks.filter(task=>snapshot.stories.includes(task)).map(withPrio)}));
             const [scope,setScope]=React.useState({sprintId:String(options.sprintId||'100'),groupId:options.groupId||'group-alpha'});setHarnessScope=setScope;
             // Hint dismissals live in App state, as in the dashboard, so they survive Sprint and group switches.
             const [dismissals,setDismissals]=React.useState({});window.hintDismissals=dismissals;
             React.useEffect(()=>{controller.setScope({sprintId:scope.sprintId,groupId:scope.groupId,contextKey:'actor',active:options.active!==false,rows:[...stories.map(task=>({issueId:task.id,rowKind:'story'})),...epics.map(group=>({issueId:group.epic.id,rowKind:'epic'}))],planScope:{workspaceId:'workspace-test',groupId:scope.groupId,sprintId:scope.sprintId,namespaceId:null}});},[scope.sprintId,scope.groupId]);
             // Group and Sprint props for the table; derived columns stay off unless a test opts in.
-            const groupProps={groupName:'groupName' in options?options.groupName:groupNames[scope.groupId],resolveSprintName:sprintId=>sprintNames?.[String(sprintId)],derived:options.derived===true,inheritedHintDismissals:dismissals,onDismissInheritedHint:hint=>setDismissals(map=>recordInheritedHintDismissal(map,hint))};
+            const groupProps={refreshRevision:snapshot.revision,refreshScope:snapshot.scope||'same',groupName:'groupName' in options?options.groupName:groupNames[scope.groupId],resolveSprintName:sprintId=>sprintNames?.[String(sprintId)],derived:options.derived===true,inheritedHintDismissals:dismissals,onDismissInheritedHint:hint=>setDismissals(map=>recordInheritedHintDismissal(map,hint))};
             return <div className="container"><div id="reference">Header reference</div><button id="layout" onClick={()=>setVisible(!visible)}>Layout</button>{visible&&<PlanningReviewTable epicGroups={shownEpics} visibleTasks={shown} pendingOriginals={pending} confirmedEdit={confirmed} onConfirmedEditHandled={handled=>setConfirmed(event=>{const left=(event?.keys||[]).filter(key=>!handled.includes(key));return left.length?{...event,keys:left}:null})} isRowHeld={()=>window.heldRows>0} selectedStoryKeys={selected} onToggleStory={task=>setSelected(previous=>{const next=new Set(previous);if(next.has(task.key))next.delete(task.key);else next.add(task.key);return next})} onSelectStories={(tasks,on)=>setSelected(previous=>{const next=new Set(previous);tasks.forEach(task=>on?next.add(task.key):next.delete(task.key));return next})} jiraUrl="https://jira.example" review={{...state,...controller}} {...groupProps} onReviewAction={action=>window.reviewActions.push(action)} onHoldRow={key=>window.holdCalls.push(key)} admittedTeamCount={2} admittedProjectCount={2} renderFieldEditor={({row,field,value})=>field==='storyPoints'&&row.rowKind==='story'&&options.pointsEditor?<span className="story-points-editor-wrap"><input className="story-points-editor" aria-label={'points for '+row.key} defaultValue={String(value)} onKeyDown={event=>{if(event.key==='Enter')setPoints(map=>({...map,[row.key]:event.target.value===''?null:Number(event.target.value)}))}} /></span>:field==='assignee'?<input className="issue-person-editor-trigger" aria-label={'assignee for '+row.key} defaultValue={String(value)} />:field==='team'||field==='inclusion'?<button className={field==='inclusion'?'epic-stat-toggle '+(row.key==='DEMO-2'?'':'active'):'planning-action-button'} aria-label={field+' for '+row.key}>{field==='inclusion'?(row.key==='DEMO-2'?'Excluded':'Included'):row.team?.name||'Unknown Team'}</button>:value}/>}<PlanningReviewScopeDialog review={{...state,...controller}}/></div>
         }
         createRoot(document.getElementById('root')).render(<App/>);
@@ -2605,4 +2607,53 @@ test('the Summary column can be dragged wider, not narrower than its default, an
     expect(room.line).toBeGreaterThan(room.cell - 60);
     await drag(-600);
     expect(Math.round((await head.boundingBox()).width)).toBe(220);
+});
+
+test('accepted refresh preserves a departing editor and caret until blur then removes all actions and clears feedback', async ({ page }) => {
+    await install(page);
+    await page.getByRole('radio', { name: 'Stories', exact: true }).click();
+    const cell = page.getByRole('textbox', { name: 'Cost 0 for DEMO-1', exact: true });
+    await cell.fill('123');
+    await cell.evaluate(node => { window.original = node; node.setSelectionRange(1, 2); window.harness.accept([3, 2, 4]); });
+    await expect(page.locator('[data-refresh="added"]')).toHaveAttribute('data-issue-key', 'DEMO-4');
+    expect(await cell.evaluate(node => [node === window.original, node === document.activeElement, node.selectionStart, node.selectionEnd, node.value])).toEqual([true, true, 1, 2, '123']);
+    await cell.blur();
+    await expect(page.locator('[data-refresh="removed"]')).toContainText('DEMO-1');
+    await expect(page.locator('[data-refresh="removed"] :is(button,input,a)')).toHaveCount(0);
+    await expect(page.locator('[data-refresh]')).toHaveCount(0);
+    await expect(cell).toHaveCount(0);
+    await page.evaluate(() => window.harness.accept([3, 2, 4]));
+    await expect(page.locator('[data-refresh]')).toHaveCount(0);
+});
+
+test('accepted refresh falls forward then back in the same column and skips feedback on denial', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await install(page);
+    await page.getByRole('radio', { name: 'Stories', exact: true }).click();
+    const checkbox = id => page.getByRole('checkbox', { name: 'Select DEMO-' + id, exact: true });
+    await checkbox(2).focus();
+    await page.evaluate(() => window.harness.accept([1, 3]));
+    await expect(checkbox(3)).toBeFocused();
+    await expect(page.locator('[data-refresh="removed"]')).toHaveCount(1);
+    await page.evaluate(() => window.harness.accept([1]));
+    await expect(checkbox(1)).toBeFocused();
+    expect(await page.locator('tbody').evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
+    await page.evaluate(() => window.harness.accept([], 'denied'));
+    await expect(page.locator('tbody tr')).toHaveCount(0);
+});
+
+test('accepted refresh preserves a scrolled anchor after inserting a row above it', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await install(page, true);
+    await page.getByRole('radio', { name: 'Stories', exact: true }).click();
+    const anchor = page.locator('[data-issue-key="DEMO-26"]');
+    await anchor.evaluate(node => { node.scrollIntoView({ block: 'center' }); node.closest('.planning-review-scroll').scrollLeft = 250; });
+    const read = () => anchor.evaluate(node => [node.getBoundingClientRect().top, node.closest('.planning-review-scroll').scrollLeft]);
+    const [top, left] = await read();
+    await page.evaluate(() => window.harness.accept([61, ...Array.from({ length: 60 }, (_, i) => i + 1)]));
+    await expect(page.locator('[data-refresh="added"]')).toHaveCount(1);
+    await expect(page.locator('[data-refresh="added"]')).toHaveCount(0);
+    const [after, scroll] = await read();
+    expect(Math.abs(after - top)).toBeLessThanOrEqual(1);
+    expect(scroll).toBe(left);
 });

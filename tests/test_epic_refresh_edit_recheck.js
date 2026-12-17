@@ -562,3 +562,17 @@ test('hook source: the refresh follow-up and the edit re-check share the one per
     assert.equal(/void recheckEpicAlerts\(/.test(source), false, 'no unscheduled fire-and-forget re-check');
     assert.equal((source.match(/[^.]recheckEpicAlerts\(/g) || []).length, 1, 'recheckEpicAlerts is called only by the scheduler run');
 });
+
+test('Assignee schedules only the hierarchy role’s applicable Catch Up checks', async () => {
+    for (const [role, isFutureSprint, workModel, expected] of [
+        ['child', false, 'legacy', []], ['child', true, 'legacy', ['epicAlerts']],
+        ['parent', false, 'legacy', ['epicAlerts']], ['parent', true, 'legacy', ['epicAlerts', 'backlog']],
+        ['parent', true, 'rnd_2027', ['epicAlerts']], ['child', false, 'rnd_2027', []],
+    ]) {
+        const h = renderHook({ inputs: { isFutureSprint, workModel } });
+        const keys = expected.length ? ['S-1'] : ['NO_EPIC'];
+        assert.deepEqual(h.api.recheckAlertsForEdit({ keys, field: 'assignee', role }), { handled: true, unresolved: [] });
+        await flush();
+        assert.deepEqual(h.calls.map(call => call.calls), expected.length ? [expected] : []);
+    }
+});

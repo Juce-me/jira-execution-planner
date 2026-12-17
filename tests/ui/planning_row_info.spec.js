@@ -21,6 +21,13 @@ test.beforeAll(() => {
             {key:'SYN-200',epic:epic(200),tasks:[stories[2]],requirements:[]},
             {key:'SYN-300',epic:epic(300,{updated:'2026-03-03T12:00:00Z'}),tasks:[],requirements:teams},
         ];
+        if(window.delivery) {
+            const parent = epics[2].epic;
+            parent.priority = {name:'Major',id:'72'};
+            parent.components = ['Platform', 'Growth', 'Other'];
+            parent.componentIdsByName = {Platform:'53',Growth:'54',Other:'55'};
+            teams.forEach(team => { team.epic = parent; });
+        }
         const out=(key,n)=>Array.from({length:n},(_,i)=>({key:'SYN-'+(key+i),category:'dependency',direction:'outward'}));
         const dependencies={'SYN-1':[...out(11,7),{key:'SYN-20',category:'dependency',direction:'inward'},{key:'SYN-4',category:'block',prereqKey:'SYN-4',dependentKey:'SYN-1'},{key:'SYN-31',category:'block',prereqKey:'SYN-1',dependentKey:'SYN-31'}]};
         const review={contextKey:'initial-namespace',groupId:'synthetic',sprintId:'101',columns:[],cells:{},layouts:{},capabilities:{canRead:true,canSave:true},schemaRevision:1,isRowReadable:()=>true,changeSchema:()=>true,discard:()=>true};
@@ -28,7 +35,8 @@ test.beforeAll(() => {
             const[editing,setEditing]=React.useState('');
             React.useEffect(()=>{window.editSummary=setEditing;},[]);
             const renderFieldEditor=({row,field,value})=>field==='summary'&&editing===row.key?<span className="issue-summary-editor-inline"><textarea className="issue-summary-editor-input" defaultValue={value}/></span>:null;
-            return <PlanningReviewTable entityNames={window.configuredTypeId ? {...resolveEntityNames(null),childTypeId:window.configuredTypeId} : null} epicGroups={epics} visibleTasks={stories} review={review} jiraUrl="https://jira.synthetic.invalid" renderFieldEditor={renderFieldEditor}
+            return <PlanningReviewTable departmentComponents={window.delivery} workContext={{id:'config',revision:4,quarter:'2027Q1'}}
+                entityNames={window.delivery ? resolveEntityNames('rnd_2027',{planning:{name:'Epic',id:'10300'}}) : window.configuredTypeId ? {...resolveEntityNames(null),childTypeId:window.configuredTypeId} : null} epicGroups={epics} visibleTasks={stories} review={review} jiraUrl="https://jira.synthetic.invalid" renderFieldEditor={renderFieldEditor}
                 rowDetailsContext={{dependencyData:dependencies,dependencyIncomplete:window.incomplete}}/>;
         }
         createRoot(document.getElementById('root')).render(<App/>);
@@ -37,7 +45,7 @@ test.beforeAll(() => {
 });
 
 // `backend(pathname, searchParams)` answers the app's own API reads with { status, json }; the default answers 404.
-async function install(page, { incomplete = false, configuredTypeId = '', backend = () => ({ status: 404, json: {} }) } = {}) {
+async function install(page, { delivery = null, incomplete = false, configuredTypeId = '', backend = () => ({ status: 404, json: {} }) } = {}) {
     const requests = [];
     page.on('pageerror', error => { throw error; });
     await page.route('https://rowinfo.synthetic.invalid/**', async route => {
@@ -47,7 +55,7 @@ async function install(page, { incomplete = false, configuredTypeId = '', backen
         return route.fulfill(backend(url.pathname, url.searchParams));
     });
     await page.goto('https://rowinfo.synthetic.invalid/');
-    await page.evaluate(([value, typeId]) => { window.incomplete = value; window.configuredTypeId = typeId; }, [incomplete, configuredTypeId]);
+    await page.evaluate(([value, typeId, components]) => { window.incomplete = value; window.configuredTypeId = typeId; window.delivery = components; }, [incomplete, configuredTypeId, delivery]);
     await page.addScriptTag({ content: js });
     await expect(page.locator('.planning-review-table tbody tr').first()).toBeVisible();
     return requests;
@@ -296,4 +304,29 @@ test('editing the Summary hides the trigger', async ({ page }) => {
     await expect(info(page, 'SYN-300')).not.toHaveCSS('display', 'none');
     await page.evaluate(() => window.editSummary('SYN-300'));
     await expect(info(page, 'SYN-300')).toHaveCSS('display', 'none');
+});
+
+for (const [mode, delivery, expected] of [
+    ['matching', ['Core', 'growth', 'Platform'], '54'],
+    ['fallback', ['Core', 'Unknown'], '81'],
+    ['wrong project', ['Core'], null],
+    ['unconfigured', [], null],
+]) test(`DELIVERY Epic placeholder inherits Initiative priority and the ${mode} Department component`, async ({ page }) => {
+    const requests = await install(page, { delivery, backend: pathname => pathname === '/api/components'
+        ? { json: { components: [{ id: '81', name: 'Core', projectKey: mode === 'wrong project' ? 'OTHER' : 'SYN' }] } }
+        : idsBackend(pathname) });
+    expect(requests).toEqual([]);
+    await trigger(page, 'SYN-300').click();
+    const links = page.locator('tr[data-row-kind="requirement"] a.task-key-link');
+    await expect(links).toHaveCount(7);
+    const first = await links.first().getAttribute('href');
+    const params = new URL(first).searchParams;
+    expect(params.get('parent')).toBe('SYN-300');
+    expect(params.get('priority')).toBe('72');
+    expect(params.get('issuetype')).toBe('10300');
+    expect(params.getAll('components')).toEqual(expected ? [expected] : []);
+    await page.getByRole('radio', { name: 'Epics', exact: true }).check();
+    await expect(links.first()).toHaveAttribute('href', first);
+    expect(requests.filter(path => path.startsWith('/api/components'))).toEqual(
+        ['matching', 'unconfigured'].includes(mode) ? [] : ['/api/components?query=Core&limit=15&configurationId=config&configurationRevision=4&quarter=2027Q1']);
 });

@@ -273,8 +273,9 @@ export function useEngSprintData({
                 Object.defineProperty(filteredTasks, EPIC_REFRESH_META, {
                     value: {
                         epics: Object.fromEntries(reconciledEpicEntries.map(epic => [epic.key, epic])),
-                        ...(options.automatic ? { epicsInScope: filteredEpicsInScope, coverage: data.capped === true || data.epicKeysMissing?.length ? 'partial' : 'unknown' } : {}),
-                        capped: data.capped === true,
+                        ...(options.automatic ? { epicsInScope: filteredEpicsInScope, coverage: data.capped || data.meta?.capped || data.epicKeysMissing?.length ? 'partial'
+                            : data.meta?.complete === true ? 'complete' : 'unknown', epicsInScopeComplete: data.meta?.epicsInScopeComplete === true } : {}),
+                        capped: data.capped === true || data.meta?.capped === true || data.meta?.complete === false,
                         epicKeysMissing: Array.isArray(data.epicKeysMissing) ? data.epicKeysMissing : [],
                     },
                 });
@@ -667,7 +668,7 @@ export function useEngSprintData({
         return lanes;
     };
 
-    const collectLanes = async ({ epicKey, shouldApplyResult, signal, automatic = false, pendingSources } = {}) => {
+    const collectLanes = async ({ epicKey, shouldApplyResult, signal, automatic = false, pendingSources, operatorRefresh } = {}) => {
         const retained = [];
         let released = false;
         const release = () => { if (!released) { released = true; retained.forEach(token => issueEditState?.finishRead(token)); } };
@@ -677,7 +678,7 @@ export function useEngSprintData({
             const data = await fetchTasks(project, {
                 ...(epicKey ? { epicRefresh: true, epicKeys: [epicKey] } : {}), automatic,
                 updateEpics: false, useLoading: false, setErrorOnFailure: false, forceRefresh: true,
-                shouldApplyResult, signal,
+                shouldApplyResult, signal, operatorRefresh,
             });
             const readToken = data?.[ISSUE_EDIT_READ_TOKEN];
             if (readToken) retained.push(readToken);
@@ -696,7 +697,7 @@ export function useEngSprintData({
         return { product, tech, release };
     };
     const collectGroupRefresh = (job, { sameScope } = {}) => collectLanes({
-        automatic: true, signal: job.signal, pendingSources: job.pendingSources,
+        automatic: true, operatorRefresh: job.operatorRefresh, signal: job.signal, pendingSources: job.pendingSources,
         shouldApplyResult: () => job.shouldApply() && sameScope(),
     });
     // Per-epic refresh (issue #213): both lanes, no loading flag, results handed back for one atomic apply.

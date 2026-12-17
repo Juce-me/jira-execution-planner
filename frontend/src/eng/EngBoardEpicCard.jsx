@@ -46,13 +46,18 @@ export default function EngBoardEpicCard({
     // Math.round(), which could round a column's summed total to a different whole number than
     // its cards' own one-decimal figures sum to.
     const storyPoints = (((epicGroup && epicGroup.storyPoints) || 0)).toFixed(1);
+    const host = React.useId();
     const personEditor = (field, label, value) => {
+        const assignee = field === 'assignee' && issueFieldEdits?.assigneeProps?.({
+            issueKey: key, currentValue: value, host, issueKind, sourceSurface: 'board', role: 'parent',
+        });
+        const displayValue = assignee ? assignee.currentValue : value;
         const active = issueFieldEdits?.activeEditor?.issueKey === key && issueFieldEdits.activeEditor.field === field;
         return (
             <span className="eperson">
                 <span className="lbl">{label}</span>
-                <PersonAvatarSlot avatarUrl={value?.avatarUrl} />
-                <b className={value?.displayName ? '' : 'is-empty'}>
+                <PersonAvatarSlot avatarUrl={displayValue?.avatarUrl} />
+                <b className={displayValue?.displayName ? '' : 'is-empty'}>
                     <IssuePersonEditor
                         issueKey={key} field={field} fieldLabel={label} currentValue={value}
                         isOpen={active} metadata={active ? issueFieldEdits.metadata : null}
@@ -66,6 +71,7 @@ export default function EngBoardEpicCard({
                         onOpen={() => issueFieldEdits?.openEditor({ issueKey: key, field, issueKind, sourceSurface: 'board' })}
                         onClose={issueFieldEdits?.closeEditor} onSearch={issueFieldEdits?.search} onSelect={issueFieldEdits?.submit}
                         onReload={issueFieldEdits?.reload} onCheckJira={issueFieldEdits?.checkJira}
+                        {...assignee}
                     />
                 </b>
             </span>

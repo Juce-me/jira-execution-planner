@@ -885,9 +885,22 @@ test('the table sort survives a data reload and still reaches Copy view link (#3
     await heading().click();
     await expect(heading()).toContainText('↑');
     await heading().evaluate(node => { node.dataset.beforeReload = '1'; });
-    await page.getByRole('button', { name: /^Refresh/ }).first().click();
-    // The reload remounts the table (the marked heading is replaced); the sort comes back from session memory.
-    await expect(page.locator('button.planning-review-heading[data-before-reload]')).toHaveCount(0);
+    await page.route('**/api/tasks-with-team-name*', route => {
+        const params = new URL(route.request().url()).searchParams;
+        if (params.get('purpose')) return route.fallback();
+        const product = params.get('project') === 'product';
+        const group = params.get('groupId'), sprint = Number(params.get('sprint'));
+        const epic = { ...epicFor(group, sprint), id: '9100', summary: 'Updated delivery epic' };
+        return json(route, {
+            issues: product ? storiesFor(group, sprint) : [],
+            epics: product ? { [epic.key]: epic } : {}, epicsInScope: product ? [epic] : [],
+            names: {}, meta: { complete: true, epicsInScopeComplete: true, capped: false },
+        });
+    });
+    await page.getByRole('button', { name: 'Refresh tasks and sprints from Jira' }).click();
+    // Wait for the new data before checking the sort on the same mounted heading.
+    await expect(page.locator('tbody .planning-review-summary').first()).toContainText('Updated delivery epic');
+    await expect(heading()).toHaveAttribute('data-before-reload', '1');
     await expect(heading()).toContainText('↑');
     await page.getByRole('button', { name: 'Copy view link' }).first().click();
     expect(await page.evaluate(() => window.__viewCopy)).toContain('&psort=summary:asc');

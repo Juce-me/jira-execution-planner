@@ -305,3 +305,12 @@ button.planning-review-expand:focus-visible { outline: 2px solid #93c5fd; outlin
 /* A widened Summary: the saved width, not the 286px default, sizes its line and title. */
 .planning-review-table td.planning-review-summary.planning-review-sized > .planning-review-truncated-value { width: 100%; max-width: none; }
 .planning-review-table td.planning-review-summary.planning-review-sized .planning-review-summary-line { width: 100%; max-width: none; }
+
+/* Keep the standard 24px icon control within the compact 21px line box. */
+.planning-review-summary-line > button.epic-refresh-button { flex: none; margin-block: -2px; }
+.planning-review-summary-line > button.epic-refresh-button svg { width: 14px; height: 14px; }
+.planning-review-summary-line > button.epic-refresh-button[data-state="error"] { color: var(--warn); }
+.planning-review-summary-line:has(.issue-summary-editor-inline) > button.epic-refresh-button { display: none; }
+.planning-review-table tbody tr[data-refresh="added"] td { background: color-mix(in srgb, var(--good) 16%, var(--bg-secondary)); }
+.planning-review-table tbody tr td[data-refresh="changed"] { background: color-mix(in srgb, var(--alert-missing) 24%, var(--bg-secondary)); }
+.planning-review-table tbody tr[data-refresh="removed"] td { background: color-mix(in srgb, var(--warn) 12%, var(--bg-secondary)); text-decoration: line-through; }

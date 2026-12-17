@@ -488,3 +488,18 @@ test('combined model: derived Initiative columns on Epic rows read downward and 
     assert.equal(derivedValue(childRows[0], derived, { cells, isLoaded: () => true }).value, '7');
     assert.equal(derivedValue(childRows[0], derived, { cells, isLoaded: () => false }).complete, false, 'blank until the parent values are loaded');
 });
+
+test('accepted Planning refresh compares visible values by identity, including moves and parent totals', async () => {
+    const { planningRefreshChanges } = await model();
+    const parent = { id: '1', rowKind: 'epic', storyPoints: '2', summary: 'Parent' };
+    const child = { id: '1', rowKind: 'story', epicKey: 'P-1', summary: 'Child' };
+    const left = { ...child, id: '3' }, added = { ...child, id: '4' };
+    const before = { rows: [parent, child, left], columns: [{ id: 'summary' }, { id: 'storyPoints' }] };
+    assert.equal(planningRefreshChanges(before, { ...before, rows: [left, { ...child, priority: 'High' }, parent] }).count, 0);
+    const diff = planningRefreshChanges(before, { ...before, rows: [{ ...child, epicKey: 'P-2' }, added, { ...parent, storyPoints: '1' }, added] });
+    assert.equal(diff.count, 4);
+    assert.deepEqual([...diff.added], ['story:4']);
+    assert.deepEqual([...diff.removed], ['story:3']);
+    assert.deepEqual([...diff.changed.get('epic:1')], ['storyPoints']);
+    assert.deepEqual([...diff.changed.get('story:1')], ['summary']);
+});

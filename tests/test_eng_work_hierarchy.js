@@ -272,3 +272,17 @@ test('dashboard feeds the projected epic groups, not canonical ones, to EngView'
     const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../frontend/src/dashboard.jsx'), 'utf8');
     assert.match(source, /epicGroups=\{engWorkHierarchy\.epicGroups\}/);
 });
+
+test('DELIVERY placeholders retain the Initiative priority ID for absent or matching bulk data only', async () => {
+    const { buildEngWorkHierarchy } = await loadModule();
+    const parent = { ...missingEpic('PLAN-1', [{ id: 'team-a', name: 'Team A' }]),
+        priority: { id: '45', name: 'Major' }, components: ['Platform'], componentIdsByName: { Platform: '42' } };
+    for (const priority of [null, 'Major', 'High', { id: '71', name: 'High' }]) {
+        const source = group('PLAN-1');
+        source.epic.priority = priority;
+        const model = buildEngWorkHierarchy({ sprint: SPRINT, workModel: 'rnd_2027', storyEpicGroups: priority ? [source] : [], readinessSnapshot: readiness([parent]) });
+        const issue = model.epicGroups[0].requirements[0].epic;
+        assert.equal(issue.priority?.id, priority === 'High' ? undefined : priority?.id || '45');
+        assert.equal(issue.componentIdsByName.Platform, '42');
+    }
+});

@@ -403,7 +403,7 @@ async function mountReadingTableHarness(page, options = {}) {
                 const deny=async()=>{const authorizedOther=${Boolean(options.sharedNoEpic)}?[...state.techTasks,stories[19]]:state.techTasks;const result=refresh.applyScopeSnapshot({shouldApply:()=>true},{guards,lanes:{product:{status:'denied',projectAccessStatus:'inaccessible'},tech:{status:'ok',coverage:'complete',items:authorizedOther,meta:{epics:{'EPIC-40':epics['EPIC-40']},epicsInScope:[epics['EPIC-40']]}}}});await result.settled;setCompleted('denied');};
                 window.addEventListener('synthetic:accept-reading',apply);window.addEventListener('synthetic:deny-reading',deny);return()=>{window.removeEventListener('synthetic:accept-reading',apply);window.removeEventListener('synthetic:deny-reading',deny);};
             },[state]);
-            return <><div className="planning-table-sticky-stack" style={{position:'sticky',top:0,zIndex:100,height:90,background:'white'}}><strong>Synthetic Filters / capacity stack</strong></div><PlanningReviewTable epicGroups={hierarchy.epicGroups} visibleTasks={[...state.productTasks,...state.techTasks]} selectedStoryKeys={new Set(stories.map(s=>s.key))} review={review} getTeamInfo={()=>({id:'t',name:'Synthetic Team'})} admittedTeamCount={1} admittedProjectCount={1} renderFieldEditor={({row,field,value})=>field==='summary'&&(row.key==='EPIC-20'||row.key==='STORY-20')?<span>{value}<button onClick={apply}>Accept synthetic automatic update</button></span>:null}/><output data-canonical-stories={state.productTasks.length+state.techTasks.length}>{completed==='denied'?'Denied apply settled':completed?'Automatic apply settled':'Ready'}</output></>;
+            return <><div className="planning-table-sticky-stack" style={{position:'sticky',top:0,zIndex:100,height:90,background:'white'}}><strong>Synthetic Filters / capacity stack</strong></div><PlanningReviewTable refreshRevision={refresh.refreshRevision} refreshScope={refresh.accessRevision} epicGroups={hierarchy.epicGroups} visibleTasks={[...state.productTasks,...state.techTasks]} selectedStoryKeys={new Set(stories.map(s=>s.key))} review={review} getTeamInfo={()=>({id:'t',name:'Synthetic Team'})} admittedTeamCount={1} admittedProjectCount={1} renderFieldEditor={({row,field,value})=>field==='summary'&&(row.key==='EPIC-20'||row.key==='STORY-20')?<span>{value}<button onClick={apply}>Accept synthetic automatic update</button></span>:null}/><output data-canonical-stories={state.productTasks.length+state.techTasks.length}>{completed==='denied'?'Denied apply settled':completed?'Automatic apply settled':'Ready'}</output></>;
         }
         createRoot(document.getElementById('root')).render(<Harness/>);
     ` }, bundle: true, write: false, format: 'iife', define: { 'process.env.NODE_ENV': '"test"' } }).outputFiles[0].text;
@@ -426,11 +426,15 @@ for (const mode of ['epic', 'story']) for (const native of ['auto', 'none']) tes
     const accept = anchor.getByRole('button',{name:'Accept synthetic automatic update'});
     await accept.evaluate(node=>node.focus({preventScroll:true}));
     await accept.dispatchEvent('click');
-    await expect(page.locator('output')).toHaveText('Automatic apply settled');await settle(page);
+    await expect(page.locator('output')).toHaveText('Automatic apply settled');
+    await expect(page.locator('[data-refresh="added"]')).toHaveCount(1);
+    await expect(page.locator('.planning-review-summary[data-refresh="changed"]')).toHaveCount(1);
+    await expect(page.locator('[data-refresh]')).toHaveCount(0);
+    await settle(page);
     const after=await anchor.evaluate(node=>({top:node.getBoundingClientRect().top,above:[...node.parentNode.children].filter(row=>row.rowIndex<node.rowIndex).reduce((sum,row)=>sum+row.getBoundingClientRect().height,0),body:node.parentNode.getBoundingClientRect().height,identity:node===window.__syntheticTableAnchor}));
     await expect(page.locator(`[data-planning-row-key="${mode==='epic'?'e0':'s0'}"]`)).toHaveCount(1);
     expect(after.body).toBeGreaterThan(before.body);expect(after.above).toBeGreaterThan(before.above);
-    expect(after.identity).toBe(true);expect(Math.abs(after.top-before.top)).toBeLessThanOrEqual(2);
+    expect(after.identity).toBe(true);expect(Math.abs(after.top-before.top)).toBeLessThanOrEqual(1);
     expect(await page.locator('.planning-review-scroll').evaluate(node=>node.scrollLeft)).toBe(horizontal);
     expect(await page.locator('.planning-table-sticky-stack').evaluate(node=>node.getBoundingClientRect().bottom)).toBeLessThanOrEqual(after.top);
     await evidence(testInfo,'table-reading-metrics',{mode,native,before,after,horizontal});await page.screenshot({path:testInfo.outputPath('table-after.png')});
@@ -1081,16 +1085,18 @@ test('automatic Planning keeps a selected Story that left the Sprint until a man
     ctx.scenario.stories.find(story => story.key === 'E2-S01').fields.summary = 'Synthetic accepted disappearance witness';
     await lifecycle.returnAfter(13 * 60000);
     await expect(planRow(page, 'E2-S01')).toContainText('Synthetic accepted disappearance witness'); await settle(page);
-    // Ordinary automatic reads cannot prove complete Sprint membership, so a Story absent from the answer is held, not removed.
+    // This first response carries no completeness evidence, so absence cannot establish departure.
     await expect(planRow(page, 'E3-S01')).toHaveCount(1);
     await expect(planBox(page, 'E3-S01')).toBeChecked();
     await expect(planBox(page, 'E2-S01')).toBeChecked();
     expect(await plannedSummary(page).innerText()).toBe(before);
     expect(ctx.calls.slice(since).filter(call => call.pathname === '/api/tasks-with-team-name' && !call.params.purpose)).toHaveLength(2);
     await task9Screenshot(page, 'planning-disappearing-selected-story');
+    ctx.respond(call => call.pathname === '/api/tasks-with-team-name' && !call.params.purpose, ({ call, json }) =>
+        json({ ...taskPayload(call.params, ctx.scenario), meta: { complete: true, capped: false, epicsInScopeComplete: true } }));
     await page.getByRole('button', { name: 'Refresh tasks and sprints from Jira', exact: true }).click(); await settle(page);
-    // The manual Refresh reloads the review and reopens the Table on its Epic rows.
-    await page.getByRole('radio', { name: 'Stories', exact: true }).click();
+    // A complete response now proves the departure and keeps the selected mode mounted.
+    await expect(page.getByRole('radio', { name: 'Stories', exact: true })).toBeChecked();
     await expect(planRow(page, 'E3-S01')).toHaveCount(0);
     await expect(planBox(page, 'E2-S01')).toBeChecked();
     const manual = await plannedSummary(page).innerText();

@@ -226,3 +226,13 @@ test('scope merge removes inaccessible lane regardless of coverage but holds unk
     const result = mergeEngScopeSnapshot({ held, loaded: held, lane: { status: 'denied', projectAccessStatus: 'inaccessible' } });
     assert.deepEqual(result.items, []); assert.deepEqual(result.loadedItems, []);
 });
+
+test('a complete task lane with incomplete parent coverage proves only child departures', async () => {
+    const { mergeEngScopeSnapshot, mergeEngScopeEntries } = await import('../frontend/src/eng/epicRefreshPatch.js');
+    const lane = { status: 'ok', coverage: 'complete', items: [], meta: { epicsInScopeComplete: false } };
+    const held = [story('S-1')], parents = [{ key: 'EPIC-1' }];
+    assert.deepEqual(mergeEngScopeSnapshot({ held, loaded: held, lane }).removedKeys, ['S-1']);
+    assert.deepEqual(mergeEngScopeEntries({ held: parents, lane }), parents);
+    lane.meta.epicsInScopeComplete = true;
+    assert.deepEqual(mergeEngScopeEntries({ held: parents, lane }), []);
+});

@@ -136,6 +136,18 @@ def project_story_readiness(payload):
             "projectClass": project_class,
             "initiative": _initiative(raw.get("initiative")),
         }
+        # Jira's Epic create screen expects numeric IDs. Keep the existing component names for filters.
+        priority_id = _text(raw.get("createPriorityId"))
+        if epic["priority"] and priority_id.isascii() and priority_id.isdigit():
+            epic["priority"]["id"] = priority_id
+        components = {
+            _text(item.get("name")): component_id
+            for item in raw.get("createComponents") or []
+            if isinstance(item, dict) and _text(item.get("name")) in epic["components"]
+            and (component_id := _text(item.get("id"))).isascii() and component_id.isdigit()
+        }
+        if components:
+            epic["componentIdsByName"] = components
         existing = epics.get(epic["key"])
         if existing is not None and existing != epic:
             raise InvalidCompleteReadinessInput("conflicting_duplicate_epic")

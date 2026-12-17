@@ -723,3 +723,16 @@ test('a flag on an empty board is still rejected like any empty present board', 
     assert.equal(board.inheritColumnColours, true);
     assert.ok(validatePresentGroupBoards([{ id: 'g', name: 'G', board }]).some((message) => /at least one column/i.test(message)));
 });
+
+test('moving or removing a status clears its drop default without changing the saved draft', async () => {
+    const { assignStatusToColumn, removeStatusFromColumns } = await loadModule();
+    const original = [
+        { id: 'doing', statuses: ['In Progress', 'Release'], defaultDropStatus: 'Release' },
+        { id: 'done', statuses: ['Done'], defaultDropStatus: 'Done' },
+    ];
+    const moved = assignStatusToColumn(original, 'Release', 'done');
+    assert.equal(moved[0].defaultDropStatus, undefined);
+    assert.equal(moved[1].defaultDropStatus, 'Done');
+    assert.equal(removeStatusFromColumns(original, 'Release')[0].defaultDropStatus, undefined);
+    assert.equal(original[0].defaultDropStatus, 'Release');
+});

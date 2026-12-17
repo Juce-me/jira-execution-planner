@@ -32,7 +32,7 @@ test('strict adapter keeps server columns authoritative and saved presentation b
     }, {
         savedBoard: {
             columns: [
-                { id: 'done', name: 'Old done', colour: '#ff4d4f', statuses: ['Closed'], star: true, min: 1, max: 3 },
+                { id: 'done', name: 'Old done', colour: '#ff4d4f', statuses: ['Closed', 'Done'], defaultDropStatus: 'Done', star: true, min: 1, max: 3 },
                 { id: 'todo', name: 'Old todo', colour: '#ff4d4f', statuses: ['Open'], star: false, min: null, max: 7 },
             ],
         },
@@ -46,6 +46,7 @@ test('strict adapter keeps server columns authoritative and saved presentation b
     assert.equal(model.columns[0].colour, '#597ef7');
     assert.deepEqual(model.columns[0].statuses, ['To Do']);
     assert.equal(model.columns[0].max, 7);
+    assert.equal(model.columns[1].defaultDropStatus, 'Done');
     assert.equal(model.columns[1].star, true);
     assert.equal(model.columns[1].terminal, true);
     assert.equal(model.authoritative, true);

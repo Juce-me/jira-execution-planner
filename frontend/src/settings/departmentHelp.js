@@ -22,6 +22,7 @@ export default {
     deptDrag: ['Column order', 'Drag the grip or press Alt + Left or Right. The final column stays last.'],
     deptColour: ['Column colour', 'Pick a colour for this column. Turn on status colours to apply it to its statuses too.'],
     deptColours: ['Status colours', 'Apply each column’s colour to matching statuses across Engineering views.'],
+    deptDropDefault: ['Default on drop', 'Choose the Jira status to apply when a card moves here. Automatic asks when several statuses are available. If Jira blocks your default, choose an available alternative.'],
     deptLimits: ['Epic limits', 'Min and Max warn when a column has too few or too many epics. Leave blank for no limit.'],
     deptStar: ['Keep open', 'Star a column to keep it open by default. Only one can be starred.'],
     deptStatus: ['Jira statuses', 'Drag a status by its grip or use Add status to move it. Each status has one column.'],

@@ -142,6 +142,8 @@ In DELIVERY, **Allocation** is a distinct selector choice with wire scope `alloc
 
 When operational load collection is enabled, accepted Component observations are stored and reportable as `scopeType=component` with `sprintId=null`, matching their cross-sprint scope. These internal measurements are not product analytics and do not affect Board rendering or control availability.
 
+In Settings → Departments → Board, set **Default on drop** for each destination column and save. For example, choose **In Progress** for In progress and **Done** for Done. A drop uses that status for the dragged Initiative or Legacy Epic only. If Jira disallows the default, choose from the allowed alternatives. **Automatic** uses the only available status or asks when there are several. Moving or removing a mapped status clears its default. Closing work with open children still asks for confirmation.
+
 Dragging an Epic to another column requests the Jira transitions available for that Epic and changes Jira status only when the user has permission and a usable target status is loaded for the destination. A refused, unavailable, or failed transition leaves the Epic in its existing status. A Board column star is session-only and changes the focused column for the current app session.
 
 The default Board has three columns in reading order: **To Do | In Progress | Done**. **Reset to default columns** builds it from the Jira status catalog: exactly `In Progress` goes to In Progress; `Done`, `Incomplete`, and `Killed` go to Done; every other status goes to To Do. A configured Board has no Unmapped column: an Epic whose status no column holds is To Do work and renders in the first column.

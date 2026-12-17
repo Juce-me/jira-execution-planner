@@ -270,3 +270,12 @@ test('needsOpenStoryConfirmation: only a resolution status with open stories ask
         true,
     );
 });
+
+test('drop selects only an eligible mapped default and asks before using an alternative', async () => {
+    const { resolveBoardDrop } = await loadModule();
+    const targetColumn = { id: 'doing', statuses: ['Blocked', 'In Progress'], defaultDropStatus: 'In Progress' };
+    const drop = (...offeredStatuses) => resolveBoardDrop({ sourceColumnId: 'analysis', targetColumn, offeredStatuses });
+    assert.deepEqual(drop('Blocked', 'In Progress'), { outcome: 'transition', statuses: ['In Progress'] });
+    assert.deepEqual(drop('Blocked'), { outcome: 'choose', statuses: ['Blocked'] });
+    assert.deepEqual(drop('Done'), { outcome: 'refused', statuses: [] });
+});

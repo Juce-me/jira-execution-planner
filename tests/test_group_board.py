@@ -276,6 +276,14 @@ class GroupBoardMinMaxTests(unittest.TestCase):
 
 
 class GroupBoardStatusTests(unittest.TestCase):
+    def test_drop_default_must_belong_to_its_column(self):
+        for status in ('To Do', 'Done', ['To Do']):
+            board, errors, _ = group_board.normalize_group_board(_board([_column(defaultDropStatus=status)]))
+            self.assertEqual(bool(errors), status != 'To Do')
+            if not errors:
+                self.assertEqual(board['columns'][0]['defaultDropStatus'], status)
+
+
     def test_duplicate_status_across_columns_is_an_error(self):
         columns = [
             _column(id='col-00000001', name='First', statuses=['In Progress']),

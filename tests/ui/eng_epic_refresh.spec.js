@@ -2573,7 +2573,7 @@ async function editStoryPoints(page, ctx, { key, current, value }) {
     await expect.poll(() => ctx.calls.slice(since).filter(call => call.method === 'POST' && call.pathname === `/api/issues/${key}/field`).length).toBe(1);
 }
 
-test('86. a Story Points edit still reloads the whole alert cohort (assignee and Story Points keep the department rearm)', async ({ page }) => {
+test('86. a Story Points edit still reloads the whole alert cohort', async ({ page }) => {
     const ctx = await mockDashboard(page);
     await openCatchUp(page, ctx);
     const since = ctx.calls.length;
@@ -2842,4 +2842,35 @@ test.describe('glare is perceptible', () => {
         expect(peak, 'amber pixels at the strongest moment').toBeGreaterThan(1500);
         expect(peak, 'the glare fades back to (almost) nothing').toBeGreaterThan(rest * 3);
     });
+});
+
+test('Planning Epic status acknowledgement leaves a newer Assignee input focused', async ({ page }) => {
+    const ctx = await mockDashboard(page);
+    const gate = deferred();
+    serveStatusTargets(ctx);
+    ctx.respond(call => call.pathname === '/api/issues/transitions', async () => { await gate.promise; });
+    ctx.respond('/api/issues/EPIC-2/editable-fields', ({ json }) => json({
+        issueKey: 'EPIC-2', field: 'assignee', editable: true, baseUpdated: 'initial', mappingRevision: 'mapping',
+        currentValue: { accountId: 'owner', displayName: 'Beatrix Lead' },
+    }));
+    await openCatchUp(page, ctx);
+    await modeRadio(page, 'Planning').click();
+    const status = statusTrigger(page, 'epic', 'EPIC-1');
+    await expect(status).toBeVisible();
+    const since = ctx.calls.length;
+    await status.click();
+    await statusMenu(page, 'EPIC-1').getByRole('menuitem', { name: 'Done' }).click();
+    await expect.poll(() => transitionWrites(ctx.calls.slice(since)).length).toBe(1);
+    await expect(status).toHaveText('Done');
+    const input = page.locator('tbody tr[data-issue-key="EPIC-2"]').getByRole('combobox', { name: /Assignee/ });
+    await input.click();
+    await input.fill('Be');
+    const settled = page.waitForResponse(response => response.url().endsWith('/api/issues/transitions'));
+    gate.resolve();
+    await settled;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue('Be');
+    await expect(status).toHaveText('Done');
+    expect(ctx.calls.slice(since).filter(call => ['/api/tasks-with-team-name', '/api/eng/story-readiness'].includes(call.pathname))).toEqual([]);
 });

@@ -79,6 +79,15 @@ export function useEpicRefresh(inputs) {
     const controllerRef = React.useRef(null);
     const alertVersionAtClick = React.useRef(new Map());
     const schedulerRef = React.useRef(null);
+    const epicGeneration = React.useRef(0);
+    const supersedeEpicReads = () => { epicGeneration.current += 1; };
+    const [refreshRevision, setRefreshRevision] = React.useState(0);
+    const [accessRevision, setAccessRevision] = React.useState(0);
+    const [refreshFailed, setRefreshFailed] = React.useState(false);
+    React.useLayoutEffect(() => {
+        setRefreshFailed(false);
+        supersedeEpicReads();
+    }, [inputs.active, inputs.sourceSurface, inputs.refreshScope]);
     const [epicStates, setEpicStates] = React.useState({});
     const [leavingKeys, setLeavingKeys] = React.useState(() => new Set());
     const [announcement, setAnnouncement] = React.useState('');
@@ -181,7 +190,7 @@ export function useEpicRefresh(inputs) {
         return overlaid.length === items.length && overlaid.every((item, index) => item === items[index]) ? items : overlaid;
     };
     const readScopeState = () => ({ ...latest.current.getState(), ...overlay.current });
-    const scopeGuardsMatch = (a, b) => !a.blocked && a.epoch === b.epoch && a.version === b.version && a.scopeKey === b.scopeKey;
+    const scopeGuardsMatch = (a, b) => (!a.blocked || b.operatorRefresh) && a.epoch === b.epoch && a.version === b.version && a.scopeKey === b.scopeKey;
     const markAutomaticSelection = (state, guards, shouldApply) => {
         const selection = latest.current.getSelectionState?.();
         automaticSelectionRef.current = selection ? { productTasks: state.productTasks, techTasks: state.techTasks,
@@ -201,10 +210,11 @@ export function useEpicRefresh(inputs) {
     };
     const applyScopeSnapshot = (job, merged) => {
         const input = latest.current;
-        if (!job.shouldApply() || !scopeGuardsMatch(input.readScopeGuards(), merged.guards)) return null;
+        const guards = job.operatorRefresh ? { ...merged.guards, operatorRefresh: true } : merged.guards;
+        if (!job.shouldApply() || !scopeGuardsMatch(input.readScopeGuards(), guards)) return null;
         const state = readScopeState();
         const protectedKeys = input.getProtectedKeys(merged.epicKey);
-        const changes = { source: 'automatic', epicKey: merged.epicKey, changedKeys: [], addedKeys: [], silentKeys: [], fetchedStories: [], deniedEpicKeys: [], deniedIssueKeys: [], deniedLanes: [] };
+        const changes = { source: 'automatic', epicKey: merged.epicKey, changedKeys: [], addedKeys: [], removedKeys: [], silentKeys: [], fetchedStories: [], deniedEpicKeys: [], deniedIssueKeys: [], deniedLanes: [] };
         const next = {};
         for (const [lane, title] of ALERT_LANES) {
             const shown = new Set((state[`${lane}Tasks`] || []).map(item => item.key));
@@ -240,19 +250,24 @@ export function useEpicRefresh(inputs) {
                     next[name] = (next[name] || state[name]).filter(item => !deniedKeys.has(item.key) && !deniedEpics.has(item.key) && !deniedEpics.has(item.fields?.epicKey));
                 }
             }
-            for (const name of ['changedKeys', 'addedKeys', 'silentKeys', 'fetchedStories']) changes[name].push(...result[name]);
+            for (const name of ['changedKeys', 'addedKeys', 'removedKeys', 'silentKeys', 'fetchedStories']) changes[name].push(...result[name]);
         }
-        if (!job.shouldApply() || !scopeGuardsMatch(latest.current.readScopeGuards(), merged.guards)) return null;
+        if (!job.shouldApply() || !scopeGuardsMatch(latest.current.readScopeGuards(), guards)) return null;
         input.markDependencySignature?.([...new Set([...next.loadedProductTasks, ...next.loadedTechTasks].map(item => item.key))].filter(Boolean).sort().join('|'), merged.guards.epoch);
         const hold = input.capacityScopeHoldRef;
         if (hold) hold.current += 1;
         const acceptedSourceKeys = Object.fromEntries(ALERT_LANES.map(([lane]) => [lane, merged.lanes[lane]?.status === 'ok' ? [...(merged.lanes[lane].items || []), ...(merged.lanes[lane].meta?.epicsInScope || [])].map(item => item.key) : []]));
         const readingAnchor = beginEngReadingCommit({ surface: input.sourceSurface, scopeKey: merged.guards.scopeKey, viewport: input.getViewport?.(), state, deniedEpicKeys: changes.deniedEpicKeys, deniedIssueKeys: changes.deniedIssueKeys, deniedLanes: changes.deniedLanes, acceptedSourceKeys });
         updateEngReadingCanonicalItems([...next.loadedProductTasks, ...next.loadedTechTasks]);
-        markAutomaticSelection(next, merged.guards, job.shouldApply);
+        markAutomaticSelection(next, guards, job.shouldApply);
         try {
             flushSync(() => {
-                if (merged.readinessSnapshot?.complete === true) for (const key of changes.deniedEpicKeys) {
+                if (input.sourceSurface === 'planning') {
+                    setRefreshRevision(value => value + 1);
+                    if (changes.deniedLanes.length) setAccessRevision(value => value + 1);
+                    setRefreshFailed(ALERT_LANES.some(([lane]) => ['failed', 'rate_limited'].includes(merged.lanes[lane]?.status)));
+                }
+                if (merged.readinessSnapshot) for (const key of changes.deniedEpicKeys) {
                     input.mergeReadinessEpic?.(key, { ...merged.readinessSnapshot, epics: [] });
                 }
                 for (const [name, value] of Object.entries(next)) { input.setters[setterName(name)](value); overlay.current[name] = value; }
@@ -293,7 +308,7 @@ export function useEpicRefresh(inputs) {
                 });
                 if (!merged.changed) return prev;
                 let next = merged.items;
-                if (!isLoaded) {
+                if (!isLoaded && latest.current.sourceSurface !== 'planning') {
                     // The updater's own merge decides what it keeps for the dissolve, so every such key gets a drop timer.
                     merged.removedKeys.forEach(key => leavingSink.add(key));
                     // Leaving cards stay in place until the dissolve ends; entering cards join, then priority order is restored.
@@ -354,6 +369,7 @@ export function useEpicRefresh(inputs) {
                 markAutomaticSelection(readScopeState(), input.readScopeGuards(), update.shouldApply);
                 try {
                     flushSync(() => {
+                        if (input.sourceSurface === 'planning') setRefreshRevision(value => value + 1);
                         update.mergeInputs.forEach(mergeInput => input.setters[setterName(mergeInput.listName)](prev => {
                             const state = readScopeState();
                             const shown = new Set((state[`${mergeInput.lane}Tasks`] || []).map(item => item.key));
@@ -390,6 +406,7 @@ export function useEpicRefresh(inputs) {
             if (capacityScopeHoldRef) capacityScopeHoldRef.current += 1;
             try {
                 flushSync(() => {
+                    if (latest.current.sourceSurface === 'planning') setRefreshRevision(value => value + 1);
                     update.mergeInputs.forEach(input => applyMerge(input, epicKey, keptForDissolve));
                     applyCopies(update);
                 });
@@ -451,7 +468,10 @@ export function useEpicRefresh(inputs) {
                 alertVersionAtClick.current.set(args.epicKey, latest.current.getAlertVersion?.());
                 return latest.current.loadEpicRefresh(args);
             },
-            readGuards: epicKey => latest.current.readGuards(epicKey),
+            readGuards: epicKey => {
+                const guards = latest.current.readGuards(epicKey);
+                return { ...guards, scopeKey: JSON.stringify([guards.scopeKey, epicGeneration.current]) };
+            },
             readHeld: epicKey => {
                 const state = readState();
                 const snapshotByKey = new Map();
@@ -481,15 +501,15 @@ export function useEpicRefresh(inputs) {
         if (options?.source !== 'automatic') latest.current.recordManualEpicRefresh?.(result);
         return result;
     }, []);
-    // Inline status and priority edits (Task 13b). Context (alert version and the epic's guards) is captured now, at edit success time, and
+    // Inline status, priority and Assignee edits. Context (alert version and the epic's guards) is captured now, at edit success time, and
     // checked again when the job starts; with an alert cohort in flight the job waits for it, so a stale cohort result never lands after it.
-    const recheckAlertsForEdit = React.useCallback(({ keys, field } = {}) => {
+    const recheckAlertsForEdit = React.useCallback(({ keys, field, role } = {}) => {
         const input = latest.current;
         const isCatchUp = input.sourceSurface === 'catch_up';
         if (!isCatchUp) return { handled: false, unresolved: [] };
         if (field === 'priority') return { handled: true, unresolved: [] };
-        const calls = alertCallsForEdit({ field, isFutureSprint: input.isFutureSprint === true, isCatchUp, workModel: input.workModel });
-        if (!calls.length) return { handled: false, unresolved: [] };
+        const calls = alertCallsForEdit({ field, role, isFutureSprint: input.isFutureSprint === true, isCatchUp, workModel: input.workModel });
+        if (!calls.length) return { handled: field === 'assignee' && role === 'child', unresolved: [] };
         const state = input.getState();
         const { epicKeys, unresolved } = resolveEditEpicKeys({
             keys, lists: state, epicDetails: state.epicDetails, parentStoryKeysFor: input.getSubtaskParentStoryKeys,
@@ -498,5 +518,5 @@ export function useEpicRefresh(inputs) {
         epicKeys.forEach(epicKey => { void schedulerRef.current.request(epicKey, { calls, ctx: captureRecheckContext(epicKey), awaitCohort: true }); });
         return { handled: true, unresolved: [] };
     }, []);
-    return { epicStates, leavingKeys, announcement, announcementId, refreshEpic, applyScopeSnapshot, shouldPreserveAutomaticSelection, captureAnchor: () => captureEngReadingAnchor({ surface: latest.current.sourceSurface, scopeKey: latest.current.readScopeGuards().scopeKey, viewport: latest.current.getViewport() }), readState: readScopeState, getViewport: () => latest.current.getViewport(), recheckEpicAlerts, recheckAlertsForEdit };
+    return { supersedeEpicReads, refreshRevision, accessRevision, refreshFailed, setRefreshFailed, epicStates, leavingKeys, announcement, announcementId, refreshEpic, applyScopeSnapshot, shouldPreserveAutomaticSelection, captureAnchor: () => captureEngReadingAnchor({ surface: latest.current.sourceSurface, scopeKey: latest.current.readScopeGuards().scopeKey, viewport: latest.current.getViewport() }), readState: readScopeState, getViewport: () => latest.current.getViewport(), recheckEpicAlerts, recheckAlertsForEdit };
 }

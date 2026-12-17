@@ -3838,6 +3838,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 sprintState: selectedSprintState,
                 ...myTeamReadiness.revisions,
                 refreshRevision: catchUpAlertRefreshNonce,
+                retainSnapshot: showPlanning,
                 issueEditState: issueEditStateRef.current,
             });
             const myTeamHeldReadiness = useHeldReadiness({ readiness: storyReadiness, gateOk: myTeamReadiness.gate.ok, groupResolved: Boolean(activeGroup?.id), authority: myTeamReadiness.authority, configuration: myTeamReadiness.configuration, teamId: myTeamScope.teamId });
@@ -4994,19 +4995,21 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                         : { ...current, state: lifecycle?.state || current.state, reason: lifecycle?.reason || '' }
                 ));
             }, [onboardingPreviewDescriptorMatches]);
-            const invalidateEngIssueFieldSources = ({ field }) => {
+            const invalidateEngIssueFieldSources = ({ field, issueKey, role, sourceSurface, outcome }) => {
                 if (field === 'assignee') {
-                    resetStatsTransientRefs({ burnoutCacheRef, cohortCacheRef, excludedCapacityCacheRef }); setBurnoutData(null); setCohortData(null); setExcludedCapacityData(null); setIssuePeopleStatsRevision(value => value + 1); setExcludedCapacityRefreshNonce(value => value + 1); rearmCatchUpAlerts();
+                    resetStatsTransientRefs({ burnoutCacheRef, cohortCacheRef, excludedCapacityCacheRef }); setBurnoutData(null); setCohortData(null); setExcludedCapacityData(null); setIssuePeopleStatsRevision(value => value + 1); setExcludedCapacityRefreshNonce(value => value + 1);
+                    if (sourceSurface === 'my_team') rearmCatchUpAlerts();
+                    else if (outcome !== 'unknown') invalidateAlertsAfterEdit({ keys: [issueKey], field, role });
                 } else if (field === 'customfield_10004' || field === 'storyPoints') {
                     excludedCapacityCacheRef.current = {}; setExcludedCapacityData(null); setDependencyData({}); setDependencyLookupCache({}); setDependencyRefreshNonce(value => value + 1); setExcludedCapacityRefreshNonce(value => value + 1); rearmCatchUpAlerts();
                 }
             };
-            // Status and priority edits: Catch Up re-checks only the edited epic (priority re-checks none); anything the scoped path cannot
-            // handle (other modes, unresolved or NO_EPIC keys) takes the request-free department invalidation; no succeeded key changes nothing.
-            // A Planning edit never bumps the fetch-driving nonce (that reloaded readiness on every edit): a status edit sets a marker that
-            // entering Catch Up consumes once, and a priority edit sets none (priority feeds no alert rule).
-            const invalidateAlertsAfterEdit = ({ keys, field }) => {
+            const invalidateAlertsAfterEdit = ({ keys, field, role }) => {
                 if (!keys?.length) return;
+                if (field === 'assignee') {
+                    if (!isCatchUpMode || !epicRefresh.recheckAlertsForEdit({ keys, field, role }).handled) planningAlertsDirtyRef.current = true;
+                    return;
+                }
                 if (statusTransitionSourceSurface === 'planning') { if (field === 'status') planningAlertsDirtyRef.current = true; return; }
                 if (!epicRefresh.recheckAlertsForEdit({ keys, field }).handled) rearmCatchUpAlerts();
             };
@@ -5033,16 +5036,21 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 // A confirmed Planning priority edit moves its Story to where a reload would place it, unless an open editor holds the order.
                 if (meta?.reorder && !deferReorder(issueKey)) reorderLanesFor(issueKey);
                 if (meta?.reveal) { if (meta.phase === 'optimistic') noteEditStart(issueKey); else if (meta.phase === 'confirmed') noteConfirmed(issueKey); }
-                if (meta?.phase !== 'optimistic' && meta?.phase !== 'rejected') invalidateEngIssueFieldSources({ field: fieldName });
+                if (!meta?.observed && meta?.phase !== 'optimistic' && meta?.phase !== 'rejected') invalidateEngIssueFieldSources({ ...meta, issueKey, field: fieldName });
                 applyLocalSubtaskField(issueKey, fieldName, fieldValue, meta?.expected);
                 if (meta?.cohort !== false) patchMyTeamCohorts(issueKey, fieldName, fieldValue, meta?.expected); // one patch: Catch Up's lists and the My Team cohort
             }, [applyLocalSubtaskField, strictBoard, storyReadiness.applyIssueField, deferReorder, reorderLanesFor, noteEditStart, noteConfirmed]);
             const strictBoardMutationProps = strictEngBoardMutationProps({ active: boardScopeRequested, scopeType: strictBoardData.scope?.type, coordinator: strictBoard.mutationCoordinator, refresh: refreshAfterStrictBoardMutation, sourceSurface: statusTransitionSourceSurface, loadLegacy: refreshLegacyBoardTasks, retrySubtasks: retryStorySubtasks });
+            const issueFieldEditsEnabled = authMode === 'atlassian_oauth' && statusTransitionEnabled;
+            const engMutationScopeKey = buildMutationScopeKey({ boardScopeType: strictBoardData.scope?.type, boardScopeSprintId: strictBoardData.scope?.sprintId, selectedSprint, activeGroupId, sourceSurface: statusTransitionSourceSurface });
             const issueFieldEdits = useEngIssueFieldEdits({ backendUrl: BACKEND_URL, issueEditState: issueEditStateRef.current, getContextKey: () => `${authMode}|${jiraUrl}|${authResumeStagedRevision}|${workContextKey}`,
                 onAuthRecoveryRequired: () => trackAppError('auth', 'session_recovery', 'reauth'), onActiveEditorChange: editor => holdEditor('fields', editor?.issueKey), onAction: (workflowAction, editor, result) => trackIssueFieldEditAction(workflowAction, { fieldName: editor.field === 'deliveryOwner' ? 'delivery_owner' : editor.field === 'storyPoints' ? 'story_points' : editor.field, issueKind: editor.issueKind, sourceSurface: editor.sourceSurface, result }), onConfirm: edit => strictBoardMutationProps.onFieldConfirmed(edit, applyLocalEngIssueField), onOptimistic: edit => edit.field === 'storyPoints' && (edit.sourceSurface === 'my_team' ? void patchMyTeamCohorts(edit.issueKey, 'customfield_10004', edit.value, undefined, 'optimistic') : edit.sourceSurface === 'planning' && (applyLocalEngIssueField(edit.issueKey, 'customfield_10004', edit.value, { phase: 'optimistic' }), true)), onRevert: edit => edit.field === 'storyPoints' && (edit.sourceSurface === 'my_team' ? patchMyTeamCohorts(edit.issueKey, 'customfield_10004', edit.value, edit.expected) : edit.sourceSurface === 'planning' && applyLocalEngIssueField(edit.issueKey, 'customfield_10004', edit.value, { phase: 'rejected' })),
+                getAuthorityKey: () => authMode === 'atlassian_oauth' && !readPendingAuthenticationRequired() ? JSON.stringify([authResumePrincipalRef.current, connectionRecoveryPrincipalRef.current, jiraUrl]) : '',
+                workContext, getAssigneeScope: () => JSON.stringify([selectedView, showStats, engMutationScopeKey, workContextKey, authResumeStagedRevision, sharedConfigRevision, groupsConfig?.configRevision, issueFieldEditsEnabled]),
+                getAssigneePeople: () => strictBoardActive ? { board: strictBoardData } : { productTasks, techTasks, epicDetails },
+                onAssigneeObserved: edit => applyLocalEngIssueField(edit.issueKey, 'assignee', edit.value, { observed: true }),
+                onAssigneeStale: () => { groupStateRef.current.delete(activeGroupId); planningAlertsDirtyRef.current = true; },
                 getAdmittedScope: () => (selectedView === 'eng' && showMyTeam ? myTeamShell.editScope : null), onScopeStale: (scope, action) => { if (action?.kind === 'patch') applyLocalEngIssueField(action.issueKey, action.jiraField, action.value, { cohort: action.cohort }); markMyTeamCohortStale(scope); } }); // #311: the My Team row's admitted scope (real principal), read at dispatch; a late acknowledgement for another fence patches Catch Up by key and marks that cohort stale, never the current row
-            const issueFieldEditsEnabled = authMode === 'atlassian_oauth' && statusTransitionEnabled; React.useEffect(() => { issueFieldEdits.contextChanged(); }, [selectedSprint, activeGroupId, statusTransitionSourceSurface, issueFieldEditsEnabled]);
-            const engMutationScopeKey = buildMutationScopeKey({ boardScopeType: strictBoardData.scope?.type, boardScopeSprintId: strictBoardData.scope?.sprintId, selectedSprint, activeGroupId, sourceSurface: statusTransitionSourceSurface });
             mutationScopeRef.current = engMutationScopeKey;
             const statusTransitions = useEngStatusTransitions({
                 backendUrl: BACKEND_URL,
@@ -5931,22 +5939,15 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     portalTarget={document.body} onOpen={priorityTransitions.openPriorityControl} onClose={closePriorityControl} onSubmit={submitPriorityChange} />;
                 const editorField = field === 'storyPoints' ? 'storyPoints' : field;
                 if (!['summary', 'team', 'assignee', 'storyPoints'].includes(editorField) || (editorField === 'storyPoints' && row.rowKind !== 'story')) return null;
-                const active = issueFieldEdits.activeEditor?.issueKey === row.key && issueFieldEdits.activeEditor?.field === editorField;
                 const common = {
-                    issueKey: row.key, currentValue: editorField === 'team' ? row.team : value, isOpen: active, metadata: active ? issueFieldEdits.metadata : null,
-                    loading: active && issueFieldEdits.status === 'loading', submitting: active && ['queued', 'saving'].includes(issueFieldEdits.status),
-                    pending: issueFieldEdits.pendingIssueKeys.has(row.key), error: active ? issueFieldEdits.errorMessage : '',
-                    recoveryMode: active && issueFieldEdits.status === 'conflict' ? 'reload' : active && issueFieldEdits.status === 'unknown' ? 'check_jira' : '',
-                    onOpen: () => issueFieldEdits.openEditor({ issueKey: row.key, field: editorField, issueKind: reviewRowIssueKind(row.rowKind, entityNames), sourceSurface: 'planning' }),
-                    onClose: issueFieldEdits.closeEditor, onReload: issueFieldEdits.reload, onCheckJira: issueFieldEdits.checkJira,
-                    onSelect: async next => { const result = await issueFieldEdits.submit(next); if (result) issueFieldEdits.closeEditor('saved'); },
+                    ...issueFieldEdits.planningEditorProps({ issueKey: row.key, field: editorField, currentValue: editorField === 'team' ? row.team : value }),
+                    onOpen: () => issueFieldEdits.openEditor({ issueKey: row.key, field: editorField, planningPoints: editorField === 'storyPoints', issueKind: reviewRowIssueKind(row.rowKind, entityNames), sourceSurface: 'planning' }),
                 };
                 if (editorField === 'summary') return <IssueSummaryEditor {...common} />;
                 if (editorField === 'team') return <IssueTeamEditor {...common} />;
-                if (editorField === 'storyPoints') return <StoryPointsEditor {...common} currentValue={row.issue?.fields?.customfield_10004 ?? null} onSubmit={issueFieldEdits.submit} />;
-                return <IssuePersonEditor {...common} field="assignee" fieldLabel="Assignee" currentValue={row.issue?.fields?.assignee || row.issue?.assignee || null}
-                    suggestions={active ? issueFieldEdits.suggestions : []} query={active ? issueFieldEdits.searchQuery : ''} searching={active && issueFieldEdits.searching}
-                    onSearch={issueFieldEdits.search} jiraUrl={jiraUrl} />;
+                if (editorField === 'storyPoints') return <StoryPointsEditor {...common} currentValue={row.issue?.fields?.customfield_10004 ?? null} />;
+                return <IssuePersonEditor {...issueFieldEdits.assigneeProps({ issueKey: row.key, currentValue: (row.issue?.fields || row.issue)?.assignee,
+                    issueKind: reviewRowIssueKind(row.rowKind, entityNames), sourceSurface: 'planning', host: 'planning', role: row.rowKind === 'epic' ? 'parent' : 'child' })} fieldLabel="Assignee" jiraUrl={jiraUrl} />;
             };
 
             const issueCardContext = {
@@ -6053,16 +6054,13 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     void recordExplicitRefresh(loadSprints(true, { queueIfBusy: true }));
                     return;
                 }
-                if (activeGroupId) {
-                    groupStateRef.current.delete(activeGroupId);
-                }
-                if (selectedView === 'eng' && showPlanning) {
-                    void recordExplicitRefresh({ capacity: refreshCapacity({ automatic: false }), assignee: freshness.automaticRefreshRef.assigneeCapacity?.refresh({ automatic: false }) });
-                    // A review that is loading or saving is already current (the old Refresh review button was disabled then too).
-                    if (!planningReview.loading && !planningReview.saving) void recordExplicitRefresh({ review: planningReview.refresh() });
-                }
                 resetStatsTransientRefs({ burnoutCacheRef, cohortCacheRef, excludedCapacityCacheRef });
                 loadSprints(true, { queueIfBusy: true });
+                if (selectedView === 'eng' && showPlanning && planningSourceReady && String(lastLoadedSprintRef.current) === String(selectedSprint)) {
+                    rearmCatchUpAlerts();
+                    return freshness.ownersRef.current.refreshPlanning(engMutationScopeKey, recordExplicitRefresh);
+                }
+                if (activeGroupId) groupStateRef.current.delete(activeGroupId);
                 if (isStatsSourceOnlyStatsView) {
                     recordExplicitRefresh({ statsSource: true });
                     excludedCapacityForceRefreshRef.current = true;
@@ -6100,7 +6098,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 markDependencySignature([...nextKeys].filter(Boolean).sort().join('|'), armEpoch);
                 return lanes;
             };
-            const epicRefresh = useEpicRefresh({
+            const refreshScope = JSON.stringify([activeGroupId, selectedSprint, workContextKey, authResumeStagedRevision, sharedConfigRevision, groupsConfig?.configRevision, statusTransitionSourceSurface]);
+            const epicRefresh = useEpicRefresh({ refreshScope,
                 workModel, entityNames,
                 getSelectionState: () => ({ selectedTasks, selectedTeams, planningSelectionMode, engStatusFilter, engPriorityFilter, engProjectTrackFilter, engAllocationFilter, showTech, showProduct, activeGroupTeamIds, isFutureSprintSelected }),
                 loadEpicRefresh: loadEpicRefreshWithDependencySkip,
@@ -6114,10 +6113,10 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     blocked: loading || productTasksLoading || techTasksLoading || manualRefreshDisabled || !tasksFetched
                         || String(lastLoadedSprintRef.current ?? '') !== String(selectedSprint ?? '')
                         || alertCohortRef.current !== null || boardScopeRequested || !isEpicRefreshMode || epicInteractionActiveFor(epicKey),
-                    reason: '', epoch: loadEpochRef.current, version: groupLoadVersionRef.current, scopeKey: `${activeGroupId}|${selectedSprint}`,
+                    reason: '', epoch: loadEpochRef.current, version: groupLoadVersionRef.current, scopeKey: refreshScope,
                 }),
                 getProtectedKeys: () => new Set([...statusTransitions.pendingIssueKeys, ...priorityTransitions.pendingIssueKeys, ...projectTrackTransitions.pendingProjectTrackIssueKeys, ...issueFieldEdits.pendingIssueKeys,
-                    statusTransitionActiveKey, priorityTransitionActiveKey, projectTrackTransitionActiveKey, issueFieldEdits.activeEditor?.issueKey].filter(Boolean)),
+                    statusTransitionActiveKey, priorityTransitionActiveKey, projectTrackTransitionActiveKey, !showPlanning && issueFieldEdits.activeEditor?.issueKey].filter(Boolean)),
                 getRecentEditKeys: () => new Set([...recentEditKeysRef.current].filter(([, at]) => Date.now() - at < 10000).map(([key]) => key)),
                 getViewport: () => ({ top: epicStickyTop + (document.querySelector('.epic-block .epic-header')?.offsetHeight || 0), bottom: window.innerHeight }),
                 priorityOrder,
@@ -6143,7 +6142,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 authResumePrincipalRef, connectionRecoveryPrincipalRef, jiraUrl, authResumeStagedRevision, sharedConfigRevision, groupsConfig, activeGroupId, selectedSprint, activeGroupTeamIds,
                 loadEpochRef, groupLoadVersionRef, alertCohortRef, loading, productTasksLoading, techTasksLoading, groupsLoading, catalogLoading: catalogAcquiring, isSprintCatalogValidated: () => sprintCatalogControllerRef.current.getState().authority === 'validated', onboardingRequired: groupPreferences.onboardingRequired,
                 statusTransitionActiveKey, priorityTransitionActiveKey, projectTrackTransitionActiveKey, pendingStatusIssueKeys: statusTransitions.pendingIssueKeys, pendingPriorityIssueKeys: priorityTransitions.pendingIssueKeys, pendingProjectTrackIssueKeys: projectTrackTransitions.pendingProjectTrackIssueKeys, issueFieldEdits,
-                issueEditState: issueEditStateRef.current, isHeld, epicRefresh, collectGroupRefresh, loadAlertEpics, fetchMissingPlanningInfo, loadReadyToCloseProductTasks, loadReadyToCloseTechTasks,
+                issueEditState: issueEditStateRef.current, isHeld, epicRefresh, workContextKey, collectGroupRefresh, loadAlertEpics, fetchMissingPlanningInfo, loadReadyToCloseProductTasks, loadReadyToCloseTechTasks,
                 refreshDueSprintCatalog: job => sprintCatalogControllerRef.current.readDue({ selectedSprintId: selectedSprintRef.current, signal: job.signal, shouldApply: job.shouldApply }),
                 statsView, statsQueryScope: [burnoutScopedTeamSignature, cohortMode, cohortMode === 'closed' ? cohortClosedStartQuarter : cohortMode === 'last_n' ? '' : cohortStartQuarter, cohortMode === 'closed' ? cohortClosedEndQuarter : cohortMode === 'last_n' ? '' : cohortEndQuarter, excludedCapacityStartSprintId, excludedCapacityEndSprintId], statsLoading: burnoutLoading || cohortLoading || excludedCapacityLoading,
                 automaticRefreshRef: freshness.automaticRefreshRef, startStatsRefresh: source => source === 'stats_excluded_capacity' ? setExcludedCapacityRefreshNonce(value => value + 1) : setIssuePeopleStatsRevision(value => value + 1),
@@ -6244,6 +6243,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                 capacity={capacityEnabled && !capacityDataStale && !capacityReadError && isCapacityTotalAvailable(selectedTeamEntries) ? totalCapacityAdjusted : null}
                                 unestimated={planningSelectionSummary.missingEstimateCount} hidden={planningSelectionSummary.hiddenCount} />}
                         notice={<span className="planning-review-state-note" role="status">
+                            {epicRefresh.refreshFailed && <button type="button" className="planning-action-button" onClick={() => refreshActiveViewFromJira({ operator: true })}>Refresh failed. Retry</button>}
                             {pendingPlanningAuthResumeRef.current ? 'Restoring plan…' : !planningSourceReady || !planningReview.planReady ? planningReview.error || error ? <>Plan could not be loaded. <button type="button" className="planning-action-button" onClick={() => { if (!planningSourceReady) void retryEngLoad(); else void planningReview.refresh(); }}>Retry</button></> : 'Loading plan…'
                                 : planningReview.dirty ? ''
                                 : !planningReview.plan?.exists ? 'No saved plan yet. Include stories to preview capacity, then save your plan.'
@@ -7038,7 +7038,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                                 <EngView
                                     isCatchUpMode={isCatchUpMode}
                                     selectedView={selectedView} sprintCatalogLoading={sprintsLoading} InitiativeIcon={InitiativeIcon}
-                                    planningTable={showPlanning ? <PlanningReviewTable key={shareViewPlanningTableKey} toolbarHost={planningToolbarHost} workModel={workModel} entityNames={entityNames} onInteractionChange={value => { if (planningInteractionRef.current === Boolean(value)) return; planningInteractionRef.current = Boolean(value); notifyPlanningInteraction(previous => previous + 1); }}
+                                    planningTable={showPlanning ? <PlanningReviewTable epicRefresh={epicRefresh} workContext={workContext} departmentComponents={activeGroup?.missingInfoComponents} refreshRevision={epicRefresh.refreshRevision} refreshScope={JSON.stringify([refreshScope, authResumePrincipalRef.current, connectionRecoveryPrincipalRef.current, jiraUrl, epicRefresh.accessRevision])} key={shareViewPlanningTableKey} toolbarHost={planningToolbarHost} workModel={workModel} entityNames={entityNames} onInteractionChange={value => { if (planningInteractionRef.current === Boolean(value)) return; planningInteractionRef.current = Boolean(value); notifyPlanningInteraction(previous => previous + 1); }}
                                         epicGroups={epicGroups} visibleTasks={visibleTasksForList}
                                         selectedStoryKeys={new Set(Object.keys(selectedTasks).filter(key => selectedTasks[key]))}
                                         onToggleStory={task => toggleTaskSelection(task.key)} onSelectStories={selectPlanningReviewStories}

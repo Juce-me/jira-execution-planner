@@ -442,3 +442,22 @@ test('a READY read records the (scopeKey, authRevision, configRevision) it was r
     assert.equal(calls.story.length, 2, 'no extra request');
     mounted.unmount();
 });
+
+test('a late readiness read respects a confirmed Assignee, then accepts fresh evidence without blanking', async () => {
+    const state = await newEditState(), props = { refreshRevision: 0, retainSnapshot: true };
+    const { calls, mounted } = readinessHarness(state, props);
+    mounted.render();
+    const person = { accountId: 'owner', displayName: 'Owner' };
+    state.confirmMutation(state.beginMutation('EPIC-1', 'assignee', 'mapping'), person);
+    const raw = snapshotOf({ ...readinessEpic('EPIC-1'), assignee: null });
+    calls.story[0].resolve(raw);
+    await flush();
+    assert.deepEqual(mounted.render().snapshot.epics[0].assignee, person);
+    props.refreshRevision++;
+    mounted.render();
+    assert.deepEqual(mounted.render().snapshot.epics[0].assignee, person);
+    calls.story[1].resolve(raw);
+    await flush();
+    assert.equal(mounted.render().snapshot.epics[0].assignee, null);
+    mounted.unmount();
+});

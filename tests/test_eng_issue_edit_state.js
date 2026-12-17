@@ -542,3 +542,22 @@ test('a second hold on the same issue and field replaces the first, and a stale 
     assert.equal(edits.reconcileIssues([story('DEMO-1', 8)], read)[0].fields.customfield_10004, 8);
     edits.finishRead(read);
 });
+
+test('a readiness projection accepts only a newer confirmed Assignee, never a competing partial read', async () => {
+    const { createEngIssueEditState } = await loadState();
+    const state = createEngIssueEditState(), old = state.beginRead();
+    const epic = { key: 'DEMO-3', assignee: { accountId: 'original' } };
+    const parallel = state.beginRead();
+    state.reconcileIssues([{ ...epic, assignee: null }], parallel);
+    assert.equal(state.reconcilePlanningFields([epic], old)[0], epic);
+    const mutation = state.beginMutation(epic.key, 'assignee', 'a');
+    const during = state.beginRead();
+    state.confirmMutation(mutation, { accountId: 'new' });
+    for (const read of [old, parallel, during]) {
+        assert.equal(state.reconcilePlanningFields([epic], read)[0].assignee.accountId, 'new');
+        state.finishRead(read);
+    }
+    const fresh = state.beginRead();
+    assert.equal(state.reconcilePlanningFields([epic], fresh)[0], epic);
+    state.finishRead(fresh);
+});

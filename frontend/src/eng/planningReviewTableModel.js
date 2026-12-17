@@ -354,3 +354,29 @@ export function planningReviewScopeCounts({ tasks = [], selectedTeamIds = [], al
     }
     return { teams: teams.size, projects: projectKeys.size };
 }
+
+export const planningRowId = row => `${row.rowKind}:${row.id || row.key}`;
+
+// Compare accepted snapshots only. Local ordering, expansion and DOM editor contents are not Jira changes.
+export function planningRefreshChanges(before, after) {
+    const index = snapshot => new Map(snapshot.rows.filter(row => !row.synthetic && !row.readingDeparture).map(row => [planningRowId(row), row]));
+    const old = index(before), next = index(after);
+    const added = new Set(), changed = new Map(), removed = new Set();
+    const previousColumns = new Map(before.columns.map(column => [column.id, column]));
+    for (const [id, row] of next) {
+        const previous = old.get(id);
+        if (!previous) { added.add(id); continue; }
+        const cells = new Set();
+        for (const column of after.columns) {
+            const prior = previousColumns.get(column.id);
+            if (!prior || (row.childRow && !PLANNING_REVIEW_CHILD_COLUMNS.includes(column.id))) continue;
+            const oldValue = reviewValue(previous, prior, before.cells, null, before.derivedContext);
+            const newValue = reviewValue(row, column, after.cells, null, after.derivedContext);
+            if (String(oldValue ?? '') !== String(newValue ?? '')) cells.add(column.id);
+        }
+        if (previous.epicKey !== row.epicKey) cells.add('summary');
+        if (cells.size) changed.set(id, cells);
+    }
+    for (const id of old.keys()) if (!next.has(id)) removed.add(id);
+    return { added, changed, removed, count: added.size + changed.size + removed.size };
+}

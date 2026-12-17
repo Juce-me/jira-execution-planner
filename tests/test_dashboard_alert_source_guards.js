@@ -142,16 +142,17 @@ test('ENG alert loading is deferred until visible tasks finish and gated to Catc
         dashboardSource,
         /const rearmCatchUpAlerts = \(\) => \{\s*planningAlertsDirtyRef\.current = false;\s*catchUpAlertLoadRef\.current = '';\s*catchUpAlertForceRefreshRef\.current = true;\s*catchUpAlertVersionRef\.current \+= 1;\s*setCatchUpAlertRefreshNonce\(value => value \+ 1\);\s*\};/
     );
-    // Call sites: assignee, Story Points, the global Refresh, the one request-free fallback inside invalidateAlertsAfterEdit and the
-    // one-shot consumption of the Planning dirty marker when Catch Up opens.
-    assert.equal((dashboardSource.match(/rearmCatchUpAlerts\(\);/g) || []).length, 5);
+    const assignee = dashboardSource.slice(dashboardSource.indexOf('const invalidateEngIssueFieldSources'), dashboardSource.indexOf("} else if (field === 'customfield_10004'", dashboardSource.indexOf('const invalidateEngIssueFieldSources')));
+    assert.match(assignee, /if \(sourceSurface === 'my_team'\) rearmCatchUpAlerts\(\);\s*else if \(outcome !== 'unknown'\) invalidateAlertsAfterEdit\(\{ keys: \[issueKey\], field, role \}\);/);
+    assert.equal(assignee.match(/rearmCatchUpAlerts/g)?.length, 1);
+    assert.match(dashboardSource, /if \(field === 'assignee'\) \{\s*if \(!isCatchUpMode \|\| !epicRefresh.recheckAlertsForEdit\(\{ keys, field, role \}\).handled\) planningAlertsDirtyRef.current = true;\s*return;/);
     // Status and priority edits no longer hand the department rearm to the hooks; one function picks the scoped re-check or the rearm.
     assert.equal((dashboardSource.match(/onAlertDataInvalidated: rearmCatchUpAlerts/g) || []).length, 0);
     assert.equal(dashboardSource.split("onAlertDataInvalidated: ({ keys } = {}) => invalidateAlertsAfterEdit({ keys, field: 'status' }),").length - 1, 1);
     assert.equal(dashboardSource.split("onAlertDataInvalidated: ({ keys } = {}) => invalidateAlertsAfterEdit({ keys, field: 'priority' }),").length - 1, 1);
     assert.match(
         dashboardSource,
-        /const invalidateAlertsAfterEdit = \(\{ keys, field \}\) => \{\s*if \(!keys\?\.length\) return;\s*if \(statusTransitionSourceSurface === 'planning'\) \{ if \(field === 'status'\) planningAlertsDirtyRef\.current = true; return; \}\s*if \(!epicRefresh\.recheckAlertsForEdit\(\{ keys, field \}\)\.handled\) rearmCatchUpAlerts\(\);\s*\};/,
+        /const invalidateAlertsAfterEdit = \(\{ keys, field, role \}\) => \{\s*if \(!keys\?\.length\) return;[\s\S]*?if \(statusTransitionSourceSurface === 'planning'\) \{ if \(field === 'status'\) planningAlertsDirtyRef\.current = true; return; \}\s*if \(!epicRefresh\.recheckAlertsForEdit\(\{ keys, field \}\)\.handled\) rearmCatchUpAlerts\(\);\s*\};/,
         'an edit with no succeeded key does nothing; a Planning edit only records the dirty marker (status) or nothing (priority) and never bumps the fetch-driving nonce; Catch Up status and priority edits take the scoped re-check; every other case invalidates the department request-free'
     );
     // A Catch Up/Planning priority edit patches a readiness-only epic in the held Stories Required snapshot locally (no request, no reload).

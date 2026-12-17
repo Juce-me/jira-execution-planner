@@ -86,10 +86,11 @@ test.beforeAll(() => {
                             <IssuePersonEditor
                                 issueKey="DEMO-1"
                                 field="assignee"
+                                ordinaryInline={window.__inlineAssignee}
                                 fieldLabel="Assignee"
                                 currentValue={{ accountId: 'owner', displayName: 'Existing Owner' }}
                                 isOpen={personOpen}
-                                metadata={metadata}
+                                metadata={window.__inlineAssignee && personLoading ? null : metadata}
                                 suggestions={personSuggestions || (query.trim() === 'zzz' ? [] : (query.trim().length >= 3 ? people : [people[0]]))}
                                 loading={personLoading}
                                 query={query}
@@ -621,4 +622,34 @@ test('person recovery stays explicit while inline Story Points recovery runs wit
     await pointsInput.fill('3');
     await pointsInput.press('Enter');
     await expect.poll(() => page.evaluate(() => window.__issueEditorHarness.pointSubmits)).toEqual([3]);
+});
+
+test('ordinary Assignee accepts early keyboard selection and keeps the chosen ID through metadata', async ({ page }) => {
+    await page.addInitScript(() => { window.__inlineAssignee = true; });
+    await mountHarness(page, { width: 1440, height: 900 });
+    const options = [{ accountId: 'one', displayName: 'Alex One' }, { accountId: 'two', displayName: 'Alex Two' }];
+    await page.evaluate(values => {
+        window.__issueEditorHarness.setPersonLoading(true);
+        window.__issueEditorHarness.setPersonSuggestions(values);
+    }, options);
+    await page.getByRole('combobox', { name: 'Assignee: Existing Owner' }).click();
+    const input = page.getByRole('combobox', { name: 'Search Assignee' });
+    await expect(input).toBeEditable();
+    await input.pressSequentially('Al');
+    await expect(input).toHaveValue('Al');
+    await input.press('ArrowDown');
+    await input.press('Enter');
+    await expect.poll(() => page.evaluate(() => window.__issueEditorHarness.personSubmits)).toEqual(['two']);
+    await input.press('Escape');
+    await page.getByRole('combobox', { name: 'Assignee: Existing Owner' }).click();
+    await input.fill('Alex');
+    await input.press('ArrowDown');
+    await page.evaluate(values => {
+        window.__issueEditorHarness.setPersonLoading(false);
+        window.__issueEditorHarness.setPersonSuggestions(values.reverse());
+    }, options);
+    await expect(input).toHaveValue('Alex');
+    await expect(page.getByRole('option', { name: 'Alex Two' })).toHaveAttribute('aria-selected', 'true');
+    await input.press('Enter');
+    await expect.poll(() => page.evaluate(() => window.__issueEditorHarness.personSubmits)).toEqual(['two', 'two']);
 });

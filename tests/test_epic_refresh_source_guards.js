@@ -78,9 +78,8 @@ test('the dashboard mounts the per-epic refresh in Catch Up without touching the
     for (const token of ['useEpicRefresh(', 'loadEpochRef', 'alertCohortRef', 'data-epic-refresh-status']) {
         assert.ok(source.includes(token), `dashboard.jsx must contain ${token}`);
     }
-    // Task 13b: assignee, Story Points, the global Refresh, the request-free fallback of invalidateAlertsAfterEdit and the one-shot
-    // consumption of the Planning dirty marker when Catch Up opens (issue #250).
-    assert.equal((source.match(/rearmCatchUpAlerts\(\);/g) || []).length, 5);
+    assert.match(source, /if \(sourceSurface === 'my_team'\) rearmCatchUpAlerts\(\);/);
+    assert.match(source, /if \(planningAlertsDirtyRef.current\) rearmCatchUpAlerts\(\);/);
     assert.equal((source.match(/onAlertDataInvalidated: rearmCatchUpAlerts/g) || []).length, 0);
     assert.equal((source.match(/invalidateAlertsAfterEdit\(\{ keys, field: '(?:status|priority)' \}\)/g) || []).length, 2, 'both transition hooks go through the one edit-invalidation function');
     for (const token of ['getSubtaskParentStoryKeys: keys => resolveSubtaskParentStoryKeys(keys, storySubtasksByKey)', 'alertCohortInFlight: () => alertCohortRef.current !== null', 'subscribeAlertCohortSettle, loadEpicAlerts', 'missingPlanningInfoTasks,\n']) {

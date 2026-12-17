@@ -219,7 +219,7 @@ function mutationTargetPolicy(source, kind) {
         assert.match(code, /issueKey: normalizedIssueKey\(descriptor\?\.issueKey\)/, 'Editor identity comes only from its open descriptor');
         assert.equal([...code.matchAll(/\bupdateField\(/g)].length, 1, 'One controller field dispatch');
         // `editorId` can only narrow a submit (refuse when another editor is active); it never selects a target.
-        const match = code.match(/const submit = async \(value, \{\s*editorId\s*\} = \{\}\) => \{/);
+        const match = code.match(/const submit = async \(value, \{\s*editorId,\s*typedBase\s*\} = \{\}\) => \{/);
         assert.ok(match);
         const body = balanced(code, match.index + match[0].length - 1);
         assert.match(body, /const editor = state\.activeEditor;/);
@@ -841,4 +841,34 @@ test('adversarial My Team Join call sites fail', () => {
         files.set(file, source);
         assert.throws(() => myTeamJoinPolicy(files), undefined, file);
     }
+});
+
+test('ordinary Assignee hosts bind the displayed key and submit through the captured editor ID', () => {
+    const binding = registry.editors.ordinaryAssignee;
+    assert.equal(binding.writer, registry.editors.api);
+    assert.deepEqual(binding.allowedKeys, [registry.editors.keyBinding]);
+    assert.equal(binding.requiresEditorId, true);
+    for (const site of registry.editors.openSites) {
+        const source = compact(normalize(read(site.path))).replaceAll('?.', '.');
+        // The Board panel uses the same person renderer for an Epic and its child.
+        const key = site.path.endsWith('EngBoardEpicPanel.jsx') ? 'issue.key' : site.key;
+        assert.ok(source.includes(`${binding.handler}.({issueKey:${key},`) || source.includes(`${binding.handler}({issueKey:${key},`), site.path);
+    }
+    const controller = compact(normalize(read('frontend/src/eng/useEngIssueFieldEdits.js')));
+    assert.ok(controller.includes("openEditor({issueKey:key,field:\"assignee\",ordinaryInline:true,"));
+    assert.ok(controller.includes('onSelect:(person)=>submit(person,{editorId})'));
+    const capture = controller.indexOf('consteditor=state.activeEditor;', controller.indexOf('constsubmit=async'));
+    assert.ok(capture > 0 && capture < controller.indexOf('awaitvalidateInline(frozen)'));
+});
+
+test('Planning Story Points submit and close only the editor for the bound row', () => {
+    const binding = registry.editors.planningStoryPoints;
+    assert.equal(binding.writer, registry.editors.api);
+    assert.deepEqual(binding.allowedKeys, [registry.editors.keyBinding]);
+    assert.equal(binding.requiresEditorId, true);
+    const host = compact(normalize(read(binding.path)));
+    assert.ok(host.includes(binding.handler + '({issueKey:' + binding.key + ','));
+    const controller = compact(normalize(read('frontend/src/eng/useEngIssueFieldEdits.js')));
+    assert.ok(controller.includes('submit(value,{editorId:editor.id,typedBase})'));
+    assert.ok(controller.includes('closeEditor(reason,editor.id)'));
 });

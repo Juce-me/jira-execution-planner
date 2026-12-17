@@ -320,6 +320,8 @@ export default function EngBoardEpicPanel({
             currentValue={task.fields?.customfield_10004 ?? null} onSubmit={issueFieldEdits.submit} />;
     };
 
+    const host = React.useId();
+    const displayAssignee = issueFieldEdits?.getAssigneeOperation?.(epicKey)?.person || epic.assignee;
     const renderPersonEditor = (issue, role, field, label, value, triggerClassName = '') => {
         if (!issueFieldEdits || (role !== 'parent' && !childEditable(issue))) return value?.displayName || (field === 'deliveryOwner' ? 'Not set' : 'Unassigned');
         const active = issueFieldEdits.activeEditor?.issueKey === issue.key && issueFieldEdits.activeEditor.field === field;
@@ -338,6 +340,10 @@ export default function EngBoardEpicPanel({
                 onClose={issueFieldEdits.closeEditor} onSearch={issueFieldEdits.search} onSelect={issueFieldEdits.submit}
                 onReload={issueFieldEdits.reload} onCheckJira={issueFieldEdits.checkJira}
                 portalTarget={panelRef.current} triggerClassName={triggerClassName}
+                {...(field === 'assignee' && issueFieldEdits.assigneeProps?.({
+                    issueKey: issue.key, currentValue: value, host, role,
+                    issueKind: role === 'parent' ? names.parentKind : names.childKind, sourceSurface: 'board',
+                }))}
             />
         );
     };
@@ -429,7 +435,7 @@ export default function EngBoardEpicPanel({
                             {incomplete ? (loading ? `Loading ${workItemLabel}…` : `${workItemLabel} incomplete`)
                                 : `${storyPoints} sp · ${progress.done} of ${progress.total} ${workItemLabel} done`}
                         </span>
-                        <span className="eperson"><span className="lbl">Assignee</span><PersonAvatarSlot avatarUrl={epic.assignee?.avatarUrl} /><b>{renderPersonEditor({ key: epicKey }, 'parent', 'assignee', 'Assignee', epic.assignee)}</b></span>
+                        <span className="eperson"><span className="lbl">Assignee</span><PersonAvatarSlot avatarUrl={displayAssignee?.avatarUrl} /><b>{renderPersonEditor({ key: epicKey }, 'parent', 'assignee', 'Assignee', epic.assignee)}</b></span>
                         <span className="eperson"><span className="lbl">Delivery owner</span><PersonAvatarSlot avatarUrl={epic.deliveryOwner?.avatarUrl} /><b>{renderPersonEditor({ key: epicKey }, 'parent', 'deliveryOwner', 'Delivery owner', epic.deliveryOwner)}</b></span>
                     </div>
                     <h2 className="m-title" id={titleId}>{summary}</h2>

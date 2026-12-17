@@ -47,13 +47,13 @@ async function readProjectId(backendUrl, key) {
     }
 }
 
-// The id of the component with exactly this name in the configuration's projects: '' when none, null when the request failed.
+// The id of the component with exactly this name in the configuration's projects: {} when none, null when the request failed.
 async function readComponentId(backendUrl, name, scope) {
     try {
         const response = await searchComponents(backendUrl, { query: name, ...scope });
         if (!response.ok) return null;
         const match = ((await response.json())?.components || []).find(component => String(component?.name || '').trim().toLowerCase() === name.toLowerCase());
-        return /^\d+$/.test(String(match?.id || '')) ? String(match.id) : '';
+        return /^\d+$/.test(String(match?.id || '')) ? { id: String(match.id), projectKey: String(match.projectKey || '').toUpperCase() } : {};
     } catch {
         return null;
     }
@@ -92,8 +92,8 @@ function ensure(boundary, projectKeys, needIssueTypes, componentNames = [], comp
         const entry = componentIds.get(entryKey);
         if (entry && entry.state !== 'failed') continue;
         componentIds.set(entryKey, { state: 'pending', id: '' });
-        readComponentId(backendUrl, name, componentScope).then(id => {
-            componentIds.set(entryKey, id === null ? { state: 'failed', id: '' } : { state: 'done', id });
+        readComponentId(backendUrl, name, componentScope).then(match => {
+            componentIds.set(entryKey, match === null ? { state: 'failed', id: '' } : { state: 'done', ...match });
             settle();
         });
     }
@@ -112,7 +112,7 @@ function ensure(boundary, projectKeys, needIssueTypes, componentNames = [], comp
 // `targetFor(projectKey)` gives { projectId, issueTypeId } once both are known, else null (still loading, unavailable, failed,
 // ambiguous or beyond the cap). `projectKeys` are the projects of the rows on screen; with none, nothing is requested.
 // `configuredTypeId` is the saved configuration's id for the type; when it is a numeric id the issue-types list is not
-// requested at all. Options: `boundary` (from `jiraCreateTargetBoundary`; Planning passes none) and `maxProjects`, an opt-in cap
+// requested at all. Options: `boundary` (from `jiraCreateTargetBoundary`; Planning uses the selected configuration for DELIVERY) and `maxProjects`, an opt-in cap
 // on the distinct projects this caller looks up per boundary across row expansion and scope switches (My Team passes 8;
 // without it every on-screen project is looked up, as before).
 export function useJiraCreateTargets(projectKeys, issueTypeName, configuredTypeId = null, { boundary = '', maxProjects = Infinity, components = null } = {}) {
@@ -124,20 +124,23 @@ export function useJiraCreateTargets(projectKeys, issueTypeName, configuredTypeI
     if (Number.isFinite(maxProjects)) admittedRef.current.keys = capProjectKeys(admittedRef.current.keys, normalized, maxProjects);
     const admitted = Number.isFinite(maxProjects) ? admittedRef.current.keys : null;
     const wanted = normalized.filter(key => !admitted || admitted.has(key)).sort().join('|');
-    // `components` (My Team): { names, configurationId, configurationRevision, quarter } of the Department's components, looked up by
+    // `components` (My Team or Planning): { names, configurationId, configurationRevision, quarter } of the Department's components, looked up by
     // name in the configuration's projects once per boundary; an unresolved name is left out of the link.
     const componentNames = [...new Set((components?.names || []).map(name => String(name || '').trim()).filter(Boolean))];
     const componentKey = JSON.stringify([componentNames, components?.configurationId ?? '', components?.configurationRevision ?? '', components?.quarter ?? '']);
     React.useEffect(() => {
         if (wanted) ensure(boundary, wanted.split('|'), !savedTypeId, componentNames, { configurationId: components?.configurationId || '', configurationRevision: components?.configurationRevision ?? null, quarter: components?.quarter || '' });
     }, [wanted, savedTypeId, boundary, componentKey]);
-    return projectKey => {
+    return (projectKey, includeComponents = true) => {
         const key = String(projectKey || '').trim().toUpperCase();
         if (admitted && !admitted.has(key)) return null;
         const projectId = projects.get(projectEntry(boundary, key))?.id;
         const issueTypeId = savedTypeId || issueTypes.get(boundary)?.ids.get(String(issueTypeName || '').trim().toLowerCase());
         if (!projectId || !issueTypeId) return null;
-        if (!components) return { projectId, issueTypeId };
-        return { projectId, issueTypeId, componentIds: componentNames.map(name => componentIds.get(projectEntry(boundary, name.toLowerCase()))?.id || '').filter(Boolean) };
+        if (!components || !includeComponents) return { projectId, issueTypeId };
+        const matches = componentNames.map(name => componentIds.get(projectEntry(boundary, name.toLowerCase())));
+        // Planning waits for its single fallback lookup. A component from a different Jira project is never usable.
+        if (components.projectOnly && matches.some(match => !match || match.state === 'pending')) return null;
+        return { projectId, issueTypeId, componentIds: matches.filter(match => match?.id && (!components.projectOnly || match.projectKey === key)).map(match => match.id) };
     };
 }

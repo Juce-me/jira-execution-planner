@@ -81,3 +81,16 @@ test('the reporter and the Department component ids are sent when known and neve
     assert.equal(plain.searchParams.has('reporter'), false);
     assert.equal(plain.searchParams.has('components'), false);
 });
+
+test('Planning creates an Epic with its own parent priority and first matching Department component', async () => {
+    const { buildJiraCreateEpicUrl, planningEpicDefaults } = await link();
+    const parent = { priority: { id: '32', name: 'High' }, components: ['Platform', 'Growth', 'Other'],
+        componentIdsByName: { Platform: '100', Growth: '101', Other: '102' } };
+    const defaults = planningEpicDefaults(parent, ['Grow', 'growth ', 'Platform']);
+    const params = parse(buildJiraCreateEpicUrl({ ...base, ...defaults })).searchParams;
+    assert.equal(params.get('priority'), '32');
+    assert.deepEqual(params.getAll('components'), ['101']);
+    const missing = parse(buildJiraCreateEpicUrl({ ...base, ...planningEpicDefaults({ ...parent, priority: { id: 'abc' }, components: [] }, ['Growth']) })).searchParams;
+    assert.equal(missing.has('priority'), false);
+    assert.equal(missing.has('components'), false);
+});

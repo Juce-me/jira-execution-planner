@@ -3,7 +3,7 @@ const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 const { stubStaleThenRejected, expectSharedHostStoryPoints } = require('./story_points_shared_host_fixture');
 const { installDashboardShell } = require('./epm_view_fixture');
-const { installHeldTransitions } = require('./eng_board_dashboard_fixture');
+const { installEngBoardDashboardFixture, installHeldTransitions } = require('./eng_board_dashboard_fixture');
 
 // The board's epic detail panel (§6.3, §9.2, §10.1, D12, D22, D32): how it opens and closes, the
 // focus contract, the four description states, the session cache, the story rows' inherited
@@ -74,7 +74,7 @@ function epicPayload() {
             summary: `${key} epic summary`,
             status: 'In Progress',
             priority,
-            assignee: { displayName: 'Epic Owner' },
+            assignee: { accountId: 'owner', displayName: 'Epic Owner' },
             deliveryOwner: null,
             projectTrack,
             updated: '2026-07-20T00:00:00.000+0000',
@@ -104,7 +104,7 @@ function storyPayload() {
             status: { name: status },
             priority: { name: 'Major' },
             issuetype: { name: 'Story' },
-            assignee: assignee ? { displayName: assignee } : null,
+            assignee: assignee ? { accountId: assignee.split(' ')[0], displayName: assignee } : null,
             updated: '2026-07-28T00:00:00.000+0000',
             customfield_10004: 2,
             epicKey,
@@ -1241,4 +1241,178 @@ test('the panel header renders the app\'s own three epic controls as real trigge
     await expect(controls.locator('button.status-pill.task-status[data-status-transition-trigger="true"]')).toHaveCount(1);
     // No new labelled dropdown wrapping a control that already exists (§6.3).
     await expect(controls.locator('select')).toHaveCount(0);
+});
+
+test('Board card and panel share a tentative Assignee and one rejection announcement', async ({ page }) => {
+    const calls = [];
+    await openBoard(page, calls, { editStoryFields: true });
+    const initialLoads = calls.filter(call => call.pathname === '/api/tasks-with-team-name').length;
+    const posts = [];
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/issues/PLAT-1/editable-fields?*', route => route.fulfill({ json: {
+        issueKey: 'PLAT-1', field: 'assignee', editable: true, mappingRevision: 'synthetic',
+        baseUpdated: '2026-07-20T00:00:00.000+0000', currentValue: { accountId: 'owner', displayName: 'Epic Owner' },
+    } }));
+    await page.route('**/api/issues/PLAT-1/field', async route => {
+        posts.push(route.request().postDataJSON());
+        await held;
+        await route.fulfill({ status: 409, json: { error: 'jira_field_rejected' } });
+    });
+    await openPanel(page, 'PLAT-1');
+    const cardInput = card(page, 'PLAT-1').getByRole('combobox', { name: /Assignee/ });
+    const input = panel(page).getByRole('combobox', { name: /Assignee/ }).first();
+    await input.click();
+    await expect(page.getByRole('listbox', { name: 'Assignee people' })).toHaveCount(1);
+    await expect(cardInput).toHaveAttribute('aria-expanded', 'false');
+    await input.fill('Al');
+    await page.getByRole('option', { name: 'Alice Adams' }).click();
+    await expect.poll(() => posts.length).toBe(1);
+    expect(posts[0]).toMatchObject({ field: 'assignee', value: { accountId: 'Alice' }, baseValue: { accountId: 'owner' } });
+    for (const control of [input, cardInput]) {
+        await expect(control).toHaveValue('Alice Adams');
+        await expect(control).toHaveAttribute('aria-busy', 'true');
+    }
+    release();
+    for (const control of [input, cardInput]) await expect(control).toHaveValue('Epic Owner');
+    const alerts = page.locator('.issue-person-editor [role="alert"]');
+    await expect(alerts).toHaveCount(1);
+    await expect(panel(page).locator('.issue-person-editor [role="alert"]')).toHaveCount(1);
+    await panel(page).press('Escape');
+    await expect(card(page, 'PLAT-1').locator('.issue-person-editor [role="alert"]')).toHaveCount(1);
+    expect(posts).toHaveLength(1);
+    expect(calls.filter(call => call.pathname === '/api/tasks-with-team-name')).toHaveLength(initialLoads);
+});
+
+test('Board child Assignee changes the sorted order only when Jira confirms', async ({ page }) => {
+    const calls = [];
+    await openBoard(page, calls, { editStoryFields: true });
+    const target = { accountId: 'Carol', displayName: 'Carol Chen' };
+    const posts = [];
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/issues/PLAT-101/editable-fields?*', route => route.fulfill({ json: {
+        issueKey: 'PLAT-101', field: 'assignee', editable: true, mappingRevision: 'synthetic',
+        baseUpdated: '2026-07-28T00:00:00.000+0000', currentValue: { accountId: 'Alice', displayName: 'Alice Adams' },
+    } }));
+    await page.route('**/api/issues/PLAT-101/field', async route => {
+        posts.push(route.request().postDataJSON());
+        await held;
+        await route.fulfill({ json: { issueKey: 'PLAT-101', field: 'assignee', value: target, result: 'success', updated: '2026-08-01T00:00:00.000+0000' } });
+    });
+    await openPanel(page, 'PLAT-1');
+    const keys = () => panel(page).locator('.story-subtask-row').evaluateAll(nodes => nodes.map(node => node.dataset.storyKey));
+    const before = await keys();
+    expect(before[0]).toBe('PLAT-101');
+    const input = panel(page).locator('[data-story-key="PLAT-101"]').getByRole('combobox', { name: /Assignee/ });
+    await input.click();
+    await input.fill('Ca');
+    await input.press('Enter');
+    await expect(input).toHaveValue(target.displayName);
+    await expect.poll(() => posts.length).toBe(1);
+    expect(await keys()).toEqual(before);
+    release();
+    await expect(input).toHaveAttribute('aria-busy', 'false');
+    await expect.poll(keys).toEqual(['PLAT-1-e', 'PLAT-1-c', 'PLAT-1-a', 'PLAT-101', 'PLAT-1-d']);
+    expect(posts).toHaveLength(1);
+});
+
+test('Unassigned Board keeps a pending Epic in place until the confirmed assignment', async ({ page }) => {
+    await installEngBoardDashboardFixture(page, { editFields: true });
+    const people = { accountId: 'owner', displayName: 'Epic Owner' };
+    // A single facet with no matching work resets to neutral. Keep another unassigned Epic.
+    const epics = Object.fromEntries(['ABC-1', 'ABC-3', 'ABC-5'].map(key => [key, {
+        key, summary: key, status: 'To Do', priority: 'Major', assignee: key === 'ABC-5' ? people : null,
+    }]));
+    const issue = { key: 'ABC-2', id: '2', fields: { ...storyPayload()[0].fields, epicKey: 'ABC-1', teamId: 'team-a', projectKey: 'ABC', assignee: people } };
+    let loads = 0;
+    await page.route('**/api/tasks-with-team-name**', route => {
+        loads += 1;
+        const params = new URL(route.request().url()).searchParams;
+        const issues = params.get('purpose') || params.get('project') === 'tech' ? [] : Object.keys(epics).map((epicKey, index) => ({
+            ...issue, key: 'ABC-' + (2 * index + 2), id: String(2 * index + 2), fields: { ...issue.fields, epicKey },
+        }));
+        return route.fulfill({ json: { issues, epics, epicsInScope: Object.values(epics), names: {} } });
+    });
+    await page.route('**/api/auth/csrf', route => route.fulfill({ json: { csrfToken: 'test-token' } }));
+    await page.route('**/api/issues/ABC-1/editable-fields?*', route => route.fulfill({ json: {
+        issueKey: 'ABC-1', field: 'assignee', editable: true, mappingRevision: 'synthetic',
+        baseUpdated: '2026-07-28T00:00:00.000+0000', currentValue: null,
+    } }));
+    const posts = [];
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/issues/ABC-1/field', async route => {
+        posts.push(route.request().postDataJSON());
+        await held;
+        await route.fulfill({ json: { issueKey: 'ABC-1', field: 'assignee', value: people, result: 'success', updated: '2026-08-01T00:00:00.000+0000' } });
+    });
+    await page.addInitScript(prefs => localStorage.setItem('jira_dashboard_ui_prefs_v1', JSON.stringify(prefs)), {
+        selectedView: 'eng', selectedSprint: selectedSprintId, sprintName: selectedSprintName,
+        activeGroupId: 'grp-default', showBoard: true, showPlanning: false, showScenario: false,
+    });
+    await page.goto(appBaseUrl, { waitUntil: 'networkidle' });
+    await page.locator('.fb-trigger').click();
+    await page.locator('.pop-group[data-facet="assignee"] .pop-opt[data-option="unassigned"]').click();
+    await page.keyboard.press('Escape');
+    await expect(card(page, 'ABC-5')).toHaveCount(0);
+    await expect(card(page, 'ABC-3')).toHaveCount(1);
+    const before = loads;
+    const input = card(page, 'ABC-1').getByRole('combobox', { name: /Assignee/ });
+    await input.click();
+    await input.fill('Ep');
+    await input.press('Enter');
+    await expect.poll(() => posts.length).toBe(1);
+    expect(posts[0].baseValue).toBeNull();
+    await expect(input).toHaveValue(people.displayName);
+    release();
+    await expect(card(page, 'ABC-1')).toHaveCount(0);
+    expect(loads).toBe(before);
+    expect(posts).toHaveLength(1);
+});
+
+test('Catch Up keeps local Assignee matches after a failed directory search and leaves the next editor focused', async ({ page }) => {
+    const calls = [];
+    await loadDashboard(page, calls, { editStoryFields: true, showBoard: false });
+    const child = page.locator('.task-item[data-task-key="PLAT-101"]').getByRole('combobox', { name: /Assignee/ });
+    const parent = page.locator('.epic-block[data-epic-key="PLAT-1"] .epic-header').getByRole('combobox', { name: /Assignee/ });
+    const searches = [];
+    const posts = [];
+    const target = { accountId: 'Bob', displayName: 'Bob Brown' };
+    const loads = () => calls.filter(call => ['/api/tasks-with-team-name', '/api/eng/story-readiness', '/api/missing-info'].includes(call.pathname)).length;
+    const before = loads();
+    await page.route('**/api/issues/*/editable-fields?*', route => {
+        const issueKey = new URL(route.request().url()).pathname.split('/')[3];
+        return route.fulfill({ json: {
+            issueKey, field: 'assignee', editable: true, mappingRevision: 'synthetic', baseUpdated: '2026-07-28T00:00:00.000+0000',
+            currentValue: issueKey === 'PLAT-1' ? epicPayload()['PLAT-1'].assignee : { accountId: 'Alice', displayName: 'Alice Adams' },
+        } });
+    });
+    await page.route('**/api/issues/PLAT-101/user-options', route => {
+        searches.push(route.request().postDataJSON().query);
+        return route.fulfill({ status: 502, json: { error: 'jira_read_failed' } });
+    });
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/issues/PLAT-101/field', async route => {
+        posts.push(route.request().postDataJSON());
+        await held;
+        await route.fulfill({ json: { issueKey: 'PLAT-101', field: 'assignee', value: target, result: 'success', updated: '2026-08-01T00:00:00.000+0000' } });
+    });
+    await child.click();
+    await child.pressSequentially('Bob B');
+    await expect.poll(() => searches).toEqual(['Bob B']);
+    await expect(page.getByText('Searching Jira...')).toHaveCount(0);
+    await expect(child).toHaveValue('Bob B');
+    await page.getByRole('option', { name: 'Bob Brown' }).click();
+    await expect.poll(() => posts.length).toBe(1);
+    await parent.click();
+    await parent.fill('Al');
+    release();
+    await expect(child).toHaveAttribute('aria-busy', 'false');
+    await expect(child).toHaveValue('Bob Brown');
+    await expect(parent).toBeFocused();
+    await expect(parent).toHaveValue('Al');
+    await expect(page.getByRole('option', { name: 'Alice Adams' })).toBeVisible();
+    expect(loads()).toBe(before);
 });

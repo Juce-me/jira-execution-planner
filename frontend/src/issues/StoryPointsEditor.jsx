@@ -13,6 +13,7 @@ export default function StoryPointsEditor({
     loading = false,
     submitting = false,
     pending = false,
+    planningPoints = false,
     error = '',
     statusMessage = '',
     recoveryMode = '',
@@ -46,21 +47,24 @@ export default function StoryPointsEditor({
     const [draft, setDraft] = React.useState(() => displayStoryPoints(currentValue, blankWhenMissing));
     const [validationError, setValidationError] = React.useState('');
     const recoveryLocked = recoveryMode === 'reload' || recoveryMode === 'check_jira';
-    const readOnly = !isOpen || loading || submitting || recoveryLocked || metadata?.editable !== true;
+    // Keep the value seen at the first keystroke. A late read must neither replace typing nor silently rebase it.
+    const typedBase = React.useRef(undefined);
+    const readOnly = !isOpen || submitting || recoveryLocked || (loading ? !planningPoints : metadata?.editable !== true);
 
     React.useEffect(() => {
         if (isOpen) return;
+        typedBase.current = undefined;
         submittedRef.current = false;
         setValidationError('');
-        setDraft(retainedDraft ?? displayStoryPoints(currentValue, blankWhenMissing));
-    }, [currentValue, isOpen, retainedDraft]);
+        if (!planningPoints || !pending) setDraft(retainedDraft ?? displayStoryPoints(currentValue, blankWhenMissing));
+    }, [currentValue, isOpen, retainedDraft, planningPoints && pending]);
 
     React.useEffect(() => {
-        if (!isOpen || !metadata?.mappingRevision || retainedDraft !== null) return;
+        if (typedBase.current !== undefined || !isOpen || !metadata?.mappingRevision || retainedDraft !== null) return;
         submittedRef.current = false;
         setValidationError('');
         setDraft(displayStoryPoints(metadata.currentValue, blankWhenMissing));
-    }, [isOpen, metadata?.mappingRevision, metadata?.currentValue]);
+    }, [isOpen, metadata?.mappingRevision, metadata?.currentValue, planningPoints && recoveryMode]);
 
     React.useEffect(() => {
         if (!isOpen) {
@@ -69,9 +73,10 @@ export default function StoryPointsEditor({
         }
         if (!recoveryMode || recoveryRef.current === recoveryMode) return;
         recoveryRef.current = recoveryMode;
+        typedBase.current = undefined;
         const recover = recoveryMode === 'reload' ? onReload : onCheckJira;
         Promise.resolve(recover?.()).finally(() => {
-            requestAnimationFrame(() => inputRef.current?.focus());
+            if (!planningPoints) requestAnimationFrame(() => inputRef.current?.focus());
         });
     }, [isOpen, recoveryMode, onReload, onCheckJira]);
 
@@ -107,7 +112,7 @@ export default function StoryPointsEditor({
         }
         submittedRef.current = true;
         recoveryRef.current = '';
-        const result = await onSubmit?.(parsed.value);
+        const result = planningPoints ? await onSubmit?.(parsed.value, typedBase.current) : await onSubmit?.(parsed.value);
         submittedRef.current = false;
         if (result) {
             inputRef.current?.blur();
@@ -141,13 +146,16 @@ export default function StoryPointsEditor({
                 title={feedback || 'Story Points'}
                 value={inputValue}
                 readOnly={readOnly}
+                disabled={planningPoints && pending && !isOpen}
                 style={{ width: `${Math.max(1, inputValue.length + 0.35)}ch` }}
                 onFocus={(event) => {
                     if (!isOpen) onOpen?.();
                     const input = event.currentTarget;
-                    requestAnimationFrame(() => input.select());
+                    if (planningPoints) input.select();
+                    else requestAnimationFrame(() => input.select());
                 }}
                 onChange={event => {
+                    if (planningPoints && typedBase.current === undefined) typedBase.current = loading ? currentValue : metadata.currentValue;
                     setDraft(event.target.value);
                     setValidationError('');
                     onDraftChange?.(event.target.value);

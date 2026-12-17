@@ -33,7 +33,7 @@ export function readFreshnessEnvironment(input) {
             || (surface === 'planning' && (input.planningReview?.getState().loading || input.capacityLoading))
             || (surface === 'stats' && input.statsLoading);
     return { surface, contextKey: JSON.stringify([input.authResumePrincipalRef.current, input.connectionRecoveryPrincipalRef.current,
-        input.jiraUrl, input.authResumeStagedRevision, input.sharedConfigRevision, input.groupsConfig?.configRevision,
+        input.jiraUrl, input.authResumeStagedRevision, input.workContextKey, input.sharedConfigRevision, input.groupsConfig?.configRevision,
         surface, input.activeGroupId, input.selectedSprint, input.activeGroupTeamIds, input.sourceScope,
         ...(surface === 'stats' ? [input.statsView, input.statsQueryScope] : []),
         ...(surface === 'my_team' ? [input.myTeamSprintValue, input.myTeamTeamId] : []),
@@ -257,6 +257,11 @@ export function createEpmScenarioFreshnessAdapter() {
 
 export function createDashboardFreshnessOwners(freshness, inputs) {
     const readCurrent = () => freshness.ownersRef.current.inputs;
+    const manual = freshness.automaticRefreshRef;
+    if (manual.manualPlanning && (manual.manualPlanning.contextKey !== readFreshnessEnvironment(inputs).contextKey || inputs.terminalAuth)) {
+        manual.manualPlanning.controller.abort();
+        manual.manualPlanning = null;
+    }
     freshness.automaticRefreshRef.createExplicitRecorder = source => {
         const marker = freshness.automaticRefreshRef.explicitMarker;
         if (!marker || marker.source !== source || marker.contextKey !== readFreshnessEnvironment(readCurrent()).contextKey) return null;
@@ -308,6 +313,27 @@ export function createDashboardFreshnessOwners(freshness, inputs) {
     }
     return { inputs, readEnvironment: () => readFreshnessEnvironment(readCurrent()), resolveFreshnessSurface: () => resolveFreshnessSurface(readCurrent()),
         readAdapter: surface => ({ catch_up: adapter, planning, board, strict_board: strict, stats, epm, epm_scenario: epmScenario, my_team: myTeam })[surface] || null,
+        async refreshPlanning(scope, record) {
+            const input = readCurrent();
+            manual.manualPlanning?.controller.abort();
+            input.epicRefresh.supersedeEpicReads();
+            const contextKey = readFreshnessEnvironment(input).contextKey;
+            const controller = new AbortController();
+            const { signal } = controller;
+            const current = () => !signal.aborted && readFreshnessEnvironment(readCurrent()).contextKey === contextKey;
+            manual.manualPlanning = { contextKey, controller };
+            record({ capacity: input.refreshCapacity({ automatic: false }), assignee: manual.assigneeCapacity?.refresh({ automatic: false }) });
+            if (!input.planningReview.loading && !input.planningReview.saving) record({ review: input.planningReview.refresh({ silent: true, signal }) });
+            try {
+                const job = { signal, contextKey, shouldApply: current, pendingSources: planning.sources(), operatorRefresh: { scope } };
+                const checks = await createCatchUpFreshnessAdapter(readCurrent, { planning: true }).refreshScope(job, null);
+                if (current()) freshness.acceptChecks({ contextKey, checks });
+            } catch (error) {
+                if (current() && !isAuthenticationRequiredError(error)) readCurrent().epicRefresh.setRefreshFailed(true);
+            } finally {
+                if (manual.manualPlanning?.controller === controller) manual.manualPlanning = null;
+            }
+        },
         recordManualEpicRefresh(result) {
             const contextKey = readFreshnessEnvironment(readCurrent()).contextKey;
             void result.then(outcome => {

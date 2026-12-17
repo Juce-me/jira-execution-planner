@@ -1694,3 +1694,275 @@ test('dashboard patches a late acknowledgement only from the action it is given'
     assert.match(source, /onScopeStale: \(scope, action\) => \{ if \(action\?\.kind === 'patch'\) applyLocalEngIssueField\(action\.issueKey, action\.jiraField, action\.value, \{ cohort: action\.cohort \}\); markMyTeamCohortStale\(scope\); \}/);
     assert.doesNotMatch(source, /applyLocalEngIssueField\(ack\.issueKey, 'customfield_10004', ack\.value/);
 });
+
+const inlinePerson = (id, name = id) => ({ accountId: id, displayName: name });
+const inlineDescriptor = (key = 'DEMO-1', currentValue = inlinePerson('old')) => ({
+    issueKey: key, currentValue, host: 'planning', issueKind: 'story', role: 'child', sourceSurface: 'planning',
+});
+
+async function inlineHarness(options = {}) {
+    const { createEngIssueFieldEditController } = await loadController();
+    const posts = [], results = [], confirmed = [], observed = [], stale = [];
+    const controller = createEngIssueFieldEditController({
+        debounceMs: 0, isAuthLocked: () => false,
+        getAssigneePeople: () => ({ productTasks: [
+            inlinePerson('ignored'), { synthetic: true, assignee: inlinePerson('fake') },
+            { fields: { assignee: { ...inlinePerson('gone'), active: false } } },
+            { fields: { assignee: { ...inlinePerson('new', 'New owner'), emailAddress: 'secret' } } },
+            { fields: { assignee: inlinePerson('me', 'Local alias') } },
+        ] }),
+        fetchEditableField: async (_, issueKey) => metadata({ issueKey }),
+        enqueueMutation: async (_, run) => run(),
+        updateField: async (_, issueKey, payload, { shouldSend }) => {
+            if (!shouldSend()) return { result: 'not_sent' };
+            posts.push({ issueKey, payload });
+            return { issueKey, field: payload.field, result: 'success', value: payload.value };
+        },
+        onAction: (action, editor, result) => { if (action === 'result') results.push([editor.issueKey, result]); },
+        onConfirm: edit => confirmed.push(edit), onAssigneeObserved: edit => observed.push(edit), onAssigneeStale: edit => stale.push(edit),
+        ...options,
+    });
+    const props = (...args) => controller.assigneeProps(inlineDescriptor(...args));
+    return { controller, props, posts, results, confirmed, observed, stale };
+}
+
+test('ordinary Assignee detaches the first GET and binds each choice to its own host and issue', async () => {
+    const wait = deferred();
+    const { controller, props, posts, results } = await inlineHarness({
+        fetchEditableField: async (_, issueKey) => issueKey === 'DEMO-1' ? wait.promise : metadata({ issueKey }),
+    });
+    const initial = props().onOpen();
+    assert.deepEqual(props().suggestions.map(p => p.accountId), ['new', 'me']);
+    assert.equal(props().suggestions[0].emailAddress, undefined);
+    const first = props();
+    const person = inlinePerson('new');
+    const saving = first.onSelect(person);
+    person.accountId = 'changed-after-selection';
+    assert.equal(props().operation.phase, 'validating');
+    assert.equal(props().isOpen, false);
+    await props('DEMO-2').onOpen();
+    assert.equal(await first.onSelect(person), null);
+    first.onClose('outside');
+    assert.ok(props('DEMO-2').isOpen);
+    assert.equal(controller.assigneeProps({ ...inlineDescriptor('DEMO-2'), host: 'panel' }).isOpen, false);
+    await props('DEMO-2').onSelect(inlinePerson('other'));
+    assert.equal(posts.length, 1);
+    await props('DEMO-3').onOpen();
+    wait.resolve(metadata());
+    await Promise.all([saving, initial]);
+    assert.deepEqual(posts.map(p => [p.issueKey, p.payload.value.accountId]), [['DEMO-2', 'other'], ['DEMO-1', 'new']]);
+    assert.deepEqual(results, [['DEMO-2', 'success'], ['DEMO-1', 'success']]);
+    assert.equal(props().operation, null);
+    assert.equal(props('DEMO-3').isOpen, true);
+});
+
+test('early Assignee validation rejects denial, ambiguous base, stale identity and invalid metadata without sending', async () => {
+    for (const [overrides, current, expected, reads] of [
+        [{ me: { ...inlinePerson('new'), eligibility: 'ineligible' } }, inlinePerson('old'), 'failure', 0],
+        [{}, { displayName: 'Old' }, 'conflict', 1],
+        [{ currentValue: null }, inlinePerson('old'), 'conflict', 1],
+        [{ currentValue: inlinePerson('new') }, inlinePerson('old'), 'unchanged', 1],
+        [{ currentValue: undefined }, null, 'failure', 0],
+        [{ mappingRevision: '' }, null, 'failure', 0],
+        [{ issueKey: 'OTHER-9' }, null, 'failure', 0],
+        [{ editable: false }, null, 'failure', 0],
+    ]) {
+        const { props, posts, results, observed } = await inlineHarness({ fetchEditableField: async () => metadata(overrides) });
+        props('DEMO-1', current).onOpen();
+        await props().onSelect(inlinePerson('new'));
+        assert.equal(posts.length, 0);
+        assert.equal(observed.length, reads);
+        assert.deepEqual(results, [['DEMO-1', expected]]);
+    }
+    const { props, posts } = await inlineHarness({ fetchEditableField: async () => metadata({ currentValue: null }) });
+    await props('DEMO-1', null).onOpen();
+    await props().onSelect(inlinePerson('new'));
+    assert.equal(posts[0].payload.baseValue, null);
+});
+
+test('Assignee search waits for editable metadata, merges Me by id and keeps independent issue/query results', async () => {
+    const wait = deferred(), calls = [];
+    const { props, controller } = await inlineHarness({
+        fetchEditableField: async (_, key) => key === 'DEMO-1' ? wait.promise : metadata({ issueKey: key }),
+        searchUsers: async (_, issueKey, { query, field }) => {
+            calls.push(query);
+            return { issueKey, field, options: [inlinePerson('id-' + query, query)] };
+        },
+    });
+    props().onOpen();
+    await controller.search('😀😀');
+    const pending = controller.search('abc');
+    await new Promise(resolve => setTimeout(resolve, 5));
+    const latest = controller.search('new ');
+    wait.resolve(metadata({ me: { ...inlinePerson('me', 'Another'), eligibility: 'ineligible' } }));
+    await Promise.all([pending, latest]);
+    assert.deepEqual(calls, ['new']);
+    assert.equal(props().query, 'new ');
+    assert.deepEqual(props().suggestions.map(p => p.accountId), ['id-new', 'new']);
+    await controller.search('local');
+    assert.equal(props().suggestions.find(p => p.accountId === 'me').eligibility, 'ineligible');
+    await controller.search(' ' + '😀'.repeat(200));
+    await controller.search('😀'.repeat(201));
+    assert.equal(calls.length, 3);
+    assert.equal(props().searching, false);
+    for (let i = 0; i < 26; i++) await controller.search('person' + i);
+    await controller.search('new');
+    assert.equal(calls.length, 29);
+    assert.equal(props().suggestions[0].accountId, 'id-new');
+    for (let i = 26; i < 51; i++) await controller.search('person' + i);
+    await controller.search('new');
+    assert.equal(calls.length, 55);
+    await props('DEMO-2').onOpen();
+    assert.equal(props('DEMO-2').suggestions[0].eligibility, 'eligible');
+});
+
+test('a view change during CSRF cancels and a dispatched unknown stays locked through leave and return', async () => {
+    for (const before of [true, false]) {
+        let view = 'one', sent = 0, checks = 0;
+        const csrf = deferred(), reply = deferred();
+        const { props, controller } = await inlineHarness({
+            getAssigneeScope: () => view,
+            fetchEditableField: async () => metadata({ mappingRevision: ++checks === 2 ? 'different' : 'map-1' }),
+            updateField: async (_, key, payload, { shouldSend }) => {
+                await csrf.promise;
+                if (!shouldSend()) return null;
+                sent++;
+                return reply.promise;
+            },
+        });
+        await props().onOpen();
+        const saving = props().onSelect(inlinePerson('new'));
+        if (!before) csrf.resolve();
+        await tick();
+        view = 'two';
+        controller.contextChanged({ authChanged: true });
+        assert.equal(props().operation?.person ?? null, null);
+        view = 'one';
+        controller.contextChanged({ authChanged: true });
+        csrf.resolve();
+        reply.resolve({ issueKey: 'OTHER-2', field: 'assignee', value: null, result: 'success' });
+        await saving;
+        assert.equal(sent, before ? 0 : 1);
+        if (!before) {
+            assert.equal(props().operation.phase, 'unknown');
+            await props().onOpen();
+            await props().onCheckJira();
+            assert.ok(props().operation.locked);
+            await props().onCheckJira();
+            assert.equal(sent, 1);
+        }
+        assert.equal(props().operation, null);
+    }
+});
+
+test('My Team and inline Assignee share a single lock before and after unknown, only the owner can settle', async () => {
+    for (const myTeamFirst of [true, false]) {
+        const admitted = scopeA();
+        const gate = deferred(), writes = [];
+        const { props, controller } = await inlineHarness({
+            getAdmittedScope: () => admitted,
+            updateField: async (_, issueKey, payload, { shouldSend }) => {
+                if (!shouldSend()) return null;
+                writes.push(issueKey);
+                if (issueKey === 'DEMO-1') return gate.promise;
+                return { issueKey, field: 'assignee', result: 'success', value: payload.value };
+            },
+        });
+        const myTeam = () => controller.openEditor({ issueKey: 'DEMO-1', field: 'assignee', sourceSurface: 'my_team', scope: admitted });
+        const open = inline => inline ? props().onOpen() : myTeam();
+        await open(!myTeamFirst);
+        const saving = controller.submit(inlinePerson('new'));
+        await tick();
+        controller.contextChanged();
+        assert.equal(props().operation.phase, 'saving');
+        await open(myTeamFirst);
+        assert.equal(await controller.submit(inlinePerson('second')), null);
+        gate.reject(new Error('timeout'));
+        await saving;
+        assert.equal(props().operation.phase, 'unknown');
+        controller.contextChanged({ authChanged: true });
+        await open(myTeamFirst);
+        assert.equal(await controller.submit(inlinePerson('second')), null);
+        await controller.retryDraft(inlinePerson('second'));
+        await controller.checkJira();
+        assert.ok(props().operation.locked);
+        await props('DEMO-2').onOpen();
+        await props('DEMO-2').onSelect(inlinePerson('other'));
+        await open(!myTeamFirst);
+        if (myTeamFirst) await controller.checkJira();
+        else await props().onCheckJira();
+        assert.equal(props().operation, null);
+        assert.deepEqual(writes, ['DEMO-1', 'DEMO-2']);
+    }
+});
+
+test('Assignee keeps stale or canceled queued work from dispatching and clears sensitive state on authority changes', async () => {
+    const queue = deferred();
+    let principal = 'one';
+    const { props, controller, posts } = await inlineHarness({
+        getAuthorityKey: () => principal, enqueueMutation: async (_, run) => { await queue.promise; return run(); },
+    });
+    await props().onOpen();
+    const saving = props().onSelect(inlinePerson('new'));
+    await tick();
+    assert.equal(props().operation.phase, 'queued');
+    await props('DEMO-2').onOpen();
+    controller.closeEditor();
+    assert.equal(props().operation.phase, 'queued');
+    principal = 'two';
+    controller.contextChanged({ principalChanged: true });
+    assert.equal(props().operation, null);
+    queue.resolve();
+    await saving;
+    assert.equal(posts.length, 0);
+});
+
+test('Assignee searches leave local matches available on failure and ignore superseded replies', async () => {
+    const stale = deferred();
+    const { props, controller } = await inlineHarness({
+        searchUsers: async (_, issueKey, { query }) => {
+            if (query === 'abc') return stale.promise;
+            throw new Error('offline');
+        },
+    });
+    await props().onOpen();
+    const first = controller.search('abc');
+    await tick();
+    await controller.search('new');
+    stale.resolve({ issueKey: 'DEMO-1', field: 'assignee', options: [inlinePerson('abc')] });
+    await first;
+    assert.equal(props().query, 'new');
+    assert.equal(props().suggestions[0].accountId, 'new');
+    assert.equal(props().searching, false);
+});
+
+test('early Planning points submission respects fresh metadata and cannot affect the next editor', async () => {
+    const { createEngIssueFieldEditController } = await loadController();
+    const descriptor = issueKey => ({ issueKey, field: 'storyPoints', sourceSurface: 'planning', planningPoints: true });
+    const first = descriptor('DEMO-1'), next = descriptor('DEMO-2');
+    for (const [overrides, outcome] of [
+        [{ editable: false }, 'refused'], [{ currentValue: 5 }, 'stale'],
+        [{ currentValue: 8 }, 'unchanged'], [{}, 'context changed'],
+    ]) {
+        const read = deferred(), writes = [];
+        const controller = createEngIssueFieldEditController({
+            fetchEditableField: (url, issueKey) => issueKey === first.issueKey ? read.promise
+                : Promise.resolve(metadata({ issueKey, field: 'storyPoints', currentValue: 1 })),
+            updateField: async (...args) => { writes.push(args); },
+        });
+        const opening = controller.openEditor(first);
+        const props = controller.planningEditorProps(first);
+        const saving = props.onSubmit(8, 1);
+        assert.equal(controller.planningEditorProps(first).pending, true);
+        if (outcome === 'context changed') controller.contextChanged();
+        await controller.openEditor(next);
+        await props.onSubmit(9, 1);
+        props.onClose('saved');
+        read.resolve(metadata({ field: 'storyPoints', currentValue: 1, ...overrides }));
+        await Promise.all([opening, saving]);
+        assert.deepEqual(writes, [], outcome);
+        assert.equal(controller.planningEditorProps(next).isOpen, true, outcome);
+        assert.equal(controller.planningEditorProps(first).pending, false, outcome);
+        assert.equal(Boolean(controller.planningEditorProps(first).error), ['refused', 'stale'].includes(outcome), outcome);
+    }
+});

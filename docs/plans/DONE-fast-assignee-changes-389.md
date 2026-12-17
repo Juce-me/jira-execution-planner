@@ -1,6 +1,6 @@
 # Fast Assignee changes and in-place Planning updates
 
-> **Status:** All three phases implemented on `improvement/389-fast-assignee-changes` for [#389](https://github.com/Juce-me/jira-execution-planner/issues/389) on 2026-12-17. Awaiting user validation before `make verify-fast` and `make verify`.
+> **Status:** Done. All three phases implemented on `improvement/389-fast-assignee-changes` for [#389](https://github.com/Juce-me/jira-execution-planner/issues/389) on 2026-12-17. Implementation checkpoint `70246ab9`, followed by verification fixes.
 
 ## Scope amendment on 2026-12-17
 
@@ -32,9 +32,22 @@ After the scope amendments, the focused Node 20 run passed 837 tests. The isolat
 
 The rebuilt Chromium suite passed 187 cases plus the two timing cases run separately. Local match and selection p95 were 30.1 and 62.7 ms at 1366 px, 29.5 and 62.2 ms at 1920 px. The next points draft survived success, refusal and an uncertain result. Early Enter retained its value through out-of-order saves. My Team kept Last updated and Retry during refresh after limiting snapshot retention to Planning.
 
+### Publication verification
+
+On 2026-12-17, `make verify-fast` passed 46 checks. After correcting the shared-view prop order, Jira fixtures and asynchronous assertions, `make verify ARGS="--backend-workers 3"` passed in 2,528.701 seconds under Node 20. The reduced worker count followed a cleanup deadline miss that passed in isolation. All timeouts and test selections were unchanged.
+
+| Stage | Result | Seconds |
+| --- | --- | ---: |
+| Build | Passed | 1.390 |
+| Isolated backend | Passed, 4,132 tests | 1,097.312 |
+| Frontend unit | 4,389 passed | 19.386 |
+| Desktop Chromium | 2,774 passed, 34 skipped | 1,410.491 |
+
+Synthetic screenshots include [assignee-1366](../../assets/screenshots/planning-389-assignee-1366.png), [assignee-1920](../../assets/screenshots/planning-389-assignee-1920.png), [story-points](../../assets/screenshots/planning-389-story-points.png).
+
 ## Current Accuracy
 
-The source analysis below describes the starting point at `c62ffc10`. See [ENG workflows](../features/eng-workflows.md) and [Planning Sprint review](../features/planning-sprint-review.md) for current behavior. A synthetic preview exercised delayed success, inline refusal, a one-Epic refresh and a same-scope refresh with a Cost draft. User validation is pending. No publication is authorized.
+The source analysis below describes the starting point at `c62ffc10`. See [ENG workflows](../features/eng-workflows.md) and [Planning Sprint review](../features/planning-sprint-review.md) for current behavior. A synthetic preview exercised delayed success, inline refusal, a one-Epic refresh and a same-scope refresh with a Cost draft. The operator requested verification and publication after the focused review. No live Jira write was performed.
 
 ## What the user should experience
 

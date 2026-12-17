@@ -240,6 +240,8 @@ async function installEngPriorityFixture(page, {
                 issues,
                 epics: Object.fromEntries(epics.map(item => [item.key, item])),
                 epicsInScope: project === 'product' ? epics : [],
+                // A missing story is a departure only when Jira returned a complete lane.
+                meta: { complete: true, epicsInScopeComplete: true, capped: false },
                 names: {},
             });
         }

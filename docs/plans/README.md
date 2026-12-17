@@ -145,7 +145,7 @@ Reviewed on 2026-11-24 against released `main` commit `19b05ee9`. The operator c
 - [Persistent Sprint and per-Sprint Team catalogs](DONE-persistent-sprint-team-catalogs.md): Persist workspace-shared catalogs with scoped identity, fenced publication and bounded refresh ownership.
 - [ENG Board scope and performance regressions #190](DONE-eng-board-scope-performance-regressions-190.md): Gate cross-Sprint scopes on saved Jira authority and record Component observations independently of Sprint.
 - [ENG Board progressive loading #190](DONE-eng-board-progressive-loading-190.md): Deliver bounded cumulative Epic candidates progressively and preserve completed-snapshot authority.
-- [Fast Assignee changes and in-place Planning updates #389](EXEC-fast-assignee-changes-389.md): Save inline edits in the background, refresh one Epic and reconcile Planning rows with highlights while preserving focus and drafts.
+- [Fast Assignee changes and in-place Planning updates #389](DONE-fast-assignee-changes-389.md): Save Assignee and Story Points in the background, preserve drafts during refresh and prefill Priority and Component when creating an Epic.
 - [OAuth inline issue editing](DONE-oauth-inline-issue-editing.md): Edit ENG Assignee, Epic Delivery Owner and Story Points through the signed-in Jira user context.
 - [OAuth inline issue editing design](SUPPORT-oauth-inline-issue-edit-design.md): implemented reuse-first UX contract; awaiting live tenant and disposable-write evidence.
 - [In-app load performance](DONE-in-app-load-performance.md): implemented, verified and user-accepted; three local contextual sprint observations recorded.

@@ -2270,3 +2270,56 @@ test('Planning Story Points Enter before validation survives switching rows and 
     await expect(first).toHaveValue('3');
     await expect(next).toHaveValue('13');
 });
+
+test('Planning edits parent track and owner only on the displayed issue', async ({ page }) => {
+    await installPlanningFixture(page, { authMode: 'atlassian_oauth' });
+    const owner = { accountId: 'owner-two', displayName: 'Taylor Example' };
+    const writes = [];
+    await page.route('**/api/issues/project-track/options?*', route => json(route, { options: [{ value: 'Committed' }, { value: 'Flexible' }] }));
+    await page.route('**/api/issues/project-track', route => {
+        const { issueKey, targetTrack } = route.request().postDataJSON();
+        writes.push([issueKey, targetTrack]);
+        return json(route, { issueKey, result: 'success', toTrack: targetTrack });
+    });
+    await page.route('**/api/issues/PLAN-EPIC/editable-fields?*', route => json(route, {
+        editable: true, currentValue: null, mappingRevision: 'synthetic', baseUpdated: 'synthetic',
+    }));
+    await page.route('**/api/issues/PLAN-EPIC/user-options', route => json(route, { options: [owner] }));
+    await page.route('**/api/issues/*/field', route => {
+        const { field, value } = route.request().postDataJSON();
+        writes.push([new URL(route.request().url()).pathname, field, value]);
+        return json(route, { result: 'updated', value: owner, mappingRevision: 'synthetic' });
+    });
+    await openPlanning(page);
+    await page.getByRole('button', { name: '+ Add column', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add review column' });
+    for (const name of ['Delivery Owner', 'Project Track']) await dialog.getByRole('button', { name, exact: true }).click();
+    await page.keyboard.press('Escape');
+    const track = page.locator('td.planning-review-projectTrack button').first();
+    await track.scrollIntoViewIfNeeded();
+    const rowHeight = () => track.evaluate(button => button.closest('tr').getBoundingClientRect().height);
+    const initialHeight = await rowHeight();
+    await track.click();
+    const option = page.locator('.project-track-transition-option').filter({ hasText: 'Committed' });
+    await expect(option).toBeVisible();
+    await expect(option).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.project-track-transition-option').filter({ hasText: 'Flexible' })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: 'tmp/track-after.png' });
+    await option.click();
+    await expect(track).toHaveAccessibleName(/Committed/);
+    const input = page.locator('td.planning-review-deliveryOwner').first().getByRole('combobox');
+    await expect(input).toHaveValue('Not set');
+    await input.click();
+    await input.fill('Tay');
+    await page.getByRole('option', { name: /Taylor Example/ }).click();
+    await expect(input).toHaveValue(owner.displayName);
+    expect(await rowHeight()).toBe(initialHeight);
+    await page.screenshot({ path: 'tmp/planning-after.png' });
+    await page.getByRole('radio', { name: 'Stories', exact: true }).click();
+    await page.getByRole('button', { name: '+ Add column', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Project Track', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('td.planning-review-projectTrack').first()).toHaveText('Committed');
+    await expect(page.locator('td.planning-review-projectTrack button, td.planning-review-deliveryOwner')).toHaveCount(0);
+    expect(writes).toEqual([['PLAN-EPIC', 'Committed'], ['/api/issues/PLAN-EPIC/field', 'deliveryOwner', { accountId: owner.accountId }]]);
+});

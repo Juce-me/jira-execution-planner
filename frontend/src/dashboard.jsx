@@ -5923,7 +5923,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 if (field === 'projectTrack' && row.rowKind === 'epic' && projectTrackTransitionEnabled) return <ProjectTrackTransitionMenu epicKey={row.key} currentTrack={row.projectTrack}
                     isOpen={projectTrackTransitionActiveKey === row.key} options={projectTrackTransitions.projectTrackOptions} optionsLoading={projectTrackTransitions.projectTrackOptionsLoading}
                     submitting={projectTrackTransitions.projectTrackSubmitting || projectTrackTransitions.pendingProjectTrackIssueKeys.has(row.key)} error={projectTrackTransitions.projectTrackError} result={projectTrackTransitions.projectTrackResult}
-                    onOpen={projectTrackTransitions.openProjectTrackControl} onClose={closeProjectTrackControl} onSubmit={submitProjectTrackChange} />;
+                    portalTarget={document.body} onOpen={projectTrackTransitions.openProjectTrackControl} onClose={closeProjectTrackControl} onSubmit={submitProjectTrackChange} />;
                 if (!issueFieldEditsEnabled) return null;
                 if (field === 'status') return <StatusTransitionMenu
                     issue={{ key: row.key, status: row.status, summary: row.summary, storyPoints: row.issue?.fields?.customfield_10004 }} fallbackIssueType={row.rowKind === 'epic' ? 'Epic' : 'Story'} issueKind={reviewRowIssueKind(row.rowKind, entityNames)}
@@ -5937,15 +5937,15 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                     isOpen={priorityTransitionActiveKey === row.key} options={priorityTransitions.priorityOptions} optionsLoading={priorityTransitions.priorityOptionsLoading}
                     submitting={priorityTransitions.prioritySubmitting || priorityTransitions.pendingIssueKeys.has(row.key)} error={priorityTransitions.priorityError} result={priorityTransitions.priorityResult}
                     portalTarget={document.body} onOpen={priorityTransitions.openPriorityControl} onClose={closePriorityControl} onSubmit={submitPriorityChange} />;
-                const editorField = field === 'storyPoints' ? 'storyPoints' : field;
-                if (!['summary', 'team', 'assignee', 'storyPoints'].includes(editorField) || (editorField === 'storyPoints' && row.rowKind !== 'story')) return null;
+                if (!['summary', 'team', 'assignee', 'deliveryOwner', 'storyPoints'].includes(field) || (field === 'storyPoints' && row.rowKind !== 'story')) return null;
                 const common = {
-                    ...issueFieldEdits.planningEditorProps({ issueKey: row.key, field: editorField, currentValue: editorField === 'team' ? row.team : value }),
-                    onOpen: () => issueFieldEdits.openEditor({ issueKey: row.key, field: editorField, planningPoints: editorField === 'storyPoints', issueKind: reviewRowIssueKind(row.rowKind, entityNames), sourceSurface: 'planning' }),
+                    ...issueFieldEdits.planningEditorProps({ issueKey: row.key, field, currentValue: field === 'team' ? row.team : value }),
+                    onOpen: () => issueFieldEdits.openEditor({ issueKey: row.key, field, planningPoints: field === 'storyPoints', issueKind: reviewRowIssueKind(row.rowKind, entityNames), sourceSurface: 'planning' }),
                 };
-                if (editorField === 'summary') return <IssueSummaryEditor {...common} />;
-                if (editorField === 'team') return <IssueTeamEditor {...common} />;
-                if (editorField === 'storyPoints') return <StoryPointsEditor {...common} currentValue={row.issue?.fields?.customfield_10004 ?? null} />;
+                if (field === 'summary') return <IssueSummaryEditor {...common} />;
+                if (field === 'team') return <IssueTeamEditor {...common} />;
+                if (field === 'storyPoints') return <StoryPointsEditor {...common} currentValue={row.issue?.fields?.customfield_10004 ?? null} />;
+                if (field === 'deliveryOwner') return <IssuePersonEditor {...common} field="deliveryOwner" fieldLabel="Delivery Owner" currentValue={row.issue.deliveryOwner} jiraUrl={jiraUrl} />;
                 return <IssuePersonEditor {...issueFieldEdits.assigneeProps({ issueKey: row.key, currentValue: (row.issue?.fields || row.issue)?.assignee,
                     issueKind: reviewRowIssueKind(row.rowKind, entityNames), sourceSurface: 'planning', host: 'planning', role: row.rowKind === 'epic' ? 'parent' : 'child' })} fieldLabel="Assignee" jiraUrl={jiraUrl} />;
             };

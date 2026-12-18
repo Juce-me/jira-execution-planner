@@ -590,7 +590,7 @@ export default function PlanningReviewTable({ workContext, departmentComponents,
                         : column.id === 'capacity' ? (row.synthetic ? '—' : field(row, 'inclusion', excludedEpicSet.has(String(row.rowKind === 'epic' ? row.key : row.epicKey || '').toUpperCase()) ? 'Excluded' : 'Included'))
                         : column.id === 'projectTrack' ? field(row, 'projectTrack', row.projectTrack || '—')
                         : column.id === 'assignee' ? assigneeCell(row)
-                        : column.id === 'deliveryOwner' ? (row.synthetic || row.rowKind === 'story' ? '—' : <span className="planning-review-person"><PersonAvatarSlot avatarUrl={row.issue?.deliveryOwner?.avatarUrl} />{row.deliveryOwner || 'Not set'}</span>)
+                        : column.id === 'deliveryOwner' ? (row.synthetic || row.rowKind === 'story' ? '—' : <span className="planning-review-person"><PersonAvatarSlot avatarUrl={row.issue?.deliveryOwner?.avatarUrl} />{field(row, 'deliveryOwner', row.deliveryOwner || 'Not set')}</span>)
                         : column.id === 'status' ? (row.rowKind === 'requirement' ? 'Awaiting creation' : field(row, 'status', <StatusPill label={row.status || '—'} className={getIssueStatusClassName(row.status)} status={row.status} />)) : reviewValue(row, column, review.cells) || '—'}
                 </td>)}
                 </>}

@@ -48,6 +48,8 @@ Four rows show at once; Show N more reveals the rest under the same headings and
 
 ## Capacity and People
 
+The capacity summary, sort control, legend and Assigned SP and Logged SP headings stay together below the compact controls while you scroll through people and tickets. Selecting an avatar brings the person into view below those headings.
+
 **Capacity bar.** One bar for the Team: Done, In progress and Left (Left is grey) with Assigned SP and Logged SP on the right, the total against the capacity, and "N SP free", "At capacity" or "N SP over". For a Sprint that is current or completed, Incomplete (orange) and Killed (gray) have their own segments; Killed work is not counted in the total. A future Sprint shows the total against the capacity with the already-taken part in blue and the rest grey, and no Killed or outcome split. Hovering a segment shows an in-app readout. Status buckets follow the Department's board status mapping.
 
 **Capacity value.** The ticket's value (0 included) wins; otherwise the effective stored number: the Team's own number for the Sprint, else the number inherited from an earlier Sprint (labelled with its Sprint). The stored number is the same database value Planning's Team capacity uses, so a number set in either place shows in the other. When the ticket differs from a stored number, "Stored number N" is shown beside the pencil. A duplicate, unreadable or unavailable ticket makes the capacity unavailable (a dash and the reason), never a guess.
@@ -58,7 +60,7 @@ Four rows show at once; Show N more reveals the rest under the same headings and
 
 ### Logged SP and Log work
 
-The thin strip under each status bar shows time on assigned tickets in teal and contributions in purple. Hover or focus a bar for the split. The app converts Jira time to Logged SP at 80 hours per point and rounds only after summing. Logged SP includes only visible Jira worklogs by the lead and members within the Sprint on planning tickets in this Department. A dash means unavailable. A lower bound means incomplete coverage. Expand a person for assigned tickets followed by **Contributor Tickets**. Moving a ticket keeps credit with its authors.
+The thin strip under each status bar shows time on assigned tickets in teal and contributions in purple. While Jira loads, a grey strip marks pending worklogs. Hover the upper bar for statuses or the lower strip for logged work. Keyboard focus shows both. The app converts Jira time to Logged SP at 80 hours per point and rounds only after summing. Logged SP includes visible Jira worklogs by the lead and members on Department planning tickets in the selected Sprint. The Sprint name defines the calendar quarter for totals and Log work. For example, 2026Q4 includes October 1 through December 31 even if Jira activated the Sprint later. Each entry counts in full on its started date using the offset Jira supplies. My Team checks the selected Team’s tickets first, then searches the remaining Department Teams for contributions within the same request limits. A verified ticket can show an exact value, including zero. If coverage is incomplete, the totals include only the data received. The notice below the list explains the gap and offers a retry. A dash means the amount is unknown. Expand a person for assigned tickets followed by **Contributor Tickets**. Moving a ticket keeps credit with its authors.
 
 Choose **Log work** on a ticket, enter minutes, a duration like `1d 4h` or `0.5SP`, check the date and save. This appends work as you, even on another person’s row. It leaves estimates unchanged. A viewer outside the roster can save without adding to roster totals. If confirmation is uncertain, check Jira before logging again. **Retry worklogs** only reads. When Jira search lags, previous totals stay marked stale.
 
@@ -85,7 +87,7 @@ My Team never creates a capacity ticket or a Team in Jira and never calls Planni
 
 ## Analytics
 
-`eng/my_team` pageview, the Team picker, row expand, Show more, People sort, Story Points edits (`source_surface=my_team`) and Join (`my_team_action`) are documented in [Analytics](../README_ANALYTICS.md#my-team). No event carries a Team, person, key or account id.
+`eng/my_team` pageview, the Team picker, row expand, Show more, People sort, Story Points edits (`source_surface=my_team`) and Join (`my_team_action`) are documented in [Analytics](../README_ANALYTICS.md#my-team). No event carries a Team, person, key or account id. Pinning the summary is passive layout behavior and adds no analytics event.
 
 ## Verification
 

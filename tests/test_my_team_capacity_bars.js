@@ -278,6 +278,19 @@ test('Q4 sums seconds before rounding, separates assigned and contributed ticket
     assert.equal((await loadPeople()).orderPeople(rows, null, 'logged')[0].accountId, dina.accountId);
 });
 
+test('verified ticket values stay exact under a department cap, including zero and contribution credit', async () => {
+    const { aggregateCohort, buildPeopleRows, mergeWorklogs, loggedText } = await load();
+    const cohort = aggregateCohort([1, 2, 3].map(id => issue('T-' + id, 'Done', 0.8, ari)));
+    const base = buildPeopleRows({ roster: { people: members }, cohort });
+    const { rows, team } = mergeWorklogs(base, { complete: false, reasons: ['issue_limit'],
+        verifiedIssueKeys: ['T-1', 'T-2'], issues: [entry('T-1', 64, 3)] });
+    const label = item => loggedText(item.logged, item.loggedPartial);
+    assert.deepEqual(rows[0].issues.map(label), ['0.8', '0', '—']);
+    assert.deepEqual(rows[1].contributions.map(label), ['0.04']);
+    assert.equal(label(team), '0.84');
+    assert.equal(label(rows[0]), '0.8');
+});
+
 test('Q3 all assigned and small contributions', async () => {
     const { rows, bars, values } = await workload(members.map((owner, index) => issue('T-' + index, 'Done', [2, 3, 5, 4, 4][index], owner)), [
         entry('T-0', 96, 0, 8), entry('T-1', 0, 176), entry('T-2', 0, 32, 290), entry('T-3', 0, 0, 0, 256), entry('T-4', 0, 0, 0, 0, 160),
@@ -294,7 +307,7 @@ test('only roster members and lead receive credit, missing selected keys stay un
     const { rows, bars, values } = await workload([issue('T-1', 'Done', 80, dina), issue('T-2', 'Done', 1, external)], [
         entry('T-1', 80, 120), entry('T-3', 240), { ...entry('T-4', 40), inSelectedTeam: false, assigneeAccountId: ari.accountId },
     ], true, true, people);
-    assert.deepEqual(values, [[0, '≥1.5'], [80, '—'], [0, '—'], [1, '—'], [81, '≥1.5']]);
+    assert.deepEqual(values, [[0, '1.5'], [80, '—'], [0, '—'], [1, '—'], [81, '1.5']]);
     assert.equal(bars.personScale, 1.5);
     assert.equal(rows[3].issues[0].logged, undefined);
     assert.deepEqual(rows[0].contributions.map((ticket) => ticket.key), ['T-1', 'T-4']);
@@ -315,7 +328,7 @@ test('scale expands for logs, preserves the capacity marker and uses distinct es
     const { computeBars, formatPoints, loggedText } = await load();
     const bars = computeBars({ buckets: { done: 4, killed: 1, logged: 2880000 }, capacity: 3, people: [{ total: 4, logged: 2880000 }] });
     assert.deepEqual([bars.personScale, bars.teamScale, bars.markerAt, bars.segments[0].width], [10, 10, 30, 40]);
-    assert.deepEqual([formatPoints(1.275), loggedText(367200), loggedText(288000), loggedText(1), loggedText(0), loggedText(null)], ['1.3', '1.28', '1', '<0.01', '0', '—']);
+    assert.deepEqual([formatPoints(1.275), loggedText(367200), loggedText(288000), loggedText(1), loggedText(0), loggedText(null)], ['1.3', '1.28', '1', '0.000003', '0', '—']);
 });
 
 test('worklog coverage requires the same eligible authors even when the changed watcher has no entries', async () => {

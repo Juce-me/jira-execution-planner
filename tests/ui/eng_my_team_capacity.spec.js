@@ -183,6 +183,33 @@ test('person and team bars end in a rounded right cap in a future Sprint (taken,
     await expectRoundedCaps(page, panel(page), 'future');
 });
 
+test('team capacity and column headings stay below compact controls while tickets scroll', async ({ page }) => {
+    await page.setViewportSize({ width: 1120, height: 600 });
+    await open(page, { issues: Array.from({ length: 35 }, (_, i) => issue(`TA-${i + 1}`, 'Done', 1, A)) });
+    const root = panel(page);
+    await root.locator('.my-team-people-row[data-account-id="acc-a"]').click();
+    const ticket = root.locator('.my-team-person-issue').nth(12);
+    await expect(ticket).toBeVisible();
+    for (const width of [1120, 820]) {
+        await page.setViewportSize({ width, height: 600 });
+        await ticket.evaluate(node => node.scrollIntoView({ block: 'center' }));
+        await expect(page.locator('.compact-sticky-header.is-visible')).toBeVisible();
+        await settle(page);
+        await page.screenshot({ path: path.join(SHOTS, `sticky-${width}.png`) });
+        const compact = await page.locator('.compact-sticky-header').boundingBox();
+        const head = await root.locator('.my-team-capacity-head').boundingBox();
+        const team = await root.locator('.my-team-people-row--team').boundingBox();
+        const labels = await root.locator('.my-team-people-header').boundingBox();
+        expect(Math.abs(head.y - compact.y - compact.height)).toBeLessThan(2);
+        expect(team.y).toBeGreaterThanOrEqual(head.y + head.height - 1);
+        expect(labels.y).toBeGreaterThanOrEqual(team.y + team.height - 1);
+        expect((await ticket.boundingBox()).y).toBeGreaterThan(labels.y + labels.height);
+        await page.evaluate(() => window.scrollBy(0, 90));
+        await settle(page);
+        expect((await root.locator('.my-team-people-header').boundingBox()).y).toBeCloseTo(labels.y, 0);
+    }
+});
+
 test('a member avatar in the strip scrolls to the person row in People below the sticky stack and highlights it', async ({ page }) => {
     await open(page, { roster: (url) => ({ status: 200, body: rosterBody({ sprint: url.searchParams.get('sprint'), capacity: 60, watchers: [C, D] }) }) });
     await expect(panel(page)).toContainText('Capacity · 2026Q4');
@@ -200,7 +227,8 @@ test('a member avatar in the strip scrolls to the person row in People below the
     const seen = await page.evaluate(() => window.__scrollSeen);
     expect(new Set(seen).size, 'an eased move through several offsets, not one instant jump').toBeGreaterThan(3);
     expect(seen.at(-1)).toBeGreaterThan(0);
-    expect(top, 'the row is in the viewport').toBeGreaterThanOrEqual(0);
+    const labels = await panel(page).locator('.my-team-people-header').boundingBox();
+    expect(top, 'the row clears the sticky capacity block').toBeGreaterThanOrEqual(labels.y + labels.height);
     expect(await row.evaluate((node) => node.getBoundingClientRect().bottom)).toBeLessThanOrEqual(await page.evaluate(() => window.innerHeight));
     expect(await row.evaluate((node) => getComputedStyle(node).boxShadow)).not.toBe('none');
     await expect(row).not.toHaveClass(/is-highlighted/, { timeout: 4000 });
@@ -230,8 +258,8 @@ test('bar hover readouts are pointer-positioned in-app readouts inside every vie
         await page.mouse.move(x, box.y + box.height / 2);
         const readout = page.locator('.my-team-readout');
         await expect(readout).toBeVisible();
-        await expect(readout).toContainText('Done 22 · In progress 12 · Left 22');
-        await expect(readout).toContainText('Free 4');
+        await expect(readout.locator('div')).toHaveText(['Done 22 SP', 'In progress 12 SP', 'To do 22 SP']);
+        await expect(readout.locator('i')).toHaveCount(3);
         const rect = await readout.boundingBox();
         expect(rect.x).toBeGreaterThanOrEqual(0);
         expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -242,8 +270,7 @@ test('bar hover readouts are pointer-positioned in-app readouts inside every vie
     const person = panel(page).locator('.my-team-people-row').nth(1).locator('.my-team-capacity-bar');
     const personBox = await person.boundingBox();
     await page.mouse.move(personBox.x + 3, personBox.y + 2);
-    await expect(page.locator('.my-team-readout')).toContainText('Person A');
-    await expect(page.locator('.my-team-readout')).toContainText('Total 8 · Done 5');
+    await expect(page.locator('.my-team-readout')).toContainText('Done 5 SP');
     await page.mouse.move(0, 0);
     await expect(page.locator('.my-team-readout')).toHaveCount(0);
 });
@@ -593,19 +620,24 @@ test('keyboard focus and hover expose the same live Team and person breakdown', 
     const tooltip = page.getByRole('tooltip');
     const team = panel(page).locator('.my-team-people-row--team .my-team-workload');
     const person = panel(page).locator('[data-account-id="acc-a"]');
-    await expect(team).toHaveAccessibleDescription(/Logged SP 3.*On assigned tickets 1.*Contributed 2/);
+    await expect(team).toHaveAccessibleDescription(/On assigned tickets 1 SP.*Contributed 2 SP/);
     await page.keyboard.press('Tab');
     for (const target of [team, person]) {
         await target.focus();
-        await expect(target).toHaveAccessibleDescription(/Logged SP 3.*On assigned tickets 1.*Contributed 2/);
+        await expect(target).toHaveAccessibleDescription(/On assigned tickets 1 SP.*Contributed 2 SP/);
         await expect(tooltip).toContainText('On assigned tickets 1');
         await expect(tooltip).toContainText('Contributed 2');
-        const text = await tooltip.textContent();
+        await expect(tooltip).toContainText('Done');
         await page.keyboard.press('Escape');
         await expect(tooltip).toHaveCount(0);
         await expect(target).toBeFocused();
         await target.locator('.story-subtasks-progress').hover();
-        await expect(tooltip).toHaveText(text);
+        await expect(tooltip).toContainText('Done');
+        await expect(tooltip).not.toContainText('Contributed');
+        await target.locator('.my-team-logged-strip').hover();
+        await expect(tooltip.locator('div')).toHaveText(['On assigned tickets 1 SP', 'Contributed 2 SP']);
+        await expect(tooltip.locator('div').first()).toHaveCSS('font-weight', '400');
+        await page.screenshot({ path: 'tmp/worklogs/hover-logged.png' });
         await page.mouse.move(0, 0);
         await page.keyboard.press('Tab');
     }
@@ -613,4 +645,30 @@ test('keyboard focus and hover expose the same live Team and person breakdown', 
     await expect(tooltip).toBeVisible();
     await panel(page).getByRole('button', { name: 'Sort People' }).focus();
     await expect(tooltip).toHaveCount(0);
+});
+
+test('logged strips show loading independently of assigned bars and settle into zero', async ({ page }) => {
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    await open(page, { worklogs: async url => {
+        await pending;
+        return { status: 200, body: {
+            teamId: url.searchParams.get('team'), sprintId: Number(url.searchParams.get('sprintId')),
+            rosterTicket: url.searchParams.get('ticket'), viewerAccountId: 'acc-viewer',
+            complete: true, reasons: [], issues: [],
+        } };
+    } });
+    const team = panel(page).locator('.my-team-people-row--team');
+    const strip = team.locator('.my-team-logged-strip');
+    await expect(panel(page)).toHaveAttribute('data-worklogs', 'loading');
+    await expect(strip).toHaveCSS('animation-name', 'board-loading-shimmer');
+    await expect(team.locator('.my-team-logged-value')).toHaveText('—');
+    await expect(team.locator('.story-subtasks-progress-done')).toBeVisible();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(strip).toHaveCSS('animation-name', 'none');
+    await expect(strip).not.toHaveCSS('background-image', 'none');
+    await panel(page).screenshot({ path: 'tmp/worklogs/loading.png' });
+    release();
+    await expect(team.locator('.my-team-logged-value')).toHaveText('0');
+    await expect(strip).toHaveCSS('background-image', 'none');
 });

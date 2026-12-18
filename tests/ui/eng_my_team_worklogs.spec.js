@@ -10,7 +10,7 @@ const value = (page, id) => row(page, id).locator('.my-team-logged-value');
 const dialog = page => page.getByRole('dialog', { name: 'Log work on ' + key });
 const trigger = page => page.locator('[data-log-work="TA-107"]').first();
 
-async function open(page, { width = 1120, uncertain = false, delayed = false } = {}) {
+async function open(page, { width = 1120, uncertain = false, delayed = false, capped = false } = {}) {
     let saved = false;
     const calls = await installMyTeamFixture(page, {
         prefs: { showMyTeam: true, showPlanning: false, showStats: false, showBoard: false },
@@ -28,12 +28,14 @@ async function open(page, { width = 1120, uncertain = false, delayed = false } =
             const lag = saved && delayed;
             if (lag) delayed = false;
             const authors = [{ accountId: contributor.accountId, seconds: 3 * 288000 }];
+            if (capped) authors.push({ accountId: viewer.accountId, seconds: 230400 });
             if (saved && !lag) authors.push({ accountId: viewer.accountId, seconds: 57600 });
             return { status: 200, body: {
                 teamId: url.searchParams.get('team'), sprintId: 41, viewerAccountId: viewer.accountId, inRoster: true,
                 rosterTicket: 'TKT-101', writeContext: 'a'.repeat(64), complete: !lag, reasons: lag ? ['worklog_pending'] : [],
                 startDate: '2026-10-01T00:00:00Z', endDate: '2027-01-01T00:00:00Z',
                 issues: [{ key, inSelectedTeam: true, authors }],
+                ...(capped && { complete: false, reasons: ['issue_limit'], verifiedIssueKeys: [key] }),
             } };
         },
     });
@@ -63,6 +65,23 @@ for (const width of [820, 1120]) test('Log work from a contributor credits only 
     await page.getByRole('option', { name: 'Logged SP' }).click();
     await expect(value(page, 'a')).toHaveText('0');
     await expect(panel.locator('.my-team-people-row[data-account-id]').first()).toHaveAttribute('data-account-id', 'acc-a');
+    await row(page, 'a').click();
+    const ticket = panel.locator('.my-team-person-issue').filter({ has: page.locator('.story-points-editor') }).first();
+    await expect(ticket).toBeVisible();
+    const columns = await panel.evaluate(root => [...root.querySelectorAll('.my-team-people-header > span')].map(el => el.getBoundingClientRect().right));
+    const metrics = await ticket.evaluate(el => {
+        const points = el.querySelector('.story-points-editor');
+        const logged = el.querySelector('.my-team-logged-value');
+        const font = node => ['fontFamily', 'fontSize', 'fontWeight'].map(k => getComputedStyle(node)[k]);
+        return { edges: [points, logged].map(n => n.getBoundingClientRect().right), fonts: [font(points), font(logged)],
+            fits: el.scrollWidth <= el.clientWidth && el.querySelector('[data-log-work]').getBoundingClientRect().right <= points.getBoundingClientRect().left };
+    });
+    expect(metrics.edges).toEqual(columns);
+    expect(metrics.fonts[1]).toEqual([...metrics.fonts[0].slice(0, 2), '400']);
+    await expect(value(page, 'a')).toHaveCSS('font-weight', '400');
+    await expect(panel.locator('.my-team-people-row--team .my-team-logged-value')).toHaveCSS('font-weight', '400');
+    expect(metrics.fits).toBe(true);
+    await row(page, 'a').click();
     await panel.screenshot({ path: `tmp/worklogs/after-${width}.png`, animations: 'disabled' });
     const form = await fill(page);
     await expect(form).toBeInViewport({ ratio: 1 });
@@ -86,6 +105,33 @@ for (const width of [820, 1120]) test('Log work from a contributor credits only 
     expect(work[1].path).toBe('/api/my-team/worklogs/' + key);
     expect(work[1].params).toEqual({ group: 'grp-a', team: 'team-a2', sprint: '2026Q4', sprintId: '41', ticket: 'TKT-101' });
     expect(work[1].body).toEqual({ timeSpentSeconds: 57600, started: expect.any(String), writeContext: 'a'.repeat(64) });
+});
+
+for (const date of ['2026-10-01', '2026-12-31']) test('Log work accepts the quarter boundary ' + date, async ({ page }) => {
+    const calls = await open(page);
+    const form = await fill(page);
+    for (const outside of ['2026-09-30', '2027-01-01']) {
+        await form.getByLabel('Date').fill(outside);
+        await form.getByText('Save').click();
+        await expect(form.getByRole('alert')).toContainText('this quarter');
+    }
+    expect(myTeamCalls(calls, 'worklogs').map(c => c.method)).toEqual(['GET']);
+    await form.getByLabel('Date').fill(date);
+    await form.getByText('Save').click();
+    await expect(value(page, 'a')).toHaveText('0.2');
+    expect(myTeamCalls(calls, 'worklogs')[1].body.started.slice(0, 10)).toBe(date);
+});
+
+test('a contribution search limit leaves checked ticket values exact', async ({ page }) => {
+    await open(page, { capped: true });
+    const logged = page.locator('.my-team-person-issue .my-team-logged-value');
+    await expect(logged).toHaveText('3');
+    await row(page, 'd').click();
+    await row(page, 'a').click();
+    await expect(logged).toHaveText('0.8');
+    await expect(value(page, 'a')).toHaveText('0.8');
+    await expect(page.locator('[data-worklog-notice]')).toContainText('reached its ticket or page limit');
+    await page.locator('.my-team-capacity').screenshot({ path: 'tmp/worklogs/verified-ticket.png' });
 });
 
 test('readback delay offers GET retry without a second append', async ({ page }) => {

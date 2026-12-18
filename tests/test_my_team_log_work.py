@@ -42,8 +42,8 @@ class LogWorkTests(MyTeamRouteCase):
 
         event.listen(engine, 'before_cursor_execute', forbid_service_token)
         self.addCleanup(event.remove, engine, 'before_cursor_execute', forbid_service_token)
-        self.rows = [{'id': 12, 'name': SPRINT, 'state': 'closed', 'startDate': '2026-10-01T00:00:00Z',
-                      'endDate': '2027-01-01T00:00:00Z'},
+        self.rows = [{'id': 12, 'name': SPRINT, 'state': 'closed', 'startDate': '2026-10-22T08:33:00Z',
+                      'endDate': '2027-01-01T23:00:00Z'},
                      {'id': 13, 'name': '2027Q1', 'state': 'active'}]
         self.snapshots['board:1'] = snapshot(self.rows)
         self.args = dict(group='g1', team='t-alpha', sprint=SPRINT, sprintId='12', ticket='CAP-1')
@@ -116,7 +116,8 @@ class LogWorkTests(MyTeamRouteCase):
                      dict(self.args, team=['t-alpha', 't-beta'])):
             self.assertEqual(self.post(body, args=args).status_code, 400)
         for change in ({'author': VIEWER}, {'configuration': {}}, {'started': '2026-10-01T00:00:00'},
-                       {'started': '2027-01-01T00:00:00Z'}, {'timeSpentSeconds': True}, {'timeSpentSeconds': 61},
+                       {'started': '2027-01-01T00:00:00Z'}, {'started': '2026-09-30T23:30:00-0500'},
+                       {'started': '2027-01-01T01:00:00+0300'}, {'timeSpentSeconds': True}, {'timeSpentSeconds': 61},
                        {'timeSpentSeconds': 60 * 2**53}, {'timeSpentSeconds': 0}):
             self.assertIn(self.post(dict(body, **change)).status_code, (400, 422))
         self.assertEqual(self.post('{"started":"x",' + json.dumps(body)[1:]).status_code, 400)

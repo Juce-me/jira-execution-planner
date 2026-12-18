@@ -92,7 +92,9 @@ export default function MyTeamMode({ shell }) {
     const showPerson = (accountId) => {
         const row = document.querySelector(`.my-team-people-row[data-account-id="${window.CSS.escape(String(accountId))}"]`);
         if (!row) return;
-        scrollPageTo(Math.max(0, row.getBoundingClientRect().top + window.scrollY - measureStickyBottom() - 12));
+        const summary = row.closest('.my-team-capacity')?.querySelector('[data-capacity-summary]');
+        const offset = measureStickyBottom() + (summary?.offsetHeight || 0);
+        scrollPageTo(Math.max(0, row.getBoundingClientRect().top + window.scrollY - offset - 12));
         setHighlightId(String(accountId));
         window.clearTimeout(highlightTimer.current);
         highlightTimer.current = window.setTimeout(() => setHighlightId(null), 2000);

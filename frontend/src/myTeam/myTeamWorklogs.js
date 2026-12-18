@@ -4,7 +4,7 @@ const formatter = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2, use
 
 export function formatLoggedPoints(sp) {
     if (!Number.isFinite(sp)) return '—';
-    return sp > 0 && sp < 0.01 ? '<0.01' : formatter.format(sp);
+    return sp > 0 && sp < 0.01 ? String(Number(sp.toPrecision(1))) : formatter.format(sp);
 }
 
 // Parse decimal SP as a fraction so floating point rounding cannot accept a fractional minute.
@@ -37,9 +37,9 @@ export function localDate(date = new Date()) {
 export function workStarted(value, { startDate, endDate }) {
     const noon = new Date(value + 'T12:00:00');
     if (!value || localDate(noon) !== value) return null;
-    const start = Math.max(Date.parse(startDate), new Date(value + 'T00:00:00').getTime());
-    const end = Math.min(Date.parse(endDate), noon.setHours(24, 0, 0, 0));
-    if (!(start < end)) return null;
-    const preferred = Date.parse(value + 'T12:00:00');
-    return new Date(preferred >= start && preferred < end ? preferred : start).toISOString();
+    if (!(startDate?.slice(0, 10) <= value && value < endDate?.slice(0, 10))) return null;
+    const offset = -noon.getTimezoneOffset();
+    const hours = String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0');
+    const minutes = String(Math.abs(offset) % 60).padStart(2, '0');
+    return `${value}T12:00:00.000${offset < 0 ? '-' : '+'}${hours}:${minutes}`;
 }

@@ -31,7 +31,7 @@ export default function MyTeamLogWork({ issueKey, worklogs }) {
         event.preventDefault();
         if (!seconds) return setError('Enter whole minutes, a duration like 1d 4h, or a value like 0.5SP.');
         const started = workStarted(date, worklogs.data);
-        if (!started) return setError('Choose a date in this Sprint.');
+        if (!started) return setError('Choose a date in this quarter.');
         const entry = { timeSpentSeconds: seconds, started };
         const admitted = worklogs.begin(draft);
         if (!admitted) return;

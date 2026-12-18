@@ -253,13 +253,22 @@
            across the rows), and Left is the new grey modifier with a 1px white seam. Spacing lives on My Team wrappers. */
         .my-team-capacity {
             /* One People grid for the column header and every row (avatar, name, paired bars, assigned, logged). */
-            --my-team-people-columns: 30px 12rem minmax(0, 1fr) 9.5rem 6rem;
+            --my-team-logged-width: 6rem;
+            --my-team-people-columns: 30px 12rem minmax(0, 1fr) 9.5rem var(--my-team-logged-width);
             --my-team-logged-assigned: #11837c;
             --my-team-logged-contributed: #9462bd;
             background: var(--bg-secondary);
             border: 1px solid var(--border);
             border-radius: var(--radius);
-            overflow: hidden;
+            overflow: clip;
+        }
+
+        .my-team-capacity > [data-capacity-summary] {
+            position: sticky;
+            top: var(--compact-header-offset, 0px);
+            z-index: var(--sticky-planning-z);
+            background: var(--bg-secondary);
+            box-shadow: 0 1px 0 var(--border);
         }
 
         .my-team-capacity-head {
@@ -528,6 +537,18 @@
             height: 4px;
         }
 
+        .my-team-capacity[data-worklogs="loading"] .my-team-logged-strip {
+            background: linear-gradient(90deg, #e8e7e4 25%, #f5f4f1 50%, #e8e7e4 75%);
+            background-size: 200% 100%;
+            animation: board-loading-shimmer 1.4s ease-in-out infinite;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .my-team-capacity[data-worklogs="loading"] .my-team-logged-strip {
+                animation: none;
+            }
+        }
+
         .my-team-logged-assigned {
             background: var(--my-team-logged-assigned);
         }
@@ -543,7 +564,8 @@
             font-weight: 400;
         }
 
-        .my-team-logged-value {
+        .my-team-capacity .my-team-logged-value {
+            font-weight: 400;
             font-variant-numeric: tabular-nums;
         }
 
@@ -575,7 +597,8 @@
             color: #17330a;
         }
 
-        .my-team-capacity-bar .story-subtasks-progress-in-progress {
+        .my-team-capacity-bar .story-subtasks-progress-in-progress,
+        .my-team-readout .story-subtasks-progress-in-progress {
             background: #2f80ed;
             animation: none;
             color: #fff;
@@ -587,12 +610,14 @@
         }
 
         /* A completed Sprint's outcomes: Incomplete is the Incomplete card's amber, Killed the Killed card's grey (issues.css). */
-        .my-team-capacity-bar .story-subtasks-progress-incomplete {
+        .my-team-capacity-bar .story-subtasks-progress-incomplete,
+        .my-team-readout .story-subtasks-progress-incomplete {
             background: #fa8c16;
             color: #fff;
         }
 
-        .my-team-capacity-bar .story-subtasks-progress-killed {
+        .my-team-capacity-bar .story-subtasks-progress-killed,
+        .my-team-readout .story-subtasks-progress-killed {
             background: #8c8c8c;
             color: #fff;
         }
@@ -607,9 +632,11 @@
         }
 
         .my-team-person-issue {
-            display: flex;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 4rem var(--my-team-logged-width);
             align-items: center;
-            gap: 0.7rem;
+            column-gap: 0.9rem;
+            font-variant-numeric: tabular-nums;
             padding: 0.22rem 0;
             border-top: 1px solid #efece6;
             font-size: 0.9rem;
@@ -659,11 +686,25 @@
             color: #cf1322;
         }
 
-        .my-team-person-issue b {
-            min-width: 3.2rem;
-            text-align: right;
-            font-family: "IBM Plex Mono", monospace;
-            font-size: 0.85rem;
+        .my-team-ticket-details {
+            display: flex;
+            align-items: center;
+            gap: 0.7rem;
+            min-width: 0;
+        }
+
+        .my-team-person-issue > .task-inline-sp,
+        .my-team-person-issue > .my-team-logged-value {
+            justify-self: end;
+        }
+
+        .my-team-person-issue > .my-team-logged-value {
+            color: var(--text-secondary);
+        }
+
+        .my-team-person-issue > .story-points-editor-feedback--lane {
+            grid-row: 2;
+            grid-column: 1 / -1;
         }
 
         [data-worklog-form] {
@@ -689,6 +730,19 @@
         [data-worklog-form] [type="submit"] {
             border-color: var(--accent);
             color: var(--accent);
+        }
+
+        .my-team-readout > div {
+            display: grid;
+            grid-template-columns: auto 1fr auto;
+            align-items: center;
+            font-weight: 400;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .my-team-readout > div > span:last-child {
+            padding-left: 1rem;
+            color: var(--text-primary);
         }
 
         .my-team-readout {

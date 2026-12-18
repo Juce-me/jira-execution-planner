@@ -52,11 +52,13 @@ test('a completed Sprint colours a person bar by outcome and the readout names e
     await row.locator('.story-subtasks-progress').hover();
     const readout = page.locator('.my-team-readout');
     await expect(readout).toContainText('Done 5');
-    await expect(readout).toContainText('Incomplete 3 · Killed 4');
+    await expect(readout).toContainText('Incomplete 3 SP');
+    await expect(readout).toContainText('Killed 4 SP');
     expect(await page.locator('.my-team-capacity-bar[title], .my-team-capacity-bar [title]').count()).toBe(0);
     await page.mouse.move(0, 0);
     await panel(page).locator('.my-team-people-row--team .story-subtasks-progress').hover();
-    await expect(page.locator('.my-team-readout')).toContainText('Incomplete 3 · Killed 4');
+    await expect(readout).toContainText('Incomplete 3 SP');
+    await expect(readout).toContainText('Killed 4 SP');
     await page.mouse.move(0, 0);
     await page.addStyleTag({ content: '*{animation:none!important;transition:none!important}' });
     await panel(page).screenshot({ path: path.join(SHOTS, 'completed.png'), animations: 'disabled' });

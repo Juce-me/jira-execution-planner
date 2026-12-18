@@ -48,7 +48,7 @@ def _instant(value):
             return datetime.strptime(value, '%Y-%m-%dT%H:%M:%S' + ('.%f' if '.' in value else '') + '%z')
         except ValueError:
             pass
-    raise team.MyTeamError('invalid_started', 422, 'Enter a valid date in this Sprint.')
+    raise team.MyTeamError('invalid_started', 422, 'Enter a valid date in this quarter.')
 
 
 def _check_response(response):

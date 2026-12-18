@@ -10,7 +10,7 @@ import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 from backend.auth.jira_auth import AuthError
 from backend.services import eng_board, my_team, planning_scope
@@ -56,8 +56,7 @@ def eligible(people):
 def instant(value):
     if not isinstance(value, str) or 'T' not in value:
         raise ValueError('Missing timestamp')
-    parsed = datetime.strptime(value, '%Y-%m-%dT%H:%M:%S' + ('.%f' if '.' in value else '') + '%z')
-    return parsed.astimezone(timezone.utc)
+    return datetime.strptime(value, '%Y-%m-%dT%H:%M:%S' + ('.%f' if '.' in value else '') + '%z')
 
 
 def base_parts(base, template):
@@ -100,6 +99,10 @@ class Scope:
     configuration: tuple
     secret: bytes = field(repr=False)
 
+    def includes(self, started):
+        # Use the calendar date in Jira's supplied offset, before any UTC conversion.
+        return self.start.date() <= started.date() < self.end.date()
+
     def predicate(self, team_ids=None):
         ids = team_ids or self.team_ids
         # Compile restrictions separately so even quoted ORDER BY in the base
@@ -121,28 +124,23 @@ class Scope:
         return self._sign('my-team-worklog-receipt-v1', self.identity, self.viewer, str(issue_id), str(worklog_id))
 
 
-def queries(scope, authors, teams, fields, *, include_tracked=True):
+def queries(scope, authors, teams, fields):
     predicate = scope.predicate(teams)
     start = scope.start.date() - timedelta(days=1)
     end = scope.end.date() + timedelta(days=1)
-    # Jira only indexes the latest 1,000 worklogs per issue. Include issues
-    # with tracked time under the same predicate and caps, then verify entries.
     match = (f'worklogAuthor in ({",".join(map(quote_jql, authors))}) '
-             f'AND worklogDate >= "{start}" AND worklogDate <= "{end}"')
-    if include_tracked:
-        match = f'(({match}) OR timeSpent IS NOT EMPTY)'
+             f'AND worklogDate >= "{start}" AND worklogDate <= "{end}"') if authors else 'timeSpent IS NOT EMPTY'
     jql = f'({predicate}) AND {match}{scope.order}'
     if eng_board.paged_search_bytes(jql, fields) <= eng_board.MAX_ENCODED_REQUEST_BYTES:
         yield jql
     elif len(authors) > 1:
         mid = len(authors) // 2
-        # The tracked-time fallback spans all authors. Run it just once per Team batch.
-        yield from queries(scope, authors[:mid], teams, fields, include_tracked=include_tracked)
-        yield from queries(scope, authors[mid:], teams, fields, include_tracked=False)
+        yield from queries(scope, authors[:mid], teams, fields)
+        yield from queries(scope, authors[mid:], teams, fields)
     elif len(teams) > 1:
         mid = len(teams) // 2
         for batch in (teams[:mid], teams[mid:]):
-            yield from queries(scope, authors, batch, fields, include_tracked=include_tracked)
+            yield from queries(scope, authors, batch, fields)
     else:
         yield None
 
@@ -181,7 +179,7 @@ def _page(data, offset, total, seen, scope, authors):
             started = instant(row['started'])
             if not isinstance(author, str) or not author or type(seconds) is not int or seconds <= 0:
                 valid = False
-            elif scope.start <= started < scope.end and author in authors:
+            elif scope.includes(started) and author in authors:
                 found[key] = (author, seconds)
         except (TypeError, KeyError, ValueError, OverflowError):
             valid = False
@@ -189,12 +187,19 @@ def _page(data, offset, total, seen, scope, authors):
 
 
 def visible_entries(issue, scope, authors, jira_get, claim_page):
-    embedded = _page(issue['fields'].get('worklog'), 0, None, set(), scope, authors)
+    fields = issue['fields']
+    # Enhanced search can omit worklog. Only an explicit empty direct time
+    # value can establish zero without a page. Never assign the issue total to a user.
+    if fields.get('worklog') is None and 'timespent' in fields and fields['timespent'] in (None, 0):
+        return {}, set()
+    embedded = _page(fields.get('worklog'), 0, None, set(), scope, authors)
     if embedded and embedded[3] and embedded[1] == embedded[2]:
         return embedded[0], set()
     offset, total, seen, entries = 0, None, set(), {}
-    params = {'startedAfter': int(scope.start.timestamp() * 1000) - 1,
-              'startedBefore': int(scope.end.timestamp() * 1000), 'maxResults': 100}
+    # Detail filters are UTC instants. Cover every offset, then check each entry's date.
+    pad = timedelta(days=1)
+    params = {'startedAfter': int((scope.start - pad).timestamp() * 1000) - 1,
+              'startedBefore': int((scope.end + pad).timestamp() * 1000), 'maxResults': 100}
     while claim_page():
         try:
             response = jira_get(f"/rest/api/3/issue/{issue['id']}/worklog", params={**params, 'startAt': offset})
@@ -239,10 +244,28 @@ def issue_scope(scope, fields):
     return team, None
 
 
+def _ordered_queries(scope, authors, fields):
+    # Read the selected cohort independently of the worklog index. This also
+    # verifies zeroes when a later contribution search runs out of budget.
+    selected = scope.predicate((scope.selected,)) + scope.order
+    others = tuple(team for team in scope.team_ids if team != scope.selected)
+    contributions = queries(scope, authors, others, fields) if others else iter(())
+    first = next(contributions, None)
+    if (others and not first) or eng_board.paged_search_bytes(selected, fields) > eng_board.MAX_ENCODED_REQUEST_BYTES:
+        yield None
+        return
+    yield selected
+    if first:
+        yield first
+        yield from contributions
+        # Run the index-cap fallback last so unrelated work cannot crowd out known contributions.
+        yield from queries(scope, (), others, fields)
+
+
 def _discover(scope, authors, jira_search, budget, reasons):
-    fields = ['worklog', 'summary', 'status', 'assignee', scope.team_field, scope.sprint_field, 'issuetype']
+    fields = ['worklog', 'timespent', 'summary', 'status', 'assignee', scope.team_field, scope.sprint_field, 'issuetype']
     issues, pages = {}, 0
-    for jql in queries(scope, authors, scope.team_ids, fields):
+    for jql in _ordered_queries(scope, authors, fields):
         token, tokens, seen = None, set(), set()
         while True:
             if not jql or eng_board.encoded_search_bytes(jql, fields, token) > eng_board.MAX_ENCODED_REQUEST_BYTES:
@@ -254,7 +277,10 @@ def _discover(scope, authors, jira_search, budget, reasons):
             payload = {'jql': jql, 'fields': fields, 'maxResults': eng_board.PAGE_SIZE}
             if token:
                 payload['nextPageToken'] = token
-            data = my_team.call_with_deadline(lambda: _body(jira_search(payload)), budget, pool=POOL)
+            try:
+                data = my_team.call_with_deadline(lambda: _body(jira_search(payload)), budget, pool=POOL)
+            except MyTeamBudgetExhausted:
+                data = my_team.UNFINISHED
             if data is my_team.UNFINISHED:
                 reasons.add('deadline')
                 return issues
@@ -299,22 +325,24 @@ def collect(scope, authors, jira_search, jira_get, budget, receipts, partial):
             pages += 1
             return pages <= DETAIL_PAGES
 
-    try:
-        candidates = _discover(scope, authors, jira_search, budget, reasons) if authors else {}
-    except MyTeamBudgetExhausted:
-        candidates = {}
-        reasons.add('deadline')
+    candidates = _discover(scope, authors, jira_search, budget, reasons) if authors else {}
     if 'deadline' in reasons and not candidates:
         raise my_team.MyTeamError('deadline', 503, 'Worklog search timed out.')
-    tasks = [lambda i=i: visible_entries(i, scope, authors, jira_get, claim_page) for i, _ in candidates.values()]
+    # Within each scope, spend scarce detail pages on known tracked tickets first.
+    ordered = sorted(candidates.values(), key=lambda pair: (
+        pair[1] != scope.selected, not pair[0]['fields'].get('timespent')))
+    tasks = [lambda i=i: visible_entries(i, scope, authors, jira_get, claim_page) for i, _ in ordered]
     results = my_team.run_bounded(tasks, budget, pool=POOL, max_in_flight=2)
-    issues, pending = [], set(receipts)
-    for (issue, team), result in zip(candidates.values(), results):
+    issues, pending, verified = [], set(receipts), []
+    for (issue, team), result in zip(ordered, results):
         if result is my_team.UNFINISHED:
             reasons.add('deadline')
-            continue
+            # No further I/O after timeout. Keep evidence already in the search response.
+            result = visible_entries(issue, scope, authors, jira_get, lambda: False)
         entries, incomplete = result
         reasons.update(incomplete)
+        if not incomplete and (team == scope.selected or entries):
+            verified.append(issue['key'])
         totals = Counter()
         for key, (author, seconds) in entries.items():
             totals[author] += seconds
@@ -329,4 +357,7 @@ def collect(scope, authors, jira_search, jira_get, budget, receipts, partial):
                            'authors': [{'accountId': k, 'seconds': v} for k, v in sorted(totals.items())]})
     if pending:
         reasons.add('roster_changed' if not partial and scope.viewer not in authors else 'worklog_pending')
-    return {'issues': issues, 'complete': not reasons, 'reasons': sorted(reasons)}
+    result = {'issues': issues, 'complete': not reasons, 'reasons': sorted(reasons)}
+    if verified:
+        result['verifiedIssueKeys'] = verified
+    return result

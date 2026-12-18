@@ -123,6 +123,7 @@ export function mergeWorklogs(baseRows, data, cohortPartial = false) {
         for (const issue of row.issues) byKey.set(issue.key, { row, issue });
         if (row.accountId && (row.roles.includes('team_lead') || row.roles.includes('member'))) authors.set(row.accountId, row);
     }
+    const verified = new Set(data?.verifiedIssueKeys);
     const team = {};
     let partial = cohortPartial || !data?.complete;
     // The independently refreshed roster may have gained or lost a watcher since the shell read.
@@ -159,14 +160,18 @@ export function mergeWorklogs(baseRows, data, cohortPartial = false) {
     for (const target of [team, ...authors.values()]) {
         target.loggedPartial = partial;
         target.logged ??= partial ? null : 0;
-        for (const issue of target.issues || []) issue.logged ??= partial ? null : 0;
+        for (const issue of [...(target.issues || []), ...(target.contributions || [])]) {
+            const eligibleAuthor = !eligible || eligible.has(target.accountId);
+            issue.loggedPartial = !eligibleAuthor || (partial && !verified.has(issue.key));
+            issue.logged ??= issue.loggedPartial ? null : 0;
+        }
     }
     return { rows, team };
 }
 
 export function loggedText(seconds, partial) {
     if (seconds == null || (!seconds && partial)) return '—';
-    return (partial ? '≥' : '') + formatLoggedPoints(seconds / SECONDS_PER_SP);
+    return formatLoggedPoints(seconds / SECONDS_PER_SP);
 }
 
 // The two scales and the team bar (spec section 6). `phase === 'future'` draws taken (Done + In progress) and the rest;

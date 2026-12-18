@@ -43,13 +43,38 @@ def collect(search, authors=(VIEWER,), receipts=(), scope=SCOPE):
 
 
 class WorklogDiscoveryTests(unittest.TestCase):
+    def test_selected_team_precedes_department_cap_and_keeps_each_author(self):
+        calls = []
+        owned = issue([entry(seconds=64 * 3600, started='2026-10-01T04:07:00+0200'),
+                       entry('2', author='peer', seconds=3 * 3600, started='2026-10-29T10:57:00+0200')])
+        def search(payload):
+            calls.append(payload['jql'])
+            if 't-beta' not in payload['jql']:
+                rows = [owned, issue([], 2)]
+            else:
+                rows = [issue([entry(author='other')], k, 't-beta') for k in (3, 4)]
+            return FakeResponse(200, {'issues': rows, 'isLast': True})
+
+        with patch.object(logs, 'MAX_ISSUES', 3):
+            result = collect(search, (VIEWER, 'peer'))
+        self.assertNotIn('t-beta', calls[0])
+        self.assertNotIn('t-alpha', calls[1])
+        self.assertEqual(result['reasons'], ['issue_limit'])
+        self.assertEqual(result['issues'][0]['key'], 'DEMO-1')
+        self.assertEqual({a['accountId']: a['seconds'] for a in result['issues'][0]['authors']},
+                         {VIEWER: 230400, 'peer': 10800})
+        self.assertEqual(result['verifiedIssueKeys'], ['DEMO-1', 'DEMO-2'])
+
     def test_group_disjunction_order_and_template(self):
         base, order = logs.base_parts('project=A OR summary ~ "ORDER BY" OrDeR bY updated DESC', '')
         scope = replace(SCOPE, base=base, order=order)
         query = next(logs.queries(scope, ('a"b',), scope.team_ids, ['worklog']))
         self.assertIn('((project=A OR summary ~ "ORDER BY") AND "Team[Team]" in', query)
-        self.assertIn('Sprint = 12 AND type = "Story") AND ((worklogAuthor', query)
-        self.assertIn(') OR timeSpent IS NOT EMPTY)', query)
+        self.assertIn('Sprint = 12 AND type = "Story") AND worklogAuthor', query)
+        self.assertNotIn('timeSpent IS NOT EMPTY', query)
+        planned = list(logs._ordered_queries(scope, (VIEWER,), ['worklog']))
+        self.assertIn('worklogAuthor', planned[1])
+        self.assertIn('timeSpent IS NOT EMPTY', planned[-1])
         self.assertIn('2026-09-30', query)
         self.assertIn('2027-01-02', query)
         self.assertTrue(query.endswith('OrDeR bY updated DESC'))
@@ -60,11 +85,13 @@ class WorklogDiscoveryTests(unittest.TestCase):
 
     def test_offsets_author_same_entry_only_and_immutable_ids(self):
         rows = [entry(), entry('2', started='2026-10-01T01:00:00+0200'),
-                entry('3', started='2026-12-31T19:00:00-0500'), entry('4', author='other')]
+                entry('3', started='2026-12-31T19:00:00-0500'), entry('4', author='other'),
+                entry('5', started='2027-01-01T01:00:00+0200', seconds=900),
+                entry('6', started='2026-09-30T23:59:59-0700', seconds=900)]
         data = {'issues': [issue(rows, team='t-beta'), issue(rows, 2, 'foreign')], 'isLast': True}
         result = collect(lambda _: FakeResponse(200, data), receipts=[SCOPE.receipt('1', '1')])
         self.assertEqual(result['reasons'], ['team_unverified'])
-        self.assertEqual(result['issues'][0]['authors'], [{'accountId': VIEWER, 'seconds': 60}])
+        self.assertEqual(result['issues'][0]['authors'], [{'accountId': VIEWER, 'seconds': 180}])
         self.assertFalse(result['issues'][0]['inSelectedTeam'])
         self.assertNotIn('comment', str(result))
 
@@ -86,7 +113,8 @@ class WorklogDiscoveryTests(unittest.TestCase):
             found, flags = logs.visible_entries(item, SCOPE, (VIEWER,), get, lambda: True)
             self.assertEqual((len(found), flags), (expected, reasons))
             self.assertEqual([p['startAt'] for p in calls], [0, 1])
-            self.assertEqual(calls[0]['startedAfter'], int(SCOPE.start.timestamp() * 1000) - 1)
+            self.assertEqual(calls[0]['startedAfter'], int(SCOPE.start.timestamp() * 1000) - 86400000 - 1)
+            self.assertEqual(calls[0]['startedBefore'], int(SCOPE.end.timestamp() * 1000) + 86400000)
 
     def test_250_embedded_false_positives_need_no_detail_calls(self):
         def search(payload):
@@ -95,7 +123,11 @@ class WorklogDiscoveryTests(unittest.TestCase):
             rows = [issue([entry(author='other')], k) for k in range(start, end)]
             return FakeResponse(200, {'issues': rows, 'isLast': end == 251,
                                       'nextPageToken': str(end) if end < 251 else None})
-        self.assertEqual(collect(search), {'complete': True, 'issues': [], 'reasons': []})
+        result = collect(search)
+        self.assertTrue(result['complete'])
+        self.assertEqual(result['issues'], [])
+        self.assertEqual(result['reasons'], [])
+        self.assertEqual(len(result['verifiedIssueKeys']), 250)
 
     def test_chunks_fit_continuations_and_deduplicate_across_chunks(self):
         authors = (VIEWER,) + tuple(f'{i:036}' for i in range(249))
@@ -183,6 +215,29 @@ class WorklogDiscoveryTests(unittest.TestCase):
             self.assertEqual(owner.result(), follower.result())
             self.assertEqual(owner.result()['reasons'], ['roster_partial'])
 
+    def test_late_tracked_issue_survives_more_tickets_than_detail_budget(self):
+        items = [issue([], i) for i in range(1, 50)]
+        for i, item in enumerate(items):
+            fields = item['fields']
+            del fields['worklog']
+            fields['timespent'] = None if i < 15 else 144000
+        calls = []
+
+        def search(payload):
+            self.assertIn('timespent', payload['fields'])
+            return FakeResponse(200, {'issues': items, 'isLast': True})
+
+        def get(path, params):
+            calls.append(path)
+            return FakeResponse(200, page([entry(seconds=144000, started='2026-11-23T12:00:00+0100')]))
+
+        result = logs.collect(SCOPE, (VIEWER,), search, get, MyTeamBudget('worklogs'), (), False)
+        self.assertEqual(len(calls), 34)
+        self.assertTrue(result['complete'])
+        self.assertEqual(len(result['verifiedIssueKeys']), 49)
+        late = next(row for row in result['issues'] if row['key'] == 'DEMO-48')
+        self.assertEqual(late['authors'], [{'accountId': VIEWER, 'seconds': 144000}])
+
     def test_detail_and_search_page_limits(self):
         items = [issue([], i) for i in range(1, 45)]
         for item in items:
@@ -247,7 +302,7 @@ class WorklogDiscoveryTests(unittest.TestCase):
 class WorklogRouteTests(MyTeamRouteCase):
     def setUp(self):
         super().setUp()
-        self.snapshots['board:1'] = snapshot([{**r, 'startDate': START, 'endDate': END} for r in ACTIVE_ROWS])
+        self.snapshots['board:1'] = snapshot(ACTIVE_ROWS)
         self.patch(jira_server, 'get_team_field_id', lambda: 'team')
         self.patch(jira_server, 'get_sprint_field_id', lambda: 'sprint')
         self.patch(jira_server, 'get_configured_issue_types', lambda: ['Story'])
@@ -277,10 +332,23 @@ class WorklogRouteTests(MyTeamRouteCase):
                                ({'headers': {'X-Worklog-Receipts': 'x'}}, 400)]:
             response = self.read(**params)
             self.assertEqual(response.status_code, status, response.get_json())
-        for override in [{'endDate': None}, {'startDate': START[:-1]}, {'endDate': START}, {'state': 'other'}, {'state': 'closed'}]:
+        for override in [{'state': 'other'}, {'state': 'closed'}]:
             self.snapshots['board:1'] = snapshot([{**ACTIVE_ROWS[1], 'startDate': START, 'endDate': END, **override}])
             self.assert_error(self.read(), 503, 'worklog_window_unavailable')
         self.assertEqual(len(self.http_calls()), before)
+
+    def test_named_quarter_includes_early_logs_despite_late_sprint_activation(self):
+        self.snapshots['board:1'] = snapshot([{**ACTIVE_ROWS[1], 'startDate': '2026-10-22T08:33:00Z',
+                                               'endDate': '2027-01-01T23:00:00Z'}])
+        rows = [entry('1', started='2026-10-01T03:30:00+0300', seconds=216000),
+                entry('2', author='acc-ann', started='2026-11-30T19:00:00+0100', seconds=55800),
+                entry('3', started='2027-01-01T01:00:00Z')]
+        self.jira.search_hook = lambda payload, _: FakeResponse(200, {'issues': [issue(rows)], 'isLast': True})
+        body = self.read().get_json()
+        self.assertEqual(body['startDate'], '2026-10-01T00:00:00+00:00')
+        self.assertEqual(body['endDate'], '2027-01-01T00:00:00+00:00')
+        self.assertEqual({row['accountId']: row['seconds'] for row in body['issues'][0]['authors']},
+                         {VIEWER: 216000, 'acc-ann': 55800})
 
     def test_automatic_candidate_cache_and_pending_receipt(self):
         response = self.read()
@@ -292,11 +360,13 @@ class WorklogRouteTests(MyTeamRouteCase):
         self.assertEqual(body['viewerAccountId'], VIEWER)
         self.assertEqual(len(body['writeContext']), 64)
         self.assertEqual(self.read().get_json(), body)
-        self.assertEqual(len(self.calls), 1)
-        self.assertNotIn('acc-olga', self.calls[0]['jql'])
+        self.assertEqual(len(self.calls), 3)
+        self.assertIn('t-alpha', self.calls[0]['jql'])
+        self.assertNotIn('t-alpha', self.calls[1]['jql'])
+        self.assertNotIn('acc-olga', self.calls[1]['jql'])
         self.now[0] += 61
         self.assertEqual(self.read().get_json(), body)
-        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(len(self.calls), 6)
         logs.invalidate(self.context, 'g1')
         my_team.CANDIDATE_CACHE.clear()
         pending = self.read(headers={'X-Worklog-Receipts': 'a' * 64}).get_json()
@@ -312,7 +382,7 @@ class WorklogRouteTests(MyTeamRouteCase):
         self.assertEqual(partial['eligibleAccountIds'], [VIEWER])
         self.jira.get_hook = None
         self.assertTrue(self.read().get_json()['complete'])
-        self.assertEqual(len(self.calls), 3)
+        self.assertEqual(len(self.calls), 9)
         self.assertTrue(self.read(refresh='true').get_json()['complete'])
         self.assertEqual(self.read(refresh='true').status_code, 429)
 

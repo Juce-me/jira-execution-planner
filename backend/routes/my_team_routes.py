@@ -11,6 +11,7 @@ import re
 import threading
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from dataclasses import dataclass
+from datetime import datetime, time, timedelta, timezone
 
 from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy.exc import OperationalError
@@ -518,13 +519,16 @@ def _worklog_scope(state, work):
     if not row or str(row.get('id')) != args['sprintId'] or row.get('name') != args['sprint']:
         raise WorkConfigError('sprint_catalog_mismatch')
     try:
-        start, end = worklogs.instant(row.get('startDate')), worklogs.instant(row.get('endDate'))
+        # The admitted Sprint identifies tickets. Its name sets the accounting quarter.
+        first, last = server.quarter_dates_from_label(args['sprint'])
+        start = datetime.combine(first, time.min, timezone.utc)
+        end = datetime.combine(last + timedelta(days=1), time.min, timezone.utc)
         if (state['scope'].sprint_state not in ('current', 'previous') or
                 start >= end or start.year == 1 or end.year == 9999 or
                 str(row.get('state')).lower() not in ('active', 'closed')):
             raise ValueError()
     except (ValueError, OverflowError):
-        raise service.MyTeamError('worklog_window_unavailable', 503, 'Sprint dates or phase unavailable.') from None
+        raise service.MyTeamError('worklog_window_unavailable', 503, 'Quarter or Sprint phase unavailable.') from None
     secret = current_app.secret_key
     if not secret:
         raise service.MyTeamError('worklog_scope_unavailable', 503, 'Worklog scope unavailable.')

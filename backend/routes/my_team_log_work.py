@@ -61,8 +61,8 @@ def _authorize(state, stamp, body):
         raise log.conflict()
     if not my_team_join.catalog_authorizes_write(context, [scope.source], routes.snapshot_loader):
         raise log.unavailable()
-    if not scope.start <= body['started'] < scope.end:
-        raise team.MyTeamError('invalid_started', 422, 'Enter a date in this Sprint.')
+    if not scope.includes(body['started']):
+        raise team.MyTeamError('invalid_started', 422, 'Enter a date in this quarter.')
     return scope
 
 

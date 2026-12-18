@@ -3,10 +3,11 @@ import { chooseDefaultMyTeam, myTeamCatalogAttempt, myTeamReadGate, orderTeams }
 import { readRememberedTeam, rememberExplicitTeamPick } from './rememberedTeam.js';
 import { useMyTeamTeams } from './useMyTeamTeams.js';
 import { useMyTeamRoster } from './useMyTeamRoster.js';
+import { useMyTeamWorklogs } from './useMyTeamWorklogs.js';
 import { useMyTeamTasks } from './useMyTeamTasks.js';
 import { useMyTeamStoredCapacity } from './useMyTeamStoredCapacity.js';
 import { admitSprintContext, sprintContextKey, sprintPhase } from './sprintContext.js';
-import { aggregateCohort, buildPeopleRows, cohortCompleteness, computeBars } from './capacityBars.js';
+import { aggregateCohort, buildPeopleRows, mergeWorklogs, cohortCompleteness, computeBars } from './capacityBars.js';
 import { jiraCapacityTarget, myTeamCapacity, pencilState } from './myTeamCapacity.js';
 import { useMyTeamCapacityWrite } from './useMyTeamCapacityWrite.js';
 import { parseCapacityDraft } from '../eng/teamCapacityRules.js';
@@ -186,6 +187,12 @@ export function useMyTeamShell({
         sprintValue, sprintId, teamId, workConfiguration: workContext ? { id: workContext.id, revision: workContext.revision } : null,
     }), [sprintValue, sprintId, teamId, workContext?.id, workContext?.revision]);
     const cohort = useMyTeamTasks({ backendUrl, enabled: blocksEnabled, context, groupId, read: scope.read, teams });
+    const rawPhase = sprintPhase(sprintValue, teams.payload?.activeSprint);
+    const worklogs = useMyTeamWorklogs({
+        enabled: active && blocksEnabled, backendUrl, context, phase: rawPhase, groupId,
+        identity: JSON.stringify([sessionKey, workspaceId, attention?.principal, attention?.site]),
+        workContext, teams, roster, cohort, read: scope.read,
+    });
     // Only a ticket seen without Story Points in this scope is a Missing Story Points row: a reassigned or re-estimated ticket that
     // already had a number never becomes one by being written.
     const missingSeenRef = React.useRef({ key: '', keys: new Set() });
@@ -255,17 +262,19 @@ export function useMyTeamShell({
             branch, pencil: branch === 'blocked' ? { visible: Boolean(refusal), disabled: true, reason: refusal } : stalePencil, draft: branch === 'blocked' ? null : stored.draft, held: null, heldNeedsCheck: false,
             open: branch === 'blocked' ? () => {} : storedOpen, change: stored.change, save: stored.save, discard: stored.discard, retry: stored.retry, checkAgain: stored.checkAgain,
         };
-        const phase = sprintPhase(sprintValue, teams.payload?.activeSprint) || 'current';
+        const phase = rawPhase || 'current';
         const issues = cohort.payload?.issues || [];
         const aggregate = aggregateCohort(issues, { boardColumns, phase });
-        const rows = buildPeopleRows({ roster: rosterPayload, cohort: aggregate, rosterPending: !rosterPayload && roster.status !== 'error' });
+        const baseRows = buildPeopleRows({ roster: rosterPayload, cohort: aggregate, rosterPending: !rosterPayload && roster.status !== 'error' });
+        const completeness = cohortCompleteness(cohort.payload?.meta, issues.length);
+        const { rows, team } = mergeWorklogs(baseRows, worklogs.data, completeness.partial);
         const unassigned = rows.find((row) => row.unassigned) || null;
         const state = cohort.status === 'error' && !cohort.payload ? 'error' : cohort.payload ? 'ready' : 'loading';
         return {
             scopeKey: sprintContextKey(context), state, sprintValue, phase, teamName: names[teamId] || null, cohort, stored, capacity, jiraTarget, edit, rows,
             pencil: pencilState({ sprintId: context.sprintId, capabilities: stored.doc?.capabilities || null }),
-            bars: computeBars({ buckets: aggregate.team, people: rows, unassigned, capacity: capacity.value, phase }),
-            completeness: cohortCompleteness(cohort.payload?.meta, issues.length),
+            bars: computeBars({ buckets: team ? { ...aggregate.team, ...team } : aggregate.team, people: rows, unassigned, capacity: capacity.value, phase }),
+            completeness, worklogs,
             // The People rows link each ticket to Jira; an Unassigned ticket can be assigned in place (null without OAuth editing).
             jiraUrl, assign: fieldEdits && editScope ? { fieldEdits, scope: editScope, issueKind: attention?.names?.childKind || 'epic' } : null,
             editorInputRef, sort: peopleSort, onSort: setPeopleSort, viewerAccountId: rosterPayload?.viewerAccountId || null,

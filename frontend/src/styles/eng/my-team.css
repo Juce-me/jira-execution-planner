@@ -252,8 +252,10 @@
            `story-subtasks-progress`: the track fills its cell, the in-progress segment is flat blue (the shimmer is disabled
            across the rows), and Left is the new grey modifier with a 1px white seam. Spacing lives on My Team wrappers. */
         .my-team-capacity {
-            /* One People grid for the column header and every row (avatar, name, bar, number). */
-            --my-team-people-columns: 30px 12rem minmax(0, 36rem) 9.5rem;
+            /* One People grid for the column header and every row (avatar, name, paired bars, assigned, logged). */
+            --my-team-people-columns: 30px 12rem minmax(0, 1fr) 9.5rem 6rem;
+            --my-team-logged-assigned: #11837c;
+            --my-team-logged-contributed: #9462bd;
             background: var(--bg-secondary);
             border: 1px solid var(--border);
             border-radius: var(--radius);
@@ -345,8 +347,21 @@
             color: var(--text-secondary);
         }
 
-        .my-team-people-header > span {
-            grid-column: 4;
+        .my-team-people-header > div {
+            grid-column: 1 / span 3;
+            text-align: left;
+        }
+
+        .my-team-people-header i {
+            display: inline-block;
+            width: 1rem;
+            height: 4px;
+            vertical-align: middle;
+            margin-right: 0.35rem;
+        }
+
+        .my-team-people-row:not([aria-expanded]) {
+            cursor: default;
         }
 
         .my-team-people-row {
@@ -387,6 +402,14 @@
             text-overflow: ellipsis;
             white-space: nowrap;
             color: var(--text-primary);
+        }
+
+        .my-team-people-name svg {
+            margin-right: 0.35rem;
+        }
+
+        .my-team-people-row[aria-expanded="true"] .my-team-people-name {
+            font-weight: 600;
         }
 
         .my-team-people-name .my-team-role-label {
@@ -481,6 +504,47 @@
         .my-team-capacity-bar--team .story-subtasks-progress-track {
             height: 1rem;
             background: #e8edf7;
+        }
+
+        .my-team-workload {
+            display: grid;
+            min-width: 0;
+            grid-template-columns: minmax(0, 1fr);
+            gap: 2px;
+        }
+
+        .my-team-workload:focus-visible,
+        .my-team-people-row:focus-visible {
+            outline: 2px solid var(--focus-ring-color);
+            outline-offset: -2px;
+        }
+
+        .my-team-capacity-bar--worklogs .story-subtasks-progress-track {
+            height: 16px;
+        }
+
+        .my-team-logged-strip {
+            display: flex;
+            height: 4px;
+        }
+
+        .my-team-logged-assigned {
+            background: var(--my-team-logged-assigned);
+        }
+
+        .my-team-logged-contributed {
+            background: var(--my-team-logged-contributed);
+        }
+
+        .my-team-contributor-heading {
+            margin: 0.3rem 0;
+            font: inherit;
+            color: var(--text-secondary);
+            font-weight: 400;
+        }
+
+        .my-team-logged-value {
+            font-variant-numeric: tabular-nums;
         }
 
         .my-team-capacity-bar .story-subtasks-progress-segment {
@@ -600,6 +664,31 @@
             text-align: right;
             font-family: "IBM Plex Mono", monospace;
             font-size: 0.85rem;
+        }
+
+        [data-worklog-form] {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            gap: 0.6rem;
+            overflow-wrap: anywhere;
+        }
+
+        [data-worklog-form] > span {
+            color: var(--text-secondary);
+        }
+
+        [data-worklog-form] label {
+            display: grid;
+            gap: 0.25rem;
+        }
+
+        [data-worklog-form] .planning-actions {
+            justify-content: flex-end;
+        }
+
+        [data-worklog-form] [type="submit"] {
+            border-color: var(--accent);
+            color: var(--accent);
         }
 
         .my-team-readout {

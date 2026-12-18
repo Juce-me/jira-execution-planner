@@ -42,14 +42,13 @@ test('test_zero_is_not_unavailable', async () => {
     assert.equal(bars.segments.length, 0, 'a 0 SP segment draws nothing');
 });
 
-test('segments keep their values; thin segments hide the value inside the bar only', async () => {
+test('thin segments keep their values for hover', async () => {
     const { computeBars } = await load();
     const bars = computeBars({ buckets: { done: 1, inProgress: 0, left: 59 }, people: [], capacity: 60 });
     assert.deepEqual(bars.segments.map((segment) => segment.key), ['done', 'left'], 'a 0 SP segment draws nothing');
     const done = bars.segments[0];
     assert.equal(done.sp, 1);
-    assert.equal(done.showValue, false, 'too narrow for its value');
-    assert.equal(bars.segments[1].showValue, true);
+    assert.equal(bars.segments[1].sp, 59);
 });
 
 test('future Sprint: taken (done + in progress) in blue and the rest in grey', async () => {
@@ -59,14 +58,14 @@ test('future Sprint: taken (done + in progress) in blue and the rest in grey', a
     assert.equal(bars.markerAt, (25 / 30) * 100);
 });
 
-test('person scale is the largest named person; Unassigned never sets it and is capped', async () => {
+test('dominant Unassigned sets the scale without clipping', async () => {
     const { computeBars } = await load();
     const people = [{ accountId: 'a', total: 8 }, { accountId: 'b', total: 2 }, { accountId: 'c', total: 0 }];
     const bars = computeBars({ buckets: { done: 0, inProgress: 0, left: 30 }, people, unassigned: { total: 20 }, capacity: 60 });
-    assert.equal(bars.personScale, 8);
-    assert.equal(bars.personWidth(8), 100);
-    assert.equal(bars.personWidth(2), 25);
-    assert.equal(bars.personWidth(20), 100, 'Unassigned is capped at the full width');
+    assert.equal(bars.personScale, 20);
+    assert.equal(bars.personWidth(8), 40);
+    assert.equal(bars.personWidth(2), 10);
+    assert.equal(bars.personWidth(20), 100);
     assert.equal(bars.personWidth(0), 0);
 });
 
@@ -158,9 +157,8 @@ test('test_capped_note_says_first_250_but_early_incomplete_note_never_claims_250
     assert.equal(early.retry, true);
 });
 
-test('sort by Total, Done, In progress and Left with ties; viewer first; Unassigned last; header and value follow the sort', async () => {
+test('sort by Total, Done, In progress and Left with ties; viewer first; Unassigned last', async () => {
     const { orderPeople } = await loadPeople();
-    const { sortColumn } = await load();
     const rows = [
         { accountId: 'acc-z', displayName: 'Zed', total: 5, done: 1, inProgress: 4, left: 0 },
         { accountId: 'acc-a', displayName: 'Alice', total: 5, done: 5, inProgress: 0, left: 0 },
@@ -170,11 +168,6 @@ test('sort by Total, Done, In progress and Left with ties; viewer first; Unassig
     assert.deepEqual(orderPeople(rows, 'acc-viewer', 'total').map((row) => row.displayName), ['Viewer', 'Alice', 'Zed', 'Unassigned']);
     assert.deepEqual(orderPeople(rows, 'acc-viewer', 'inProgress').map((row) => row.displayName), ['Viewer', 'Zed', 'Alice', 'Unassigned']);
     assert.deepEqual(orderPeople(rows, 'acc-viewer', 'left').map((row) => row.displayName), ['Viewer', 'Alice', 'Zed', 'Unassigned']);
-    assert.deepEqual(sortColumn('name'), { header: 'Assigned SP', key: 'total' });
-    assert.deepEqual(sortColumn('total'), { header: 'Assigned SP', key: 'total' });
-    assert.deepEqual(sortColumn('done'), { header: 'Done SP', key: 'done' });
-    assert.deepEqual(sortColumn('inProgress'), { header: 'In progress SP', key: 'inProgress' });
-    assert.deepEqual(sortColumn('left'), { header: 'Left SP', key: 'left' });
 });
 
 test('a lead and delivery owner kept from a restricted roster carry their roles', async () => {
@@ -248,4 +241,117 @@ test('person bars scale on work plus Killed in a completed Sprint', async () => 
     const bars = computeBars({ buckets: { done: 4, inProgress: 0, left: 0 }, people: [{ total: 4, killed: 4 }, { total: 2, killed: 0 }], capacity: null, phase: 'previous' });
     assert.equal(bars.personScale, 8);
     assert.equal(bars.personWidth(4), 50);
+});
+
+const members = ['Ari', 'Dina', 'Eli', 'Lara', 'Noah'].map((name) => ({ ...person(name, name), roles: ['member'] }));
+const [ari, dina, eli, lara, noah] = members;
+const entry = (key, ...hours) => ({
+    key, inSelectedTeam: true,
+    authors: hours.map((amount, index) => ({ accountId: members[index].accountId, seconds: amount * 3600 })).filter(({ seconds }) => seconds),
+});
+
+async function workload(issues, entries, complete = true, partial = false, people = members) {
+    const { aggregateCohort, buildPeopleRows, computeBars, mergeWorklogs, loggedText } = await load();
+    const cohort = aggregateCohort(issues);
+    const base = buildPeopleRows({ roster: { people }, cohort });
+    const { rows, team } = mergeWorklogs(base, { issues: entries, complete }, partial);
+    const bars = computeBars({ people: rows, capacity: 24, buckets: { ...cohort.team, ...team } });
+    return { rows, bars, base, values: [...rows, bars].map((row) => [row.total, loggedText(row.logged, row.loggedPartial)]) };
+}
+
+test('Q4 sums seconds before rounding, separates assigned and contributed tickets and never adds estimates twice', async () => {
+    const { rows, bars, base, values } = await workload([
+        issue('T-1', 'In Progress', 3, ari), issue('T-2', 'Done', 1, ari), issue('T-3', 'To Do', 1, ari),
+        issue('T-4', 'In Progress', 4, dina), issue('T-5', 'Done', 3, lara), issue('T-6', 'To Do', 1),
+        issue('T-7', 'In Progress', 5, lara), issue('T-8', 'To Do', 2, ari), issue('T-9', 'Done', 2, ari),
+    ], [
+        entry('T-1', 136, 40), entry('T-2', 12.5), entry('T-4', 16, 320, 8), entry('T-5', 8, 0, 72),
+        entry('T-6', 0, 0, 0, 6), entry('T-7', 0, 0, 16, 96), entry('T-9', 0, 200),
+    ]);
+    assert.deepEqual(values, [[9, '2.16'], [4, '7'], [0, '1.2'], [8, '1.28'], [0, '0'], [1, '—'], [22, '11.63']]);
+    assert.deepEqual([bars.teamScale, bars.personScale, rows[0].done, rows[0].inProgress, rows[0].left], [24, 9, 3, 3, 3]);
+    assert.equal(rows[1].assignedSeconds, 320 * 3600);
+    assert.equal(rows[1].contributedSeconds, 240 * 3600);
+    assert.deepEqual(rows[2].contributions.map((ticket) => ticket.key), ['T-4', 'T-5', 'T-7']);
+    assert.equal(base[0].issues[0].logged, undefined);
+    assert.equal(rows[0].issues[2].logged, 0);
+    assert.equal((await loadPeople()).orderPeople(rows, null, 'logged')[0].accountId, dina.accountId);
+});
+
+test('Q3 all assigned and small contributions', async () => {
+    const { rows, bars, values } = await workload(members.map((owner, index) => issue('T-' + index, 'Done', [2, 3, 5, 4, 4][index], owner)), [
+        entry('T-0', 96, 0, 8), entry('T-1', 0, 176), entry('T-2', 0, 32, 290), entry('T-3', 0, 0, 0, 256), entry('T-4', 0, 0, 0, 0, 160),
+    ]);
+    assert.deepEqual(values, [[2, '1.2'], [3, '2.6'], [5, '3.73'], [4, '3.2'], [4, '2'], [18, '12.73']]);
+    assert.equal(bars.personScale, 5);
+    assert.equal(rows[1].contributedSeconds, 32 * 3600);
+    assert.equal(rows[2].contributedSeconds, 8 * 3600);
+});
+
+test('only roster members and lead receive credit, missing selected keys stay unclassified, outside work is contribution only', async () => {
+    const external = person('external', 'External');
+    const people = [{ ...ari, roles: ['team_lead'] }, { ...dina, roles: ['delivery_owner'] }, eli];
+    const { rows, bars, values } = await workload([issue('T-1', 'Done', 80, dina), issue('T-2', 'Done', 1, external)], [
+        entry('T-1', 80, 120), entry('T-3', 240), { ...entry('T-4', 40), inSelectedTeam: false, assigneeAccountId: ari.accountId },
+    ], true, true, people);
+    assert.deepEqual(values, [[0, '≥1.5'], [80, '—'], [0, '—'], [1, '—'], [81, '≥1.5']]);
+    assert.equal(bars.personScale, 1.5);
+    assert.equal(rows[3].issues[0].logged, undefined);
+    assert.deepEqual(rows[0].contributions.map((ticket) => ticket.key), ['T-1', 'T-4']);
+    assert.equal((await workload([], [entry('T-3', 10)], false)).values[0][1], '—');
+});
+
+test('confirmed cohort ownership supersedes the older worklog owner without changing credit', async () => {
+    const entries = [{ ...entry('T-1', 80, 40), assigneeAccountId: ari.accountId }];
+    const before = await workload([issue('T-1', 'Done', 1, ari)], entries);
+    const after = await workload([issue('T-1', 'Done', 1, dina)], entries);
+    assert.equal(before.rows[0].assignedSeconds, after.rows[0].contributedSeconds);
+    assert.equal(before.rows[1].contributedSeconds, after.rows[1].assignedSeconds);
+    assert.equal(before.bars.logged, after.bars.logged);
+    assert.equal(after.rows[1].issues[0].logged, 40 * 3600);
+});
+
+test('scale expands for logs, preserves the capacity marker and uses distinct estimate and worklog precision', async () => {
+    const { computeBars, formatPoints, loggedText } = await load();
+    const bars = computeBars({ buckets: { done: 4, killed: 1, logged: 2880000 }, capacity: 3, people: [{ total: 4, logged: 2880000 }] });
+    assert.deepEqual([bars.personScale, bars.teamScale, bars.markerAt, bars.segments[0].width], [10, 10, 30, 40]);
+    assert.deepEqual([formatPoints(1.275), loggedText(367200), loggedText(288000), loggedText(1), loggedText(0), loggedText(null)], ['1.3', '1.28', '1', '<0.01', '0', '—']);
+});
+
+test('worklog coverage requires the same eligible authors even when the changed watcher has no entries', async () => {
+    const { aggregateCohort, buildPeopleRows, mergeWorklogs } = await load();
+    const cohort = aggregateCohort([issue('T-1', 'Done', 1, ari), issue('T-2', 'Done', 1, dina)]);
+    const base = buildPeopleRows({ roster: { people: [ari, dina] }, cohort });
+    const data = { complete: true, issues: [entry('T-1', 80)] };
+    const exact = mergeWorklogs(base, { ...data, eligibleAccountIds: [dina.accountId, ari.accountId] });
+    assert.equal(exact.team.loggedPartial, false);
+    assert.equal(exact.rows[1].logged, 0);
+    for (const drift of [
+        { eligibleAccountIds: [ari.accountId] },
+        { eligibleAccountIds: [ari.accountId, eli.accountId] },
+        { eligibleAccountIds: [ari.accountId, dina.accountId, eli.accountId] },
+        { issues: [entry('T-1', 80, 0, 40)] },
+    ]) {
+        const { rows, team } = mergeWorklogs(base, { ...data, ...drift });
+        assert.equal(team.loggedPartial, true);
+        assert.equal(team.logged, 80 * 3600);
+        assert.equal(rows[1].logged, null);
+        assert.equal(rows[1].issues[0].logged, null);
+    }
+});
+
+test('newly eligible watchers retain team credit before their roster rows arrive', async () => {
+    const { aggregateCohort, buildPeopleRows, mergeWorklogs } = await load();
+    const cohort = aggregateCohort([issue('T-1', 'Done', 1, ari), issue('T-2', 'Done', 1, eli)]);
+    const base = buildPeopleRows({ roster: { people: [ari] }, cohort });
+    const { rows, team } = mergeWorklogs(base, {
+        complete: true, eligibleAccountIds: [ari.accountId, eli.accountId, dina.accountId],
+        issues: [entry('T-1', 80, 20), entry('T-2', 0, 0, 40)],
+    });
+    assert.equal(team.loggedPartial, true);
+    assert.equal(team.logged, 140 * 3600);
+    assert.equal(team.assignedSeconds, 120 * 3600);
+    assert.equal(team.contributedSeconds, 20 * 3600);
+    assert.equal(rows[1].logged, undefined);
+    assert.equal(rows[1].issues[0].logged, undefined);
 });

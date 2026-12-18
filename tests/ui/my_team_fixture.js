@@ -106,6 +106,11 @@ const json = (route, body, status = 200, headers = {}) => route.fulfill({ status
 async function installMyTeamFixture(page, {
     prefs = {}, capsule = null, remembered = null, groups = GROUPS, sprints = SPRINTS, sprintsStatus = 200, catalog = CATALOG,
     teams = (url) => ({ status: 200, body: teamsBody({ teamIds: (groups.find((group) => group.id === url.searchParams.get('group'))?.teamIds) || [] }) }),
+    worklogs = (url) => ({ status: 200, body: {
+        teamId: url.searchParams.get('team'), sprintId: Number(url.searchParams.get('sprintId')),
+        rosterTicket: url.searchParams.get('ticket'), viewerAccountId: 'acc-viewer',
+        complete: true, reasons: [], issues: [], inRoster: false, writeContext: null,
+    } }),
     roster = (url) => ({ status: 200, body: rosterBody({ sprint: url.searchParams.get('sprint') }) }),
     // Task 7: the Join team write (recorded in `calls` with its body); the default answers a confirmed join.
     join = () => ({ status: 200, body: { status: 'joined', role: 'member' } }),
@@ -150,6 +155,11 @@ async function installMyTeamFixture(page, {
         }
         if (url.pathname === '/api/my-team/roster') {
             const answer = await roster(url, calls);
+            return json(route, answer.body, answer.status, answer.headers || {});
+        }
+        if (url.pathname === '/api/my-team/worklogs' || url.pathname.startsWith('/api/my-team/worklogs/')) {
+            const answer = await worklogs(url, route.request(), calls);
+            if (answer.abort) return route.abort('failed');
             return json(route, answer.body, answer.status, answer.headers || {});
         }
         if (url.pathname === '/api/my-team/join') {

@@ -2022,10 +2022,10 @@ test('My Team (#311): an api_result for each My Team read is pushed with its fea
     const pushed = [];
     global.window.dataLayer = capturingDataLayer(pushed);
     await initAnalytics({ fetchContext: async () => ({ enabled: true, gtmContainerId: 'GTM-NZJW2CFN' }) });
-    for (const [featureName, method] of [['my_team_teams', 'GET'], ['my_team_roster', 'GET'], ['my_team_join', 'POST']]) {
+    for (const [featureName, method] of [['my_team_teams', 'GET'], ['my_team_roster', 'GET'], ['my_team_join', 'POST'], ['my_team_worklogs', 'GET'], ['my_team_log_work', 'POST']]) {
         trackApiResult('my_team', { featureName, method, status: 200, durationMs: 400 });
     }
-    assert.deepEqual(pushed, [['my_team_teams', 'GET'], ['my_team_roster', 'GET'], ['my_team_join', 'POST']].map(([featureName, method]) => ({
+    assert.deepEqual(pushed, [['my_team_teams', 'GET'], ['my_team_roster', 'GET'], ['my_team_join', 'POST'], ['my_team_worklogs', 'GET'], ['my_team_log_work', 'POST']].map(([featureName, method]) => ({
         event: 'userevent', trigger: 'userevent', event_type: 'event', event_name: 'api_result',
         feature_name: featureName, api_surface: 'my_team', method, status_bucket: '2xx', result: 'success',
         duration_bucket: 'under_1s', duration_ms: 400, cache_state: 'unknown',

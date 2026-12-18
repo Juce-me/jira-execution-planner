@@ -829,13 +829,13 @@ test('assignee capacity modules import no analytics emitter; the API module repo
     for (const relativePath of modules.slice(0, -1)) assert.doesNotMatch(read(relativePath), /trackedFetch|api\/http\.js/, relativePath);
 });
 
-test('My Team (#311) API analytics use the my_team surface with the three pinned feature names at their own call sites', () => {
+test('My Team (#311) API analytics use the my_team surface with the five pinned feature names at their own call sites', () => {
     assert.ok(jsSetValues(read('frontend/src/analytics/analytics.js'), 'API_SURFACES').has('my_team'));
     const source = read('frontend/src/api/myTeamApi.js');
     const calls = [...source.matchAll(/trackedFetch\(([^,]+),[\s\S]*?\}, (\{[^}]*\})\);/g)].map(([, surface, analytics]) => [surface.trim(), analytics]);
-    assert.deepEqual(calls, [["'my_team'", "{ featureName: 'my_team_teams' }"], ["'my_team'", "{ featureName: 'my_team_roster' }"], ["'my_team'", "{ featureName: 'my_team_join' }"]]);
+    assert.deepEqual(calls, [["'my_team'", "{ featureName: 'my_team_teams' }"], ["'my_team'", "{ featureName: 'my_team_roster' }"], ["'my_team'", "{ featureName: 'my_team_join' }"], ["'my_team'", "{ featureName: 'my_team_worklogs' }"], ["'my_team'", "{ featureName: 'my_team_log_work' }"]]);
     assert.doesNotMatch(source, /trackedFetch\('api'|featureName: 'my_team'[^_]/, 'never the default api surface or an aggregate name');
-    assert.equal((source.match(/trackedFetch\(/g) || []).length, 3);
+    assert.equal((source.match(/trackedFetch\(/g) || []).length, 5);
 });
 
 test('My Team Join (#311) reports only the fixed my_team_action builder, never a raw event or a value from the request', () => {

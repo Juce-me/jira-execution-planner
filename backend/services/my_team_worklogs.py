@@ -1,0 +1,332 @@
+"""Viewer-scoped, bounded Jira discovery and direct worklog aggregation."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import re
+import threading
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+
+from backend.auth.jira_auth import AuthError
+from backend.services import eng_board, my_team, planning_scope
+from backend.services.my_team_transport import MyTeamBudgetExhausted, retry_after_seconds
+from backend.services.planning_work import quote_jql
+from backend.services.workspace_catalog_config import _top_level_parts
+
+POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix='my-team-worklogs')
+CACHE = my_team.MyTeamCache(ttl_seconds=60, max_entries=128)
+MAX_AUTHORS = 250
+MAX_ISSUES = 250
+SEARCH_PAGES = 20
+DETAIL_PAGES = 40
+
+
+def invalidate(context, group_id):
+    CACHE.bump_generation(my_team.generation_partition(context, group_id))
+
+
+def fetch_roster(chosen, *, jira_get, viewer_account_id):
+    """Do not interpret missing or malformed watcher evidence as an empty list."""
+    def checked_get(path, params=None):
+        response = jira_get(path, params=params)
+        if path.endswith('/watchers') and response.status_code == 200:
+            body = response.json()
+            rows = body.get('watchers') if isinstance(body, dict) else None
+            if (not isinstance(rows, list) or type(body.get('watchCount')) is not int or
+                    body['watchCount'] < len(rows) or
+                    any(not isinstance(row, dict) or not isinstance(row.get('accountId'), str)
+                        or not row['accountId'].strip() for row in rows)):
+                raise my_team.MyTeamError('roster_unavailable', 503, 'Roster evidence unavailable.')
+        return response
+
+    return my_team.fetch_roster(chosen, jira_get=checked_get, viewer_account_id=viewer_account_id)
+
+
+def eligible(people):
+    return tuple(sorted({p['accountId'].strip() for p in people if
+                         {'member', 'team_lead'}.intersection(p['roles']) and
+                         isinstance(p.get('accountId'), str) and p['accountId'].strip()}))
+
+
+def instant(value):
+    if not isinstance(value, str) or 'T' not in value:
+        raise ValueError('Missing timestamp')
+    parsed = datetime.strptime(value, '%Y-%m-%dT%H:%M:%S' + ('.%f' if '.' in value else '') + '%z')
+    return parsed.astimezone(timezone.utc)
+
+
+def base_parts(base, template):
+    """Split ordering before using the task helpers, whose ORDER BY split is literal."""
+    raw = (template or base).strip()
+    if not raw:
+        return '', ''
+    predicate = planning_scope._candidate_predicate(raw)
+    order = raw[len(predicate):]
+    team = r'"Team\[Team\]"\s*'
+    if template or re.search(team, predicate, re.I):
+        parts = _top_level_parts(predicate, 'AND')
+        pattern = (r'in\s*\(\s*\{TEAM_IDS\}\s*\)' if template else
+                   r'(?:in\s*\([\w, "\-]+\)|=\s*["\w-]+)')
+        matches = [part for part in parts if re.fullmatch(team + pattern, part, re.I)]
+        if (len(matches) != 1 or len(re.findall(team, predicate, re.I)) != 1 or
+                len(_top_level_parts(predicate, 'OR')) > 1 or predicate.count('{TEAM_IDS}') != int(bool(template))):
+            raise ValueError('Ambiguous Team replacement')
+        if not template:
+            predicate = ' AND '.join(part for part in parts if part != matches[0])
+    return predicate, order
+
+
+@dataclass(frozen=True)
+class Scope:
+    start: datetime
+    end: datetime
+    sprint_id: int
+    source: object
+    team_ids: tuple
+    selected: str
+    team_field: str
+    sprint_field: str
+    issue_types: tuple | None
+    roles: object
+    base: str
+    order: str
+    viewer: str
+    identity: tuple
+    configuration: tuple
+    secret: bytes = field(repr=False)
+
+    def predicate(self, team_ids=None):
+        ids = team_ids or self.team_ids
+        # Compile restrictions separately so even quoted ORDER BY in the base
+        # and a configured Team template cannot swallow a mandatory conjunct.
+        compiled = planning_scope.compile_planning_inclusion_scope(
+            {'base_jql': '', 'issue_types': self.issue_types}, {'teamIds': ids},
+            {'id': self.sprint_id}, self.roles.context if self.roles else None)
+        base = self.base.replace('{TEAM_IDS}', ', '.join(map(quote_jql, ids)))
+        return (f'({base}) AND ' if base else '') + compiled['candidate_jql']
+
+    def _sign(self, *values):
+        return hmac.new(self.secret, json.dumps(values, separators=(',', ':')).encode(), hashlib.sha256).hexdigest()
+
+    def proof(self, ticket):
+        return self._sign('my-team-log-work-v1', self.identity, self.viewer, self.configuration, self.selected,
+                          ticket, self.sprint_id, self.start.isoformat(), self.end.isoformat(), self.predicate())
+
+    def receipt(self, issue_id, worklog_id):
+        return self._sign('my-team-worklog-receipt-v1', self.identity, self.viewer, str(issue_id), str(worklog_id))
+
+
+def queries(scope, authors, teams, fields, *, include_tracked=True):
+    predicate = scope.predicate(teams)
+    start = scope.start.date() - timedelta(days=1)
+    end = scope.end.date() + timedelta(days=1)
+    # Jira only indexes the latest 1,000 worklogs per issue. Include issues
+    # with tracked time under the same predicate and caps, then verify entries.
+    match = (f'worklogAuthor in ({",".join(map(quote_jql, authors))}) '
+             f'AND worklogDate >= "{start}" AND worklogDate <= "{end}"')
+    if include_tracked:
+        match = f'(({match}) OR timeSpent IS NOT EMPTY)'
+    jql = f'({predicate}) AND {match}{scope.order}'
+    if eng_board.paged_search_bytes(jql, fields) <= eng_board.MAX_ENCODED_REQUEST_BYTES:
+        yield jql
+    elif len(authors) > 1:
+        mid = len(authors) // 2
+        # The tracked-time fallback spans all authors. Run it just once per Team batch.
+        yield from queries(scope, authors[:mid], teams, fields, include_tracked=include_tracked)
+        yield from queries(scope, authors[mid:], teams, fields, include_tracked=False)
+    elif len(teams) > 1:
+        mid = len(teams) // 2
+        for batch in (teams[:mid], teams[mid:]):
+            yield from queries(scope, authors, batch, fields, include_tracked=include_tracked)
+    else:
+        yield None
+
+
+def _body(response):
+    if response.status_code == 429:
+        raise my_team.MyTeamRateLimited(retry_after_seconds(response))
+    if response.status_code == 401:
+        raise AuthError('auth_required', 'Atlassian authentication is required.')
+    if response.status_code == 403:
+        raise my_team.MyTeamError('forbidden', 403, 'Jira denied access.')
+    if response.status_code != 200:
+        raise my_team.MyTeamError('jira_my_team_failed', 502, 'Jira could not complete the request.')
+    data = response.json()
+    return data if isinstance(data, dict) else {}
+
+
+def _page(data, offset, total, seen, scope, authors):
+    if not isinstance(data, dict):
+        return None
+    rows, count = data.get('worklogs'), data.get('total')
+    if (type(data.get('startAt')) is not int or data['startAt'] != offset or type(count) is not int or
+            not isinstance(rows, list) or offset + len(rows) > count or (total is not None and count != total)
+            or (not rows and offset < count)):
+        return None
+    found = {}
+    valid = True
+    for row in rows:
+        try:
+            key = row['id']
+            if not isinstance(key, str) or not key.strip() or key in seen:
+                valid = False
+                continue
+            seen.add(key)
+            author, seconds = row['author']['accountId'], row['timeSpentSeconds']
+            started = instant(row['started'])
+            if not isinstance(author, str) or not author or type(seconds) is not int or seconds <= 0:
+                valid = False
+            elif scope.start <= started < scope.end and author in authors:
+                found[key] = (author, seconds)
+        except (TypeError, KeyError, ValueError, OverflowError):
+            valid = False
+    return found, offset + len(rows), count, valid
+
+
+def visible_entries(issue, scope, authors, jira_get, claim_page):
+    embedded = _page(issue['fields'].get('worklog'), 0, None, set(), scope, authors)
+    if embedded and embedded[3] and embedded[1] == embedded[2]:
+        return embedded[0], set()
+    offset, total, seen, entries = 0, None, set(), {}
+    params = {'startedAfter': int(scope.start.timestamp() * 1000) - 1,
+              'startedBefore': int(scope.end.timestamp() * 1000), 'maxResults': 100}
+    while claim_page():
+        try:
+            response = jira_get(f"/rest/api/3/issue/{issue['id']}/worklog", params={**params, 'startAt': offset})
+            if response.status_code in (403, 404):
+                return {}, {'worklog_restricted'}
+            page = _page(_body(response), offset, total, seen, scope, authors)
+        except MyTeamBudgetExhausted:
+            return entries, {'deadline'}
+        except (AuthError, my_team.MyTeamRateLimited):
+            raise
+        except (my_team.MyTeamError, OSError, ValueError):
+            return entries, {'incomplete_page'}
+        if page is None:
+            return entries, {'incomplete_page'}
+        found, offset, total, valid = page
+        entries.update(found)
+        if not valid:
+            return entries, {'incomplete_page'}
+        if offset == total:
+            return entries, set()
+    return entries if offset or not embedded else embedded[0], {'detail_limit'}
+
+
+def issue_scope(scope, fields):
+    """Check current field values independently of the search index match."""
+    raw = fields.get(scope.team_field) if isinstance(fields, dict) else None
+    team = raw.get('id') if isinstance(raw, dict) else raw
+    if team not in scope.team_ids:
+        return None, 'team_unverified'
+    sprints = fields.get(scope.sprint_field)
+    if not isinstance(sprints, list) or not any(
+            isinstance(row, dict) and str(row.get('id')) == str(scope.sprint_id) for row in sprints):
+        return None, 'sprint_unverified'
+    kind = fields.get('issuetype')
+    if not isinstance(kind, dict):
+        return None, 'type_unverified'
+    if scope.issue_types is None:
+        if str(kind.get('id') or '') != scope.roles.planning_type_id():
+            return None, 'type_unverified'
+    elif not kind.get('name') or (scope.issue_types and kind['name'] not in scope.issue_types):
+        return None, 'type_unverified'
+    return team, None
+
+
+def _discover(scope, authors, jira_search, budget, reasons):
+    fields = ['worklog', 'summary', 'status', 'assignee', scope.team_field, scope.sprint_field, 'issuetype']
+    issues, pages = {}, 0
+    for jql in queries(scope, authors, scope.team_ids, fields):
+        token, tokens, seen = None, set(), set()
+        while True:
+            if not jql or eng_board.encoded_search_bytes(jql, fields, token) > eng_board.MAX_ENCODED_REQUEST_BYTES:
+                reasons.add('byte_budget')
+                return issues
+            if pages >= SEARCH_PAGES:
+                reasons.add('search_limit')
+                return issues
+            payload = {'jql': jql, 'fields': fields, 'maxResults': eng_board.PAGE_SIZE}
+            if token:
+                payload['nextPageToken'] = token
+            data = my_team.call_with_deadline(lambda: _body(jira_search(payload)), budget, pool=POOL)
+            if data is my_team.UNFINISHED:
+                reasons.add('deadline')
+                return issues
+            pages += 1
+            rows = data.get('issues')
+            if not isinstance(rows, list) or len(rows) > eng_board.PAGE_SIZE:
+                reasons.add('incomplete_page')
+                return issues
+            for issue in rows:
+                identity = issue.get('id') if isinstance(issue, dict) else None
+                if (not isinstance(identity, str) or not re.fullmatch('[0-9]+', identity) or identity in seen or
+                        not my_team.ISSUE_KEY_RE.fullmatch(str(issue.get('key') or ''))):
+                    reasons.add('incomplete_page')
+                    continue
+                seen.add(identity)
+                team, reason = issue_scope(scope, issue.get('fields'))
+                if reason:
+                    reasons.add(reason)
+                    continue
+                if identity not in issues and len(issues) >= MAX_ISSUES:
+                    reasons.add('issue_limit')
+                    return issues
+                issues.setdefault(identity, (issue, team))
+            token = data.get('nextPageToken')
+            if data.get('isLast') is True and not token:
+                break
+            if (data.get('isLast') is not False or not rows or not isinstance(token, str)
+                    or not token.strip() or token in tokens):
+                reasons.add('incomplete_page')
+                return issues
+            tokens.add(token)
+    return issues
+
+
+def collect(scope, authors, jira_search, jira_get, budget, receipts, partial):
+    reasons = {'roster_partial'} if partial else set()
+    pages, lock = 0, threading.Lock()
+
+    def claim_page():
+        nonlocal pages
+        with lock:
+            pages += 1
+            return pages <= DETAIL_PAGES
+
+    try:
+        candidates = _discover(scope, authors, jira_search, budget, reasons) if authors else {}
+    except MyTeamBudgetExhausted:
+        candidates = {}
+        reasons.add('deadline')
+    if 'deadline' in reasons and not candidates:
+        raise my_team.MyTeamError('deadline', 503, 'Worklog search timed out.')
+    tasks = [lambda i=i: visible_entries(i, scope, authors, jira_get, claim_page) for i, _ in candidates.values()]
+    results = my_team.run_bounded(tasks, budget, pool=POOL, max_in_flight=2)
+    issues, pending = [], set(receipts)
+    for (issue, team), result in zip(candidates.values(), results):
+        if result is my_team.UNFINISHED:
+            reasons.add('deadline')
+            continue
+        entries, incomplete = result
+        reasons.update(incomplete)
+        totals = Counter()
+        for key, (author, seconds) in entries.items():
+            totals[author] += seconds
+            if pending and author == scope.viewer:
+                pending.discard(scope.receipt(issue['id'], key))
+        if totals:
+            fields = issue['fields']
+            issues.append({'key': issue['key'], 'summary': fields.get('summary') or '',
+                           'status': (fields.get('status') or {}).get('name') or '',
+                           'inSelectedTeam': team == scope.selected,
+                           'assigneeAccountId': (fields.get('assignee') or {}).get('accountId'),
+                           'authors': [{'accountId': k, 'seconds': v} for k, v in sorted(totals.items())]})
+    if pending:
+        reasons.add('roster_changed' if not partial and scope.viewer not in authors else 'worklog_pending')
+    return {'issues': issues, 'complete': not reasons, 'reasons': sorted(reasons)}

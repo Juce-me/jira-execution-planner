@@ -33,7 +33,7 @@ const classes = (locator) => locator.evaluateAll((nodes) => nodes.map((node) => 
 test('a completed Sprint colours the team bar by outcome', async ({ page }) => {
     await open(page, '2027Q1');
     const segments = panel(page).locator('.my-team-people-row--team .story-subtasks-progress-segment');
-    await expect(segments).toHaveText(['5', '3', '2', '', '4']);
+    await expect(segments).toHaveText(['', '', '', '', '']);
     expect(await classes(segments)).toEqual(['story-subtasks-progress-done', 'story-subtasks-progress-incomplete', 'story-subtasks-progress-in-progress', 'story-subtasks-progress-left', 'story-subtasks-progress-killed']);
     expect(await colours(segments)).toEqual([RGB.done, RGB.incomplete, RGB.inProgress, RGB.left, RGB.killed]);
     // Killed is drawn but is not part of the capacity total: 11 assigned of 20.
@@ -65,7 +65,7 @@ test('a completed Sprint colours a person bar by outcome and the readout names e
 test('the current Sprint colours the team bar by outcome like a completed one', async ({ page }) => {
     await open(page, '2026Q4');
     const team = panel(page).locator('.my-team-people-row--team .story-subtasks-progress-segment');
-    await expect(team).toHaveText(['5', '3', '2', '', '4']);
+    await expect(team).toHaveText(['', '', '', '', '']);
     expect(await colours(team)).toEqual([RGB.done, RGB.incomplete, RGB.inProgress, RGB.left, RGB.killed]);
     await expect(panel(page).locator('.my-team-people-row--team .my-team-capacity-total')).toHaveText(/^11 \/ 20\s*9 SP free$/);
 });

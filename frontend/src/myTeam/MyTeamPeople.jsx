@@ -13,14 +13,12 @@ import { myTeamDraftKey } from '../eng/issueFieldDraftKeys.js';
 import StoryPointsEditor from '../issues/StoryPointsEditor.jsx';
 import { storyPointsLane } from '../issues/storyPointsLane.jsx';
 import { parseStoryPointsDraft } from '../eng/engIssueFieldEditUtils.js';
-import { formatPoints, showsOutcomes, sortColumn } from './capacityBars.js';
+import { formatPoints, showsOutcomes, loggedText } from './capacityBars.js';
 
-// My Team People rows (#311 Task 4, spec sections 6 and 8; approved mock cap-*): avatar, name and role line, one bar scaled to
-// the largest named person and one number under the active sort's header. A click expands the person's issues read-only
-// (key, status pill, Story Points; no write). Hover readouts are pointer-positioned in-app readouts (the shared
-// `stacked-bar-readout`), never a native title.
+import MyTeamLogWork from './MyTeamLogWork.jsx';
+import { SECONDS_PER_SP } from './myTeamWorklogs.js';
 
-export const SORT_OPTIONS = [['name', 'Name'], ['total', 'Total'], ['done', 'Done'], ['inProgress', 'In progress'], ['left', 'Left']];
+export const SORT_OPTIONS = [['name', 'Name'], ['total', 'Assigned SP'], ['done', 'Done'], ['inProgress', 'In progress'], ['left', 'Left'], ['logged', 'Logged SP']];
 const READOUT_WIDTH = 220;
 const ASSIGN_HOST = 'my_team_people';
 const READOUT_LINE_HEIGHT = 16; // 64px for the usual three lines
@@ -29,30 +27,76 @@ const safeTrack = (eventName, params) => { try { trackEvent(eventName, params); 
 export const trackPeopleSort = (sort) => safeTrack('sort_changed', buildSortChangedParams('my_team_people', sort, { feature_name: 'my_team', source_surface: 'my_team' }));
 const trackRowExpand = () => safeTrack('select_content', { content_type: 'my_team_person_issues', content_id: 'expand', feature_name: 'my_team', source_surface: 'my_team' });
 
-// A pointer-positioned readout for one bar: `{lines, x, y, side}` while hovered.
+// Keep the anchor in state so deferred worklog data also updates an open readout.
 export function useBarReadout() {
-    const [readout, setReadout] = React.useState(null);
-    const handlers = (lines) => {
-        const place = (event) => setReadout({ lines, ...resolveFloatingHoverPosition({ x: event.clientX, y: event.clientY, bubbleWidth: READOUT_WIDTH, bubbleHeight: 16 + READOUT_LINE_HEIGHT * lines.length }) });
-        return { onMouseEnter: place, onMouseMove: place, onMouseLeave: () => setReadout(null) };
+    const [anchor, setAnchor] = React.useState(null);
+    const hide = () => setAnchor(null);
+    return (id, lines, load, onToggle) => {
+        const value = (seconds) => loggedText(seconds || 0, load.loggedPartial);
+        const details = load.logged == null ? lines : [...lines,
+            `Logged SP ${value(load.logged)}`,
+            `On assigned tickets ${value(load.assignedSeconds)}`,
+            `Contributed ${value(load.contributedSeconds)}`,
+        ];
+        const description = details.join('. ');
+        const point = (event) => setAnchor({ id, x: event.clientX, y: event.clientY });
+        const focus = (event) => {
+            if (!event.currentTarget.matches(':focus-visible')) return;
+            const rect = event.currentTarget.getBoundingClientRect();
+            setAnchor({ id, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+        };
+        const position = anchor?.id === id && resolveFloatingHoverPosition({
+            x: anchor.x, y: anchor.y, bubbleWidth: READOUT_WIDTH, bubbleHeight: 16 + READOUT_LINE_HEIGHT * details.length,
+        });
+        return {
+            description,
+            focusProps: {
+                'aria-description': description, onFocus: focus, onBlur: hide,
+                onKeyDown: (event) => {
+                    if (event.key === 'Escape') hide();
+                    if (onToggle && (event.key === 'Enter' || event.key === ' ')) {
+                        event.preventDefault();
+                        onToggle();
+                    }
+                },
+            },
+            pointerProps: { onMouseEnter: point, onMouseMove: point, onMouseLeave: hide },
+            node: position && (
+                <div className={`stacked-bar-readout my-team-readout is-${position.side}`} role="tooltip" style={{ left: `${position.x}px`, top: `${position.y}px` }}>
+                    {details.map((line, index) => (index === 0 ? <strong key={line}>{line}</strong> : <span key={line}>{line}</span>))}
+                </div>
+            ),
+        };
     };
-    const node = readout ? (
-        <div className={`stacked-bar-readout my-team-readout is-${readout.side || 'right'}`} role="tooltip" style={{ left: `${readout.x}px`, top: `${readout.y}px` }}>
-            {readout.lines.map((line, index) => (index === 0 ? <strong key={line}>{line}</strong> : <span key={line}>{line}</span>))}
-        </div>
-    ) : null;
-    return { handlers, node };
 }
 
-export function SegmentBar({ segments, team = false, markerAt = null, readoutHandlers = {} }) {
+export function LoggedValue({ load }) {
+    return <b className={`team-stat-value my-team-logged-value${load.logged === 0 ? ' is-zero' : ''}`}>{loggedText(load.logged, load.loggedPartial)}</b>;
+}
+
+export function SegmentBar({ segments, team = false, markerAt = null, readout, load, scale }) {
+    const width = (seconds) => scale ? 100 * (seconds / SECONDS_PER_SP) / scale : 0;
     return (
-        <span className={`story-subtasks-progress my-team-capacity-bar${team ? ' my-team-capacity-bar--team' : ''}`} {...readoutHandlers}>
+        <span className="my-team-workload" role="img" aria-label="Workload" aria-description={readout.description}
+            {...readout.pointerProps} {...(team ? readout.focusProps : {})} tabIndex={team ? 0 : undefined}>
+            <AssignedTrack segments={segments} team={team} markerAt={markerAt} />
+            {!load.unassigned && (
+                <span className="my-team-logged-strip" aria-hidden="true">
+                    {load.assignedSeconds > 0 && <span className="my-team-logged-assigned" style={{ width: `${width(load.assignedSeconds)}%` }} />}
+                    {load.contributedSeconds > 0 && <span className="my-team-logged-contributed" style={{ width: `${width(load.contributedSeconds)}%` }} />}
+                </span>
+            )}
+        </span>
+    );
+}
+
+function AssignedTrack({ segments, team, markerAt }) {
+    return (
+        <span className={`story-subtasks-progress my-team-capacity-bar my-team-capacity-bar--worklogs${team ? ' my-team-capacity-bar--team' : ''}`}>
             <span className="story-subtasks-progress-track">
                 {segments.map((segment) => (
                     <span key={segment.key} className={`story-subtasks-progress-segment story-subtasks-progress-${segment.key === 'inProgress' || segment.key === 'taken' ? 'in-progress' : segment.key}`}
-                        style={{ width: `${segment.width.toFixed(2)}%` }} data-sp={segment.sp}>
-                        {team && segment.showValue ? formatPoints(segment.sp) : null}
-                    </span>
+                        style={{ width: `${segment.width.toFixed(2)}%` }} data-sp={segment.sp} />
                 ))}
                 {markerAt !== null && <span className="microbar-marker" style={{ left: `${markerAt.toFixed(2)}%` }} />}
             </span>
@@ -117,20 +161,21 @@ const sameAsShown = (text, metadata) => {
 
 const NOTE_ACTION_LABEL = { confirm: 'Assign anyway', discard: 'Discard', checkJira: 'Check Jira', reload: 'Reload', retry: 'Retry', dismiss: 'Dismiss', review: 'Review' };
 
-// Every ticket can be dragged from its grip onto another person's row; an Unassigned ticket can also be assigned with the shared
+// Only cohort tickets have drag grips. Contributor copies allow self-logging only. Unassigned tickets also support the shared
 // assignee picker. Both write only that ticket's own assignee through the one field-edit controller, and the note under the ticket
 // (`noteFor`) carries the deliberate recovery actions.
-function PersonIssues({ issues, jiraUrl, issueKind, assign, pickerEnabled, ownerAccountId, dropKey, noteFor, onNoteAction, openAssign, openStoryPoints, onDragStart, onDragEnd }) {
+function PersonIssues({ issues, contributed = false, worklogs, partial, jiraUrl, issueKind, assign, pickerEnabled, ownerAccountId, dropKey, noteFor, onNoteAction, openAssign, openStoryPoints, onDragStart, onDragEnd }) {
     const base = String(jiraUrl || '').replace(/\/+$/, '');
     const analytics = buildJiraBrowseLinkAnalytics({ issueKind: issueKind || 'epic', sourceSurface: 'my_team' });
-    if (!issues.length) return <div className="my-team-person-issues"><div className="my-team-person-issue is-empty">No work in this Sprint</div></div>;
+    if (!issues.length) return null;
     const edits = assign?.fieldEdits || null;
     return (
         <div className="my-team-person-issues">
+            {contributed && <h3 className="my-team-contributor-heading">Contributor Tickets</h3>}
             {issues.map((issue) => {
                 const active = Boolean(edits) && edits.activeEditor?.host === ASSIGN_HOST && edits.activeEditor.issueKey === issue.key && edits.activeEditor.field === 'assignee';
                 const dropped = active && dropKey === issue.key;
-                const note = noteFor(issue.key);
+                const note = noteFor?.(issue.key);
                 const spDraft = edits ? edits.getDraft(assign.scope, issue.key, 'storyPoints') : null;
                 const spActive = Boolean(edits) && edits.activeEditor?.host === ASSIGN_HOST && edits.activeEditor.field === 'storyPoints'
                     && edits.activeEditor.draftKey === myTeamDraftKey(assign.scope, issue.key, 'storyPoints');
@@ -177,7 +222,9 @@ function PersonIssues({ issues, jiraUrl, issueKind, assign, pickerEnabled, owner
                                     onDraftChange={(text) => (sameAsShown(text, edits.metadata) ? edits.discardDraft() : edits.setDraft(text))}
                                     onSubmit={(value) => edits.submit(value, { editorId: edits.activeEditor?.id })} triggerClassName="task-inline-sp"
                                 />
-                            ) : <b>{issue.storyPoints === null ? '—' : formatPoints(issue.storyPoints)}</b>}
+                            ) : !contributed && <b>{issue.storyPoints === null ? '—' : formatPoints(issue.storyPoints)}</b>}
+                            <b className="my-team-logged-value">{loggedText(issue.logged, partial)} SP logged</b>
+                            <MyTeamLogWork issueKey={issue.key} worklogs={worklogs} />
                         </div>
                         {note && (
                             <div className="my-team-assign-note" role={note.role}>
@@ -194,7 +241,7 @@ function PersonIssues({ issues, jiraUrl, issueKind, assign, pickerEnabled, owner
     );
 }
 
-export default function MyTeamPeople({ rows, bars, phase, sort, viewerAccountId, highlightAccountId = null, jiraUrl = '', assign = null }) {
+export default function MyTeamPeople({ worklogs, rows, bars, phase, sort, viewerAccountId, highlightAccountId = null, jiraUrl = '', assign = null }) {
     const [expanded, setExpanded] = React.useState(() => new Set());
     // The live drag is a ref (dragstart and dragover can land in one turn); `dropOver` only paints the row under the pointer.
     const dragSource = React.useRef(null);
@@ -268,8 +315,7 @@ export default function MyTeamPeople({ rows, bars, phase, sort, viewerAccountId,
             await opening;
         }
     };
-    const readout = useBarReadout();
-    const column = sortColumn(sort);
+    const barReadout = useBarReadout();
     const ordered = orderPeople(rows.filter(showsPersonRow), viewerAccountId, sort);
     const toggle = (id) => {
         if (!expanded.has(id)) trackRowExpand();
@@ -281,36 +327,44 @@ export default function MyTeamPeople({ rows, bars, phase, sort, viewerAccountId,
     };
     return (
         <div className="my-team-people" aria-label="People">
-            <div className="my-team-people-header"><span>{column.header}</span></div>
+            <div className="my-team-people-header">
+                <div><i className="my-team-logged-assigned" />Logged on assigned tickets　<i className="my-team-logged-contributed" />Contributed to other tickets</div>
+                <span>Assigned SP</span><span>Logged SP</span>
+            </div>
             {busy && <div className="my-team-assign-note" role="status">Saving {busy}. Drop again when it finishes.</div>}
             {ordered.map((row) => {
                 const id = row.unassigned ? 'unassigned' : row.accountId;
-                const value = row[column.key] || 0;
+                const value = row.total;
                 const name = row.displayName || 'Unnamed';
-                const open = expanded.has(id);
-                                const segments = personSegments(row, bars.personWidth, phase);
+                const expandable = row.issues.length + row.contributions.length > 0;
+                const open = expandable && expanded.has(id);
+                const segments = personSegments(row, bars.personWidth, phase);
                 const readoutLines = [name, `Total ${formatPoints(row.total)} · Done ${formatPoints(row.done)}`, `In progress ${formatPoints(row.inProgress)} · Left ${formatPoints(row.left)}`,
                     ...(showsOutcomes(phase) && (row.incomplete || row.killed) ? [`Incomplete ${formatPoints(row.incomplete || 0)} · Killed ${formatPoints(row.killed || 0)}`] : [])];
+                const readout = barReadout(id, readoutLines, row, () => toggle(id));
                 return (
                     <React.Fragment key={id}>
-                        <div className={`my-team-people-row${row.unassigned ? ' is-unassigned' : ''}${highlightAccountId && row.accountId === highlightAccountId ? ' is-highlighted' : ''}${dropOver === id ? ' is-drop-target' : ''}`} role="button" tabIndex={0} aria-expanded={open}
+                        <div className={`my-team-people-row${row.unassigned ? ' is-unassigned' : ''}${highlightAccountId && row.accountId === highlightAccountId ? ' is-highlighted' : ''}${dropOver === id ? ' is-drop-target' : ''}`} role={expandable ? 'button' : undefined} tabIndex={expandable ? 0 : undefined} aria-expanded={expandable ? open : undefined}
+                            {...(expandable ? readout.focusProps : {})}
                             data-account-id={row.accountId || ''} data-total={row.total}
                             onDragOver={assign ? (event) => { if (!dropTargetFor(row, dragSource.current)) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; if (dropOver !== id) setDropOver(id); } : undefined}
                             onDragLeave={assign ? (event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDropOver((current) => (current === id ? null : current)); } : undefined}
                             onDrop={assign ? (event) => { if (!dropTargetFor(row, dragSource.current)) return; event.preventDefault(); void assignTo(row); } : undefined}
-                            onClick={() => toggle(id)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(id); } }}>
+                            onClick={expandable ? () => toggle(id) : undefined}>
                             {row.unassigned
                                 ? <span className="my-team-avatar is-unset" aria-hidden="true">?</span>
                                 : <span className="my-team-avatar" data-tint={tintOf(row.accountId)} aria-label={[name, ...roleLabels(row.roles)].join(', ')}><PersonAvatar avatarUrl={row.avatarUrl} size={30}>{initialsOf(name)}</PersonAvatar></span>}
-                            <span className="my-team-people-name">{name}{roleLine(row) && <span className="my-team-role-label">{roleLine(row)}</span>}</span>
-                            {row.total + (row.killed || 0) === 0 ? <span /> : <SegmentBar segments={segments} readoutHandlers={readout.handlers(readoutLines)} />}
+                            <span className="my-team-people-name">{expandable && <svg width="12" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d={open ? 'M1 3L5 7L9 3' : 'M3 1L7 5L3 9'} stroke="currentColor" fill="none" /></svg>}{name}{roleLine(row) && <span className="my-team-role-label">{roleLine(row)}</span>}</span>
+                            {segments.length === 0 && !row.logged ? <span /> : <SegmentBar segments={segments} load={row} scale={bars.personScale} readout={readout} />}
                             <b className={`team-stat-value${value === 0 ? ' is-zero' : ''}`}>{formatPoints(value)}</b>
+                            <LoggedValue load={row} />
                         </div>
-                        {open && <PersonIssues issues={row.issues || []} jiraUrl={jiraUrl} issueKind={assign?.issueKind} assign={assign} pickerEnabled={Boolean(row.unassigned)} ownerAccountId={row.unassigned ? '' : row.accountId || ''} dropKey={dropKey} noteFor={noteFor} openAssign={openAssign} openStoryPoints={openStoryPoints} onNoteAction={onNoteAction} onDragStart={(source) => { dragSource.current = source; }} onDragEnd={endDrag} />}
+                        {readout.node}
+                        {open && <PersonIssues issues={row.issues} worklogs={worklogs} partial={row.loggedPartial} jiraUrl={jiraUrl} issueKind={assign?.issueKind} assign={assign} pickerEnabled={Boolean(row.unassigned)} ownerAccountId={row.unassigned ? '' : row.accountId || ''} dropKey={dropKey} noteFor={noteFor} openAssign={openAssign} openStoryPoints={openStoryPoints} onNoteAction={onNoteAction} onDragStart={(source) => { dragSource.current = source; }} onDragEnd={endDrag} />}
+                        {open && <PersonIssues contributed issues={row.contributions} jiraUrl={jiraUrl} issueKind={assign?.issueKind} worklogs={worklogs} partial={row.loggedPartial} />}
                     </React.Fragment>
                 );
             })}
-            {readout.node}
         </div>
     );
 }

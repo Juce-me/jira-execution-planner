@@ -1,0 +1,383 @@
+<!doctype html>
+<!-- My Team inline prototype. Simulated assignments and worklogs reset on reload. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Team · Worklog prototype</title>
+<link rel="stylesheet" href="../../frontend/src/styles/dashboard.css">
+<style>
+body {padding:24px 18px 100px; overflow-x:auto}
+main {max-width:1040px; min-width:760px; margin:auto}
+button,select {text-transform:none; letter-spacing:normal; padding:0; border-radius:0; box-shadow:none; font:inherit; color:inherit; background:none; border:0; cursor:pointer}
+button:hover,select:hover {box-shadow:var(--hover-overlay)}
+:focus-visible {outline:2px solid var(--focus-ring-color); outline-offset:-2px}
+h1 {font-size:1.5rem}
+header,.line {display:flex; align-items:center; gap:16px}
+header,.line {justify-content:space-between}
+small,.line {color:var(--text-secondary)}
+.my-team-strip-people {margin:20px 0}
+.my-team-capacity,.overview {--my-team-people-columns:34px 12rem minmax(0,1fr) 7.5rem 5.5rem}
+.my-team-capacity-head {padding-bottom:10px}
+select {border:1px solid var(--border); border-radius:var(--radius); padding:5px 10px; font: .78rem monospace}
+select {margin-left:auto}
+.my-team-people-row {width:100%; text-align:left; padding-block:6px}
+.my-team-people-row[aria-expanded=true] {background:#eef1fc}
+.my-team-people-name {font-size:1.05rem;font-weight:600;line-height:1.15}
+.my-team-people-name .my-team-role-label {font-weight:400}
+.disclosure {display:inline-flex;vertical-align:middle;margin-left:6px;color:var(--text-secondary)}
+[aria-expanded=true] .disclosure svg {transform:rotate(90deg)}
+.my-team-people-row:hover .disclosure {color:var(--accent)}
+.my-team-person-issues {position:relative;background:#f7f8fe;padding:0 .9rem 10px 4rem}
+.my-team-person-issues::before {content:'';position:absolute;left:calc(.9rem + 16px);top:0;bottom:12px;width:2px;background:#c4ccef}
+.my-team-people-row[aria-expanded=true]::after {content:'';position:absolute;left:calc(.9rem + 16px);top:calc(50% + 17px);bottom:0;width:2px;background:#c4ccef}
+.line {font-size:.85rem; padding:6px 15px; border-top:1px solid var(--border)}
+i {display:inline-block; width:10px;height:10px;border-radius:50%;margin-right:4px}
+h3 {font-size:.85rem;font-weight:500;color:#4756a4;padding:8px 0 2px}
+.my-team-person-issue .epic-key {min-width:76px;color:var(--text-secondary);font-family:monospace}
+.my-team-person-issue .task-status.done {background:#d4efc6;color:var(--text-primary)}
+.my-team-person-issue .task-status.in-progress {background:#d5dfff;color:var(--text-primary)}
+.my-team-drag-grip {font-size:1.15rem;line-height:1.5}
+.my-team-people-row[aria-disabled=true] {cursor:default}
+.my-team-people-row.is-drop-target {background:#e5f1ff;box-shadow:var(--hover-ring-inset)}
+.my-team-person-issue b {color:#096c68}
+.my-team-person-issue b small {font-family:inherit;font-weight:400}
+#notice {position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#242725;color:white;border-radius:var(--radius);padding:8px 18px}
+#notice:empty {display:none}
+
+.my-team-workload {display:grid;min-width:0;gap:2px}
+:root {--my-team-logged-assigned:#11837c;--my-team-logged-contributed:#9462bd}
+.my-team-capacity-bar--worklogs {display:flex;height:16px;align-items:center}
+.my-team-logged-strip {height:4px;display:flex;border-radius:4px;overflow:hidden}
+.my-team-logged-strip span + span {border-left:1px solid white}
+.my-team-logged-assigned {background:var(--my-team-logged-assigned)}
+.my-team-logged-contributed {background:var(--my-team-logged-contributed)}
+.pair .empty {align-self:center;color:var(--text-secondary);font-size:.85rem;padding-left:0}
+#readout.my-team-capacity-bar {display:block;width:auto}
+#readout[hidden] {display:none}
+#readout {position:fixed;z-index:100;pointer-events:none;background:#242725;color:white;padding:12px 16px;border-radius:var(--radius);box-shadow:0 6px 22px #0002;font-size:.95rem;line-height:1.55}
+#readout div {display:flex;justify-content:space-between;gap:22px}
+#readout strong {display:block;border-top:1px solid #ffffff40;margin-top:5px;padding-top:5px}
+#readout code {font-size:.8rem}
+.overview {background:#f3f5ff;border:1px solid #dce1f6;border-radius:var(--radius);margin-bottom:14px}
+.overview .my-team-people-row {padding-block:16px}
+.overview strong {font-size:1.05rem;color:var(--text-primary)}
+.overview small {display:block;font-weight:400}
+.overview .my-team-capacity-bar--worklogs {background:#e2e6f5}
+.line .status-key {display:inline-flex;width:auto;gap:14px}
+.status-key span {white-space:nowrap}
+.line {display:grid;grid-template-columns:var(--my-team-people-columns);gap:.9rem;padding-inline:.9rem}
+.line .legend {grid-column:1 / 4;display:flex;flex-wrap:wrap;gap:2px 14px}
+.line .heading {text-align:right;white-space:nowrap}
+.my-team-logged-value,.line .heading:last-child {color:#096c68}
+.overview .team-stat-value small {font: .78rem serif;color:var(--text-secondary)}
+.my-team-people-row .team-stat-value {font-variant-numeric:tabular-nums}
+[data-log-work] {color:#4756a4;white-space:nowrap;padding:4px 6px;border-radius:var(--radius)}
+#workDialog {position:fixed;inset:auto;margin:0;width:300px;max-height:calc(100vh - 16px);border:1px solid var(--border);border-radius:var(--radius);box-shadow:0 6px 24px #19224b23;padding:18px;color:var(--text-primary);background:white}
+#workDialog::backdrop {background:transparent}
+#workForm {display:grid;gap:12px}
+#workForm label {display:grid;gap:5px;font:inherit;text-transform:none;letter-spacing:normal}
+#workForm input {width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:var(--radius);font:inherit;font-weight:400;background:white;color:inherit}
+#workForm footer {display:flex;justify-content:flex-end;gap:8px}
+#workForm button {border-radius:var(--radius);padding:6px 14px}
+#workForm [type=submit] {background:#4756a4;color:white}
+#workForm output {color:#096c68;font-weight:400}
+#workForm [role=alert] {color:#ac311d}
+#workForm [role=alert]:empty {display:none}
+</style>
+<div id="readout" class="my-team-capacity-bar" role="tooltip" hidden></div>
+<main id="view"></main>
+<div id="notice" role="status"></div>
+<dialog id="workDialog" aria-labelledby="workTitle">
+    <form id="workForm" novalidate>
+        <div><strong id="workTitle"></strong><br><small id="workAuthor"></small></div>
+        <label><span>Time spent　<output id="credit"></output></span>
+            <input id="duration" placeholder="2d, 1w, 40h, 30m or 3SP" autocomplete="off" required autofocus>
+        </label>
+        <label>Date<input type="date" id="workDate" required></label>
+        <small id="workError" role="alert"></small>
+        <footer><button type="button" onclick="workDialog.close()">Cancel</button><button type="submit">Save</button></footer>
+    </form>
+</dialog>
+<script>
+const people = ['Ari Bennett','Dina Tran','Eli Park','Lara Silva','Noah Wu','Mia Ross']
+const viewer=0
+const statuses = ['Done','In Progress','To Do']
+const statusClasses = ['done','in-progress','left']
+const loggedColors = ['var(--my-team-logged-assigned)','var(--my-team-logged-contributed)']
+const swatch=i=>i<3?`<i class="story-subtasks-progress-${statusClasses[i]}"></i>`:`<i style="background:${loggedColors[i-3]}"></i>`
+// Normalize Jira durations once, before grouping. Preserve unrounded SP for totals.
+const hoursPerPoint=80
+const loggedPoints=({hours=0,days=0})=>(days*8+hours)/hoursPerPoint
+// Stable fixture indexes identify people. Entries are [author, start date, hours].
+const samples = {
+    "2026Q3": [
+        [91,'Review search analytics',0,2,0,[[0,'Jul 8',96],[2,'Jul 12',8]]],
+        [92,'Simplify refund requests',1,3,0,[[1,'Aug 4',176]]],
+        [93,'Test ranking model',2,5,0,[[2,'Aug 19',290],[1,'Sep 8',32]]],
+        [94,'Add payment checks',3,4,0,[[3,'Aug 18',256]]],
+        [95,'Measure click quality',4,4,0,[[4,'Sep 1',160]]],
+    ],
+    "2026Q4": [
+        [101,'Investigate search quality',0,3,1,[[0,'Oct 17',64],[0,'Nov 8',40],[0,'Nov 12',16],[0,'Nov 29',16],[1,'Dec 3',40]]],
+        [102,'Tune ranking weights',0,1,0,[[0,'Oct 22',12.5]]],
+        [103,'Compare mobile search results',0,1,2,[]],
+        [104,'Improve query suggestions',1,4,1,[[1,'Oct 5',160],[1,'Nov 3',160],[0,'Nov 5',16],[2,'Nov 6',8]]],
+        [105,'Review payment retries',3,3,0,[[2,'Nov 8',72],[0,'Nov 9',8]]],
+        [106,'Trace abandoned carts',-1,1,2,[[3,'Dec 2',6]]],
+        [107,'Reduce payment failures',3,5,1,[[3,'Dec 7',96],[2,'Dec 8',16]]],
+        [108,'Document search metrics',0,2,2,[]],
+        [109,'Audit refund events',0,2,0,[[1,'Dec 4',120],[1,'Dec 14',80]]]
+    ]
+}
+const tickets=Object.entries(samples).flatMap(([quarter,items])=>items.map(([key,title,owner,sp,status,logs])=>({quarter,key,title,owner,sp,status,logs:logs.map(([author,date,hours])=>[author,date,loggedPoints({hours})])})))
+const sum = (items,fn)=>items.reduce((total,x)=>total+fn(x),0)
+const logged = (t,id)=>sum(t.logs,([author,,sp])=>author===id?sp:0)
+const data = (id,scope)=>{
+    const assigned=scope.filter(t=>t.owner===id)
+    const contributed=scope.filter(t=>t.owner!==id && logged(t,id)>0)
+    const time=list=>sum(list,t=>logged(t,id))
+    return {id,assigned,contributed,own:time(assigned),extra:time(contributed),
+        total:time(assigned)+time(contributed),sp:sum(assigned,t=>t.sp)}
+}
+let sort='Name'
+let quarter='2026Q4'
+const expanded=new Set()
+function avatar(id){
+    return id<0?'<span class="my-team-avatar is-unset">?</span>':
+        `<span class="my-team-avatar" data-tint="${id%5}">${people[id].split(' ').map(s=>s[0]).join('')}</span>`
+}
+const formatSP=sp=>sp>0 && sp<0.01?'&lt;0.01':sp.toLocaleString('en-US',{maximumFractionDigits:2,useGrouping:false})
+const assignedSP=sp=>String(Math.round(sp*10)/10)
+const points=sp=>formatSP(sp)+' SP'
+function pair(row,planned,isTeam,max){
+    const {own,extra,sp,total}=row
+    const unassigned=row.id<0
+    const prefix=unassigned?'Unassigned ':'Assigned '
+    const label=prefix+assignedSP(sp)+' SP'
+    const segments=planned.map((v,i)=>v?`<span class="story-subtasks-progress-segment story-subtasks-progress-${statusClasses[i]}" style="width:${100*v/sp}%" data-sp="${v}"></span>`:'').join('')
+    const fill=sp?`<span class="my-team-capacity-bar" style="height:100%;border-radius:4px;overflow:hidden;width:${100*sp/max}%">${segments}</span>`:total?'':'<span class="empty">No tickets</span>'
+    const strip=[own,extra].map((v,i)=>v?`<span class="my-team-logged-${i?'contributed':'assigned'}" style="width:${100*v/max}%"></span>`:'').join('')
+    const labels=[...statuses,'Logged on assigned tickets','Contributed to other tickets']
+    const values=[...planned,own,extra]
+    const lines=values.map((v,i)=>i<3&&!v||i>=3&&unassigned?'':`<div><span>${swatch(i)}${labels[i]}</span><code>${i<3?assignedSP(v)+' SP':points(v)}</code></div>`).join('')
+    const tip=`<b>${label}${isTeam?' · Capacity 24 SP':''}</b>`+lines+(unassigned?'':`<strong>Total logged · ${points(total)}</strong>`)
+    const key=tips.push(tip)-1
+    return `<span class="pair my-team-workload" data-tip="${key}" role="img" aria-label="${tip.replace(/<[^>]+>/g,' ')}">
+        <span class="my-team-capacity-bar--worklogs">${fill}</span>
+        ${unassigned?'':`<span class="my-team-logged-strip">${strip}</span>`}
+    </span>`
+}
+const tips=[]
+function showTip(el){
+    if(!el)return
+    readout.innerHTML=tips[el.dataset.tip]
+    readout.hidden=false
+    const box=el.getBoundingClientRect()
+    readout.style.left=Math.max(8,Math.min(innerWidth-readout.offsetWidth-12,box.left+box.width/2-readout.offsetWidth/2))+'px'
+    readout.style.top=(box.top>readout.offsetHeight+12?box.top-readout.offsetHeight-8:box.bottom+8)+'px'
+}
+view.onmouseover=e=>showTip(e.target.closest('.pair'))
+view.onmouseout=e=>{if(e.target.closest('.pair'))readout.hidden=true}
+view.addEventListener('focusin',e=>{if(e.target.matches(':focus-visible'))showTip(e.target.querySelector('.pair'))})
+view.addEventListener('focusout',()=>readout.hidden=true)
+window.onscroll=window.onresize=()=>readout.hidden=true
+document.addEventListener('keydown',e=>{if(e.key==='Escape')readout.hidden=true})
+function ticket(t,id){
+    const owned=t.owner===id
+    return `<div class="my-team-person-issue" data-ticket="${t.key}">
+        ${owned?`<span class="my-team-drag-grip" draggable="true" data-issue-key="${t.key}" title="Drag DEMO-${t.key} to another person">⠿</span>`:''}
+        <span class="epic-key">DEMO-${t.key}</span>
+        <span class="my-team-person-issue-summary" title="${t.title}">${t.title}</span>
+        <span class="task-status ${['done','in-progress',''][t.status]}">${statuses[t.status]}</span>
+        <b title="${owned?'Estimate · '+assignedSP(t.sp)+' SP':'Contribution'}">${id<0?assignedSP(t.sp)+' SP':points(logged(t,id))} <small>${id<0?'unassigned':'logged'}</small></b>
+        <button data-log-work aria-haspopup="dialog" aria-label="Log work on DEMO-${t.key}" onclick="openWork(this)">Log work</button>
+    </div>`
+}
+function minutesFor(input){
+    const text=input.trim().toLowerCase()
+    const sp=text.match(/^(\d+(?:\.\d+)?)\s*sp$/)
+    let minutes=0
+    if(sp){
+        const raw=Number(sp[1])*hoursPerPoint*60
+        minutes=Math.round(raw)
+        if(Math.abs(raw-minutes)>1e-8)return 0
+    }else if(/^\d+$/.test(text))minutes=Number(text)
+    else{
+        const units={w:2400,d:480,h:60,m:1}
+        const parts=text.match(/^(?:(\d+)\s*w\s*)?(?:(\d+)\s*d\s*)?(?:(\d+)\s*h\s*)?(?:(\d+)\s*m)?$/)
+        if(!parts)return 0
+        minutes=Object.values(units).reduce((n,factor,index)=>n+factor*Number(parts[index+1]||0),0)
+    }
+    return Number.isSafeInteger(minutes*60)?minutes:0
+}
+let boundTicket,trigger
+function openWork(button){
+    const key=Number(button.closest('[data-ticket]').dataset.ticket)
+    boundTicket=tickets.find(t=>t.key===key&&t.quarter===quarter)
+    if(!boundTicket)return
+    notice.textContent=''
+    trigger=button
+    workForm.reset()
+    workTitle.textContent='Log work · DEMO-'+key
+    workAuthor.textContent=people[viewer]+' (you) · Demo only'
+    workError.textContent=credit.textContent=''
+    const now=new Date()
+    workDate.valueAsNumber=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())
+    const month=(Number(quarter.at(-1))-1)*3
+    const year=Number(quarter.slice(0,4))
+    workDate.min=new Date(Date.UTC(year,month,1)).toISOString().slice(0,10)
+    workDate.max=new Date(Date.UTC(year,month+3,0)).toISOString().slice(0,10)
+    workDialog.showModal()
+    positionWork()
+}
+function positionWork(){
+    if(!workDialog.open)return
+    const rect=trigger.getBoundingClientRect()
+    const height=workDialog.offsetHeight
+    const top=rect.bottom+height+14<=innerHeight?rect.bottom+6:rect.top-height-6
+    workDialog.style.top=Math.max(8,top)+'px'
+    workDialog.style.left=Math.max(8,Math.min(innerWidth-8,rect.right)-workDialog.offsetWidth)+'px'
+}
+window.addEventListener('resize',positionWork)
+window.addEventListener('scroll',positionWork)
+workDialog.onclick=e=>{
+    if(e.target!==workDialog)return
+    const box=workDialog.getBoundingClientRect()
+    if(e.clientX<box.left||e.clientX>box.right||e.clientY<box.top||e.clientY>box.bottom)workDialog.close()
+}
+workForm.oninput=()=>{
+    workError.textContent=''
+    const minutes=minutesFor(duration.value)
+    credit.innerHTML=minutes?points(loggedPoints({hours:minutes/60})):''
+    positionWork()
+}
+function saveWork(){
+    if(!workDialog.open||!trigger.isConnected||boundTicket.quarter!==quarter)return
+    const minutes=minutesFor(duration.value)
+    if(!minutes||!workDate.validity.valid){
+        workError.textContent=!minutes?'Enter a positive duration in whole minutes, for example 30m, 1d 4h or 0.5SP.':'Choose a date in '+quarter+'.'
+        positionWork()
+        ;(minutes?workDate:duration).focus()
+        return
+    }
+    const value=loggedPoints({hours:minutes/60})
+    const region=trigger.closest('.my-team-person-issues').id
+    const key=boundTicket.key
+    boundTicket.logs.push([viewer,workDate.value,value])
+    workDialog.close()
+    render()
+    document.querySelector('#'+region+' [data-ticket="'+key+'"] [data-log-work]')?.focus({preventScroll:true})
+    notice.textContent='Demo · '+people[viewer]+' logged '+credit.textContent+' on DEMO-'+key
+    clearTimeout(noticeTimer)
+    noticeTimer=setTimeout(()=>notice.textContent='',3500)
+}
+workForm.onsubmit=e=>{e.preventDefault();saveWork()}
+let draggedTicket=null, noticeTimer
+function endDrag(){
+    draggedTicket=null
+    view.querySelector('.is-drop-target')?.classList.remove('is-drop-target')
+}
+view.ondragstart=e=>{
+    const grip=e.target.closest('.my-team-drag-grip')
+    if(!grip)return
+    draggedTicket=tickets.find(t=>t.quarter===quarter&&t.key===Number(grip.dataset.issueKey))
+    readout.hidden=true
+    e.dataTransfer.effectAllowed='move'
+    e.dataTransfer.setData('text/plain','DEMO-'+draggedTicket.key)
+}
+function targetRow(e){
+    const row=e.target.closest('[data-member]')
+    return draggedTicket && row && Number(row.dataset.member)!==draggedTicket.owner?row:null
+}
+view.ondragover=e=>{
+    const target=targetRow(e)
+    view.querySelector('.is-drop-target')?.classList.remove('is-drop-target')
+    if(!target)return
+    e.preventDefault()
+    e.dataTransfer.dropEffect='move'
+    target.classList.add('is-drop-target')
+}
+view.ondragleave=e=>{
+    const row=e.target.closest('[data-member]')
+    if(row&&!row.contains(e.relatedTarget))row.classList.remove('is-drop-target')
+}
+function moveTicket(owner){
+    if(!draggedTicket||!Number.isInteger(owner)||owner<0||owner>=5||owner===draggedTicket.owner)return
+    const previous=draggedTicket.owner
+    draggedTicket.owner=owner
+    const oldRow=data(previous,tickets.filter(t=>t.quarter===quarter))
+    if(!oldRow.assigned.length&&!oldRow.contributed.length)expanded.delete(previous)
+    notice.textContent=`DEMO-${draggedTicket.key} moved to ${people[owner]}`
+    clearTimeout(noticeTimer)
+    noticeTimer=setTimeout(()=>notice.textContent='',3000)
+    endDrag()
+    render()
+}
+view.ondrop=e=>{
+    const target=targetRow(e)
+    if(!target)return
+    e.preventDefault()
+    moveTicket(Number(target.dataset.member))
+}
+view.ondragend=endDrag
+function breakdown(row){
+    const assigned=row.assigned.map(t=>ticket(t,row.id)).join('')
+    const contributed=row.contributed.map(t=>ticket(t,row.id)).join('')
+    const heading=contributed?'<h3 class="my-team-contributor-heading">Contributor Tickets</h3>':''
+    return `<div class="my-team-person-issues" id="tickets${row.id}" role="region" aria-labelledby="name${row.id}">${assigned}${heading}${contributed}</div>`
+}
+function disclosure(row){
+    const count=row.assigned.length+row.contributed.length
+    if(!count)return ''
+    return `<span class="disclosure"><svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10"><path d="M3 1L7 5L3 9" stroke="currentColor" fill="none" stroke-width="1.5"/></svg></span>`
+}
+function toggle(id){
+    if(expanded.has(id))expanded.delete(id)
+    else expanded.add(id)
+    render()
+    document.getElementById('row'+id).focus({preventScroll:true})
+}
+function render(){
+    tips.length=0
+    readout.hidden=true
+    const scope=tickets.filter(t=>t.quarter===quarter)
+    const rows=people.slice(0,5).map((_,id)=>data(id,scope))
+    const bucket=['Done','In progress','Left'].indexOf(sort)
+    if(bucket>=0){
+        const score=r=>sum(r.assigned,t=>t.status===bucket?t.sp:0)
+        rows.sort((a,b)=>score(b)-score(a))
+    }
+    if(sort==='Logged SP')rows.sort((a,b)=>b.total-a.total)
+    if(sort==='Assigned SP')rows.sort((a,b)=>b.sp-a.sp)
+    if(scope.some(t=>t.owner<0))rows.push(data(-1,scope))
+    const team={assigned:scope,sp:sum(scope,t=>t.sp),own:sum(rows,r=>r.own),extra:sum(rows,r=>r.extra),total:sum(rows,r=>r.total)}
+    const peak=Math.max(...rows.map(r=>Math.max(r.sp,r.total))) || 1
+    const unassigned=sum(scope.filter(t=>t.owner<0),t=>t.sp)
+    function metrics(r){
+        const planned=statuses.map((_,s)=>sum(r.assigned.filter(t=>t.status===s),t=>t.sp))
+        const value=r===team?`${assignedSP(r.sp)} / 24 SP<small>Assigned / capacity</small>`:assignedSP(r.sp)
+        const actual=r.id<0?'—':r===team?points(r.total)+'<small>Logged</small>':formatSP(r.total)
+        return pair(r,planned,r===team,r===team?Math.max(24,r.sp,r.total):peak)+
+            `<b class="team-stat-value${r.sp===0?' is-zero':''}">${value}</b>
+            <b class="team-stat-value my-team-logged-value${r.total===0?' is-zero':''}">${actual}</b>`
+    }
+    view.innerHTML=`<header><h1>My Team <small> / UI</small></h1>
+    <small>Sample data · ${people[viewer]} (you)　<select id="quarter" aria-label="Quarter" onchange="quarter=this.value;expanded.clear();render();document.getElementById('quarter').focus()">${Object.keys(samples).map(q=>`<option ${q===quarter?'selected':''}>${q}</option>`).join('')}</select></small></header>
+    <div class="my-team-strip"><div class="my-team-strip-people">
+    ${[1,5].map(id=>`<div class="my-team-person my-team-person--lead">${avatar(id)}<span class="my-team-person-text"><b>${people[id]}</b><span class="my-team-role-label">${id===1?'Lead':'Delivery owner'}</span></span></div>`).join('')}
+    <span class="my-team-strip-separator"></span><div class="my-team-strip-others"><span>${[0,2,3,4].map(avatar).join('')}</span><b>4 Team Members</b></div></div></div>
+    <section class="overview" aria-label="Team workload">
+    <div class="my-team-people-row my-team-people-row--team" tabindex="0"><strong class="my-team-people-team-label">Team · ${quarter}<small>${unassigned?assignedSP(unassigned)+' SP unassigned':''}</small></strong>${metrics(team)}</div></section>
+    <section class="my-team-capacity"><div class="my-team-capacity-head">
+    <span class="my-team-capacity-label">By person · ${quarter}</span>
+    <select id="sort" aria-label="Sort people" onchange="sort=this.value;render();document.getElementById('sort').focus()">${['Name','Assigned SP','Done','In progress','Left','Logged SP'].map(s=>`<option value="${s}" ${sort===s?'selected':''}>Sort by ${s}</option>`).join('')}</select></div>
+    <div class="line"><span class="legend"><span class="status-key my-team-capacity-bar">${statuses.map((status,i)=>`<span>${swatch(i)}${status}</span>`).join('')}</span>
+    <span>${swatch(3)}Logged on assigned tickets　${swatch(4)}Contributed to other tickets</span></span><span class="heading">Assigned SP</span><span class="heading">Logged SP</span></div>
+    ${rows.map(r=>`<button class="my-team-people-row" id="row${r.id}" ${r.id<0?'':`data-member="${r.id}"`} ${r.assigned.length+r.contributed.length?`aria-expanded="${expanded.has(r.id)}" onclick="toggle(${r.id})"`:'aria-disabled="true"'} ${expanded.has(r.id)?`aria-controls="tickets${r.id}"`:''}>${avatar(r.id)}
+    <span class="my-team-people-name"><span id="name${r.id}">${people[r.id]||'Unassigned'}</span> <span class="my-team-role-label">${r.id===1?'Lead':r.id<0?'':'Member'}</span>${disclosure(r)}</span>${metrics(r)}</button>
+    ${expanded.has(r.id)?breakdown(r):''}`).join('')}</section>
+    <small>Logged SP includes only worklogs visible to you. Drag a ticket by its grip to another person. Worklogs stay with their authors.</small>`
+}
+render()
+</script>
+</html>

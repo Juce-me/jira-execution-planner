@@ -22,7 +22,7 @@ from backend.jira_client import JiraCircuitBreaker
 
 ROUTE_DEADLINE_SECONDS = 20.0
 # (attempt limit, attempts reserved for the final stage)
-ATTEMPT_LIMITS = {'teams': (60, 1), 'roster': (8, 0), 'join': (12, 3)}
+ATTEMPT_LIMITS = {'teams': (60, 1), 'roster': (8, 0), 'join': (12, 3), 'worklogs': (80, 0), 'log_work': (20, 2)}
 MY_TEAM_MAX_ATTEMPTS = 2
 MY_TEAM_RETRYABLE_STATUS_CODES = frozenset({500, 502, 503, 504})
 RETRY_AFTER_DEFAULT_SECONDS = 8
@@ -110,6 +110,8 @@ class CountingSession:
             self.refused_pending = True
             raise
         kwargs['timeout'] = self.budget.clamp_timeout(kwargs.get('timeout'))
+        if self.budget.route in ('worklogs', 'log_work'):
+            kwargs['allow_redirects'] = False
         return kwargs
 
     def get(self, url, **kwargs):
@@ -117,6 +119,21 @@ class CountingSession:
 
     def post(self, url, **kwargs):
         return self.base_session.post(url, **self._prepare(kwargs))
+
+
+class AppendSession(CountingSession):
+    """One physical write after any refresh. Redirects would replay the append."""
+
+    def __init__(self, budget):
+        super().__init__(budget, budget.base_session, use_reserve=True)
+        self.dispatched = False
+
+    def request(self, method, url, **kwargs):
+        if self.dispatched or method != 'POST':
+            raise MyTeamBudgetExhausted('append')
+        self._prepare(kwargs)
+        self.dispatched = True
+        return self.base_session.request(method, url, **kwargs)
 
 
 class _BudgetAwareBreaker:

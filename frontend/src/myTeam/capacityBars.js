@@ -1,3 +1,5 @@
+import { showsPersonRow } from './myTeamPeople.js';
+import { SECONDS_PER_SP, formatLoggedPoints } from './myTeamWorklogs.js';
 import { deriveDefaultBoardColumns, resolveBoardColumnOwner } from '../eng/engBoardColumns.js';
 
 // My Team capacity bars and the Team cohort's buckets and People rows (#311 Task 4, spec sections 6 and 8). Pure functions.
@@ -5,10 +7,7 @@ import { deriveDefaultBoardColumns, resolveBoardColumnOwner } from '../eng/engBo
 // last is Done, any column between them is In progress; with no board, the default To Do / In Progress / Done rule.
 // Killed work is not counted (the #262 Team-mode rule).
 
-const MIN_VALUE_WIDTH = 6; // percent of the team bar under which a segment's value moves to the hover readout
 const DEFAULT_BUCKETS = { 'To Do': 'left', 'In Progress': 'inProgress', Done: 'done' };
-const SORT_COLUMNS = { name: ['Assigned SP', 'total'], total: ['Assigned SP', 'total'], done: ['Done SP', 'done'], inProgress: ['In progress SP', 'inProgress'], left: ['Left SP', 'left'] };
-
 const statusOf = (issue) => String(issue?.fields?.status?.name || '').trim();
 
 // Story Points from the shaped item; a missing or non-numeric value is null, never 0.
@@ -112,6 +111,64 @@ export function buildPeopleRows({ roster, cohort, rosterPending = false }) {
     return rows;
 }
 
+// Join only on verified identities. A confirmed local reassignment supersedes the owner
+// from discovery, but leaves every author's seconds on the same account.
+export function mergeWorklogs(baseRows, data, cohortPartial = false) {
+    const rows = baseRows.filter((row) => !row.unassigned || row.issues.length).map((row) => ({
+        ...row, issues: row.issues.map((issue) => ({ ...issue })), contributions: [],
+    }));
+    const byKey = new Map();
+    const authors = new Map();
+    for (const row of rows) {
+        for (const issue of row.issues) byKey.set(issue.key, { row, issue });
+        if (row.accountId && (row.roles.includes('team_lead') || row.roles.includes('member'))) authors.set(row.accountId, row);
+    }
+    const team = {};
+    let partial = cohortPartial || !data?.complete;
+    // The independently refreshed roster may have gained or lost a watcher since the shell read.
+    const eligible = data?.eligibleAccountIds ? new Set(data.eligibleAccountIds) : null;
+    if (eligible && (eligible.size !== authors.size || [...eligible].some((id) => !authors.has(id)))) partial = true;
+    for (const entry of data?.issues || []) {
+        const match = byKey.get(entry.key);
+        if (!match && entry.inSelectedTeam !== false) {
+            // A missing cohort ticket cannot be classified as somebody else's work.
+            partial = true;
+            continue;
+        }
+        for (const { accountId, seconds } of entry.authors) {
+            const row = authors.get(accountId);
+            if (eligible ? !eligible.has(accountId) : !row) {
+                partial = true;
+                continue;
+            }
+            // A newly eligible author contributes to the Team even before their roster row arrives.
+            const assigned = match?.row.accountId === accountId;
+            const bucket = assigned ? 'assignedSeconds' : 'contributedSeconds';
+            for (const target of row ? [row, team] : [team]) {
+                target[bucket] = (target[bucket] || 0) + seconds;
+                target.logged = (target.logged || 0) + seconds;
+            }
+            if (!row) continue;
+            if (assigned) match.issue.logged = seconds;
+            else {
+                const { key, summary, status } = match?.issue || entry;
+                row.contributions.push({ key, summary, status, logged: seconds });
+            }
+        }
+    }
+    for (const target of [team, ...authors.values()]) {
+        target.loggedPartial = partial;
+        target.logged ??= partial ? null : 0;
+        for (const issue of target.issues || []) issue.logged ??= partial ? null : 0;
+    }
+    return { rows, team };
+}
+
+export function loggedText(seconds, partial) {
+    if (seconds == null || (!seconds && partial)) return '—';
+    return (partial ? '≥' : '') + formatLoggedPoints(seconds / SECONDS_PER_SP);
+}
+
 // The two scales and the team bar (spec section 6). `phase === 'future'` draws taken (Done + In progress) and the rest;
 // a completed or current Sprint (`showsOutcomes`) also draws Incomplete and Killed. Killed is drawn but never part of
 // `total` (the capacity comparison), so it only widens the scale.
@@ -123,13 +180,13 @@ export function computeBars({ buckets, people = [], unassigned = null, capacity 
     const killed = buckets?.killed || 0;
     const total = done + inProgress + left + incomplete;
     const hasCapacity = typeof capacity === 'number' && Number.isFinite(capacity);
-    const teamScale = Math.max(total + killed, hasCapacity ? capacity : 0);
+    const teamScale = Math.max(total + killed, hasCapacity ? capacity : 0, (buckets?.logged || 0) / SECONDS_PER_SP);
     const parts = phase === 'future' ? [['taken', done + inProgress], ['left', left]]
         : showsOutcomes(phase) ? [['done', done], ['incomplete', incomplete], ['inProgress', inProgress], ['left', left], ['killed', killed]]
             : [['done', done], ['inProgress', inProgress], ['left', left]];
     const segments = parts.filter(([, sp]) => sp > 0).map(([key, sp]) => {
         const width = teamScale > 0 ? (sp / teamScale) * 100 : 0;
-        return { key, sp, width, showValue: width >= MIN_VALUE_WIDTH };
+        return { key, sp, width };
     });
     const markerAt = hasCapacity && total > capacity && teamScale > 0 ? (capacity / teamScale) * 100 : null;
     let delta = null;
@@ -139,10 +196,12 @@ export function computeBars({ buckets, people = [], unassigned = null, capacity 
         else if (total === capacity) delta = { kind: 'equal', sp: 0 };
         else delta = { kind: 'over', sp: total - capacity };
     }
-    const namedMax = (people || []).filter((row) => !row?.unassigned).reduce((max, row) => Math.max(max, (row?.total || 0) + (row?.killed || 0)), 0);
-    const personScale = namedMax > 0 ? namedMax : ((unassigned?.total || 0) + (unassigned?.killed || 0));
-    const personWidth = (value) => (personScale > 0 && value > 0 ? Math.min(100, (value / personScale) * 100) : 0);
-    return { total, killed, teamScale, personScale, segments, markerAt, delta, personWidth };
+    const personScale = [...people, unassigned].filter(showsPersonRow).reduce((max, row) =>
+        Math.max(max, (row?.total || 0) + (row?.killed || 0), (row?.logged || 0) / SECONDS_PER_SP), 0);
+    const personWidth = (value) => (personScale > 0 && value > 0 ? (value / personScale) * 100 : 0);
+    return { total, killed, teamScale, personScale, segments, markerAt, delta, personWidth,
+        logged: buckets?.logged, loggedPartial: buckets?.loggedPartial,
+        assignedSeconds: buckets?.assignedSeconds, contributedSeconds: buckets?.contributedSeconds };
 }
 
 // Partial when the cap stopped the read or no terminal page was confirmed; the two notes never mix (spec section 7).
@@ -150,11 +209,6 @@ export function cohortCompleteness(meta, renderedCount) {
     if (meta && meta.complete === true && meta.capped !== true) return { partial: false, kind: 'complete', note: '', retry: false };
     if (meta?.capped === true) return { partial: true, kind: 'capped', note: 'Showing the first 250 items. Totals are “at least”.', retry: false };
     return { partial: true, kind: 'incomplete', note: `Some items could not be loaded. Totals are “at least” (rendered: ${renderedCount} items).`, retry: true };
-}
-
-export function sortColumn(sort) {
-    const [header, key] = SORT_COLUMNS[sort] || SORT_COLUMNS.name;
-    return { header, key };
 }
 
 export const formatPoints = (value) => {

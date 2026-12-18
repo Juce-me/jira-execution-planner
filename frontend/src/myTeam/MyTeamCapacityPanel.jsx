@@ -1,7 +1,7 @@
 import * as React from 'react';
 import IconButton from '../ui/IconButton.jsx';
 import LoadingRows from '../ui/LoadingRows.jsx';
-import MyTeamPeople, { SegmentBar, SortDropdown, trackPeopleSort, useBarReadout } from './MyTeamPeople.jsx';
+import MyTeamPeople, { LoggedValue, SegmentBar, SortDropdown, trackPeopleSort, useBarReadout } from './MyTeamPeople.jsx';
 import CapacityStatusLine, { CapacityTotalEditor, PencilIcon } from './StoredCapacityEditor.jsx';
 import { FIRST_SAVE_NOTE } from './myTeamCapacity.js';
 import { hasRenderableTickets } from './myTeamPeople.js';
@@ -46,7 +46,8 @@ function teamReadoutLines(bars, phase) {
 
 function TeamRow({ model }) {
     const { bars, capacity, phase } = model;
-    const readout = useBarReadout();
+    const barReadout = useBarReadout();
+    const readout = barReadout('team', teamReadoutLines(bars, phase), bars);
     const over = bars.delta?.kind === 'over';
     const reason = capacity.value === null ? REASON_TEXT[capacity.unavailableReason] || '' : '';
     const { edit } = model;
@@ -58,7 +59,7 @@ function TeamRow({ model }) {
     return (
         <div className="my-team-people-row my-team-people-row--team">
             <span className="my-team-people-team-label">Team</span>
-            <SegmentBar team segments={bars.segments} markerAt={bars.markerAt} readoutHandlers={readout.handlers(teamReadoutLines(bars, phase))} />
+            <SegmentBar team segments={bars.segments} markerAt={bars.markerAt} load={bars} scale={bars.teamScale} readout={readout} />
             <b className={`team-stat-value my-team-capacity-total${over ? ' is-over' : ''}`}>
                 <span className="my-team-capacity-figure">
                     {formatPoints(bars.total)} /{' '}
@@ -75,13 +76,14 @@ function TeamRow({ model }) {
                 </span>
                 <small>{capacity.value === null ? reason : deltaText(bars.delta)}</small>
             </b>
+            <LoggedValue load={bars} />
             {readout.node}
         </div>
     );
 }
 
 export default function MyTeamCapacityPanel({ model, highlightAccountId = null }) {
-    const { sprintValue, state, cohort, stored, capacity, edit, sort, onSort, phase, rows, bars, completeness, catchUpHref, teamName } = model;
+    const { worklogs, sprintValue, state, cohort, stored, capacity, edit, sort, onSort, phase, rows, bars, completeness, catchUpHref, teamName } = model;
     const head = (
         <div className="my-team-capacity-head">
             <span className="my-team-capacity-label">Capacity · {sprintValue}</span>
@@ -126,8 +128,18 @@ export default function MyTeamCapacityPanel({ model, highlightAccountId = null }
                     </div>
                 )}
                 {hasWork
-                    ? <MyTeamPeople key={model.scopeKey} rows={rows} bars={bars} phase={phase} sort={sort} viewerAccountId={model.viewerAccountId} highlightAccountId={highlightAccountId} jiraUrl={model.jiraUrl} assign={model.assign} />
+                    ? <MyTeamPeople worklogs={worklogs} key={model.scopeKey} rows={rows} bars={bars} phase={phase} sort={sort} viewerAccountId={model.viewerAccountId} highlightAccountId={highlightAccountId} jiraUrl={model.jiraUrl} assign={model.assign} />
                     : <div className="my-team-message">No work assigned in {sprintValue}</div>}
+                <div className="my-team-capacity-notice" data-worklog-notice role="status">
+                    Logged SP includes only worklogs visible to you.{' '}
+                    {worklogs.status === 'loading' && 'Loading worklogs…'}
+                    {worklogs.status === 'unavailable' && 'Worklogs unavailable.'}
+                    {worklogs.status === 'stale' && 'Showing stale worklogs.'}
+                    {worklogs.status === 'error' && !worklogs.message && 'Worklogs could not be loaded.'}
+                    {worklogs.data && bars.loggedPartial && 'Logged totals are incomplete.'}
+                    {worklogs.message && <span>{worklogs.message}</span>}
+                    {worklogs.retry && <button type="button" className="alert-action" onClick={worklogs.retry}>Retry worklogs</button>}
+                </div>
             </>
         );
     }

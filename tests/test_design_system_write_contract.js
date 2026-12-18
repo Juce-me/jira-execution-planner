@@ -811,7 +811,7 @@ function myTeamJoinPolicy(files) {
     assert.equal(forms.reduce((total, form) => total + api.split(form).length - 1, 0), 1, `${entry.api}: one Join export`);
     const start = Math.max(...forms.map(form => api.indexOf(form)));
     assert.ok(start >= 0, `${entry.api}: joinMyTeam is a plain exported function`);
-    const body = api.slice(start);
+    const body = balanced(api, api.indexOf('){', start) + 1);
     assert.equal(body.split('method:"POST"').length - 1, 1, `${entry.api}: one POST`);
     assert.equal(body.split('/api/my-team/join').length - 1, 1, `${entry.api}: one Join route`);
     assert.ok(body.includes('JSON.stringify({group:groupId,team:teamId,sprint:sprintValue})'), `${entry.api}: the body is exactly group, team and sprint`);
@@ -871,4 +871,40 @@ test('Planning Story Points submit and close only the editor for the bound row',
     const controller = compact(normalize(read('frontend/src/eng/useEngIssueFieldEdits.js')));
     assert.ok(controller.includes('submit(value,{editorId:editor.id,typedBase})'));
     assert.ok(controller.includes('closeEditor(reason,editor.id)'));
+});
+
+function logWorkPolicy(files) {
+    const entry = registry.myTeamLogWork;
+    assert.equal(entry.symbol, 'createMyTeamWorklog');
+    assert.deepEqual(entry.allowedKeys, ['draft.issueKey']);
+    for (const [file, source] of files) {
+        const code = normalize(source);
+        if (file !== entry.api) assert.doesNotMatch(code, /my-team\/worklogs/);
+        if (![entry.api, entry.path].includes(file)) assert.ok(!code.includes(entry.symbol), file);
+    }
+    const host = compact(normalize(files.get(entry.path)));
+    assert.equal(host.split(entry.symbol).length - 1, 2);
+    assert.equal(host.split(compact(entry.callPin)).length - 1, 1);
+    assert.doesNotMatch(host, /\b(?:fetch|trackedFetch|apiFetch)\(/);
+    const api = compact(normalize(files.get(entry.api)));
+    assert.equal(api.split('method:"POST"').length - 1, 2);
+    const start = api.indexOf('exportasyncfunctioncreateMyTeamWorklog(');
+    assert.ok(start >= 0);
+    const body = balanced(api, api.indexOf('){', start) + 1);
+    assert.ok(body.includes('/api/my-team/worklogs/${encodeURIComponent(issueKey)}?'));
+    assert.ok(body.includes('JSON.stringify(stampWriteBody({timeSpentSeconds,started,writeContext:draft.writeContext},draft.stamp))'));
+    assert.match(body, /fetchCsrfToken.*shouldSend\(\).*X-CSRF-Token.*my_team_log_work/);
+    assert.doesNotMatch(body, /author|accountId/);
+}
+
+test('Log work posts only the frozen ticket, never an author or a second dispatch', () => {
+    logWorkPolicy(sources);
+    const { path: host, api } = registry.myTeamLogWork;
+    for (const [file, from, to] of [[host, 'draft.issueKey, draft, entry', 'otherKey, draft, entry'],
+        [api, 'encodeURIComponent(issueKey)', 'encodeURIComponent(otherKey)'],
+        [api, 'started, writeContext:', 'started, author, writeContext:']]) {
+        const files = new Map(sources);
+        files.set(file, read(file).replace(from, to));
+        assert.throws(() => logWorkPolicy(files), undefined, from);
+    }
 });

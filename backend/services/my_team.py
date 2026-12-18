@@ -31,7 +31,7 @@ from backend.services.workspace_catalog_cache import (
 )
 
 SPRINT_VALUE_RE = re.compile(r'[0-9]{4}Q[1-4]\Z')
-ISSUE_KEY_RE = re.compile(r'[A-Z][A-Z0-9_]+-[0-9]+\Z')
+ISSUE_KEY_RE = re.compile(r'^[A-Z][A-Z0-9_]+-[0-9]+\Z')
 MAX_CHUNK_NAMES = 20
 PAGE_SIZE = 200
 PAGE_LIMIT = 10

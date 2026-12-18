@@ -126,7 +126,12 @@ for (const date of ['2026-10-01', '2026-12-31']) test('Log work accepts the quar
 test('a contribution search limit leaves checked ticket values exact', async ({ page }) => {
     await open(page, { capped: true });
     await page.locator('[data-capacity-summary]').getByRole('button', { name: 'Partial' }).click();
-    await expect(page.locator('[data-worklog-notice]')).toBeFocused();
+    await page.locator('[data-capacity-summary]').screenshot({ path: 'tmp/worklogs/partial.png' });
+    const details = page.locator('[data-capacity-summary] [data-worklog-notice]');
+    await expect(details).toBeInViewport({ timeout: 1500 });
+    await expect(details).toContainText('reached its ticket or page limit');
+    await page.getByRole('button', { name: 'Partial', expanded: true }).press('Enter');
+    await expect(details).toHaveCount(0);
     const logged = page.locator('.my-team-person-issue .my-team-logged-value');
     await expect(logged).toHaveText('3');
     await row(page, 'd').click();

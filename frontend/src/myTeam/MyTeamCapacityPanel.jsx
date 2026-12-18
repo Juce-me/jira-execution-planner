@@ -83,6 +83,7 @@ function TeamRow({ model }) {
 
 export default function MyTeamCapacityPanel({ model, highlightAccountId = null }) {
     const { worklogs, sprintValue, state, cohort, stored, capacity, edit, sort, onSort, phase, rows, bars, completeness, catchUpHref, teamName } = model;
+    const [expandedScope, setExpandedScope] = React.useState(null);
     const head = (
         <div className="my-team-capacity-head">
             <span className="my-team-capacity-label">Capacity · {sprintValue}</span>
@@ -104,6 +105,21 @@ export default function MyTeamCapacityPanel({ model, highlightAccountId = null }
     } else {
         const noCapacity = capacity.value === null && capacity.unavailableReason === null;
         const hasWork = bars.total + bars.killed > 0 || bars.logged > 0 || hasRenderableTickets(rows);
+        const partial = hasWork && bars.loggedPartial && !!worklogs.data;
+        const expanded = partial && expandedScope === model.scopeKey;
+        const notice = (
+            <div className="my-team-capacity-notice" data-worklog-notice role="status">
+                Logged SP includes only worklogs visible to you.{' '}
+                {worklogs.status === 'loading' && 'Loading worklogs…'}
+                {worklogs.status === 'unavailable' && 'Worklogs unavailable.'}
+                {worklogs.status === 'stale' && 'Showing stale worklogs.'}
+                {worklogs.status === 'error' && !worklogs.message && 'Worklogs could not be loaded.'}
+                {worklogs.data && bars.loggedPartial && worklogs.status === 'ready' && incompleteNotice(worklogs.data.reasons)}
+                {worklogs.message && <span>{worklogs.message}</span>}
+                {(worklogs.retry || (bars.loggedPartial && worklogs.retryCoverage)) && <button type="button" className="alert-action" onClick={worklogs.retry || worklogs.retryCoverage}>Retry worklogs</button>}
+                {worklogs.acknowledge && <button type="button" className="alert-action" onClick={worklogs.acknowledge}>I checked Jira</button>}
+            </div>
+        );
         summary = (
             <>
                 {cohort.stale && (
@@ -134,13 +150,13 @@ export default function MyTeamCapacityPanel({ model, highlightAccountId = null }
                             <span><i className="my-team-logged-contributed" />Contributed to other tickets</span>
                         </div>
                         <span>Assigned SP</span>
-                        <span>Logged SP{bars.loggedPartial && worklogs.data && (
-                            <button type="button" className="alert-action" onClick={event => {
-                                event.currentTarget.closest('.my-team-capacity').querySelector('[data-worklog-notice]').focus();
-                            }}>Partial</button>
+                        <span>Logged SP{partial && (
+                            <button type="button" className="alert-action" aria-expanded={expanded}
+                                onClick={() => setExpandedScope(expanded ? null : model.scopeKey)}>Partial</button>
                         )}</span>
                     </div>
                 )}
+                {expanded && notice}
             </>
         );
         body = (
@@ -148,17 +164,7 @@ export default function MyTeamCapacityPanel({ model, highlightAccountId = null }
                 {hasWork
                     ? <MyTeamPeople worklogs={worklogs} key={model.scopeKey} rows={rows} bars={bars} phase={phase} sort={sort} viewerAccountId={model.viewerAccountId} highlightAccountId={highlightAccountId} jiraUrl={model.jiraUrl} assign={model.assign} />
                     : <div className="my-team-message">No work assigned in {sprintValue}</div>}
-                <div className="my-team-capacity-notice" data-worklog-notice role="status" tabIndex={-1}>
-                    Logged SP includes only worklogs visible to you.{' '}
-                    {worklogs.status === 'loading' && 'Loading worklogs…'}
-                    {worklogs.status === 'unavailable' && 'Worklogs unavailable.'}
-                    {worklogs.status === 'stale' && 'Showing stale worklogs.'}
-                    {worklogs.status === 'error' && !worklogs.message && 'Worklogs could not be loaded.'}
-                    {worklogs.data && bars.loggedPartial && worklogs.status === 'ready' && incompleteNotice(worklogs.data.reasons)}
-                    {worklogs.message && <span>{worklogs.message}</span>}
-                    {(worklogs.retry || (bars.loggedPartial && worklogs.retryCoverage)) && <button type="button" className="alert-action" onClick={worklogs.retry || worklogs.retryCoverage}>Retry worklogs</button>}
-                    {worklogs.acknowledge && <button type="button" className="alert-action" onClick={worklogs.acknowledge}>I checked Jira</button>}
-                </div>
+                {!expanded && notice}
             </>
         );
     }

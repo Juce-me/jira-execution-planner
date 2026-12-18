@@ -1,3 +1,4 @@
+import { runInWorkContext, stampParams, stampWriteBody } from '../workStructure/requestContext.js';
 import { fetchCsrfToken } from './authApi.js';
 import { trackedFetch } from './http.js';
 
@@ -40,4 +41,37 @@ export async function joinMyTeam(backendUrl, { groupId, teamId, sprintValue }, {
         },
         body: JSON.stringify({ group: groupId, team: teamId, sprint: sprintValue }),
     }, { featureName: 'my_team_join' });
+}
+
+function worklogParams(scope) {
+    const params = new URLSearchParams(myTeamParams(scope));
+    params.set('sprintId', scope.sprintId);
+    return params;
+}
+
+export function fetchMyTeamWorklogs(backendUrl, scope, { signal, receipts }) {
+    const params = stampParams(worklogParams(scope));
+    return runInWorkContext({ signal }, (init) => {
+        return trackedFetch('my_team', `${backendUrl}/api/my-team/worklogs?${params}`, {
+            ...init, method: 'GET', cache: 'no-store',
+            headers: receipts.length ? { 'X-Worklog-Receipts': receipts.join(',') } : {},
+        }, { featureName: 'my_team_worklogs' });
+    });
+}
+
+export async function createMyTeamWorklog(backendUrl, issueKey, draft, { timeSpentSeconds, started }, shouldSend, onDispatch) {
+    if (!shouldSend()) return null;
+    const { csrfToken } = await fetchCsrfToken(backendUrl);
+    if (!shouldSend()) return null;
+    const params = worklogParams(draft);
+    onDispatch();
+    return trackedFetch('my_team', `${backendUrl}/api/my-team/worklogs/${encodeURIComponent(issueKey)}?${params}`, {
+        method: 'POST', cache: 'no-store',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'jira-execution-planner',
+            'X-CSRF-Token': csrfToken,
+        },
+        body: JSON.stringify(stampWriteBody({ timeSpentSeconds, started, issueId: draft.issueId, writeContext: draft.writeContext }, draft.stamp)),
+    }, { featureName: 'my_team_log_work' });
 }

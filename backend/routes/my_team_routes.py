@@ -1,17 +1,19 @@
-"""My Team read routes: ``GET /api/my-team/teams`` and ``GET /api/my-team/roster`` (spec section 14).
+"""My Team routes for Teams, roster, worklogs and Join.
 
-Read-only, signed-in user's OAuth context only. Every response, failures included, carries
+Signed-in user's OAuth context only. Every response, failures included, carries
 ``Cache-Control: no-store``. The route layer reads the shared groups (read-only), the Team
 catalog, the Capacity configuration and the Sprint catalog sources, then hands injected Jira
 callables bound to the My Team transport to ``backend.services.my_team``.
 """
 
 import dataclasses
+import re
 import threading
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from dataclasses import dataclass
+from datetime import datetime, time, timedelta, timezone
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy.exc import OperationalError
 
 from backend.auth.cache_policy import build_jira_home_process_cache_key, jira_home_partitioned_process_cache_enabled
@@ -21,13 +23,14 @@ from backend.db import engine as db_engine
 from backend.db.engine import DatabaseConfigurationError
 from backend.services import my_team as service
 from backend.services import my_team_join as join_service
+from backend.services import my_team_worklogs as worklogs
 from backend.services import shared_group_config
 from backend.services.epic_refresh import EpicRefreshLimiter
 from backend.services.my_team_transport import MyTeamBudget, my_team_call
 from backend.services.team_catalog import normalize_team_catalog, normalize_team_catalog_meta
 from backend.services.work_structure import WorkConfigError
 from backend.services.workspace_dashboard_config import WorkspaceConfigFenceUnavailable, load_workspace_team_catalog
-from . import bind_server_globals
+from . import bind_server_globals, work_request, work_structure_routes
 
 bp = Blueprint('my_team_routes', __name__)
 
@@ -35,6 +38,8 @@ REFRESH_INTERVAL_SECONDS = 8.0
 BUSY_RETRY_AFTER_SECONDS = 2
 TEAMS_LIMITER = EpicRefreshLimiter(REFRESH_INTERVAL_SECONDS)
 ROSTER_LIMITER = EpicRefreshLimiter(REFRESH_INTERVAL_SECONDS)
+WORKLOG_LIMITER = EpicRefreshLimiter(REFRESH_INTERVAL_SECONDS)
+WORKLOG_MISS_LIMITER = EpicRefreshLimiter(REFRESH_INTERVAL_SECONDS)
 # A double-click throttle per (workspace, user, Department); it carries no uniqueness guarantee (spec section 5).
 JOIN_LIMITER = EpicRefreshLimiter(join_service.JOIN_COOLDOWN_SECONDS)
 COLD_BUILDS = threading.BoundedSemaphore(8)
@@ -490,3 +495,238 @@ def _join_locked(state, team):
     return _respond(join_service.write_and_confirm(
         context, scope, team, ticket_key, jira_write=jira_write, confirm_watching=confirm_watching, budget=budget,
         evidence_store=service.JOIN_EVIDENCE, invalidate=service.invalidate_my_team))
+
+
+def _worklog_scope(state, work):
+    """Resolve the same local authority for GET and for the pre-dispatch proof check."""
+    args, context, server = state['args'], state['context'], state['server']
+    sources = state['inputs'].sources
+    if not state['scope'].team(args['team']) or not re.fullmatch('[1-9][0-9]{0,17}', args['sprintId']):
+        raise service.invalid_input()
+    if work:
+        config = work.context
+        if config.quarter != args['sprint']:
+            raise WorkConfigError('sprint_catalog_mismatch')
+        matches = [s for s in sources if s.configuration_id == config.configuration_id]
+        if len(matches) != 1 or matches[0].configuration_revision != config.revision:
+            raise WorkConfigError('configuration_scope_changed')
+        source, row, roles = matches[0], work.sprint, work.roles
+        stamp = (config.configuration_id, config.revision, config.digest)
+    else:
+        source, row = work_structure_routes.admit_sprint_source(
+            context, sources, args['sprintId'], quarter=args['sprint'], snapshot_loader=snapshot_loader)
+        roles, stamp = None, (source.config_digest,)
+    if not row or str(row.get('id')) != args['sprintId'] or row.get('name') != args['sprint']:
+        raise WorkConfigError('sprint_catalog_mismatch')
+    try:
+        # The admitted Sprint identifies tickets. Its name sets the accounting quarter.
+        first, last = server.quarter_dates_from_label(args['sprint'])
+        start = datetime.combine(first, time.min, timezone.utc)
+        end = datetime.combine(last + timedelta(days=1), time.min, timezone.utc)
+        if (state['scope'].sprint_state not in ('current', 'previous') or
+                start >= end or start.year == 1 or end.year == 9999 or
+                str(row.get('state')).lower() not in ('active', 'closed')):
+            raise ValueError()
+    except (ValueError, OverflowError):
+        raise service.MyTeamError('worklog_window_unavailable', 503, 'Quarter or Sprint phase unavailable.') from None
+    secret = current_app.secret_key
+    if not secret:
+        raise service.MyTeamError('worklog_scope_unavailable', 503, 'Worklog scope unavailable.')
+    types = roles.legacy_planning_names if roles else server.get_configured_issue_types()
+    try:
+        base, order = worklogs.base_parts(roles.base_jql(server.JQL_QUERY) if roles else server.build_base_jql(),
+                                          server.JQL_QUERY_TEMPLATE)
+        if any(re.search(r'["\\\x00-\x1f]', name) for name in types or ()):
+            raise ValueError()
+        scope = worklogs.Scope(
+            start, end, int(args['sprintId']), source, tuple(t.team_id for t in state['scope'].teams), args['team'],
+            roles.team_field_id if roles else server.get_team_field_id(),
+            roles.sprint_field_id if roles else server.get_sprint_field_id(),
+            tuple(types) if types is not None else None, roles, base, order, context.atlassian_account_id,
+            tuple(map(str, (context.workspace_id, context.cloud_id, context.site_url,
+                            context.user_id, context.auth_connection_id))),
+            (args['group'], state['scope'].group_revision, args['sprint'], stamp),
+            secret if isinstance(secret, bytes) else secret.encode())
+        scope.predicate()
+        return scope
+    except ValueError:
+        raise service.MyTeamError('worklog_scope_unavailable', 503, 'Invalid planning scope.') from None
+
+
+def _worklog_results(state, scope, ticket, authors, partial, receipts, budget, search, get):
+    cache, partition = worklogs.CACHE, state['partition']
+    key = state['key'] + (scope.selected, ticket, service.digest(authors), scope.proof(ticket))
+    refresh = state['args']['refresh']
+    with cache.lock:
+        generation = cache.generation(partition)
+        if not (partial or refresh or receipts):
+            cached, _ = cache.get(key)
+            if cached:
+                return cached['payload']
+        flight = (key, generation, partial, receipts)
+        epoch = cache.epoch(key)
+        # Fence a previously complete roster once, before the first partial
+        # discovery. Concurrent readers with the same evidence join that flight.
+        if (flight, epoch) not in cache.inflight or refresh:
+            if partial:
+                generation = cache.bump_generation(partition)
+                flight = (key, generation, partial, receipts)
+            if refresh or receipts:
+                epoch = cache.bump_epoch(key)
+                cache.mark_failed(key, epoch=epoch, partition=partition, generation=generation)
+        future, owner = cache.inflight_future(flight, epoch)
+    if not owner:
+        return future.result(timeout=budget.remaining_seconds())
+    try:
+        if not refresh:
+            wait = WORKLOG_MISS_LIMITER.retry_after(state['limiter_scope'], (key, 'partial' if partial else generation))
+            if wait:
+                raise service.MyTeamError('my_team_refresh_rate_limited', 429, 'Try again shortly.', retry_after=wait)
+        payload = worklogs.collect(scope, authors, search, get, budget, receipts, partial)
+        with service.CANDIDATE_CACHE.lock, cache.lock:
+            if (service.CANDIDATE_CACHE.generation(partition) != state['generation'] or
+                    cache.generation(partition) != generation or cache.epoch(key) != epoch):
+                raise service.MyTeamError('worklog_superseded', 409, 'Worklog results changed. Refresh My Team.')
+            if payload['complete'] and not budget.expired:
+                cache.publish(key, {'payload': payload}, epoch=epoch, partition=partition, generation=generation)
+            future.set_result(payload)
+            return payload
+    except Exception as error:
+        future.set_exception(error)
+        raise
+    finally:
+        cache.retire(flight, epoch, future)
+
+
+def _worklog_roster(state, scope, candidate, get):
+    """Check current capacity identity on the same live read that supplies the roster."""
+    team = state['scope'].team(scope.selected)
+    expected = str(state['inputs'].capacity_config.get('project') or '').strip().upper()
+    ticket = candidate['ticketKey']
+
+    def checked_get(path, params=None):
+        if path != f'/rest/api/3/issue/{ticket}':
+            return get(path, params=params)
+        response = get(path, params={**params, 'fields': params['fields'] + ',project,summary'})
+        if response.status_code == 200:
+            issue = response.json()
+            fields = issue.get('fields') or {}
+            project = str((fields.get('project') or {}).get('key') or '').strip().upper()
+            if (issue.get('key') != ticket or not expected or project != expected or
+                    not join_service._ticket_names_team(fields.get('summary'), state['args']['sprint'], team.key)):
+                raise service.MyTeamError('worklog_context_changed', 409, 'Refresh My Team before logging work.')
+        return response
+
+    return worklogs.fetch_roster(candidate, jira_get=checked_get, viewer_account_id=scope.viewer)
+
+
+def _worklog_read(state, scope, receipts):
+    args, cache = state['args'], service.CANDIDATE_CACHE
+    limited = _limit(WORKLOG_LIMITER, state, (args['group'], args['sprint'], scope.selected))
+    if limited is not None:
+        return limited
+    budget = MyTeamBudget('worklogs', base_session=state['server'].HTTP_SESSION)
+    search, get, _ = _jira_callables(state, budget)
+    entry, _ = cache.get(state['key'])
+    if entry:
+        candidate_set = entry['candidateSet']
+    else:
+        # A long-lived view can outlast the Teams cache, including during save
+        # confirmation. Rebuild only candidate evidence under this same budget.
+        department = state['scope']
+        capacity = state['inputs'].capacity_config
+        plan, tasks = service.candidate_tasks(department, args['sprint'], capacity, search)
+        results = service.run_bounded(tasks, budget, pool=worklogs.POOL, max_in_flight=2)
+        candidate_set = service.assemble_candidate_set(department, args['sprint'], capacity, plan, results)
+        if not candidate_set.complete or not candidate_set.team_complete(scope.selected):
+            raise service.MyTeamError('roster_unavailable', 503, 'Cannot resolve the roster.')
+    candidates = candidate_set.candidates.get(scope.selected) or []
+    chosen = next((item for item in candidates if item['ticketKey'] == args['ticket']), None)
+    if args['ticket'] and not chosen:
+        raise service.invalid_input()
+    if not chosen and candidate_set.team_states.get(scope.selected) == 'ok':
+        chosen = candidates[0]
+    meta = {'sprintId': scope.sprint_id, 'teamId': scope.selected, 'viewerAccountId': scope.viewer,
+            'startDate': scope.start.isoformat(), 'endDate': scope.end.isoformat()}
+    if not chosen:
+        return _respond(dict(meta, rosterTicket=None, writeContext=None, inRoster=None, eligibleAccountIds=[],
+                             complete=False,
+                             issues=[], reasons=['roster_unresolved']))
+    try:
+        roster = service.call_with_deadline(lambda: _worklog_roster(state, scope, chosen, get),
+                                            budget, pool=worklogs.POOL)
+    except service.MyTeamError:
+        worklogs.invalidate(state['context'], args['group'])
+        raise
+    status = 'unavailable' if roster is service.UNFINISHED else roster.roster_status
+    partial = status not in ('ok', 'empty')
+    if status not in ('ok', 'empty', 'partial', 'restricted'):
+        worklogs.invalidate(state['context'], args['group'])
+    if status == 'ticket_unreadable':
+        raise service.MyTeamError('forbidden', 403, 'Jira denied access to the roster.')
+    if status not in ('ok', 'empty', 'partial', 'restricted'):
+        raise service.MyTeamError('roster_unavailable', 503, 'Roster unavailable.')
+    authors = worklogs.eligible(roster.people)
+    if partial and not authors:
+        worklogs.invalidate(state['context'], args['group'])
+        raise service.MyTeamError('roster_unavailable', 503, 'No verified roster identities.')
+    if len(authors) > worklogs.MAX_AUTHORS:
+        raise service.MyTeamError('scope_too_large', 422, 'Too many roster members.')
+    ticket = chosen['ticketKey']
+    result = _worklog_results(state, scope, ticket, authors, partial, receipts, budget, search, get)
+    return _respond(dict(meta, rosterTicket=ticket, writeContext=None if partial else scope.proof(ticket),
+                         eligibleAccountIds=list(authors), inRoster=scope.viewer in authors, **result))
+
+
+@bp.route('/api/my-team/worklogs', methods=['GET'])
+def my_team_worklogs():
+    required = ('group', 'team', 'sprint', 'sprintId')
+    selectors = ('quarter', 'configurationId', 'configurationRevision', 'configurationDigest')
+    state, failure = _admit(required + selectors + ('ticket', 'refresh'), required)
+    if failure is not None:
+        return failure
+    args = state['args']
+    try:
+        if (request.stream.read(1) or not re.fullmatch('[1-9][0-9]{0,17}', args['sprintId']) or
+                any(not request.args[name].strip() for name in request.args)):
+            raise service.invalid_input()
+        raw = request.headers.get('X-Worklog-Receipts')
+        if raw is not None and not re.fullmatch('[0-9a-f]{64}(?:,[0-9a-f]{64}){0,15}', raw):
+            raise service.invalid_input()
+        receipts = tuple(sorted(set(raw.split(',')))) if raw else ()
+        if args['quarter'] and args['quarter'] != args['sprint']:
+            raise WorkConfigError('sprint_catalog_mismatch')
+        work, failure = work_request.admit(request.args, state['context'], sprint_id=args['sprintId'])
+        if failure is not None:
+            return failure
+        if work:
+            if (not args['configurationRevision'] or not args['configurationId'] or
+                    (args['configurationDigest'] and args['configurationDigest'] != work.context.digest)):
+                raise WorkConfigError('configuration_scope_changed')
+        elif any(args[name] for name in selectors):
+            raise service.invalid_input()
+        return _worklog_read(state, _worklog_scope(state, work), receipts)
+    except service.MyTeamError as error:
+        if error.status in (401, 403):
+            worklogs.invalidate(state['context'], args['group'])
+        return _service_error(error)
+    except service.MyTeamRateLimited as error:
+        return _rate_limited(error)
+    except AuthError as error:
+        worklogs.invalidate(state['context'], args['group'])
+        return _auth_error(error)
+    except WorkConfigError as error:
+        return work_structure_routes.work_error_response(error)
+    except work_structure_routes.SprintCatalogPending:
+        return _error('sprint_catalog_pending', 503, 'Sprint catalog pending.')
+    except _STORAGE_ERRORS:
+        return _storage_unavailable()
+    except Exception as error:
+        service.log_failure('worklogs', error)
+        return _upstream_failed()
+
+
+@bp.route('/api/my-team/worklogs/<issue_key>', methods=['POST'])
+def my_team_log_work(issue_key):
+    from .my_team_log_work import handle_append
+    return handle_append(issue_key)

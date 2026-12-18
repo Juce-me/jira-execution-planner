@@ -315,3 +315,11 @@ test('My Team drop, confirmation and retry cannot replace a Board assignment wit
     assert.equal(edits.getAssigneeOperation(issueKey).owner, 'inline');
     assert.equal(sends, 1);
 });
+
+test('logged seconds order before rounding with known zero before unknown and viewer pinned', async () => {
+    const { orderPeople, hasRenderableTickets } = await load();
+    const rows = [null, 0, 1, 2, 2].map((logged, index) => ({ accountId: String(index), displayName: 'Member', logged }));
+    rows.push({ unassigned: true, accountId: null });
+    assert.deepEqual(orderPeople(rows, '2', 'logged').map((row) => row.accountId), ['2', '3', '4', '1', '0', null]);
+    assert.equal(hasRenderableTickets([{ issues: [], contributions: [{ key: 'T-1' }] }]), true);
+});

@@ -33,7 +33,7 @@ const classes = (locator) => locator.evaluateAll((nodes) => nodes.map((node) => 
 test('a completed Sprint colours the team bar by outcome', async ({ page }) => {
     await open(page, '2027Q1');
     const segments = panel(page).locator('.my-team-people-row--team .story-subtasks-progress-segment');
-    await expect(segments).toHaveText(['5', '3', '2', '', '4']);
+    await expect(segments).toHaveText(['', '', '', '', '']);
     expect(await classes(segments)).toEqual(['story-subtasks-progress-done', 'story-subtasks-progress-incomplete', 'story-subtasks-progress-in-progress', 'story-subtasks-progress-left', 'story-subtasks-progress-killed']);
     expect(await colours(segments)).toEqual([RGB.done, RGB.incomplete, RGB.inProgress, RGB.left, RGB.killed]);
     // Killed is drawn but is not part of the capacity total: 11 assigned of 20.
@@ -52,11 +52,13 @@ test('a completed Sprint colours a person bar by outcome and the readout names e
     await row.locator('.story-subtasks-progress').hover();
     const readout = page.locator('.my-team-readout');
     await expect(readout).toContainText('Done 5');
-    await expect(readout).toContainText('Incomplete 3 · Killed 4');
+    await expect(readout).toContainText('Incomplete 3 SP');
+    await expect(readout).toContainText('Killed 4 SP');
     expect(await page.locator('.my-team-capacity-bar[title], .my-team-capacity-bar [title]').count()).toBe(0);
     await page.mouse.move(0, 0);
     await panel(page).locator('.my-team-people-row--team .story-subtasks-progress').hover();
-    await expect(page.locator('.my-team-readout')).toContainText('Incomplete 3 · Killed 4');
+    await expect(readout).toContainText('Incomplete 3 SP');
+    await expect(readout).toContainText('Killed 4 SP');
     await page.mouse.move(0, 0);
     await page.addStyleTag({ content: '*{animation:none!important;transition:none!important}' });
     await panel(page).screenshot({ path: path.join(SHOTS, 'completed.png'), animations: 'disabled' });
@@ -65,7 +67,7 @@ test('a completed Sprint colours a person bar by outcome and the readout names e
 test('the current Sprint colours the team bar by outcome like a completed one', async ({ page }) => {
     await open(page, '2026Q4');
     const team = panel(page).locator('.my-team-people-row--team .story-subtasks-progress-segment');
-    await expect(team).toHaveText(['5', '3', '2', '', '4']);
+    await expect(team).toHaveText(['', '', '', '', '']);
     expect(await colours(team)).toEqual([RGB.done, RGB.incomplete, RGB.inProgress, RGB.left, RGB.killed]);
     await expect(panel(page).locator('.my-team-people-row--team .my-team-capacity-total')).toHaveText(/^11 \/ 20\s*9 SP free$/);
 });

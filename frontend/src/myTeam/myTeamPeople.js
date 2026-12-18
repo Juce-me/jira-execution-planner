@@ -4,7 +4,7 @@
 // Unassigned row carries `unassigned: true`.
 
 const ROLE_ORDER = [['team_lead', 'Lead'], ['delivery_owner', 'Delivery owner'], ['member', 'Member']];
-const NUMERIC_SORTS = new Set(['total', 'done', 'inProgress', 'left']);
+const NUMERIC_SORTS = new Set(['total', 'done', 'inProgress', 'left', 'logged']);
 
 export function roleLabels(roles = []) {
     return ROLE_ORDER.filter(([role]) => roles.includes(role)).map(([, label]) => label);
@@ -19,7 +19,7 @@ export const showsPersonRow = (row) => {
 
 // People stays mounted while the Team has any ticket: a Team whose tickets sum to 0 SP still lists them, and an editor that
 // saves the last positive estimate as 0 must not disappear under the user.
-export const hasRenderableTickets = (rows) => (rows || []).some((row) => (row?.issues || []).length > 0);
+export const hasRenderableTickets = (rows) => (rows || []).some((row) => row?.issues?.length > 0 || row?.contributions?.length > 0);
 
 const fold = (person) => String(person?.displayName || '').toLowerCase();
 const isUnassigned = (person) => Boolean(person?.unassigned) || !person?.accountId;
@@ -33,13 +33,14 @@ function byName(a, b) {
 }
 
 // The viewer first whenever they are in the list (a member or a contributor, even one not on the roster), then the rest by the
-// chosen key (Name ascending; Total, Done, In progress and Left descending), ties by name, and Unassigned pinned last.
+// chosen key (Name ascending; Total, Done, In progress Left and Logged SP descending), ties by name, and Unassigned pinned last.
 export function orderPeople(people, viewerAccountId, sort = 'name') {
     const key = NUMERIC_SORTS.has(sort) ? sort : 'name';
     const rank = (person) => (isUnassigned(person) ? 2 : (viewerAccountId && person.accountId === viewerAccountId ? 0 : 1));
     return [...(people || [])].sort((a, b) => {
         const rankDiff = rank(a) - rank(b);
         if (rankDiff) return rankDiff;
+        if (key === 'logged') return ((b.logged ?? -1) - (a.logged ?? -1)) || byName(a, b);
         if (key !== 'name') {
             const diff = (Number(b?.[key]) || 0) - (Number(a?.[key]) || 0);
             if (diff) return diff;

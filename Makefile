@@ -24,7 +24,7 @@ test-frontend-ui:
 	npm run test:frontend:ui -- $(ARGS)
 
 verify-fast:
-	$(or $(JEP_TEST_PYTHON),.venv/bin/python) -m unittest tests.test_agents_md_learnings tests.test_project_packaging tests.test_container_packaging tests.test_postgresql_runner_contract
+	$(or $(JEP_TEST_PYTHON),.venv/bin/python) -m unittest tests.test_agents_md_learnings tests.test_project_packaging tests.test_container_packaging tests.test_postgresql_runner_contract tests.test_my_team_issue_key
 
 verify:
 	.venv/bin/python scripts/verify_tests.py $(ARGS)

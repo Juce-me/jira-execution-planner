@@ -2,7 +2,7 @@
 
 This guide covers the operational path from choosing a Department through planning, Board work, search, and the Jira handoff. The first-run Department workflow is available on desktop and mobile. The dashboard coachmark tour is desktop only; mobile tour work is deferred in GitHub issue #151.
 
-The ENG mode control offers Catch Up, Planning, Board and Statistics. Scenario is no longer an ENG mode; it is the Scenario surface of the EPM view ([Scenario Planner](scenario-planner.md)).
+The ENG mode control offers Catch Up, Planning, Board, Statistics and [My Team](my-team.md#logged-sp-and-log-work), where you can compare assigned and logged SP and log your own work. Scenario is no longer an ENG mode; it is the Scenario surface of the EPM view ([Scenario Planner](scenario-planner.md)).
 
 Existing controls use the shared [hover vocabulary](../design-system.md): ordinary actions shade within their fixed bounds and gain a ring, selected controls keep their treatment, icons use circles, links and inline edits underline, and menu options tint their row. Passive Story and alert rows gain no clickable feedback; hover-reveal actions retain touch access. Board feedback belongs to the whole card while its inner opening trigger stays plain. Skip onboarding retains its approved darker red hover with a ring; its resting and disabled colors stay unchanged.
 

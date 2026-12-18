@@ -65,7 +65,11 @@ export default function useIssueFieldPopover({
             const viewportTop = Math.max(0, Number(visualViewport?.offsetTop) || 0);
             const viewportWidth = Math.max(0, Number(visualViewport?.width) || document.documentElement.clientWidth);
             const viewportHeight = Math.max(0, Number(visualViewport?.height) || window.innerHeight);
-            const viewportRight = viewportLeft + viewportWidth;
+            // A stable root scrollbar gutter can be included in visualViewport.width while
+            // clipping fixed descendants. Keep portal content inside both visible bounds.
+            const viewportRight = visualViewport
+                ? Math.min(viewportLeft + viewportWidth, document.documentElement.getBoundingClientRect().width)
+                : viewportLeft + viewportWidth;
             const viewportBottom = viewportTop + viewportHeight;
 
             panel.style.left = `${triggerRect.left}px`;

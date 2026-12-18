@@ -266,7 +266,7 @@ Run the full delivery check with:
 make verify
 ```
 
-Before pushing code or opening a PR, run `make verify-fast` first. It checks packaging, GitHub workflow contracts and merge-sensitive documents without starting Docker or a database. Set `JEP_TEST_PYTHON` to an existing project virtual environment’s Python in a worktree without its own. This check supplements full verification.
+Before pushing code or opening a PR, run `make verify-fast` first. It checks packaging, GitHub workflow contracts, My Team issue-key validation and merge-sensitive documents without starting Docker or a database. Set `JEP_TEST_PYTHON` to an existing project virtual environment’s Python in a worktree without its own. This check supplements full verification.
 
 The GitHub container and PostgreSQL jobs pull Docker Official Images through `mirror.gcr.io/library` to avoid Docker Hub login throttling on hosted runners. Local Docker builds default to `docker.io/library`. When changing images or registries, verify that the mirror serves both Dockerfile tags and the exact PostgreSQL digest before publication. A local contract test cannot confirm registry availability.
 

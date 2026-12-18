@@ -16,14 +16,17 @@ const isPartialCohort = (payload) => Boolean(payload) && !(payload.meta?.complet
 // When an id-bound My Team read runs (shared by the cohort and the stored number): once per admitted key; again with
 // `refresh` for an explicit Refresh (`read.nonce`, set after the Sprint catalog refresh); and again without bypass when a later
 // ordinary `teams` read settles with a new payload (the idle return), never for the first `teams` settle it already followed.
-export function useMyTeamReadTrigger({ key, read, teams, run }) {
+export function useMyTeamReadTrigger({ key, read, teams, run, resetOnClose = false }) {
     const issuedRef = React.useRef({ key: '', nonce: read?.nonce ?? 0, settledAt: 0 });
     const nonce = read?.nonce ?? 0;
     // Only a later ordinary read that produced a new payload is an idle return; a failed re-read keeps the held payload.
     const settledAt = teams?.payloadSettledAt || 0;
     React.useEffect(() => {
-        if (!key) return;
         const issued = issuedRef.current;
+        if (!key) {
+            if (resetOnClose) issued.key = '';
+            return;
+        }
         const sameKey = issued.key === key;
         const forced = sameKey && issued.nonce !== nonce;
         const followed = sameKey && !forced && issued.settledAt && settledAt !== issued.settledAt && !teams?.payloadForced;

@@ -550,6 +550,11 @@ class BackendRouteSourceGuardTests(unittest.TestCase):
             source,
         )
 
+    def test_my_team_worklog_policies(self):
+        source = BACKEND_SECURITY_POLICY_PATH.read_text(encoding="utf8")
+        self.assertIn('EndpointPolicy("my-team-worklogs", "/api/my-team/worklogs", PUBLIC_METHODS, "authenticated_read"),', source)
+        self.assertIn('EndpointPolicy("my-team-log-work", "/api/my-team/worklogs/<issue_key>", frozenset({"POST"}), "user_write", "dynamic"),', source)
+
     def test_my_team_modules_have_no_forbidden_credential_transport_or_capacity_route_dependencies(self):
         forbidden_symbols = {
             "build_jira_headers", "JIRA_EMAIL", "JIRA_TOKEN", "JIRA_API_TOKEN",
@@ -564,6 +569,9 @@ class BackendRouteSourceGuardTests(unittest.TestCase):
         paths = (
             REPO_ROOT / "backend" / "routes" / "my_team_routes.py",
             REPO_ROOT / "backend" / "services" / "my_team.py",
+            REPO_ROOT / "backend" / "routes" / "my_team_log_work.py",
+            REPO_ROOT / "backend" / "services" / "my_team_worklogs.py",
+            REPO_ROOT / "backend" / "services" / "my_team_log_work.py",
             REPO_ROOT / "backend" / "services" / "my_team_join.py",
             REPO_ROOT / "backend" / "services" / "my_team_transport.py",
         )

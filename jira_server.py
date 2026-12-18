@@ -645,17 +645,16 @@ def current_jira_search(payload, *, context=None, timeout=30, diagnostic_transpo
                             timeout=timeout, context=context, diagnostic_transport=diagnostic_transport)
 
 
-def current_jira_request(method, path, *, json_body=None, params=None, timeout=30, context=None):
+def current_jira_request(method, path, *, json_body=None, params=None, timeout=30, context=None, transport=None):
     explicit_context = context is not None
     auth_context = current_jira_auth_context(context)
     session_context = auth_context if explicit_context or is_db_auth_context(auth_context) else None
-    session_data = current_jira_session_data(session_context)
-    session_callbacks = current_oauth_session_callbacks(session_context)
-
-    def request_fn(method_name, url, **kwargs):
-        return HTTP_SESSION.request(method_name, url, **kwargs)
-
+    refresh = {'http_post': transport.post} if transport is not None else {}
+    session_data = current_jira_session_data(session_context, **refresh)
+    session_callbacks = current_oauth_session_callbacks(session_context, **refresh)
     kwargs = {'timeout': timeout}
+    if transport is not None:
+        kwargs['refresh_http_post'] = transport.post
     if json_body is not None:
         kwargs['json'] = json_body
     if params is not None:
@@ -666,7 +665,7 @@ def current_jira_request(method, path, *, json_body=None, params=None, timeout=3
         session_data,
         method,
         path,
-        request_fn,
+        (transport if transport is not None else HTTP_SESSION).request,
         **kwargs,
         **session_callbacks,
     )

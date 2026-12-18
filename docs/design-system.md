@@ -451,6 +451,17 @@ The single JSON block is the machine-readable source for paths, symbols, imports
     "hook": "useEngIssueFieldEdits",
     "api": "updateIssueField",
     "keyBinding": "activeEditor.issueKey",
+    "planningDeliveryOwner": {
+      "control": "IssuePersonEditor",
+      "path": "frontend/src/dashboard.jsx",
+      "handler": "planningEditorProps",
+      "key": "row.key",
+      "field": "deliveryOwner",
+      "rowKind": "epic",
+      "writer": "updateIssueField",
+      "allowedKeys": ["activeEditor.issueKey"],
+      "requiresEditorId": true
+    },
     "planningStoryPoints": {
       "control": "StoryPointsEditor",
       "path": "frontend/src/dashboard.jsx",

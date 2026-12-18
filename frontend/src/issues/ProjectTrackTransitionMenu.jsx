@@ -9,7 +9,7 @@ import { filterProjectTrackOptions } from '../eng/engProjectTrackTransitionUtils
 export default function ProjectTrackTransitionMenu({
     epicKey, currentTrack = '', isOpen = false, options = null,
     optionsLoading = false, submitting = false, error = '', result = null,
-    onOpen, onClose, onSubmit, previewOnly = null, onPreviewLifecycleChange,
+    onOpen, onClose, onSubmit, portalTarget = null, previewOnly = null, onPreviewLifecycleChange,
 }) {
     const fieldRef = useRef(null);
     const targetIdentity = React.useId().replace(/:/g, '');
@@ -50,6 +50,7 @@ export default function ProjectTrackTransitionMenu({
             {isOpen && (
                 <IssueFieldOptionMenu
                     blockClass="project-track-transition"
+                    portalTarget={portalTarget}
                     issueKey={epicKey}
                     menuLabel="Change Project Track"
                     loading={optionsLoading}

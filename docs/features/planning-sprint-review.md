@@ -119,8 +119,11 @@ for the types (`jiraCreateTarget.js`), with a failure kept for the session so th
 catalog carries names only, so there the link never appears. Analytics: `external_link_opened` with `link_type=jira_issue_create`, no URL or name.
 Rows scroll with the page; column headings dock below the shared controls and totals remain visible at the viewport bottom until their natural row enters view.
 Stories expose the parent Epic summary in the Epic column, linked to that Epic in Jira (falling back to the key when its summary is missing). Assignee is a visible
-column, without a Fields menu; its cell and the Delivery Owner cell lead with the shared person mark (`PersonAvatarSlot`, photo or glyph, #336). Delivery Owner (Epic rows only, read-only, "Not set" when empty), Component, Project, Capacity and Project Track are optional and
-hidden by default; use Show hidden in the Add popover to show them. Saved visibility choices
+column, without a Fields menu; its cell and the Delivery Owner cell lead with the shared person mark (`PersonAvatarSlot`, photo or glyph, #336). Delivery Owner (Epic rows only, "Not set" when empty), Component, Project, Capacity and Project Track are optional and
+hidden by default. Use + Add column to show them. On an Epic or Initiative row, click the Project Track icon to choose
+Committed or Flexible, or click the Delivery Owner name or "Not set" and type at least three characters to search Jira.
+Choosing an option saves directly to that parent in Jira, independent of Save Plan. Stories show the inherited track read-only.
+Saved visibility choices
 take precedence over defaults, including an explicitly saved all-visible layout. Story Points have a visible
 in-cell input with Enter to save and Escape to cancel in the signed-in Jira editor;
 Epic Sprint SP remains a computed total. Story Points inputs fit the same compact row height as Epic rows, including while focused; expanding an in-cell Summary editor may still grow its row. Story Capacity and Project Track

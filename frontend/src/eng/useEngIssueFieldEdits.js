@@ -946,6 +946,10 @@ export function createEngIssueFieldEditController(options = {}) {
             pending: state.pendingIssueKeys.has(issueKey), error: isOpen ? state.errorMessage : '',
             recoveryMode: isOpen && state.status === 'conflict' ? 'reload' : isOpen && state.status === 'unknown' ? 'check_jira' : '',
             onClose: closeEditor, onReload: reload, onCheckJira: checkJira,
+            ...(field === 'deliveryOwner' ? {
+                onSearch: search, suggestions: isOpen ? state.suggestions : [], query: isOpen ? state.searchQuery : '',
+                searching: isOpen && state.searching, configurationChanged: isOpen && state.outcome?.configurationChanged === true,
+            } : {}),
             ...(field === 'storyPoints' ? {
                 planningPoints: true,
                 onClose: reason => isOpen && closeEditor(reason, editor.id),

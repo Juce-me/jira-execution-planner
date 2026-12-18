@@ -598,6 +598,28 @@ def _worklog_results(state, scope, ticket, authors, partial, receipts, budget, s
         cache.retire(flight, epoch, future)
 
 
+def _worklog_roster(state, scope, candidate, get):
+    """Check current capacity identity on the same live read that supplies the roster."""
+    team = state['scope'].team(scope.selected)
+    expected = str(state['inputs'].capacity_config.get('project') or '').strip().upper()
+    ticket = candidate['ticketKey']
+
+    def checked_get(path, params=None):
+        if path != f'/rest/api/3/issue/{ticket}':
+            return get(path, params=params)
+        response = get(path, params={**params, 'fields': params['fields'] + ',project,summary'})
+        if response.status_code == 200:
+            issue = response.json()
+            fields = issue.get('fields') or {}
+            project = str((fields.get('project') or {}).get('key') or '').strip().upper()
+            if (issue.get('key') != ticket or not expected or project != expected or
+                    not join_service._ticket_names_team(fields.get('summary'), state['args']['sprint'], team.key)):
+                raise service.MyTeamError('worklog_context_changed', 409, 'Refresh My Team before logging work.')
+        return response
+
+    return worklogs.fetch_roster(candidate, jira_get=checked_get, viewer_account_id=scope.viewer)
+
+
 def _worklog_read(state, scope, receipts):
     args, cache = state['args'], service.CANDIDATE_CACHE
     limited = _limit(WORKLOG_LIMITER, state, (args['group'], args['sprint'], scope.selected))
@@ -631,8 +653,8 @@ def _worklog_read(state, scope, receipts):
                              complete=False,
                              issues=[], reasons=['roster_unresolved']))
     try:
-        roster = service.call_with_deadline(lambda: worklogs.fetch_roster(
-            chosen, jira_get=get, viewer_account_id=scope.viewer), budget, pool=worklogs.POOL)
+        roster = service.call_with_deadline(lambda: _worklog_roster(state, scope, chosen, get),
+                                            budget, pool=worklogs.POOL)
     except service.MyTeamError:
         worklogs.invalidate(state['context'], args['group'])
         raise

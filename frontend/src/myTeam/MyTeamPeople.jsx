@@ -220,7 +220,7 @@ function PersonIssues({ issues, contributed = false, worklogs, jiraUrl, issueKin
                                     />
                                 )}
                                 {issue.status && <StatusPill label={issue.status} status={issue.status} className={getIssueStatusClassName(issue.status, 'task-status')} />}
-                                <MyTeamLogWork issueKey={issue.key} worklogs={worklogs} />
+                                <MyTeamLogWork issueKey={issue.key} issueId={issue.issueId} worklogs={worklogs} />
                             </div>
                             {edits ? (
                                 <StoryPointsEditor

@@ -31,7 +31,11 @@ const nonReads = (calls) => calls.filter((call) => call.method && call.method !=
 async function open(page, options = {}) {
     const { issues = ISSUES, meta, roster, teams, planned, savePlanned, tasks, analytics = false } = options;
     const calls = await installMyTeamFixture(page, {
-        prefs: MY_TEAM_PREFS, worklogs: options.worklogs,
+        prefs: MY_TEAM_PREFS, worklogs: options.worklogs || (url => ({ status: 200, body: {
+            teamId: url.searchParams.get('team'), sprintId: Number(url.searchParams.get('sprintId')),
+            rosterTicket: url.searchParams.get('ticket'), viewerAccountId: 'acc-viewer',
+            complete: true, reasons: [], verifiedIssueKeys: issues.map(issue => issue.key), issues: [],
+        } })),
         tasks: tasks || (() => ({ status: 200, body: tasksBody({ issues, ...(meta ? { meta } : {}) }) })),
         roster: roster || ((url) => ({ status: 200, body: rosterBody({ sprint: url.searchParams.get('sprint'), capacity: 60, watchers: [C, D] }) })),
         ...(teams ? { teams } : {}), ...(planned ? { planned } : {}), ...(savePlanned ? { savePlanned } : {}), analytics,
@@ -216,7 +220,11 @@ test('a member avatar in the strip scrolls to the person row in People below the
     await settle(page);
     const jump = page.locator('.my-team-strip .my-team-avatar-jump').filter({ has: page.locator(`[aria-label="${C.displayName}"]`) });
     await expect(jump).toHaveCount(1);
-    await page.evaluate(() => { const style = document.createElement('style'); style.textContent = '.my-team-capacity { margin-top: 1200px !important; } body { padding-bottom: 1500px; }'; document.head.appendChild(style); window.__scrollSeen = []; window.addEventListener('scroll', () => window.__scrollSeen.push(window.scrollY)); });
+    await page.evaluate(() => { const style = document.createElement('style'); style.textContent = '.my-team-capacity { margin-top: 1200px !important; } body { padding-bottom: 1500px; }'; document.head.appendChild(style); window.__scrollSeen = []; window.addEventListener('scroll', () => {
+        window.__scrollSeen.push(window.scrollY);
+        // Simulate rows moving above the target during a deferred Logged SP sort.
+        if (window.__scrollSeen.length === 2) document.querySelector('.my-team-people').style.paddingTop = '160px';
+    }); });
     await jump.click();
     const row = page.locator(`.my-team-people-row[data-account-id="${C.accountId}"]`);
     await expect(row).toHaveClass(/is-highlighted/);
@@ -228,6 +236,7 @@ test('a member avatar in the strip scrolls to the person row in People below the
     expect(new Set(seen).size, 'an eased move through several offsets, not one instant jump').toBeGreaterThan(3);
     expect(seen.at(-1)).toBeGreaterThan(0);
     const labels = await panel(page).locator('.my-team-people-header').boundingBox();
+    expect(top - labels.y - labels.height).toBeLessThan(16);
     expect(top, 'the row clears the sticky capacity block').toBeGreaterThanOrEqual(labels.y + labels.height);
     expect(await row.evaluate((node) => node.getBoundingClientRect().bottom)).toBeLessThanOrEqual(await page.evaluate(() => window.innerHeight));
     expect(await row.evaluate((node) => getComputedStyle(node).boxShadow)).not.toBe('none');
@@ -570,7 +579,7 @@ test('a terminal 401 on the cohort read locks the app', async ({ page }) => {
     await expect.poll(() => page.evaluate(() => window.__JEP_AUTH_REQUIRED__?.locked)).toBe(true);
 });
 
-for (const width of [820, 1120]) {
+for (const width of [520, 820, 1120]) {
     test(`paired bars and numeric columns stay aligned at ${width}px`, async ({ page }) => {
         await open(page);
         await page.setViewportSize({ width, height: 900 });
@@ -598,6 +607,7 @@ for (const width of [820, 1120]) {
             };
         });
         expect(geometry.width).toBeLessThanOrEqual(width);
+        expect(geometry.headers[1]).toBeLessThanOrEqual(width);
         expect(geometry.rows.filter((row) => row.size)).toHaveLength(4);
         for (const row of geometry.rows) {
             expect(row.values).toEqual(geometry.headers);
@@ -612,7 +622,7 @@ test('keyboard focus and hover expose the same live Team and person breakdown', 
     await open(page, { worklogs: (url) => ({ status: 200, body: {
         teamId: url.searchParams.get('team'), sprintId: Number(url.searchParams.get('sprintId')),
         rosterTicket: url.searchParams.get('ticket'), viewerAccountId: 'acc-viewer',
-        complete: true, reasons: [], writeContext: null, inRoster: false,
+        complete: true, reasons: [], verifiedIssueKeys: ISSUES.map(issue => issue.key), writeContext: null, inRoster: false,
         issues: ['TA-1', 'TA-7'].map((key, index) => ({
             key, inSelectedTeam: true, authors: [{ accountId: A.accountId, seconds: (index + 1) * 288000 }],
         })),
@@ -655,7 +665,7 @@ test('logged strips show loading independently of assigned bars and settle into 
         return { status: 200, body: {
             teamId: url.searchParams.get('team'), sprintId: Number(url.searchParams.get('sprintId')),
             rosterTicket: url.searchParams.get('ticket'), viewerAccountId: 'acc-viewer',
-            complete: true, reasons: [], issues: [],
+            complete: true, reasons: [], verifiedIssueKeys: ISSUES.map(issue => issue.key), issues: [],
         } };
     } });
     const team = panel(page).locator('.my-team-people-row--team');

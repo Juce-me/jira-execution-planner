@@ -89,11 +89,18 @@ class WorklogDiscoveryTests(unittest.TestCase):
                 entry('5', started='2027-01-01T01:00:00+0200', seconds=900),
                 entry('6', started='2026-09-30T23:59:59-0700', seconds=900)]
         data = {'issues': [issue(rows, team='t-beta'), issue(rows, 2, 'foreign')], 'isLast': True}
-        result = collect(lambda _: FakeResponse(200, data), receipts=[SCOPE.receipt('1', '1')])
+        result = collect(lambda _: FakeResponse(200, data), receipts=[SCOPE.receipt('1', '1', '2026-10-01')])
         self.assertEqual(result['reasons'], ['team_unverified'])
         self.assertEqual(result['issues'][0]['authors'], [{'accountId': VIEWER, 'seconds': 180}])
         self.assertFalse(result['issues'][0]['inSelectedTeam'])
         self.assertNotIn('comment', str(result))
+
+    def test_receipt_requires_same_started_date_on_readback(self):
+        def search(_):
+            return FakeResponse(200, {'issues': [issue([entry()])], 'isLast': True})
+
+        receipt = SCOPE.receipt('1', '1', '2026-10-02')
+        self.assertEqual(collect(search, receipts=[receipt])['reasons'], ['worklog_pending'])
 
     def test_truncated_restarts_at_zero_and_rejects_repeats_and_denial(self):
         item = issue([entry()])
@@ -149,7 +156,11 @@ class WorklogDiscoveryTests(unittest.TestCase):
                              if 'nextPageToken' not in item), 1)
         self.assertEqual(len(result['issues']), 1)
         self.assertEqual(result['issues'][0]['authors'][0]['seconds'], 60)
-        result = collect(self.fail, ('x' * 8000,))
+        calls.clear()
+        result = collect(search, ('x' * 8000, VIEWER))
+        self.assertIn('t-alpha', calls[0]['jql'])
+        self.assertTrue(any('worklogAuthor' in call['jql'] for call in calls))
+        self.assertEqual(result['verifiedIssueKeys'], ['DEMO-1'])
         self.assertEqual(result['reasons'], ['byte_budget'])
 
     def test_oversized_continuation_and_rate_limit(self):
@@ -160,11 +171,12 @@ class WorklogDiscoveryTests(unittest.TestCase):
 
 
     def test_tracked_time_fallback_finds_an_older_unindexed_entry(self):
-        item = issue([entry(author='other')])
+        item = issue([entry(author='other')], team='t-beta')
         item['fields']['worklog']['total'] = 1001
 
         def search(payload):
-            matches = [item] if 'timeSpent IS NOT EMPTY' in payload['jql'] else []
+            query = payload['jql']
+            matches = [item] if 'timeSpent IS NOT EMPTY' in query and 't-beta' in query else []
             return FakeResponse(200, {'issues': matches, 'isLast': True})
 
         def get(path, params):
@@ -174,6 +186,55 @@ class WorklogDiscoveryTests(unittest.TestCase):
         result = logs.collect(SCOPE, (VIEWER,), search, get, MyTeamBudget('worklogs'), (), False)
         self.assertTrue(result['complete'])
         self.assertEqual(result['issues'][0]['authors'], [{'accountId': VIEWER, 'seconds': 60}])
+        self.assertFalse(result['issues'][0]['inSelectedTeam'])
+        self.assertEqual(result['issues'][0]['issueId'], '1')
+
+    def test_selected_details_precede_contribution_timeout(self):
+        item = issue([])
+        item['fields'].update(worklog=None, timespent=60)
+        calls = []
+
+        def search(payload):
+            if 't-beta' in payload['jql']:
+                calls.append('contribution')
+                raise logs.MyTeamBudgetExhausted('deadline')
+            return FakeResponse(200, {'issues': [item], 'isLast': True})
+
+        def get(path, params):
+            calls.append('selected detail')
+            return FakeResponse(200, page([entry()]))
+
+        result = logs.collect(SCOPE, (VIEWER,), search, get, MyTeamBudget('worklogs'), (), False)
+        self.assertEqual(calls, ['selected detail', 'contribution'])
+        self.assertEqual(result['reasons'], ['deadline'])
+        self.assertEqual(result['verifiedIssueKeys'], ['DEMO-1'])
+        self.assertEqual(result['issues'][0]['authors'][0]['seconds'], 60)
+
+    def test_later_search_unavailable_keeps_results_but_auth_and_throttle_are_terminal(self):
+        def read(status):
+            def search(payload):
+                if 't-beta' in payload['jql']:
+                    return FakeResponse(status)
+                return FakeResponse(200, {'issues': [issue([entry()])], 'isLast': True})
+            return collect(search)
+
+        result = read(503)
+        self.assertEqual(result['reasons'], ['incomplete_page'])
+        self.assertEqual(result['verifiedIssueKeys'], ['DEMO-1'])
+        self.assertEqual(result['issues'][0]['authors'][0]['seconds'], 60)
+        for status, error in [(401, logs.AuthError), (403, my_team.MyTeamError), (429, my_team.MyTeamRateLimited)]:
+            with self.assertRaises(error):
+                read(status)
+        with self.assertRaises(my_team.MyTeamError):
+            collect(lambda _: FakeResponse(503))
+
+    def test_first_detail_failure_keeps_embedded_evidence_unless_access_denied(self):
+        item = issue([entry(), entry('2', author='other')])
+        item['fields']['worklog']['total'] = 3
+        for status, expected, reason in [(503, {'1': (VIEWER, 60, '2026-10-01')}, 'incomplete_page'),
+                                         (403, {}, 'worklog_restricted'), (404, {}, 'worklog_restricted')]:
+            result = logs.visible_entries(item, SCOPE, (VIEWER,), lambda *a, **k: FakeResponse(status), lambda: True)
+            self.assertEqual(result, (expected, {reason}))
 
     def test_stale_index_sprint_and_type_are_dropped_before_detail(self):
         stale = issue([entry()], team='t-beta')
@@ -372,6 +433,15 @@ class WorklogRouteTests(MyTeamRouteCase):
         pending = self.read(headers={'X-Worklog-Receipts': 'a' * 64}).get_json()
         self.assertEqual(pending['reasons'], ['worklog_pending'])
         self.assertFalse(logs.CACHE.entries)
+
+    def test_legacy_field_mappings_partition_cache_and_write_proof(self):
+        original = self.read().get_json()
+        self.patch(jira_server, 'get_sprint_field_id', lambda: 'other_sprint')
+        changed = self.read().get_json()
+        self.assertNotEqual(changed['writeContext'], original['writeContext'])
+        self.assertEqual(changed['reasons'], ['sprint_unverified'])
+        self.assertEqual(changed['issues'], [])
+        self.assertNotEqual(SCOPE.proof('CAP-1'), replace(SCOPE, team_field='other_team').proof('CAP-1'))
 
     def test_restricted_cache_invalidation_and_refresh(self):
         self.assertTrue(self.read().get_json()['complete'])

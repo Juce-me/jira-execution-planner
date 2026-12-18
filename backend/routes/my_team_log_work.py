@@ -66,7 +66,7 @@ def _authorize(state, stamp, body):
     return scope
 
 
-def _preflight(state, scope, key, budget):
+def _preflight(state, scope, key, body, budget):
     search, get, _ = routes._jira_callables(state, budget)
     args = state['args']
     candidates = team.build_candidate_set(state['scope'], jira_search=search,
@@ -78,7 +78,7 @@ def _preflight(state, scope, key, budget):
                       if item['ticketKey'] == args['ticket']), None)
     if not candidate:
         raise log.conflict()
-    roster = logs.fetch_roster(candidate, jira_get=get, viewer_account_id=scope.viewer)
+    roster = routes._worklog_roster(state, scope, candidate, get)
     if roster.roster_status == 'unavailable':
         raise log.unavailable()
     if roster.roster_status not in ('ok', 'empty'):
@@ -86,7 +86,8 @@ def _preflight(state, scope, key, budget):
     authors = logs.eligible(roster.people)
     if len(authors) > logs.MAX_AUTHORS:
         raise log.conflict()
-    return authors, log.verify_target(key, args['team'], scope, authors, get)
+    log.verify_target(key, body['issueId'], args['team'], scope, authors, get)
+    return authors, log.jira_noon(body['started'], get)
 
 
 def _create(key):
@@ -109,7 +110,7 @@ def _create(key):
 def _save(key, state, scope, body, stamp):
     args = state['args']
     budget = MyTeamBudget('log_work', base_session=state['server'].HTTP_SESSION)
-    authors, issue_id = _preflight(state, scope, key, budget)
+    authors, started = _preflight(state, scope, key, body, budget)
     fresh, failure = routes._admit((), (), args=args)
     if failure is not None:
         return failure
@@ -118,7 +119,7 @@ def _save(key, state, scope, body, stamp):
     _authorize(fresh, stamp, body)
     if team.CANDIDATE_CACHE.generation(state['partition']) != state['generation']:
         raise log.conflict()
-    result = log.append(key, issue_id, scope, authors, body, budget, state['context'],
+    result = log.append(key, body['issueId'], scope, authors, dict(body, started=started), budget, state['context'],
                         state['server'].current_jira_request, args['group'])
     return routes._respond(result, 201)
 

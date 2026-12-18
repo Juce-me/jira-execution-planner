@@ -254,7 +254,7 @@ async function workload(issues, entries, complete = true, partial = false, peopl
     const { aggregateCohort, buildPeopleRows, computeBars, mergeWorklogs, loggedText } = await load();
     const cohort = aggregateCohort(issues);
     const base = buildPeopleRows({ roster: { people }, cohort });
-    const { rows, team } = mergeWorklogs(base, { issues: entries, complete }, partial);
+    const { rows, team } = mergeWorklogs(base, { issues: entries, complete, verifiedIssueKeys: complete ? issues.map(ticket => ticket.key) : [] }, partial);
     const bars = computeBars({ people: rows, capacity: 24, buckets: { ...cohort.team, ...team } });
     return { rows, bars, base, values: [...rows, bars].map((row) => [row.total, loggedText(row.logged, row.loggedPartial)]) };
 }
@@ -276,6 +276,28 @@ test('Q4 sums seconds before rounding, separates assigned and contributed ticket
     assert.equal(base[0].issues[0].logged, undefined);
     assert.equal(rows[0].issues[2].logged, 0);
     assert.equal((await loadPeople()).orderPeople(rows, null, 'logged')[0].accountId, dina.accountId);
+});
+
+test('a complete response still needs ticket-level verification for zero', async () => {
+    const { aggregateCohort, buildPeopleRows, mergeWorklogs } = await load();
+    const cohort = aggregateCohort([issue('T-1', 'Done', 1, ari), issue('T-2', 'Done', 1, ari)]);
+    const base = buildPeopleRows({ roster: { people: members }, cohort });
+    const { rows, team } = mergeWorklogs(base, { complete: true, verifiedIssueKeys: ['T-2'], issues: [] });
+    assert.equal(team.loggedPartial, true);
+    assert.equal(team.logged, null);
+    assert.deepEqual(rows[0].issues.map(ticket => ticket.logged), [null, 0]);
+});
+
+test('a reused key does not bind logged time to the replacement issue', async () => {
+    const { aggregateCohort, buildPeopleRows, mergeWorklogs } = await load();
+    const cohort = aggregateCohort([{ ...issue('T-1', 'Done', 1, ari), id: '101' }]);
+    const base = buildPeopleRows({ roster: { people: members }, cohort });
+    const { rows, team } = mergeWorklogs(base, { complete: true, verifiedIssueKeys: ['T-1'],
+        issues: [{ ...entry('T-1', 1, 2), issueId: '102' }] });
+    assert.equal(team.loggedPartial, true);
+    assert.equal(team.logged, 10800);
+    assert.equal(rows[0].issues[0].logged, null);
+    assert.equal(rows[1].contributions.length, 0);
 });
 
 test('verified ticket values stay exact under a department cap, including zero and contribution credit', async () => {
@@ -307,11 +329,14 @@ test('only roster members and lead receive credit, missing selected keys stay un
     const { rows, bars, values } = await workload([issue('T-1', 'Done', 80, dina), issue('T-2', 'Done', 1, external)], [
         entry('T-1', 80, 120), entry('T-3', 240), { ...entry('T-4', 40), inSelectedTeam: false, assigneeAccountId: ari.accountId },
     ], true, true, people);
-    assert.deepEqual(values, [[0, '1.5'], [80, '—'], [0, '—'], [1, '—'], [81, '1.5']]);
-    assert.equal(bars.personScale, 1.5);
+    assert.deepEqual(values, [[0, '4.5'], [80, '—'], [0, '—'], [1, '—'], [81, '4.5']]);
+    assert.equal(bars.personScale, 4.5);
+    assert.equal(bars.loggedPartial, true);
+    assert.equal(bars.contributedSeconds, 120 * 3600);
+    assert.equal(bars.assignedSeconds, undefined);
     assert.equal(rows[3].issues[0].logged, undefined);
     assert.deepEqual(rows[0].contributions.map((ticket) => ticket.key), ['T-1', 'T-4']);
-    assert.equal((await workload([], [entry('T-3', 10)], false)).values[0][1], '—');
+    assert.equal((await workload([], [entry('T-3', 10)], false)).values[0][1], '0.13');
 });
 
 test('confirmed cohort ownership supersedes the older worklog owner without changing credit', async () => {
@@ -336,7 +361,7 @@ test('worklog coverage requires the same eligible authors even when the changed 
     const cohort = aggregateCohort([issue('T-1', 'Done', 1, ari), issue('T-2', 'Done', 1, dina)]);
     const base = buildPeopleRows({ roster: { people: [ari, dina] }, cohort });
     const data = { complete: true, issues: [entry('T-1', 80)] };
-    const exact = mergeWorklogs(base, { ...data, eligibleAccountIds: [dina.accountId, ari.accountId] });
+    const exact = mergeWorklogs(base, { ...data, verifiedIssueKeys: ['T-1', 'T-2'], eligibleAccountIds: [dina.accountId, ari.accountId] });
     assert.equal(exact.team.loggedPartial, false);
     assert.equal(exact.rows[1].logged, 0);
     for (const drift of [

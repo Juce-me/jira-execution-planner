@@ -2,8 +2,9 @@
 
 import json
 import re
-from datetime import datetime
+from datetime import datetime, time
 from urllib.parse import urlencode
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from backend.services import my_team as team, my_team_worklogs as logs
 from backend.services.eng_board import MAX_ENCODED_REQUEST_BYTES
@@ -30,7 +31,9 @@ def parse_body(data):
         body = json.loads(data, object_pairs_hook=_unique)
     except (ValueError, RecursionError):
         raise team.invalid_input() from None
-    if not isinstance(body, dict) or set(body) - {'configuration'} != {'timeSpentSeconds', 'started', 'writeContext'}:
+    if not isinstance(body, dict) or set(body) - {'configuration'} != {'timeSpentSeconds', 'started', 'writeContext', 'issueId'}:
+        raise team.invalid_input()
+    if not isinstance(body['issueId'], str) or not re.fullmatch('[1-9][0-9]{0,18}', body['issueId']):
         raise team.invalid_input()
     if not isinstance(body['writeContext'], str) or not re.fullmatch('[a-f0-9]{64}', body['writeContext']):
         raise team.invalid_input()
@@ -67,15 +70,28 @@ def _get_evidence(get, path, params):
     return response.json()
 
 
-def verify_target(key, selected, scope, authors, get):
+def jira_noon(requested, get):
+    """Keep the selected calendar day in Jira's REST timezone, including across DST."""
+    info = _get_evidence(get, '/rest/api/3/serverInfo', {})
+    try:
+        zone = ZoneInfo(info.get('serverTimeZone') or '')
+    except (ZoneInfoNotFoundError, ValueError):
+        # Older responses may expose only the server clock. Noon tolerates a DST shift.
+        try:
+            zone = logs.instant(info.get('serverTime')).tzinfo
+        except ValueError:
+            raise unavailable() from None
+    return datetime.combine(requested.date(), time(12), zone)
+
+
+def verify_target(key, issue_id, selected, scope, authors, get):
     # Resolve the canonical key without relying on search's eventually consistent index.
     fields = ','.join(['issuetype', scope.team_field, scope.sprint_field])
     current = _get_evidence(get, f'/rest/api/3/issue/{key}', {'fields': fields})
     current_team, reason = logs.issue_scope(scope, current.get('fields'))
     if reason or not current_team:
         raise conflict()
-    issue_id = str(current.get('id') or '')
-    if current.get('key') != key or not re.fullmatch('[1-9][0-9]*', issue_id):
+    if current.get('key') != key or str(current.get('id')) != issue_id:
         raise conflict()
 
     # The generic search wrapper drops reconcileIssues. Send the exact counted GET
@@ -102,7 +118,6 @@ def verify_target(key, selected, scope, authors, get):
         entries, reasons = logs.visible_entries(issue, scope, authors, get, lambda: next(pages, False))
         if not entries or reasons:
             raise conflict()
-    return issue_id
 
 
 def append(key, issue_id, scope, authors, body, budget, context, write, group_id):
@@ -112,7 +127,7 @@ def append(key, issue_id, scope, authors, body, budget, context, write, group_id
     transport = AppendSession(budget)
     unknown = team.MyTeamError('worklog_outcome_unknown', 502, 'Check Jira before logging again.')
     try:
-        response = write('POST', f'/rest/api/3/issue/{key}/worklog', context=context, transport=transport,
+        response = write('POST', f'/rest/api/3/issue/{issue_id}/worklog', context=context, transport=transport,
                          json_body=payload, params={'adjustEstimate': 'leave'}, timeout=JOIN_WRITE_TIMEOUT)
     except Exception:
         if not transport.dispatched:
@@ -126,12 +141,15 @@ def append(key, issue_id, scope, authors, body, budget, context, write, group_id
     try:
         result = response.json()
         identifier = str(result['id'])
+        confirmed = _instant(result['started'])
         if (not re.fullmatch('[1-9][0-9]*', identifier) or result['author']['accountId'] != scope.viewer
                 or type(result['timeSpentSeconds']) is not int or result['timeSpentSeconds'] != body['timeSpentSeconds']
-                or _instant(result['started']) != started):
+                or confirmed != started):
             raise unknown
         included = scope.viewer in authors
-        receipt = scope.receipt(issue_id, identifier) if included else None
+        receipt = scope.receipt(issue_id, identifier, started.date().isoformat()) if included else None
     except Exception:
         raise unknown from None
+    if confirmed.date() != started.date():
+        raise team.MyTeamError('worklog_date_changed', 502, 'Jira saved work on another date. Check Jira before logging again.')
     return {'key': key, 'worklogId': identifier, 'receipt': receipt, 'inRoster': included}

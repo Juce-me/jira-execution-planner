@@ -57,6 +57,8 @@ class LogWorkTests(MyTeamRouteCase):
                                         'timeSpentSeconds': 1800, 'started': START})
 
     def current_issue(self, path, params):
+        if path == '/rest/api/3/serverInfo':
+            return FakeResponse(200, {'serverTimeZone': 'Europe/Helsinki'})
         if path == '/rest/api/3/issue/DEMO-107':
             return FakeResponse(200, self.current)
 
@@ -76,7 +78,7 @@ class LogWorkTests(MyTeamRouteCase):
         self.assertEqual(result.status_code, 200, result.get_json())
         my_team.CANDIDATE_CACHE.clear()
         self.jira.calls.clear()
-        return dict(writeContext=result.get_json()['writeContext'], started=START, timeSpentSeconds=1800)
+        return dict(issueId='123', writeContext=result.get_json()['writeContext'], started=START, timeSpentSeconds=1800)
 
     def headers(self):
         token = self.client.get('/api/auth/csrf', headers=XRW).get_json()['csrfToken']
@@ -115,7 +117,8 @@ class LogWorkTests(MyTeamRouteCase):
         for args in ({k: v for k, v in self.args.items() if k != 'ticket'}, dict(self.args, refresh='true'),
                      dict(self.args, team=['t-alpha', 't-beta'])):
             self.assertEqual(self.post(body, args=args).status_code, 400)
-        for change in ({'author': VIEWER}, {'configuration': {}}, {'started': '2026-10-01T00:00:00'},
+        self.assertEqual(self.post({k: v for k, v in body.items() if k != 'issueId'}).status_code, 400)
+        for change in ({'issueId': 123}, {'issueId': '0'}, {'issueId': '123/other'}, {'author': VIEWER}, {'configuration': {}}, {'started': '2026-10-01T00:00:00'},
                        {'started': '2027-01-01T00:00:00Z'}, {'started': '2026-09-30T23:30:00-0500'},
                        {'started': '2027-01-01T01:00:00+0300'}, {'timeSpentSeconds': True}, {'timeSpentSeconds': 61},
                        {'timeSpentSeconds': 60 * 2**53}, {'timeSpentSeconds': 0}):
@@ -191,6 +194,58 @@ class LogWorkTests(MyTeamRouteCase):
         self.assertEqual(self.post(body).status_code, 409)
         self.assertFalse(self.sent)
 
+    def test_reused_key_with_agreeing_live_reads_cannot_replace_the_draft_target(self):
+        body = self.draft()
+        self.current['id'] = self.issue['id'] = '999'
+        self.assert_error(self.post(body), 409, 'worklog_context_changed')
+        self.assertFalse(self.sent)
+
+    def test_legacy_sprint_mapping_drift_refuses_draft_before_jira(self):
+        body = self.draft()
+        self.patch(jira_server, 'get_sprint_field_id', lambda: 'customfield_10003')
+        self.assert_error(self.post(body), 409, 'worklog_context_changed')
+        self.assertFalse(self.jira.calls or self.sent)
+
+    def test_stale_capacity_search_cannot_grant_roster_access_or_write(self):
+        body = self.draft()
+        for key, project, summary in (
+                ('CAP-2', 'CAP', f'Team info {SPRINT} - Alpha'),
+                ('CAP-1', 'ELSE', f'Team info {SPRINT} - Alpha'),
+                ('CAP-1', 'CAP', f'Team info {SPRINT} - Beta'),
+                ('CAP-1', 'CAP', 'Team info 2026Q3 - Alpha')):
+            def stale(path, params):
+                if path == '/rest/api/3/issue/CAP-1':
+                    self.assertIn('summary', params['fields'])
+                    self.assertIn('project', params['fields'])
+                    return FakeResponse(200, {'key': key, 'fields': {'project': {'key': project}, 'summary': summary}})
+                return self.current_issue(path, params)
+            self.jira.get_hook = stale
+            self.assert_error(self.post(body), 409, 'worklog_context_changed')
+            self.assert_error(self.client.get('/api/my-team/worklogs', query_string=self.args),
+                              409, 'worklog_context_changed')
+        self.assertFalse(self.sent)
+
+    def test_quarter_edges_keep_selected_date_in_jira_timezone_and_confirm_receipt(self):
+        body = self.draft()
+        for date, browser, jira in [('2026-10-01', '+1400', '+0300'), ('2026-12-31', '-1200', '+0200')]:
+            expected = date + 'T12:00:00.000' + jira
+            row = dict(self.reply.json(), started=expected)
+            self.reply = FakeResponse(201, row)
+            result = self.post(dict(body, started=date + 'T12:00:00.000' + browser))
+            self.assertEqual(result.status_code, 201, result.get_json())
+            self.assertEqual(self.sent[-1][2]['json']['started'], expected)
+            self.issue['fields']['worklog'].update(total=1, worklogs=[row])
+            self.now[0] += 61
+            read = self.client.get('/api/my-team/worklogs', query_string=self.args,
+                                   headers={'X-Worklog-Receipts': result.get_json()['receipt']})
+            self.assertTrue(read.get_json()['complete'], read.get_json())
+
+    def test_changed_jira_date_at_same_instant_does_not_confirm_or_repeat(self):
+        body = self.draft()
+        self.reply = FakeResponse(201, dict(self.reply.json(), started='2026-10-11T21:00:00.000-1200'))
+        self.assert_error(self.post(body), 502, 'worklog_date_changed')
+        self.assertEqual(len(self.sent), 1)
+
     def test_exact_issue_membership_and_other_team_evidence(self):
         body = self.draft()
         self.issue['key'] = 'DEMO-108'
@@ -226,7 +281,7 @@ class LogWorkTests(MyTeamRouteCase):
     def test_real_facade_outside_flask_refresh_exhaustion_and_exclusion(self):
         from types import SimpleNamespace
         scope = SimpleNamespace(viewer=VIEWER)
-        body = log.parse_body(json.dumps(dict(writeContext='0'*64, started=START, timeSpentSeconds=1800)))
+        body = log.parse_body(json.dumps(dict(issueId='123', writeContext='0'*64, started=START, timeSpentSeconds=1800)))
         budget = MyTeamBudget('log_work', base_session=self.http)
         for _ in range(18):
             budget.reserve()
@@ -238,7 +293,7 @@ class LogWorkTests(MyTeamRouteCase):
         self.assertEqual((len(self.http.posts), budget.attempts), (1, 20))
         method, url, kwargs = self.sent[0]
         self.assertEqual(method, 'POST')
-        self.assertEqual(url, f'{ATLASSIAN_API_BASE}/ex/jira/{self.context.cloud_id}/rest/api/3/issue/DEMO-107/worklog')
+        self.assertEqual(url, f'{ATLASSIAN_API_BASE}/ex/jira/{self.context.cloud_id}/rest/api/3/issue/123/worklog')
         self.assertEqual(kwargs['params'], {'adjustEstimate': 'leave'})
         self.assertEqual(kwargs['headers']['Authorization'], 'Bearer synthetic-refreshed')
         self.assertEqual(kwargs['json'], {'started': START, 'timeSpentSeconds': 1800})

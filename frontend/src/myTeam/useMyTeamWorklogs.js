@@ -10,12 +10,13 @@ const EMPTY = { key: '', status: 'unavailable', data: null };
 // Worklogs are independent enrichment. An unresolved roster or a held cohort cannot authorize a new read.
 export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId, identity, workContext, teams, roster, cohort, read }) {
     const { ticketKey: ticket, viewerAccountId, rosterStatus, people } = roster.payload || {};
+    const eligible = (people || []).filter(p => p.roles?.some(role => role === 'team_lead' || role === 'member')).map(p => p.accountId).sort();
     const allowed = enabled && context.sprintId && ticket && viewerAccountId && cohort.payload
         && ['current', 'previous'].includes(phase)
         && (['ok', 'empty'].includes(rosterStatus) || (['partial', 'restricted'].includes(rosterStatus)
-            && people?.some(p => p.roles?.some(role => role === 'team_lead' || role === 'member'))));
+            && eligible.length));
     const teamKey = allowed ? JSON.stringify([identity, viewerAccountId, groupId, sprintContextKey(context), workContext?.digest]) : '';
-    const key = teamKey ? JSON.stringify([teamKey, ticket]) : '';
+    const key = teamKey ? JSON.stringify([teamKey, ticket, rosterStatus, eligible]) : '';
     const authoritative = ['ok', 'empty'].includes(rosterStatus);
     const stale = roster.stale || cohort.stale || teams.stale;
     const [state, setState] = React.useState(EMPTY);
@@ -52,7 +53,7 @@ export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId
         return () => reads.current?.abort();
     }, [key, stale]);
 
-    async function run(refresh, manual = false) {
+    async function run(refresh) {
         if (!key || current.current.scope !== scope || current.current.stale) return;
         if (cooling) {
             setState(previous => previous.key === key && previous.data ? { ...previous, status: 'stale' } : { ...EMPTY, key, status: 'error' });
@@ -75,7 +76,10 @@ export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId
             if (!response.ok) return fail([401, 403, 409].includes(response.status));
             if (!Array.isArray(body?.issues) || body.viewerAccountId !== viewerAccountId || body.rosterTicket !== ticket
                 || String(body.sprintId) !== context.sprintId || body.teamId !== context.teamId) return fail(true);
-            if (manual && unknown && body.complete) setUncertain(previous => ({ ...previous, [teamKey]: null }));
+            if (!authoritative && body.complete) {
+                body.complete = false;
+                body.reasons = ['roster_partial'];
+            }
             if (saved && saved.ticket !== ticket && authoritative && !body.reasons?.includes('roster_partial')) {
                 confirmations.current.delete(teamKey);
                 setNotice({ key, message: 'Work was saved under the previous roster.' });
@@ -117,7 +121,8 @@ export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId
         if (result?.receipt) {
             confirmations.current.set(teamKey, { ticket, receipt: result.receipt });
         }
-        if (result?.unknown) setUncertain(previous => ({ ...previous, [teamKey]: draft.issueKey }));
+        if (result?.unknown) setUncertain(previous => ({ ...previous, [teamKey]: result.dateChanged ? `Jira saved work on ${draft.issueKey} on another date.`
+            : `The save on ${draft.issueKey} could not be confirmed.` }));
         if (current.current.scope.key !== key) {
             if (result?.receipt && current.current.scope.teamKey === teamKey) current.current.run(true);
             return;
@@ -136,9 +141,11 @@ export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId
     const status = stale && view.data ? 'stale' : view.status;
     return {
         data: view.data, status, busy, begin, finish,
-        message: unknown ? `Check Jira before logging again. The save on ${unknown} could not be confirmed.`
+        message: unknown ? `Check Jira before logging again. ${unknown}`
             : cooling ? 'Jira is busy. Please wait before retrying.' : notice?.key === key ? notice.message : '',
-        retry: !cooling && !stale && (unknown || ['stale', 'error'].includes(status) || (status === 'ready' && !view.data.complete)) ? () => run(true, true) : null,
+        retry: !cooling && !stale && (unknown || ['stale', 'error'].includes(status) || (status === 'ready' && !view.data.complete)) ? () => run(true) : null,
+        retryCoverage: !cooling && !stale && status === 'ready' ? () => run(true) : null,
+        acknowledge: unknown ? () => setUncertain(previous => ({ ...previous, [teamKey]: null })) : null,
         scope, ready, viewer: people?.find(p => p.accountId === viewerAccountId)?.displayName || 'You',
     };
 }

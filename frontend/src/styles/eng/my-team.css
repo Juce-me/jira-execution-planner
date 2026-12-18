@@ -263,6 +263,26 @@
             overflow: clip;
         }
 
+        .my-team-people-header .alert-action {
+            display: block;
+            margin-left: auto;
+        }
+
+        @media (max-width: 700px) {
+            .my-team-capacity {
+                --my-team-logged-width: 4.5rem;
+                --my-team-people-columns: 30px minmax(0, 1fr) minmax(0, 1fr) 8rem var(--my-team-logged-width);
+            }
+
+            .my-team-capacity .my-team-ticket-details {
+                flex-wrap: wrap;
+            }
+
+            .my-team-ticket-details .my-team-person-issue-summary {
+                flex-basis: 50%;
+            }
+        }
+
         .my-team-capacity > [data-capacity-summary] {
             position: sticky;
             top: var(--compact-header-offset, 0px);
@@ -359,6 +379,10 @@
         .my-team-people-header > div {
             grid-column: 1 / span 3;
             text-align: left;
+        }
+
+        .my-team-people-header > div > span {
+            display: inline-block;
         }
 
         .my-team-people-header i {

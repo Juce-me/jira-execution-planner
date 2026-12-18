@@ -4,7 +4,7 @@ import { createMyTeamWorklog } from '../api/myTeamApi.js';
 import { reportWorkContextStale } from '../workStructure/requestContext.js';
 import { localDate, workStarted, workSeconds, formatLoggedPoints, SECONDS_PER_SP } from './myTeamWorklogs.js';
 
-export default function MyTeamLogWork({ issueKey, worklogs }) {
+export default function MyTeamLogWork({ issueKey, issueId, worklogs }) {
     const [draft, setDraft] = React.useState(null);
     const [duration, setDuration] = React.useState('');
     const [date, setDate] = React.useState('');
@@ -17,14 +17,14 @@ export default function MyTeamLogWork({ issueKey, worklogs }) {
     const close = () => { activeDraft.current = null; setDraft(null); };
     const scope = worklogs?.scope;
     const proof = worklogs?.data?.writeContext;
-    React.useEffect(() => { setDraft(null); }, [scope, proof, issueKey]);
-    if (!proof || !scope?.key) return null;
+    React.useEffect(() => { setDraft(null); }, [scope, proof, issueKey, issueId]);
+    if (!proof || !scope?.key || !/^[1-9]\d*$/.test(issueId)) return null;
     const seconds = workSeconds(duration);
     function open() {
         setError('');
         setDuration('');
         setDate(localDate());
-        setDraft({ ...scope, scope, issueKey, writeContext: proof });
+        setDraft({ ...scope, scope, issueKey, issueId, writeContext: proof });
     }
 
     async function onSubmit(event) {
@@ -62,7 +62,7 @@ export default function MyTeamLogWork({ issueKey, worklogs }) {
             } else if ([401, 403, 404].includes(response.status)) {
                 setError('You cannot log work on this ticket. Check Jira access and time tracking.');
             } else {
-                result = { unknown: true };
+                result = { unknown: true, dateChanged: body?.error === 'worklog_date_changed' };
             }
         } catch {
             if (dispatched) result = { unknown: true };
@@ -74,7 +74,7 @@ export default function MyTeamLogWork({ issueKey, worklogs }) {
     }
 
     const disabled = !worklogs.ready || worklogs.busy;
-    return <PlanningPopover open={draft?.scope === scope && draft.issueKey === issueKey && draft.writeContext === proof}
+    return <PlanningPopover open={draft?.scope === scope && draft.issueKey === issueKey && draft.issueId === issueId && draft.writeContext === proof}
         label={`Log work on ${issueKey}`} onClose={close} error={error}
         trigger={<button type="button" className="planning-action-button" data-log-work={issueKey} disabled={disabled} onClick={open}>Log work</button>}>
         <form data-worklog-form onSubmit={onSubmit}>

@@ -118,10 +118,12 @@ class Scope:
 
     def proof(self, ticket):
         return self._sign('my-team-log-work-v1', self.identity, self.viewer, self.configuration, self.selected,
-                          ticket, self.sprint_id, self.start.isoformat(), self.end.isoformat(), self.predicate())
+                          ticket, self.team_field, self.sprint_field, self.sprint_id,
+                          self.start.isoformat(), self.end.isoformat(), self.predicate())
 
-    def receipt(self, issue_id, worklog_id):
-        return self._sign('my-team-worklog-receipt-v1', self.identity, self.viewer, str(issue_id), str(worklog_id))
+    def receipt(self, issue_id, worklog_id, started_date):
+        return self._sign('my-team-worklog-receipt-v1', self.identity, self.viewer, str(issue_id), str(worklog_id),
+                          started_date)
 
 
 def queries(scope, authors, teams, fields):
@@ -180,7 +182,7 @@ def _page(data, offset, total, seen, scope, authors):
             if not isinstance(author, str) or not author or type(seconds) is not int or seconds <= 0:
                 valid = False
             elif scope.includes(started) and author in authors:
-                found[key] = (author, seconds)
+                found[key] = (author, seconds, started.date().isoformat())
         except (TypeError, KeyError, ValueError, OverflowError):
             valid = False
     return found, offset + len(rows), count, valid
@@ -196,6 +198,11 @@ def visible_entries(issue, scope, authors, jira_get, claim_page):
     if embedded and embedded[3] and embedded[1] == embedded[2]:
         return embedded[0], set()
     offset, total, seen, entries = 0, None, set(), {}
+
+    # Keep validated embedded evidence until a direct page supersedes it.
+    def partial(reason):
+        return (entries if offset or not embedded else embedded[0]), {reason}
+
     # Detail filters are UTC instants. Cover every offset, then check each entry's date.
     pad = timedelta(days=1)
     params = {'startedAfter': int((scope.start - pad).timestamp() * 1000) - 1,
@@ -207,20 +214,20 @@ def visible_entries(issue, scope, authors, jira_get, claim_page):
                 return {}, {'worklog_restricted'}
             page = _page(_body(response), offset, total, seen, scope, authors)
         except MyTeamBudgetExhausted:
-            return entries, {'deadline'}
+            return partial('deadline')
         except (AuthError, my_team.MyTeamRateLimited):
             raise
         except (my_team.MyTeamError, OSError, ValueError):
-            return entries, {'incomplete_page'}
+            return partial('incomplete_page')
         if page is None:
-            return entries, {'incomplete_page'}
+            return partial('incomplete_page')
         found, offset, total, valid = page
         entries.update(found)
         if not valid:
-            return entries, {'incomplete_page'}
+            return partial('incomplete_page')
         if offset == total:
             return entries, set()
-    return entries if offset or not embedded else embedded[0], {'detail_limit'}
+    return partial('detail_limit')
 
 
 def issue_scope(scope, fields):
@@ -249,46 +256,52 @@ def _ordered_queries(scope, authors, fields):
     # verifies zeroes when a later contribution search runs out of budget.
     selected = scope.predicate((scope.selected,)) + scope.order
     others = tuple(team for team in scope.team_ids if team != scope.selected)
-    contributions = queries(scope, authors, others, fields) if others else iter(())
-    first = next(contributions, None)
-    if (others and not first) or eng_board.paged_search_bytes(selected, fields) > eng_board.MAX_ENCODED_REQUEST_BYTES:
-        yield None
-        return
-    yield selected
-    if first:
-        yield first
-        yield from contributions
+    yield selected if eng_board.paged_search_bytes(selected, fields) <= eng_board.MAX_ENCODED_REQUEST_BYTES else None
+    if others:
+        yield from queries(scope, authors, others, fields)
         # Run the index-cap fallback last so unrelated work cannot crowd out known contributions.
         yield from queries(scope, (), others, fields)
 
 
 def _discover(scope, authors, jira_search, budget, reasons):
     fields = ['worklog', 'timespent', 'summary', 'status', 'assignee', scope.team_field, scope.sprint_field, 'issuetype']
-    issues, pages = {}, 0
+    collected, pages = set(), 0
     for jql in _ordered_queries(scope, authors, fields):
-        token, tokens, seen = None, set(), set()
+        if budget.expired or not budget.remaining_seconds():
+            reasons.add('deadline')
+            return
+        token, tokens, seen, batch = None, set(), set(), []
         while True:
             if not jql or eng_board.encoded_search_bytes(jql, fields, token) > eng_board.MAX_ENCODED_REQUEST_BYTES:
                 reasons.add('byte_budget')
-                return issues
+                break
             if pages >= SEARCH_PAGES:
                 reasons.add('search_limit')
-                return issues
+                yield batch
+                return
             payload = {'jql': jql, 'fields': fields, 'maxResults': eng_board.PAGE_SIZE}
             if token:
                 payload['nextPageToken'] = token
             try:
                 data = my_team.call_with_deadline(lambda: _body(jira_search(payload)), budget, pool=POOL)
+            except (my_team.MyTeamError, OSError, ValueError) as error:
+                if not collected or (isinstance(error, my_team.MyTeamError) and error.status != 502):
+                    raise
+                reasons.add('incomplete_page')
+                yield batch
+                return
             except MyTeamBudgetExhausted:
                 data = my_team.UNFINISHED
             if data is my_team.UNFINISHED:
                 reasons.add('deadline')
-                return issues
+                yield batch
+                return
             pages += 1
             rows = data.get('issues')
             if not isinstance(rows, list) or len(rows) > eng_board.PAGE_SIZE:
                 reasons.add('incomplete_page')
-                return issues
+                yield batch
+                return
             for issue in rows:
                 identity = issue.get('id') if isinstance(issue, dict) else None
                 if (not isinstance(identity, str) or not re.fullmatch('[0-9]+', identity) or identity in seen or
@@ -300,19 +313,25 @@ def _discover(scope, authors, jira_search, budget, reasons):
                 if reason:
                     reasons.add(reason)
                     continue
-                if identity not in issues and len(issues) >= MAX_ISSUES:
+                if identity in collected:
+                    continue
+                if len(collected) >= MAX_ISSUES:
                     reasons.add('issue_limit')
-                    return issues
-                issues.setdefault(identity, (issue, team))
+                    yield batch
+                    return
+                collected.add(identity)
+                batch.append((issue, team))
             token = data.get('nextPageToken')
             if data.get('isLast') is True and not token:
                 break
             if (data.get('isLast') is not False or not rows or not isinstance(token, str)
                     or not token.strip() or token in tokens):
                 reasons.add('incomplete_page')
-                return issues
+                yield batch
+                return
             tokens.add(token)
-    return issues
+        # Detail work on this batch runs before the next search starts.
+        yield batch
 
 
 def collect(scope, authors, jira_search, jira_get, budget, receipts, partial):
@@ -325,14 +344,15 @@ def collect(scope, authors, jira_search, jira_get, budget, receipts, partial):
             pages += 1
             return pages <= DETAIL_PAGES
 
-    candidates = _discover(scope, authors, jira_search, budget, reasons) if authors else {}
-    if 'deadline' in reasons and not candidates:
+    ordered, results = [], []
+    if authors:
+        for batch in _discover(scope, authors, jira_search, budget, reasons):
+            batch.sort(key=lambda pair: (pair[1] != scope.selected, not pair[0]['fields'].get('timespent')))
+            tasks = [lambda i=i: visible_entries(i, scope, authors, jira_get, claim_page) for i, _ in batch]
+            ordered.extend(batch)
+            results.extend(my_team.run_bounded(tasks, budget, pool=POOL, max_in_flight=2))
+    if 'deadline' in reasons and not ordered:
         raise my_team.MyTeamError('deadline', 503, 'Worklog search timed out.')
-    # Within each scope, spend scarce detail pages on known tracked tickets first.
-    ordered = sorted(candidates.values(), key=lambda pair: (
-        pair[1] != scope.selected, not pair[0]['fields'].get('timespent')))
-    tasks = [lambda i=i: visible_entries(i, scope, authors, jira_get, claim_page) for i, _ in ordered]
-    results = my_team.run_bounded(tasks, budget, pool=POOL, max_in_flight=2)
     issues, pending, verified = [], set(receipts), []
     for (issue, team), result in zip(ordered, results):
         if result is my_team.UNFINISHED:
@@ -344,13 +364,13 @@ def collect(scope, authors, jira_search, jira_get, budget, receipts, partial):
         if not incomplete and (team == scope.selected or entries):
             verified.append(issue['key'])
         totals = Counter()
-        for key, (author, seconds) in entries.items():
+        for key, (author, seconds, started_date) in entries.items():
             totals[author] += seconds
             if pending and author == scope.viewer:
-                pending.discard(scope.receipt(issue['id'], key))
+                pending.discard(scope.receipt(issue['id'], key, started_date))
         if totals:
             fields = issue['fields']
-            issues.append({'key': issue['key'], 'summary': fields.get('summary') or '',
+            issues.append({'issueId': issue['id'], 'key': issue['key'], 'summary': fields.get('summary') or '',
                            'status': (fields.get('status') or {}).get('name') or '',
                            'inSelectedTeam': team == scope.selected,
                            'assigneeAccountId': (fields.get('assignee') or {}).get('accountId'),

@@ -72,6 +72,6 @@ export async function createMyTeamWorklog(backendUrl, issueKey, draft, { timeSpe
             'X-Requested-With': 'jira-execution-planner',
             'X-CSRF-Token': csrfToken,
         },
-        body: JSON.stringify(stampWriteBody({ timeSpentSeconds, started, writeContext: draft.writeContext }, draft.stamp)),
+        body: JSON.stringify(stampWriteBody({ timeSpentSeconds, started, issueId: draft.issueId, writeContext: draft.writeContext }, draft.stamp)),
     }, { featureName: 'my_team_log_work' });
 }

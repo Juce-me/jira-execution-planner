@@ -877,6 +877,9 @@ function logWorkPolicy(files) {
     const entry = registry.myTeamLogWork;
     assert.equal(entry.symbol, 'createMyTeamWorklog');
     assert.deepEqual(entry.allowedKeys, ['draft.issueKey']);
+    assert.equal(entry.issueIdBinding, 'draft.issueId');
+    assert.ok(entry.body.includes('issueId'));
+    assert.ok(compact(files.get('frontend/src/myTeam/MyTeamPeople.jsx')).includes('issueKey={issue.key}issueId={issue.issueId}'));
     for (const [file, source] of files) {
         const code = normalize(source);
         if (file !== entry.api) assert.doesNotMatch(code, /my-team\/worklogs/);
@@ -892,7 +895,7 @@ function logWorkPolicy(files) {
     assert.ok(start >= 0);
     const body = balanced(api, api.indexOf('){', start) + 1);
     assert.ok(body.includes('/api/my-team/worklogs/${encodeURIComponent(issueKey)}?'));
-    assert.ok(body.includes('JSON.stringify(stampWriteBody({timeSpentSeconds,started,writeContext:draft.writeContext},draft.stamp))'));
+    assert.ok(body.includes('JSON.stringify(stampWriteBody({timeSpentSeconds,started,issueId:draft.issueId,writeContext:draft.writeContext},draft.stamp))'));
     assert.match(body, /fetchCsrfToken.*shouldSend\(\).*X-CSRF-Token.*my_team_log_work/);
     assert.doesNotMatch(body, /author|accountId/);
 }
@@ -902,7 +905,9 @@ test('Log work posts only the frozen ticket, never an author or a second dispatc
     const { path: host, api } = registry.myTeamLogWork;
     for (const [file, from, to] of [[host, 'draft.issueKey, draft, entry', 'otherKey, draft, entry'],
         [api, 'encodeURIComponent(issueKey)', 'encodeURIComponent(otherKey)'],
-        [api, 'started, writeContext:', 'started, author, writeContext:']]) {
+        [api, 'issueId: draft.issueId', 'issueId: other.issueId'],
+        [api, 'started, issueId:', 'started, author, issueId:'],
+        ['frontend/src/myTeam/MyTeamPeople.jsx', 'issueId={issue.issueId}', 'issueId={issues[0].issueId}']]) {
         const files = new Map(sources);
         files.set(file, read(file).replace(from, to));
         assert.throws(() => logWorkPolicy(files), undefined, from);

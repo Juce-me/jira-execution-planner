@@ -71,7 +71,7 @@ export function aggregateCohort(issues = [], { boardColumns = [], phase = null }
         }
         load[bucket] += points;
         if (!killed) load.total += points;
-        load.issues.push({ key: issue.key, summary: issue?.fields?.summary || '', status: statusOf(issue), storyPoints: sp });
+        load.issues.push({ key: issue.key, issueId: issue.id, summary: issue?.fields?.summary || '', status: statusOf(issue), storyPoints: sp });
         team[bucket] += points;
         if (!killed) team.total += points;
     });
@@ -131,11 +131,11 @@ export function mergeWorklogs(baseRows, data, cohortPartial = false) {
     if (eligible && (eligible.size !== authors.size || [...eligible].some((id) => !authors.has(id)))) partial = true;
     for (const entry of data?.issues || []) {
         const match = byKey.get(entry.key);
-        if (!match && entry.inSelectedTeam !== false) {
-            // A missing cohort ticket cannot be classified as somebody else's work.
-            partial = true;
-            continue;
-        }
+        // A missing or replaced ticket cannot classify an author's otherwise valid work.
+        const replaced = match?.issue.issueId && entry.issueId && match.issue.issueId !== entry.issueId;
+        if (replaced) verified.delete(entry.key);
+        const unresolved = replaced || (!match && entry.inSelectedTeam !== false);
+        if (unresolved) partial = true;
         for (const { accountId, seconds } of entry.authors) {
             const row = authors.get(accountId);
             if (eligible ? !eligible.has(accountId) : !row) {
@@ -146,23 +146,26 @@ export function mergeWorklogs(baseRows, data, cohortPartial = false) {
             const assigned = match?.row.accountId === accountId;
             const bucket = assigned ? 'assignedSeconds' : 'contributedSeconds';
             for (const target of row ? [row, team] : [team]) {
-                target[bucket] = (target[bucket] || 0) + seconds;
+                if (!unresolved) target[bucket] = (target[bucket] || 0) + seconds;
                 target.logged = (target.logged || 0) + seconds;
             }
-            if (!row) continue;
+            if (!row || unresolved) continue;
             if (assigned) match.issue.logged = seconds;
             else {
-                const { key, summary, status } = match?.issue || entry;
-                row.contributions.push({ key, summary, status, logged: seconds });
+                const { key, issueId, summary, status } = match?.issue || entry;
+                row.contributions.push({ key, issueId, summary, status, logged: seconds });
             }
         }
+    }
+    for (const row of authors.values()) {
+        if (row.issues.some(issue => !verified.has(issue.key))) partial = true;
     }
     for (const target of [team, ...authors.values()]) {
         target.loggedPartial = partial;
         target.logged ??= partial ? null : 0;
         for (const issue of [...(target.issues || []), ...(target.contributions || [])]) {
             const eligibleAuthor = !eligible || eligible.has(target.accountId);
-            issue.loggedPartial = !eligibleAuthor || (partial && !verified.has(issue.key));
+            issue.loggedPartial = !eligibleAuthor || !verified.has(issue.key);
             issue.logged ??= issue.loggedPartial ? null : 0;
         }
     }

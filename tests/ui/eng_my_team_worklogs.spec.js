@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { appBaseUrl, installMyTeamFixture, rosterBody, rosterPerson, tasksBody, myTeamCalls } = require('./my_team_fixture');
+const { appBaseUrl, installMyTeamFixture, rosterBody, rosterPerson, tasksBody, teamsBody, myTeamCalls } = require('./my_team_fixture');
 
 const viewer = rosterPerson('a', 'Person A');
 const contributor = rosterPerson('d', 'Person D');
@@ -17,7 +17,7 @@ async function open(page, { width = 1120, uncertain = false, delayed = false, ca
         viewport: { width, height: 900 },
         roster: () => ({ status: 200, body: rosterBody({ viewerAccountId: viewer.accountId, watchers: [contributor] }) }),
         tasks: () => ({ status: 200, body: tasksBody({ issues: [
-            { key, fields: { summary: 'Improve suggestions', status: { name: 'In Progress' }, assignee: viewer, customfield_10004: 4 } },
+            { key, id: '107', fields: { summary: 'Improve suggestions', status: { name: 'In Progress' }, assignee: viewer, customfield_10004: 4 } },
         ] }) }),
         worklogs: (url, request) => {
             if (request.method() === 'POST') {
@@ -25,17 +25,18 @@ async function open(page, { width = 1120, uncertain = false, delayed = false, ca
                 if (uncertain) return { abort: true };
                 return { status: 201, body: { key, worklogId: '51', receipt, inRoster: true } };
             }
-            const lag = saved && delayed;
+            const confirmed = saved && request.headers()['x-worklog-receipts'] === receipt;
+            const lag = confirmed && delayed;
             if (lag) delayed = false;
             const authors = [{ accountId: contributor.accountId, seconds: 3 * 288000 }];
             if (capped) authors.push({ accountId: viewer.accountId, seconds: 230400 });
-            if (saved && !lag) authors.push({ accountId: viewer.accountId, seconds: 57600 });
+            if (confirmed && !lag) authors.push({ accountId: viewer.accountId, seconds: 57600 });
             return { status: 200, body: {
                 teamId: url.searchParams.get('team'), sprintId: 41, viewerAccountId: viewer.accountId, inRoster: true,
                 rosterTicket: 'TKT-101', writeContext: 'a'.repeat(64), complete: !lag, reasons: lag ? ['worklog_pending'] : [],
                 startDate: '2026-10-01T00:00:00Z', endDate: '2027-01-01T00:00:00Z',
-                issues: [{ key, inSelectedTeam: true, authors }],
-                ...(capped && { complete: false, reasons: ['issue_limit'], verifiedIssueKeys: [key] }),
+                verifiedIssueKeys: [key], issues: [{ key, issueId: '107', inSelectedTeam: true, authors }],
+                ...(capped && { complete: false, reasons: ['issue_limit'] }),
             } };
         },
     });
@@ -104,7 +105,7 @@ for (const width of [820, 1120]) test('Log work from a contributor credits only 
     expect(work.map(c => c.method)).toEqual(['GET', 'POST', 'GET']);
     expect(work[1].path).toBe('/api/my-team/worklogs/' + key);
     expect(work[1].params).toEqual({ group: 'grp-a', team: 'team-a2', sprint: '2026Q4', sprintId: '41', ticket: 'TKT-101' });
-    expect(work[1].body).toEqual({ timeSpentSeconds: 57600, started: expect.any(String), writeContext: 'a'.repeat(64) });
+    expect(work[1].body).toEqual({ issueId: '107', timeSpentSeconds: 57600, started: expect.any(String), writeContext: 'a'.repeat(64) });
 });
 
 for (const date of ['2026-10-01', '2026-12-31']) test('Log work accepts the quarter boundary ' + date, async ({ page }) => {
@@ -124,6 +125,8 @@ for (const date of ['2026-10-01', '2026-12-31']) test('Log work accepts the quar
 
 test('a contribution search limit leaves checked ticket values exact', async ({ page }) => {
     await open(page, { capped: true });
+    await page.locator('[data-capacity-summary]').getByRole('button', { name: 'Partial' }).click();
+    await expect(page.locator('[data-worklog-notice]')).toBeFocused();
     const logged = page.locator('.my-team-person-issue .my-team-logged-value');
     await expect(logged).toHaveText('3');
     await row(page, 'd').click();
@@ -136,10 +139,17 @@ test('a contribution search limit leaves checked ticket values exact', async ({ 
 
 test('readback delay offers GET retry without a second append', async ({ page }) => {
     const calls = await open(page, { delayed: true });
+    const receipts = [];
+    page.on('request', request => {
+        if (request.method() === 'GET' && request.url().includes('/api/my-team/worklogs?')) {
+            receipts.push(request.headers()['x-worklog-receipts']);
+        }
+    });
     const form = await fill(page);
     await form.getByText('Save').click();
     await page.getByRole('button', { name: 'Retry worklogs' }).click();
     await expect(value(page, 'a')).toHaveText('0.2');
+    expect(receipts).toEqual([receipt, receipt]);
     expect(myTeamCalls(calls, 'worklogs').map(c => c.method)).toEqual(['GET', 'POST', 'GET', 'GET']);
 });
 
@@ -149,7 +159,52 @@ test('a lost append response is never automatically repeated', async ({ page }) 
     await form.getByText('Save').click();
     await expect(page.getByText(/Check Jira before logging again/).first()).toBeVisible();
     await expect(trigger(page)).toBeDisabled();
-    expect(myTeamCalls(calls, 'worklogs').map(c => c.method)).toEqual(['GET', 'POST']);
+    await page.getByRole('button', { name: 'Retry worklogs' }).click();
+    await expect(page.locator('.my-team-capacity')).toHaveAttribute('data-worklogs', 'ready');
+    await expect(value(page, 'a')).toHaveText('0');
+    await expect(page.getByText(/Check Jira before logging again/).first()).toBeVisible();
+    await expect(trigger(page)).toBeDisabled();
+    await page.getByRole('button', { name: 'I checked Jira' }).click();
+    await expect(trigger(page)).toBeEnabled();
+    expect(myTeamCalls(calls, 'worklogs').map(c => c.method)).toEqual(['GET', 'POST', 'GET']);
+});
+
+test('a restricted roster refresh invalidates a complete lead-only result on the same ticket', async ({ page }) => {
+    let capacity = 10;
+    const calls = await installMyTeamFixture(page, {
+        prefs: { showMyTeam: true, showPlanning: false, showStats: false, showBoard: false },
+        teams: () => ({ status: 200, body: teamsBody({ teamIds: ['team-a1', 'team-a2', 'team-a3'], capacityMutationEnabled: true }) }),
+        roster: () => ({ status: 200, body: {
+            ...rosterBody({ watchers: [], rosterStatus: capacity === 10 ? 'empty' : 'restricted', capacity }),
+            candidates: [{ ticketKey: 'TKT-101', capacity, wholeMatchKey: 'Team Alpha', sprintToken: '2026Q4' }],
+        } }),
+        patchCapacity: (key, body) => {
+            capacity = body.capacity;
+            return { status: 200, body: { issueKey: key, capacity } };
+        },
+    });
+    await page.goto(appBaseUrl + '/', { waitUntil: 'domcontentloaded' });
+    const total = page.locator('.my-team-people-row--team .my-team-logged-value');
+    await expect(total).toHaveText('0');
+    await page.getByRole('button', { name: 'Edit team capacity' }).click();
+    const input = page.getByRole('spinbutton', { name: 'Team Alpha team capacity' });
+    await input.fill('12');
+    await input.press('Enter');
+    await expect(page.locator('[data-worklog-notice]')).toContainText('roster is incomplete');
+    await expect(total).toHaveText('—');
+    await expect(page.getByRole('button', { name: 'Retry worklogs' })).toBeVisible();
+    expect(myTeamCalls(calls, 'worklogs')).toHaveLength(2);
+});
+
+test('a save confirmed on a different Jira date requires checking Jira', async ({ page }) => {
+    await open(page);
+    await page.route('**/api/my-team/worklogs/TA-107?*', route => route.fulfill({
+        status: 502, json: { status: 'error', error: 'worklog_date_changed' },
+    }));
+    const form = await fill(page);
+    await form.getByText('Save').click();
+    await expect(page.locator('[data-worklog-notice]')).toContainText('on another date');
+    await expect(trigger(page)).toBeDisabled();
 });
 
 test('a known preflight refusal preserves the draft for correction', async ({ page }) => {

@@ -802,6 +802,7 @@ class RosterResult:
     watcher_count: int | None = None
     issue_read_ok: bool = False
     capacity_readable: bool = True
+    ticket_id: str | None = None
 
 
 def _roster_people(lead, delivery_owner, watchers):

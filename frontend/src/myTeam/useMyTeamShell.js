@@ -267,7 +267,7 @@ export function useMyTeamShell({
         const aggregate = aggregateCohort(issues, { boardColumns, phase });
         const baseRows = buildPeopleRows({ roster: rosterPayload, cohort: aggregate, rosterPending: !rosterPayload && roster.status !== 'error' });
         const completeness = cohortCompleteness(cohort.payload?.meta, issues.length);
-        const { rows, team } = mergeWorklogs(baseRows, worklogs.data, completeness.partial);
+        const { rows, team } = mergeWorklogs(baseRows, worklogs.data);
         const unassigned = rows.find((row) => row.unassigned) || null;
         const state = cohort.status === 'error' && !cohort.payload ? 'error' : cohort.payload ? 'ready' : 'loading';
         return {

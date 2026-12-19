@@ -10,7 +10,7 @@ from backend.routes import my_team_routes, my_team_log_work
 from backend.services.epic_refresh import EpicRefreshLimiter
 from backend.auth.jira_auth import ATLASSIAN_API_BASE
 from backend.db import engine as db_engine, models
-from backend.services import my_team, my_team_log_work as log, my_team_worklogs as logs
+from backend.services import my_team, my_team_log_work as log, my_team_snapshot_store as store
 from backend.services.my_team_transport import MyTeamBudget, MyTeamBudgetExhausted
 from tests.test_my_team_roles import FakeResponse, MyTeamRouteCase, SPRINT, VIEWER, raise_forbidden, snapshot
 
@@ -24,7 +24,6 @@ class LogWorkTests(MyTeamRouteCase):
     def setUp(self):
         super().setUp()
         self.patch(my_team_routes, 'WORKLOG_MISS_LIMITER', EpicRefreshLimiter(8, clock=lambda: self.now[0]))
-        self.patch(logs, 'CACHE', my_team.MyTeamCache(60, clock=lambda: self.now[0]))
         self.sent = []
         self.patch(jira_server, 'current_jira_request', WRITE)
         self.patch(jira_server, 'oauth_session_data', raise_forbidden)
@@ -57,13 +56,15 @@ class LogWorkTests(MyTeamRouteCase):
                                         'timeSpentSeconds': 1800, 'started': START})
 
     def current_issue(self, path, params):
+        if path == '/rest/api/3/issue/123/worklog' and 'worklog' in self.issue['fields']:
+            return FakeResponse(200, self.issue['fields']['worklog'])
         if path == '/rest/api/3/serverInfo':
             return FakeResponse(200, {'serverTimeZone': 'Europe/Helsinki'})
         if path == '/rest/api/3/issue/DEMO-107':
             return FakeResponse(200, self.current)
 
     def search(self, payload, _index):
-        if 'worklog' in payload['fields']:
+        if 'issuetype' in payload['fields']:
             return FakeResponse(200, {'issues': [self.issue], 'isLast': True})
 
     def dispatch(self, method, url, **kwargs):
@@ -208,6 +209,7 @@ class LogWorkTests(MyTeamRouteCase):
 
     def test_stale_capacity_search_cannot_grant_roster_access_or_write(self):
         body = self.draft()
+        valid = self.jira.get('/rest/api/3/issue/CAP-1').json()
         for key, project, summary in (
                 ('CAP-2', 'CAP', f'Team info {SPRINT} - Alpha'),
                 ('CAP-1', 'ELSE', f'Team info {SPRINT} - Alpha'),
@@ -217,13 +219,97 @@ class LogWorkTests(MyTeamRouteCase):
                 if path == '/rest/api/3/issue/CAP-1':
                     self.assertIn('summary', params['fields'])
                     self.assertIn('project', params['fields'])
-                    return FakeResponse(200, {'key': key, 'fields': {'project': {'key': project}, 'summary': summary}})
+                    fields = dict(valid['fields'], project={'key': project}, summary=summary)
+                    return FakeResponse(200, dict(valid, key=key, fields=fields))
                 return self.current_issue(path, params)
             self.jira.get_hook = stale
             self.assert_error(self.post(body), 409, 'worklog_context_changed')
             self.assert_error(self.client.get('/api/my-team/worklogs', query_string=self.args),
                               409, 'worklog_context_changed')
         self.assertFalse(self.sent)
+
+    def test_saved_ticket_leaving_physical_sprint_settles_receipt_only_after_direct_confirmation(self):
+        reply = self.post(self.draft()).get_json()
+
+        def moved(path, params):
+            if path == '/rest/api/3/issue/123':
+                return FakeResponse(200, dict(self.issue, fields=dict(self.issue['fields'], customfield_10002=[{'id': 13}])))
+            return self.current_issue(path, params)
+
+        self.jira.get_hook = moved
+        self.jira.search_hook = lambda payload, _: (
+            FakeResponse(200, {'issues': [], 'isLast': True}) if 'issuetype' in payload['fields'] else None)
+        self.now[0] += 61
+        read = self.client.get('/api/my-team/worklogs', query_string=self.args,
+                               headers={'X-Worklog-Receipts': reply['receipt']})
+        self.assertEqual(read.status_code, 200, read.get_json())
+        self.assertEqual(read.get_json()['snapshot']['memberSeconds'][VIEWER], 0)
+        self.assertTrue(any(call[1] == '/rest/api/3/issue/123' for call in self.jira.gets()))
+        with db_engine.session_scope() as db:
+            self.assertEqual(db.get(store.Target, (store.partition(self.context), '123')).pending, [])
+        self.assertEqual(len(self.sent), 1)
+
+    def test_deleted_log_requires_its_own_deletion_evidence(self):
+        reply = self.post(self.draft()).get_json()
+        deleted = '999'
+
+        def feed(path, params):
+            if path == '/rest/api/3/worklog/deleted':
+                now = int(datetime.now(timezone.utc).timestamp() * 1000)
+                return FakeResponse(200, {'since': params['since'], 'until': now, 'lastPage': True,
+                                          'values': [{'worklogId': int(deleted), 'updatedTime': now}]})
+            return self.current_issue(path, params)
+
+        self.jira.get_hook = feed
+        self.now[0] += 61
+        read = self.client.get('/api/my-team/worklogs', query_string=self.args)
+        self.assert_error(read, 503, 'worklog_pending')
+        deleted = self.reply.json()['id']
+        self.now[0] += 61
+        read = self.client.get('/api/my-team/worklogs', query_string=self.args,
+                               headers={'X-Worklog-Receipts': reply['receipt']})
+        self.assertEqual(read.status_code, 200, read.get_json())
+        self.assertEqual(read.get_json()['snapshot']['memberSeconds'][VIEWER], 0)
+        with db_engine.session_scope() as db:
+            self.assertEqual(db.get(store.Target, (store.partition(self.context), '123')).pending, [])
+        self.assertEqual(len(self.sent), 1)
+
+    def test_second_tab_cannot_publish_zero_before_receipt_is_observed(self):
+        body = self.draft()
+        self.assertEqual(self.post(body).status_code, 201)
+        self.now[0] += 61
+        read = self.client.get('/api/my-team/worklogs', query_string=self.args)
+        self.assert_error(read, 503, 'worklog_pending')
+        self.issue['fields']['worklog'].update(total=1, worklogs=[self.reply.json()])
+        self.now[0] += 61
+        read = self.client.get('/api/my-team/worklogs', query_string=self.args)
+        self.assertEqual(read.status_code, 200, read.get_json())
+        self.assertEqual(read.get_json()['snapshot']['memberSeconds'][VIEWER], 1800)
+        with db_engine.session_scope() as db:
+            target = db.get(store.Target, (store.partition(self.context), '123'))
+            self.assertEqual(target.pending, [])
+            self.assertIsNone(target.reserved_at)
+
+    def test_edited_log_after_append_reconciles_by_immutable_id_on_unfiltered_read(self):
+        body = self.draft()
+        reply = self.post(body).get_json()
+        self.issue['fields']['worklog'].update(total=1, worklogs=[
+            dict(self.reply.json(), started='2027-01-03T12:00:00.000+0200')])
+        self.now[0] += 61
+        read = self.client.get('/api/my-team/worklogs', query_string=self.args,
+                               headers={'X-Worklog-Receipts': reply['receipt']})
+        self.assertEqual(read.status_code, 200, read.get_json())
+        self.assertEqual(read.get_json()['snapshot']['memberSeconds'][VIEWER], 0)
+        self.assertEqual([call[2] for call in self.jira.gets() if call[1].endswith('/worklog')],
+                         [{'startAt': 0, 'maxResults': 5000}])
+        # A lost confirmation response or a different tab leaves the dated
+        # receipt outstanding in the first tab after publication.
+        self.now[0] += 61
+        replay = self.client.get('/api/my-team/worklogs', query_string=self.args,
+                                 headers={'X-Worklog-Receipts': reply['receipt']})
+        self.assertEqual(replay.status_code, 200, replay.get_json())
+        self.assertEqual(replay.get_json()['snapshot']['memberSeconds'][VIEWER], 0)
+        self.assertEqual(len(self.sent), 1)
 
     def test_quarter_edges_keep_selected_date_in_jira_timezone_and_confirm_receipt(self):
         body = self.draft()
@@ -238,7 +324,9 @@ class LogWorkTests(MyTeamRouteCase):
             self.now[0] += 61
             read = self.client.get('/api/my-team/worklogs', query_string=self.args,
                                    headers={'X-Worklog-Receipts': result.get_json()['receipt']})
-            self.assertTrue(read.get_json()['complete'], read.get_json())
+            self.assertEqual(read.status_code, 200, read.get_json())
+            self.assertTrue(read.get_json()['snapshot']['complete'], read.get_json())
+            self.assertEqual(read.get_json()['snapshot']['memberSeconds'][VIEWER], 1800)
 
     def test_changed_jira_date_at_same_instant_does_not_confirm_or_repeat(self):
         body = self.draft()

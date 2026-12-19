@@ -5,7 +5,7 @@
 // (Legacy) fixture the attention gate is closed, so readiness stays at zero; Task 5's readiness table runs under DELIVERY below.
 // These cases replace the 2a closed-entry smoke (a `mode=my-team` link, a capsule and a saved preference now open My Team).
 const { test, expect } = require('@playwright/test');
-const { appBaseUrl, AUTH_RESUME_KEY, SPRINTS, installMyTeamFixture, engMode, myTeamCalls, teamsBody, readinessBody } = require('./my_team_fixture');
+const { appBaseUrl, AUTH_RESUME_KEY, SPRINTS, installMyTeamFixture, engMode, myTeamCalls, teamsBody, readinessBody, worklogsBody } = require('./my_team_fixture');
 const { installLifecycleControl } = require('./eng_epic_refresh_fixture');
 
 const MY_TEAM_PREFS = { showMyTeam: true, showPlanning: false, showStats: false, showBoard: false };
@@ -210,13 +210,18 @@ test('switching into My Team reads teams once; switching back to Catch Up sends 
 
 test('an idle return re-reads teams once without cache bypass, then the cohort, CSRF and planned/read once each', async ({ page }) => {
     const lifecycle = await installLifecycleControl(page);
-    const calls = await installMyTeamFixture(page, { prefs: MY_TEAM_PREFS });
+    let serverTime = Date.now();
+    const calls = await installMyTeamFixture(page, {
+        prefs: MY_TEAM_PREFS,
+        worklogs: (url, request, calls, roster) => ({ status: 200, body: worklogsBody(url, roster, [], [], 1, serverTime) }),
+    });
     await page.goto(`${appBaseUrl}/`, { waitUntil: 'domcontentloaded' });
     await expect(selectionLabel(page)).toHaveText('Team Alpha');
     await expect.poll(() => plannedCalls(calls).length).toBe(1);
     await page.waitForTimeout(400);
     expect(myTeamCalls(calls, 'teams')).toHaveLength(1);
     const before = calls.length;
+    serverTime += 13 * 60 * 1000;
     await lifecycle.returnAfter(13 * 60 * 1000);
     await expect.poll(() => myTeamCalls(calls, 'teams').length).toBe(2);
     await page.waitForTimeout(800);

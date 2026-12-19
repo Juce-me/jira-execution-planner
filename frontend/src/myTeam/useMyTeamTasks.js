@@ -32,7 +32,7 @@ export function useMyTeamReadTrigger({ key, read, teams, run, resetOnClose = fal
         const followed = sameKey && !forced && issued.settledAt && settledAt !== issued.settledAt && !teams?.payloadForced;
         issuedRef.current = { key, nonce, settledAt };
         if (sameKey && !forced && !followed) return;
-        run(forced && Boolean(read?.bypass));
+        run(forced && Boolean(read?.bypass), Boolean(followed));
     }, [key, nonce, settledAt]);
 }
 

@@ -35,7 +35,7 @@ from scripts import adopt_legacy_sprint_reviews as adopt
 GROUP_TABLES = ('workspace_group_review_schemas', 'group_review_cells', 'group_sprint_review_views')
 LEGACY_TABLES = ('workspace_sprint_reviews', 'sprint_review_cells')
 SHARED_PLAN_TABLES = ('group_sprint_plans', 'group_sprint_plan_entries', 'planning_save_operations')
-HEAD_REVISION = '20261106_0024'
+HEAD_REVISION = '20261218_0025'
 REVISION_FILE = Path('backend/db/migrations/versions/20261023_0020_adopt_legacy_sprint_reviews.py')
 PARENT_REVISION = '20261020_0019'
 
@@ -932,8 +932,9 @@ class SprintReviewPostgresqlTests(unittest.TestCase):
         self.assertTrue(set(GROUP_TABLES) <= before)
         command.downgrade(self.config, '20261001_0018')
         after = set(inspect(engine).get_table_names())
-        # Downgrading below 0019 also removes the later capacity, shared-plan and CSRF token tables.
-        dropped = set(GROUP_TABLES + SHARED_PLAN_TABLES) | {'planning_team_sprint_capacity', 'browser_csrf_tokens'}
+        # Include every table introduced between the group review migration and head.
+        dropped = set(GROUP_TABLES + SHARED_PLAN_TABLES) | {
+            'planning_team_sprint_capacity', 'browser_csrf_tokens', 'my_team_worklog_snapshots', 'my_team_worklog_targets'}
         self.assertEqual(before - after, dropped)
         self.assertEqual(after, before - dropped)
         self.assertEqual(legacy_rows(), expected)

@@ -6,7 +6,7 @@ from datetime import datetime, time
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from backend.services import my_team as team, my_team_worklogs as logs
+from backend.services import my_team as team, my_team_worklogs as logs, my_team_snapshot_store as store
 from backend.services.eng_board import MAX_ENCODED_REQUEST_BYTES
 from backend.services.my_team_transport import AppendSession, JOIN_WRITE_TIMEOUT, retry_after_seconds
 
@@ -126,30 +126,46 @@ def append(key, issue_id, scope, authors, body, budget, context, write, group_id
                'started': started.isoformat(timespec='milliseconds')[:-6] + started.strftime('%z')}
     transport = AppendSession(budget)
     unknown = team.MyTeamError('worklog_outcome_unknown', 502, 'Check Jira before logging again.')
+    revision = store.reserve(context, issue_id)
+    uncertain, evidence = False, None
     try:
-        response = write('POST', f'/rest/api/3/issue/{issue_id}/worklog', context=context, transport=transport,
-                         json_body=payload, params={'adjustEstimate': 'leave'}, timeout=JOIN_WRITE_TIMEOUT)
-    except Exception:
-        if not transport.dispatched:
-            raise
-        logs.invalidate(context, group_id)
-        raise unknown from None
-    _check_response(response)
-    logs.invalidate(context, group_id)
-    if response.status_code != 201:
-        raise unknown
-    try:
-        result = response.json()
-        identifier = str(result['id'])
-        confirmed = _instant(result['started'])
-        if (not re.fullmatch('[1-9][0-9]*', identifier) or result['author']['accountId'] != scope.viewer
-                or type(result['timeSpentSeconds']) is not int or result['timeSpentSeconds'] != body['timeSpentSeconds']
-                or confirmed != started):
+        try:
+            response = write('POST', f'/rest/api/3/issue/{issue_id}/worklog', context=context, transport=transport,
+                             json_body=payload, params={'adjustEstimate': 'leave'}, timeout=JOIN_WRITE_TIMEOUT)
+        except Exception:
+            if not transport.dispatched:
+                raise
+            uncertain = True
+            raise unknown from None
+        _check_response(response)
+        uncertain = True
+        if response.status_code != 201:
             raise unknown
+        try:
+            result = response.json()
+            identifier = str(result['id'])
+            confirmed = _instant(result['started'])
+            if (not re.fullmatch('[1-9][0-9]*', identifier) or result['author']['accountId'] != scope.viewer
+                    or type(result['timeSpentSeconds']) is not int or result['timeSpentSeconds'] != body['timeSpentSeconds']
+                    or confirmed != started):
+                raise unknown
+        except Exception:
+            raise unknown from None
+        if confirmed.date() != started.date():
+            raise team.MyTeamError('worklog_date_changed', 502, 'Jira saved work on another date. Check Jira before logging again.')
         included = scope.viewer in authors
-        receipt = scope.receipt(issue_id, identifier, started.date().isoformat()) if included else None
-    except Exception:
-        raise unknown from None
-    if confirmed.date() != started.date():
-        raise team.MyTeamError('worklog_date_changed', 502, 'Jira saved work on another date. Check Jira before logging again.')
-    return {'key': key, 'worklogId': identifier, 'receipt': receipt, 'inRoster': included}
+        day = started.date().isoformat()
+        receipt = scope.receipt(issue_id, identifier, day) if included else None
+        if included:
+            evidence = {'date': day, 'receipt': team.digest(receipt), 'origin': store.origin(scope),
+                        'identity': scope._sign('my-team-log-id-v1', issue_id, identifier),
+                        'tuple': scope._sign('tuple', issue_id, identifier, scope.viewer, day, body['timeSpentSeconds'])}
+        uncertain = False
+        return {'key': key, 'worklogId': identifier, 'receipt': receipt, 'inRoster': included}
+    finally:
+        try:
+            store.settle(context, issue_id, revision, evidence=evidence, uncertain=uncertain)
+        except Exception:
+            if transport.dispatched:
+                raise unknown from None
+            raise

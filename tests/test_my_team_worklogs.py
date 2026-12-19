@@ -1,18 +1,21 @@
 """Worklog admission, viewer isolation, pagination and exact direct-entry evidence."""
 
-import threading
-import unittest
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+import json
+import os
+import re
+import threading
+from unittest import mock
 from types import SimpleNamespace
+import unittest
 from dataclasses import replace
-from unittest.mock import patch
 
 import jira_server
 from backend.routes import my_team_routes as routes
-from backend.services import eng_board, my_team, my_team_worklogs as logs
+from backend.services import my_team, my_team_snapshot_reads as reads, my_team_worklogs as logs
 from backend.services.planning_work import MODEL_RND_2027, WorkRequest, WorkRoles
 from backend.services.epic_refresh import EpicRefreshLimiter
-from backend.services.my_team_transport import MyTeamBudget
 from tests.test_my_team_roles import ACTIVE_ROWS, SPRINT, VIEWER, FakeResponse, MyTeamRouteCase, snapshot
 
 START = '2026-10-01T00:00:00Z'
@@ -36,71 +39,19 @@ def issue(rows, key=1, team='t-alpha'):
         'summary': 'Demo', 'status': {'name': 'Open'}, 'worklog': page(rows)}}
 
 
-def collect(search, authors=(VIEWER,), receipts=(), scope=SCOPE):
-    def forbidden(*args, **kwargs):
-        raise AssertionError('unexpected detail')
-    return logs.collect(scope, authors, search, forbidden, MyTeamBudget('worklogs'), receipts, False)
-
-
 class WorklogDiscoveryTests(unittest.TestCase):
-    def test_selected_team_precedes_department_cap_and_keeps_each_author(self):
-        calls = []
-        owned = issue([entry(seconds=64 * 3600, started='2026-10-01T04:07:00+0200'),
-                       entry('2', author='peer', seconds=3 * 3600, started='2026-10-29T10:57:00+0200')])
-        def search(payload):
-            calls.append(payload['jql'])
-            if 't-beta' not in payload['jql']:
-                rows = [owned, issue([], 2)]
-            else:
-                rows = [issue([entry(author='other')], k, 't-beta') for k in (3, 4)]
-            return FakeResponse(200, {'issues': rows, 'isLast': True})
-
-        with patch.object(logs, 'MAX_ISSUES', 3):
-            result = collect(search, (VIEWER, 'peer'))
-        self.assertNotIn('t-beta', calls[0])
-        self.assertNotIn('t-alpha', calls[1])
-        self.assertEqual(result['reasons'], ['issue_limit'])
-        self.assertEqual(result['issues'][0]['key'], 'DEMO-1')
-        self.assertEqual({a['accountId']: a['seconds'] for a in result['issues'][0]['authors']},
-                         {VIEWER: 230400, 'peer': 10800})
-        self.assertEqual(result['verifiedIssueKeys'], ['DEMO-1', 'DEMO-2'])
-
     def test_group_disjunction_order_and_template(self):
         base, order = logs.base_parts('project=A OR summary ~ "ORDER BY" OrDeR bY updated DESC', '')
         scope = replace(SCOPE, base=base, order=order)
-        query = next(logs.queries(scope, ('a"b',), scope.team_ids, ['worklog']))
-        self.assertIn('((project=A OR summary ~ "ORDER BY") AND "Team[Team]" in', query)
-        self.assertIn('Sprint = 12 AND type = "Story") AND worklogAuthor', query)
-        self.assertNotIn('timeSpent IS NOT EMPTY', query)
-        planned = list(logs._ordered_queries(scope, (VIEWER,), ['worklog']))
-        self.assertIn('worklogAuthor', planned[1])
-        self.assertIn('timeSpent IS NOT EMPTY', planned[-1])
-        self.assertIn('2026-09-30', query)
-        self.assertIn('2027-01-02', query)
+        query = scope.predicate() + scope.order
+        self.assertIn('(project=A OR summary ~ "ORDER BY") AND "Team[Team]" in', query)
+        self.assertIn('Sprint = 12 AND type = "Story"', query)
+        self.assertNotIn('worklogAuthor', query)
         self.assertTrue(query.endswith('OrDeR bY updated DESC'))
         for base, template in [('A ORDER BY updated AND x', ''), ('A', 'x OR {TEAM_IDS}'),
                                ('A OR "Team[Team]" = "x"', '')]:
             with self.assertRaises(ValueError):
                 logs.base_parts(base, template)
-
-    def test_offsets_author_same_entry_only_and_immutable_ids(self):
-        rows = [entry(), entry('2', started='2026-10-01T01:00:00+0200'),
-                entry('3', started='2026-12-31T19:00:00-0500'), entry('4', author='other'),
-                entry('5', started='2027-01-01T01:00:00+0200', seconds=900),
-                entry('6', started='2026-09-30T23:59:59-0700', seconds=900)]
-        data = {'issues': [issue(rows, team='t-beta'), issue(rows, 2, 'foreign')], 'isLast': True}
-        result = collect(lambda _: FakeResponse(200, data), receipts=[SCOPE.receipt('1', '1', '2026-10-01')])
-        self.assertEqual(result['reasons'], ['team_unverified'])
-        self.assertEqual(result['issues'][0]['authors'], [{'accountId': VIEWER, 'seconds': 180}])
-        self.assertFalse(result['issues'][0]['inSelectedTeam'])
-        self.assertNotIn('comment', str(result))
-
-    def test_receipt_requires_same_started_date_on_readback(self):
-        def search(_):
-            return FakeResponse(200, {'issues': [issue([entry()])], 'isLast': True})
-
-        receipt = SCOPE.receipt('1', '1', '2026-10-02')
-        self.assertEqual(collect(search, receipts=[receipt])['reasons'], ['worklog_pending'])
 
     def test_truncated_restarts_at_zero_and_rejects_repeats_and_denial(self):
         item = issue([entry()])
@@ -123,111 +74,6 @@ class WorklogDiscoveryTests(unittest.TestCase):
             self.assertEqual(calls[0]['startedAfter'], int(SCOPE.start.timestamp() * 1000) - 86400000 - 1)
             self.assertEqual(calls[0]['startedBefore'], int(SCOPE.end.timestamp() * 1000) + 86400000)
 
-    def test_250_embedded_false_positives_need_no_detail_calls(self):
-        def search(payload):
-            start = int(payload.get('nextPageToken', 1))
-            end = min(start + payload['maxResults'], 251)
-            rows = [issue([entry(author='other')], k) for k in range(start, end)]
-            return FakeResponse(200, {'issues': rows, 'isLast': end == 251,
-                                      'nextPageToken': str(end) if end < 251 else None})
-        result = collect(search)
-        self.assertTrue(result['complete'])
-        self.assertEqual(result['issues'], [])
-        self.assertEqual(result['reasons'], [])
-        self.assertEqual(len(result['verifiedIssueKeys']), 250)
-
-    def test_chunks_fit_continuations_and_deduplicate_across_chunks(self):
-        authors = (VIEWER,) + tuple(f'{i:036}' for i in range(249))
-        calls = []
-
-        def search(payload):
-            calls.append(payload)
-            token = payload.get('nextPageToken')
-            self.assertLessEqual(eng_board.encoded_search_bytes(payload['jql'], payload['fields'], token), 7000)
-            if token:
-                return FakeResponse(200, {'issues': [], 'isLast': True})
-            return FakeResponse(200, {'issues': [issue([entry()])], 'isLast': False,
-                                      'nextPageToken': 'x' * int(len(payload['jql']) * 1.5)})
-
-        result = collect(search, authors)
-        self.assertTrue(result['complete'], result)
-        self.assertGreater(len(calls), 2)
-        self.assertEqual(sum('timeSpent IS NOT EMPTY' in item['jql'] for item in calls
-                             if 'nextPageToken' not in item), 1)
-        self.assertEqual(len(result['issues']), 1)
-        self.assertEqual(result['issues'][0]['authors'][0]['seconds'], 60)
-        calls.clear()
-        result = collect(search, ('x' * 8000, VIEWER))
-        self.assertIn('t-alpha', calls[0]['jql'])
-        self.assertTrue(any('worklogAuthor' in call['jql'] for call in calls))
-        self.assertEqual(result['verifiedIssueKeys'], ['DEMO-1'])
-        self.assertEqual(result['reasons'], ['byte_budget'])
-
-    def test_oversized_continuation_and_rate_limit(self):
-        response = FakeResponse(200, {'issues': [issue([])], 'isLast': False, 'nextPageToken': 'x' * 7000})
-        self.assertEqual(collect(lambda _: response)['reasons'], ['byte_budget'])
-        with self.assertRaises(my_team.MyTeamRateLimited):
-            collect(lambda _: FakeResponse(429))
-
-
-    def test_tracked_time_fallback_finds_an_older_unindexed_entry(self):
-        item = issue([entry(author='other')], team='t-beta')
-        item['fields']['worklog']['total'] = 1001
-
-        def search(payload):
-            query = payload['jql']
-            matches = [item] if 'timeSpent IS NOT EMPTY' in query and 't-beta' in query else []
-            return FakeResponse(200, {'issues': matches, 'isLast': True})
-
-        def get(path, params):
-            self.assertEqual(params['startAt'], 0)
-            return FakeResponse(200, page([entry()]))
-
-        result = logs.collect(SCOPE, (VIEWER,), search, get, MyTeamBudget('worklogs'), (), False)
-        self.assertTrue(result['complete'])
-        self.assertEqual(result['issues'][0]['authors'], [{'accountId': VIEWER, 'seconds': 60}])
-        self.assertFalse(result['issues'][0]['inSelectedTeam'])
-        self.assertEqual(result['issues'][0]['issueId'], '1')
-
-    def test_selected_details_precede_contribution_timeout(self):
-        item = issue([])
-        item['fields'].update(worklog=None, timespent=60)
-        calls = []
-
-        def search(payload):
-            if 't-beta' in payload['jql']:
-                calls.append('contribution')
-                raise logs.MyTeamBudgetExhausted('deadline')
-            return FakeResponse(200, {'issues': [item], 'isLast': True})
-
-        def get(path, params):
-            calls.append('selected detail')
-            return FakeResponse(200, page([entry()]))
-
-        result = logs.collect(SCOPE, (VIEWER,), search, get, MyTeamBudget('worklogs'), (), False)
-        self.assertEqual(calls, ['selected detail', 'contribution'])
-        self.assertEqual(result['reasons'], ['deadline'])
-        self.assertEqual(result['verifiedIssueKeys'], ['DEMO-1'])
-        self.assertEqual(result['issues'][0]['authors'][0]['seconds'], 60)
-
-    def test_later_search_unavailable_keeps_results_but_auth_and_throttle_are_terminal(self):
-        def read(status):
-            def search(payload):
-                if 't-beta' in payload['jql']:
-                    return FakeResponse(status)
-                return FakeResponse(200, {'issues': [issue([entry()])], 'isLast': True})
-            return collect(search)
-
-        result = read(503)
-        self.assertEqual(result['reasons'], ['incomplete_page'])
-        self.assertEqual(result['verifiedIssueKeys'], ['DEMO-1'])
-        self.assertEqual(result['issues'][0]['authors'][0]['seconds'], 60)
-        for status, error in [(401, logs.AuthError), (403, my_team.MyTeamError), (429, my_team.MyTeamRateLimited)]:
-            with self.assertRaises(error):
-                read(status)
-        with self.assertRaises(my_team.MyTeamError):
-            collect(lambda _: FakeResponse(503))
-
     def test_first_detail_failure_keeps_embedded_evidence_unless_access_denied(self):
         item = issue([entry(), entry('2', author='other')])
         item['fields']['worklog']['total'] = 3
@@ -241,123 +87,8 @@ class WorklogDiscoveryTests(unittest.TestCase):
         stale['fields'].update(sprint=[{'id': 11}], worklog=None)
         changed = issue([entry()], key=2)
         changed['fields'].update(issuetype={'name': 'Task'}, worklog=None)
-        payload = collect(lambda _: FakeResponse(200, {'issues': [stale, changed], 'isLast': True}))
-        self.assertEqual(payload, {'complete': False, 'issues': [], 'reasons': ['sprint_unverified', 'type_unverified']})
-
-    def test_identical_restricted_reads_share_one_generation(self):
-        state = {'args': {'refresh': False}, 'key': ('ws', 'user', 'group'), 'partition': ('ws', 'user', 'group'),
-                 'generation': 0, 'limiter_scope': 'test'}
-        started, release, joined = threading.Event(), threading.Event(), threading.Event()
-        cache = my_team.MyTeamCache()
-        future = cache.inflight_future
-
-        def observe(*args):
-            result = future(*args)
-            if not result[1]:
-                joined.set()
-            return result
-
-        def search(_):
-            started.set()
-            release.wait(5)
-            return FakeResponse(200, {'issues': [], 'isLast': True})
-
-        def read():
-            return routes._worklog_results(state, SCOPE, 'CAP-1', (VIEWER,), True, (),
-                                           MyTeamBudget('worklogs'), search, self.fail)
-
-        with patch.object(logs, 'CACHE', cache), patch.object(cache, 'inflight_future', observe), \
-                patch.object(routes, 'WORKLOG_MISS_LIMITER', EpicRefreshLimiter()), ThreadPoolExecutor(2) as pool:
-            owner = pool.submit(read)
-            self.assertTrue(started.wait(5))
-            follower = pool.submit(read)
-            self.assertTrue(joined.wait(5))
-            release.set()
-            self.assertEqual(owner.result(), follower.result())
-            self.assertEqual(owner.result()['reasons'], ['roster_partial'])
-
-    def test_late_tracked_issue_survives_more_tickets_than_detail_budget(self):
-        items = [issue([], i) for i in range(1, 50)]
-        for i, item in enumerate(items):
-            fields = item['fields']
-            del fields['worklog']
-            fields['timespent'] = None if i < 15 else 144000
-        calls = []
-
-        def search(payload):
-            self.assertIn('timespent', payload['fields'])
-            return FakeResponse(200, {'issues': items, 'isLast': True})
-
-        def get(path, params):
-            calls.append(path)
-            return FakeResponse(200, page([entry(seconds=144000, started='2026-11-23T12:00:00+0100')]))
-
-        result = logs.collect(SCOPE, (VIEWER,), search, get, MyTeamBudget('worklogs'), (), False)
-        self.assertEqual(len(calls), 34)
-        self.assertTrue(result['complete'])
-        self.assertEqual(len(result['verifiedIssueKeys']), 49)
-        late = next(row for row in result['issues'] if row['key'] == 'DEMO-48')
-        self.assertEqual(late['authors'], [{'accountId': VIEWER, 'seconds': 144000}])
-
-    def test_detail_and_search_page_limits(self):
-        items = [issue([], i) for i in range(1, 45)]
-        for item in items:
-            del item['fields']['worklog']
-        calls = []
-
-        def get(path, params):
-            calls.append(path)
-            return FakeResponse(200, page([]))
-
-        result = logs.collect(SCOPE, (VIEWER,), lambda _: FakeResponse(200, {'issues': items, 'isLast': True}),
-                              get, MyTeamBudget('worklogs'), (), False)
-        self.assertEqual(len(calls), 40)
-        self.assertEqual(result['reasons'], ['detail_limit'])
-        calls.clear()
-
-        def endless(payload):
-            calls.append(payload)
-            return FakeResponse(200, {'issues': [issue([], len(calls))], 'isLast': False,
-                                      'nextPageToken': str(len(calls))})
-
-        self.assertEqual(collect(endless)['reasons'], ['search_limit'])
-        self.assertEqual(len(calls), 20)
-
-    def test_same_key_coalesces_and_late_owner_cannot_overwrite_refresh(self):
-        state = {'args': {'refresh': False}, 'key': ('ws', 'user', 'group'), 'partition': ('ws', 'user', 'group'),
-                 'generation': 0, 'limiter_scope': 'test'}
-        started, release, joined = threading.Event(), threading.Event(), threading.Event()
-        cache = my_team.MyTeamCache()
-        future = cache.inflight_future
-
-        def observe(*args):
-            result = future(*args)
-            if not result[1]:
-                joined.set()
-            return result
-
-        def old(_):
-            started.set()
-            release.wait(5)
-            return FakeResponse(200, {'issues': [], 'isLast': True})
-
-        def read(refresh, search):
-            return routes._worklog_results(dict(state, args={'refresh': refresh}), SCOPE, 'CAP-1', (VIEWER,),
-                                           False, (), MyTeamBudget('worklogs'), search, self.fail)
-
-        with patch.object(logs, 'CACHE', cache), patch.object(cache, 'inflight_future', observe), \
-                patch.object(routes, 'WORKLOG_MISS_LIMITER', EpicRefreshLimiter()), ThreadPoolExecutor(2) as pool:
-            owner = pool.submit(read, False, old)
-            self.assertTrue(started.wait(5))
-            follower = pool.submit(read, False, self.fail)
-            self.assertTrue(joined.wait(5))
-            current = read(True, lambda _: FakeResponse(200, {'issues': [issue([entry()])], 'isLast': True}))
-            release.set()
-            for future in (owner, follower):
-                with self.assertRaisesRegex(my_team.MyTeamError, 'worklog_superseded'):
-                    future.result()
-            self.assertEqual(read(False, self.fail), current)
-            self.assertEqual(len(current['issues']), 1)
+        self.assertEqual(logs.issue_scope(SCOPE, stale['fields'])[1], 'sprint_unverified')
+        self.assertEqual(logs.issue_scope(SCOPE, changed['fields'])[1], 'type_unverified')
 
 
 class WorklogRouteTests(MyTeamRouteCase):
@@ -370,15 +101,27 @@ class WorklogRouteTests(MyTeamRouteCase):
         self.patch(jira_server, 'JQL_QUERY_TEMPLATE', '')
         for name in ('WORKLOG_LIMITER', 'WORKLOG_MISS_LIMITER'):
             self.patch(routes, name, EpicRefreshLimiter(8, clock=lambda: self.now[0]))
-        self.patch(logs, 'CACHE', my_team.MyTeamCache(60, clock=lambda: self.now[0]))
         self.assertEqual(self.teams().status_code, 200)
         self.calls = []
 
+        self.rows = [entry()]
+        self.details = []
+
+        def get(path, params):
+            if path.endswith('/worklog'):
+                self.details.append(params)
+                return FakeResponse(200, page(self.rows))
+        self.jira.get_hook = get
+
         def search(payload, index):
-            if 'worklog' not in payload['fields']:
+            if 'issuetype' not in payload['fields']:
                 return None
             self.calls.append(payload)
-            return FakeResponse(200, {'issues': [issue([entry()])], 'isLast': True})
+            item = issue([])
+            if 'customfield_11' in payload['fields']:
+                item['fields'].update(customfield_11={'id': 't-alpha'}, customfield_12=[{'id': 12}],
+                                      issuetype={'id': '123'})
+            return FakeResponse(200, {'issues': [item], 'isLast': True})
         self.jira.search_hook = search
 
     def read(self, headers=None, **args):
@@ -404,57 +147,349 @@ class WorklogRouteTests(MyTeamRouteCase):
         rows = [entry('1', started='2026-10-01T03:30:00+0300', seconds=216000),
                 entry('2', author='acc-ann', started='2026-11-30T19:00:00+0100', seconds=55800),
                 entry('3', started='2027-01-01T01:00:00Z')]
-        self.jira.search_hook = lambda payload, _: FakeResponse(200, {'issues': [issue(rows)], 'isLast': True})
+        self.rows = rows
         body = self.read().get_json()
         self.assertEqual(body['startDate'], '2026-10-01T00:00:00+00:00')
         self.assertEqual(body['endDate'], '2027-01-01T00:00:00+00:00')
-        self.assertEqual({row['accountId']: row['seconds'] for row in body['issues'][0]['authors']},
+        self.assertEqual({row['accountId']: row['seconds'] for row in body['snapshot']['issues'][0]['authors']},
                          {VIEWER: 216000, 'acc-ann': 55800})
 
-    def test_automatic_candidate_cache_and_pending_receipt(self):
-        response = self.read()
-        self.assertEqual(response.status_code, 200, response.get_json())
-        body = response.get_json()
-        self.assertTrue(body['complete'])
+    def test_persistent_hit_then_refresh_replaces_deleted_entries(self):
+        body = self.read().get_json()
+        self.assertEqual(body['scanState'], 'complete', body)
         self.assertEqual(body['rosterTicket'], 'CAP-1')
         self.assertEqual(body['eligibleAccountIds'], sorted([VIEWER, 'acc-ann']))
-        self.assertEqual(body['viewerAccountId'], VIEWER)
         self.assertEqual(len(body['writeContext']), 64)
-        self.assertEqual(self.read().get_json(), body)
-        self.assertEqual(len(self.calls), 3)
-        self.assertIn('t-alpha', self.calls[0]['jql'])
-        self.assertNotIn('t-alpha', self.calls[1]['jql'])
-        self.assertNotIn('acc-olga', self.calls[1]['jql'])
-        self.now[0] += 61
-        self.assertEqual(self.read().get_json(), body)
-        self.assertEqual(len(self.calls), 6)
-        logs.invalidate(self.context, 'g1')
+        self.assertEqual(body['snapshot']['memberSeconds'], {VIEWER: 60, 'acc-ann': 0})
+        self.assertNotIn('receipt', str(body['snapshot']).lower())
+        self.assertNotIn('comment', str(body))
         my_team.CANDIDATE_CACHE.clear()
-        pending = self.read(headers={'X-Worklog-Receipts': 'a' * 64}).get_json()
-        self.assertEqual(pending['reasons'], ['worklog_pending'])
-        self.assertFalse(logs.CACHE.entries)
+        self.assertEqual(self.read().get_json()['snapshot'], body['snapshot'])
+        self.assertEqual(len(self.details), 1)
+        self.rows = []
+        fresh = self.read(refresh='true').get_json()
+        self.assertEqual(fresh['snapshot']['teamSeconds'], 0)
+        self.assertEqual(len(self.details), 2)
+        self.assertEqual(self.read(refresh='true').status_code, 429)
 
-    def test_legacy_field_mappings_partition_cache_and_write_proof(self):
+    def test_server_timing_reports_numeric_phases_only(self):
+        response = self.read()
+        self.assertEqual(response.status_code, 200, response.get_json())
+        header = response.headers['Server-Timing']
+        phases = dict(re.fullmatch(r'(\w+);dur=\d+(?:;desc="\d+")?', part.strip()).group(1, 0)
+                      for part in header.split(','))
+        self.assertTrue({'admit', 'scope', 'candidate', 'roster', 'claim', 'advance',
+                         'total'} <= set(phases), header)
+        for secret in (VIEWER, 'acc-ann', 'CAP-1', 't-alpha', SPRINT):
+            self.assertNotIn(secret, header)
+        error = self.read(sprintId=0)
+        self.assertRegex(error.headers['Server-Timing'], r'total;dur=\d+$')
+
+    def test_check_read_serves_the_snapshot_or_idle_and_never_scans(self):
+        instant = reads.now()
+        self.patch(reads, 'now', lambda: instant)
+        cold = self.read(check='1').get_json()
+        self.assertEqual(cold, {'version': 2, 'scanState': 'idle'})
+        self.assertEqual(len(self.details), 0)
+        first = self.read().get_json()
+        self.assertEqual(first['scanState'], 'complete')
+        served = self.read(check='1').get_json()
+        self.assertEqual(served['scanState'], 'complete')
+        self.assertEqual(served['snapshot'], first['snapshot'])
+        self.assertEqual(served['scanGeneration'], first['scanGeneration'])
+        self.assertEqual(served['rosterTicket'], first['rosterTicket'])
+        instant += timedelta(minutes=6)
+        self.now[0] += 360
+        self.assertEqual(self.read(check='1').get_json(), {'version': 2, 'scanState': 'idle'})
+        self.assertEqual(len(self.details), 1)
+        rescan = self.read().get_json()
+        self.assertGreater(rescan['scanGeneration'], first['scanGeneration'])
+
+    def test_check_read_rejects_scan_selectors_and_receipts(self):
+        for params in ({'check': '1', 'refresh': 'true'}, {'check': '1', 'refresh': 'true', 'exact': 'true'},
+                       {'check': '1', 'continuation': '1.' + 'a' * 64}, {'check': 'true'}, {'check': '0'}):
+            self.assertEqual(self.read(**params).status_code, 400, params)
+        self.assertEqual(self.read(check='1', headers={'X-Worklog-Receipts': 'a' * 64}).status_code, 400)
+        self.assertEqual(len(self.details), 0)
+
+    def test_pending_receipt_bypasses_cache(self):
+        self.assertEqual(self.read().status_code, 200)
+        self.now[0] += 9
+        self.assert_error(self.read(headers={'X-Worklog-Receipts': 'a' * 64}), 503, 'worklog_pending')
+        self.assertEqual(len(self.details), 2)
+
+    def test_expiry_never_slides_on_a_hit(self):
+        instant = reads.now()
+        self.patch(reads, 'now', lambda: instant)
+        first = self.read().get_json()
+        instant += timedelta(seconds=61)
+        aged = self.read().get_json()
+        self.assertNotIn('refreshNeeded', aged)
+        self.assertEqual(aged['snapshot'], first['snapshot'])
+        instant += timedelta(seconds=240)
+        self.now[0] += 301
+        self.assertGreater(self.read().get_json()['scanGeneration'], first['scanGeneration'])
+        self.assertEqual(len(self.details), 2)
+
+    def test_restricted_roster_invalidates_even_a_fresh_snapshot(self):
+        self.assertEqual(self.read().status_code, 200)
+        get = self.jira.get_hook
+        self.jira.get_hook = lambda path, params: FakeResponse(403) if path.endswith('/watchers') else get(path, params)
+        self.assert_error(self.read(), 403, 'roster_restricted')
+        self.jira.get_hook = get
+        self.now[0] += 9
+        self.assertEqual(self.read().status_code, 200)
+        self.assertEqual(len(self.details), 2)
+
+    def test_continuation_is_scoped_and_replays_idempotently(self):
+        advance = logs.advance
+        def pause(scope, authors, search, get, budget, state, checkpoint):
+            state['checked'] = 1
+            checkpoint(state)
+        self.patch(logs, 'advance', pause)
+        body = self.read().get_json()
+        self.assertEqual(body['scanState'], 'running', body)
+        self.assertIsNone(body['snapshot'])
+        token = body['continuation']
+        self.assert_error(self.read(continuation=token, refresh='true'), 400, 'invalid_input')
+        self.assert_error(self.read(continuation=token.split('.')[0] + '.' + 'b'*64), 409, 'worklog_superseded')
+        self.patch(logs, 'advance', advance)
+        done = self.read(continuation=token).get_json()
+        self.assertEqual(done['snapshot']['teamSeconds'], 60)
+        self.assertEqual(self.read(continuation=token).get_json()['snapshot'], done['snapshot'])
+        self.assertEqual(len(self.details), 1)
+
+    def test_transient_roster_failure_preserves_committed_progress(self):
+        def pause(scope, authors, search, get, budget, state, checkpoint):
+            state['checked'] = state.get('checked', 0) + 1
+            checkpoint(state)
+        self.patch(logs, 'advance', pause)
+        initial = self.read().get_json()
+        previous = self.jira.get_hook
+        self.jira.get_hook = lambda path, params: FakeResponse(200, {}) if path.endswith('/watchers') else None
+        self.assert_error(self.read(continuation=initial['continuation']), 503, 'roster_unavailable')
+        self.jira.get_hook = previous
+        resumed = self.read(continuation=initial['continuation']).get_json()
+        self.assertEqual(resumed['checked'], 2)
+
+    def test_throttled_checkpoints_persist_the_last_state_on_every_exit(self):
+        instant = reads.now()
+        self.patch(reads, 'now', lambda: instant)
+        seen = []
+
+        def advance(scope, authors, search, get, budget, state, checkpoint):
+            seen.append(state.get('checked', 0))
+            for _ in range(5):
+                state['checked'] = state.get('checked', 0) + 1
+                checkpoint(state)
+            state['checked'] += 100  # mutated after the last checkpoint: never persisted
+            if len(seen) == 2:
+                error = my_team.MyTeamError('upstream', 502, 'Unavailable')
+                error.operation = 'detail:1:0'
+                raise error
+            return None
+        self.patch(logs, 'advance', advance)
+        first = self.read()
+        self.assertEqual(first.get_json()['scanState'], 'running')
+        self.assertNotIn('checkpoint;', first.headers['Server-Timing'])
+        failed = self.read(continuation=first.get_json()['continuation'])
+        self.assertEqual(failed.get_json()['scanState'], 'waiting')
+        self.assertNotIn('checkpoint;', failed.headers['Server-Timing'])
+        instant += timedelta(seconds=2)
+        self.patch(reads, 'CHECKPOINT_EVERY', 0)
+        resumed = self.read(continuation=failed.get_json()['continuation'])
+        self.assertIn('checkpoint;dur=', resumed.headers['Server-Timing'])
+        self.assertRegex(resumed.headers['Server-Timing'], r'checkpoint;dur=\d+;desc="5"')
+        self.assertEqual(seen, [0, 5, 10])
+
+    def test_exact_refresh_reads_directly_and_restarts_a_narrowed_scan(self):
+        modes = []
+
+        def advance(scope, authors, search, get, budget, state, checkpoint):
+            modes.append(bool(state.get('narrow')))
+            state['checked'] = state.get('checked', 0) + 1
+            checkpoint(state)
+            return None
+        self.patch(logs, 'advance', advance)
+        for params in ({'exact': 'true'}, {'exact': 'yes', 'refresh': 'true'}, {'exact': 'false', 'refresh': 'true'}):
+            self.assertEqual(self.read(**params).status_code, 400, params)
+        running = self.read().get_json()
+        self.assertEqual(running['scanState'], 'running')
+        self.assertEqual(self.read(continuation=running['continuation']).get_json()['scanState'], 'running')
+        self.assertEqual(self.read(refresh='true', exact='true').get_json()['scanState'], 'running')
+        self.assertEqual(modes, [True, True, False])
+
+    def test_narrowed_scan_always_reads_the_previous_snapshots_counted_tickets(self):
+        body = self.read().get_json()
+        counted = [item['issueId'] for item in body['snapshot']['issues']]
+        self.assertTrue(counted)
+        seen = []
+
+        def advance(scope, authors, search, get, budget, state, checkpoint):
+            seen.append((state.get('narrow'), state.get('counted')))
+            return None
+        self.patch(logs, 'advance', advance)
+        self.read(refresh='true')
+        self.assertEqual(seen, [(True, counted)])
+
+    def test_cleanup_reclaims_expired_leases_only(self):
+        from backend.db.engine import session_scope
+        now = reads.now()
+        with session_scope() as db:
+            for name, until in [('expired', now - timedelta(seconds=5)), ('busy', now + timedelta(minutes=5))]:
+                db.add(reads.Snapshot(key=name, connection_id=self.context.auth_connection_id, partition='fixture', lease='owner', lease_until=until,
+                                      updated_at=now - timedelta(days=2)))
+        self.assertEqual(self.read().status_code, 200)
+        with session_scope() as db:
+            self.assertIsNone(db.get(reads.Snapshot, 'expired'))
+            self.assertIsNotNone(db.get(reads.Snapshot, 'busy'))
+
+    def test_stale_worker_cannot_publish_after_invalidation(self):
+        def expire(scope, authors, search, get, budget, state, checkpoint):
+            reads.invalidate(self.context)
+            checkpoint(state)
+        self.patch(logs, 'advance', expire)
+        self.assert_error(self.read(), 409, 'worklog_superseded')
+
+    def test_retry_backoff_is_bounded_even_as_other_pages_advance(self):
+        instant = reads.now()
+        self.patch(reads, 'now', lambda: instant)
+        def advance(scope, authors, search, get, budget, state, checkpoint):
+            state['checked'] = state.get('checked', 0) + 1
+            checkpoint(state)
+            error = my_team.MyTeamError('upstream', 502, 'Unavailable')
+            error.operation = 'detail:1:0'
+            raise error
+        self.patch(logs, 'advance', advance)
+        params = {}
+        for delay in (2, 4, 8, 0):
+            body = self.read(**params).get_json()
+            self.assertEqual(body['retryAfterSeconds'], delay)
+            self.assertEqual(body['scanState'], 'waiting' if delay else 'paused')
+            self.assertIsNone(body['snapshot'])
+            params = {'continuation': body['continuation']}
+            instant += timedelta(seconds=delay)
+
+    def test_long_retry_after_is_persisted(self):
+        self.jira.get_hook = lambda path, params: FakeResponse(429, {}, {'Retry-After': '120'}) if path.endswith('/worklog') else None
+        first = self.read().get_json()
+        self.assertEqual(first['scanState'], 'waiting', first)
+        self.assertEqual(first['retryAfterSeconds'], 120)
+        before = len(self.http_calls())
+        blocked = self.read(refresh='true')
+        self.assertEqual(blocked.status_code, 429)
+        self.assertGreater(blocked.get_json()['retryAfterSeconds'], 110)
+        self.assertEqual(len(self.http_calls()), before)
+
+    def test_roster_cooldown_precedes_even_cold_candidate_queries(self):
+        self.jira.get_hook = lambda path, params: FakeResponse(429, {}, {'Retry-After': '120'}) if path.endswith('/watchers') else None
+        self.assert_error(self.read(), 429, 'jira_rate_limited')
+        before = len(self.http_calls())
+        my_team.CANDIDATE_CACHE.clear()
+        blocked = self.read(refresh='true')
+        self.assert_error(blocked, 429, 'jira_rate_limited')
+        self.assertGreater(int(blocked.headers['Retry-After']), 110)
+        self.assertEqual(len(self.http_calls()), before)
+
+    def test_roster_restoration_cannot_revive_old_scan(self):
+        first = self.read().get_json()
+        self.jira.tickets[0]['watchers'] = []
+        self.now[0] += 9
+        self.assertEqual(self.read().get_json()['eligibleAccountIds'], [VIEWER])
+        self.jira.tickets[0]['watchers'] = ['acc-ann']
+        self.rows = [entry(seconds=120)]
+        self.now[0] += 9
+        restored = self.read().get_json()
+        self.assertEqual(first['snapshot']['teamSeconds'], 60)
+        self.assertEqual(restored['snapshot']['teamSeconds'], 120)
+        self.assertEqual(len(self.details), 3)
+
+    def test_large_roster_includes_the_last_contributor_without_a_write_proof(self):
+        self.jira.tickets[0]['watchers'] = [f'acc-person{i}' for i in range(250)]
+        self.rows = [entry(author='acc-person249', seconds=900)]
+        result = self.read().get_json()
+        self.assertEqual(len(result['eligibleAccountIds']), 251)
+        self.assertEqual(len(result['snapshot']['memberSeconds']), 251)
+        self.assertEqual(result['snapshot']['memberSeconds']['acc-person249'], 900)
+        self.assertEqual(result['snapshot']['teamSeconds'], 900)
+        self.assertIsNone(result['writeContext'])
+
+    def test_inconsistent_page_clears_previous_snapshot(self):
+        self.assertEqual(self.read().get_json()['snapshot']['teamSeconds'], 60)
+        self.jira.get_hook = lambda path, params: FakeResponse(200, page([], total=1)) if path.endswith('/worklog') else None
+        result = self.read(refresh='true').get_json()
+        self.assertIsNone(result['snapshot'])
+        self.assertEqual(result['scanState'], 'waiting')
+
+    def discovery(self):
+        return self.client.get('/api/dev/my-team-worklog-discovery', query_string={
+            'group': 'g1', 'team': 't-alpha', 'sprint': SPRINT, 'sprintId': '12'})
+
+    def test_discovery_comparison_is_local_diagnostic_only(self):
+        before = len(self.http_calls())
+        with mock.patch.dict(os.environ, {'ALLOW_DEV_DIAGNOSTIC_ENDPOINTS': ''}):
+            self.assertEqual(self.discovery().status_code, 404)
+        self.assertEqual(len(self.http_calls()), before)
+
+    def test_discovery_comparison_reports_only_numbers_and_flags(self):
+        with mock.patch.dict(os.environ, {'ALLOW_DEV_DIAGNOSTIC_ENDPOINTS': '1'}):
+            response = self.discovery()
+        body = response.get_json()
+        self.assertEqual(response.status_code, 200, body)
+        self.assertEqual(set(body), {'author', 'direct', 'members', 'countedIssues', 'countedIssuesOnlyDirect',
+                                     'countedIssuesOnlyAuthor', 'sameCountedIssues', 'sameMemberSeconds',
+                                     'sameTeamSeconds'})
+        self.assertTrue(body['sameMemberSeconds'] and body['sameTeamSeconds'] and body['sameCountedIssues'])
+        self.assertEqual(set(body['direct']), {'seconds', 'requests', 'issuesListed', 'issuesRead'})
+        self.assertNotIn(VIEWER, json.dumps(body))
+        filtered = [call for call in self.calls if 'worklogAuthor' in call['jql']]
+        self.assertTrue(filtered)
+        self.assertTrue(all('worklogDate >= ' in call['jql'] for call in filtered))
+        self.assertTrue(any('worklogAuthor' not in call['jql'] for call in self.calls))
+
+    def test_concurrent_continuation_does_not_dispatch_admission_or_detail_twice(self):
+        advance = logs.advance
+        def pause(scope, authors, search, get, budget, state, checkpoint):
+            checkpoint(state)
+        self.patch(logs, 'advance', pause)
+        token = self.read().get_json()['continuation']
+        self.patch(logs, 'advance', advance)
+        entered, release = threading.Event(), threading.Event()
+        previous = self.jira.get_hook
+
+        def hold(path, params):
+            if path.endswith('/worklog'):
+                entered.set()
+                if not release.wait(10):
+                    raise AssertionError('detail request was never released')
+            return previous(path, params)
+        self.jira.get_hook = hold
+        other = jira_server.app.test_client()
+        with other.session_transaction() as cookie:
+            cookie['db_oauth_session'] = {'db_browser_session_id': self.context.browser_session_id}
+        params = dict(group='g1', team='t-alpha', sprint=SPRINT, sprintId='12', continuation=token)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            owner = pool.submit(other.get, '/api/my-team/worklogs', query_string=params)
+            try:
+                self.assertTrue(entered.wait(5))
+                before = len(self.http_calls())
+                joining = self.read(continuation=token)
+                self.assertEqual(joining.status_code, 200)
+                self.assertEqual(joining.get_json(), {'version': 2, 'scanState': 'admitting', 'retryAfterSeconds': 1})
+                self.assertEqual(len(self.http_calls()), before)
+            finally:
+                release.set()
+            result = owner.result().get_json()
+        self.assertEqual(result['snapshot']['teamSeconds'], 60)
+        self.assertEqual(len(self.details), 1)
+
+    def test_legacy_mapping_change_never_reuses_previous_totals(self):
         original = self.read().get_json()
         self.patch(jira_server, 'get_sprint_field_id', lambda: 'other_sprint')
         changed = self.read().get_json()
         self.assertNotEqual(changed['writeContext'], original['writeContext'])
-        self.assertEqual(changed['reasons'], ['sprint_unverified'])
-        self.assertEqual(changed['issues'], [])
-        self.assertNotEqual(SCOPE.proof('CAP-1'), replace(SCOPE, team_field='other_team').proof('CAP-1'))
-
-    def test_restricted_cache_invalidation_and_refresh(self):
-        self.assertTrue(self.read().get_json()['complete'])
-        self.jira.get_hook = lambda path, _: FakeResponse(403) if path.endswith('/watchers') else None
-        partial = self.read().get_json()
-        self.assertEqual(partial['reasons'], ['roster_partial'])
-        self.assertIsNone(partial['writeContext'])
-        self.assertEqual(partial['eligibleAccountIds'], [VIEWER])
-        self.jira.get_hook = None
-        self.assertTrue(self.read().get_json()['complete'])
-        self.assertEqual(len(self.calls), 9)
-        self.assertTrue(self.read(refresh='true').get_json()['complete'])
-        self.assertEqual(self.read(refresh='true').status_code, 429)
+        self.assertIsNone(changed['snapshot'])
+        self.assertNotEqual(SCOPE.proof('CAP-1'), replace(SCOPE, sprint_field='other_team').proof('CAP-1'))
 
     def test_promoted_uses_mapped_team_sprint_and_type_and_rejects_stale_digest(self):
         self.inputs.sources[0].configuration_id = 'delivery'

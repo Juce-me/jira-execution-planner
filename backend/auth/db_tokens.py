@@ -169,6 +169,7 @@ def _upsert_connection(session, *, user, workspace, resource, token_data):
         session.add(connection)
     else:
         connection.token_version = int(connection.token_version or 0) + 1
+        connection.identity_epoch += 1
     connection.site_url = site_url
     connection.cloud_id = cloud_id or None
     provider_reported_scope = isinstance(token_data, dict) and 'scope' in token_data
@@ -258,7 +259,10 @@ def _delete_usable_tokens(session, connection_id):
 def _revoke_for_refresh_reuse(session, *, connection, cause):
     _delete_usable_tokens(session, connection.id)
     delete_browser_sessions_for_connection(session, connection.id)
+    session.query(models.MyTeamWorklogSnapshot).filter_by(connection_id=connection.id).delete(
+        synchronize_session=False)
     connection.status = 'revoked'
+    connection.identity_epoch += 1
     connection.token_version = int(connection.token_version or 0) + 1
     session.add(models.audit_event(
         workspace_id=connection.workspace_id,

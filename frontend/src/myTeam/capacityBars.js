@@ -1,5 +1,5 @@
 import { showsPersonRow } from './myTeamPeople.js';
-import { SECONDS_PER_SP, formatLoggedPoints } from './myTeamWorklogs.js';
+import { SECONDS_PER_SP, formatLoggedPoints, validWorklogSnapshot } from './myTeamWorklogs.js';
 import { deriveDefaultBoardColumns, resolveBoardColumnOwner } from '../eng/engBoardColumns.js';
 
 // My Team capacity bars and the Team cohort's buckets and People rows (#311 Task 4, spec sections 6 and 8). Pure functions.
@@ -113,7 +113,7 @@ export function buildPeopleRows({ roster, cohort, rosterPending = false }) {
 
 // Join only on verified identities. A confirmed local reassignment supersedes the owner
 // from discovery, but leaves every author's seconds on the same account.
-export function mergeWorklogs(baseRows, data, cohortPartial = false) {
+export function mergeWorklogs(baseRows, data) {
     const rows = baseRows.filter((row) => !row.unassigned || row.issues.length).map((row) => ({
         ...row, issues: row.issues.map((issue) => ({ ...issue })), contributions: [],
     }));
@@ -123,58 +123,54 @@ export function mergeWorklogs(baseRows, data, cohortPartial = false) {
         for (const issue of row.issues) byKey.set(issue.key, { row, issue });
         if (row.accountId && (row.roles.includes('team_lead') || row.roles.includes('member'))) authors.set(row.accountId, row);
     }
-    const verified = new Set(data?.verifiedIssueKeys);
     const team = {};
-    let partial = cohortPartial || !data?.complete;
-    // The independently refreshed roster may have gained or lost a watcher since the shell read.
-    const eligible = data?.eligibleAccountIds ? new Set(data.eligibleAccountIds) : null;
-    if (eligible && (eligible.size !== authors.size || [...eligible].some((id) => !authors.has(id)))) partial = true;
-    for (const entry of data?.issues || []) {
-        const match = byKey.get(entry.key);
-        // A missing or replaced ticket cannot classify an author's otherwise valid work.
-        const replaced = match?.issue.issueId && entry.issueId && match.issue.issueId !== entry.issueId;
-        if (replaced) verified.delete(entry.key);
-        const unresolved = replaced || (!match && entry.inSelectedTeam !== false);
-        if (unresolved) partial = true;
+    if (!validWorklogSnapshot(data, [...authors.keys()])) return { rows, team };
+    const verified = new Map(data.verifiedIssues.map(issue => [issue.key, issue.issueId]));
+    for (const [key, { issue }] of byKey) {
+        if (issue.issueId && verified.get(key) !== issue.issueId) return { rows, team };
+    }
+    // A held assignment can lag a Team move. Do not assign zero or duplicate the
+    // same ticket in contributions while its current membership contradicts the row.
+    const outside = new Set([...data.verifiedIssues, ...data.issues]
+        .filter(issue => issue.inSelectedTeam === false).map(issue => issue.key));
+    team.logged = data.teamSeconds;
+    for (const [accountId, row] of authors) {
+        row.logged = data.memberSeconds[accountId];
+        for (const issue of row.issues) {
+            if (issue.issueId && verified.get(issue.key) === issue.issueId && !outside.has(issue.key)) issue.logged = 0;
+        }
+    }
+    for (const entry of data.issues) {
+        const { key, issueId } = entry;
+        const match = byKey.get(key);
         for (const { accountId, seconds } of entry.authors) {
             const row = authors.get(accountId);
-            if (eligible ? !eligible.has(accountId) : !row) {
-                partial = true;
+            if (match ? outside.has(key) || match.issue.issueId !== issueId : entry.inSelectedTeam) {
+                team.splitUnknown = row.splitUnknown = true;
                 continue;
             }
-            // A newly eligible author contributes to the Team even before their roster row arrives.
-            const assigned = match?.row.accountId === accountId;
+            const assigned = entry.inSelectedTeam && match.row.accountId === accountId;
             const bucket = assigned ? 'assignedSeconds' : 'contributedSeconds';
-            for (const target of row ? [row, team] : [team]) {
-                if (!unresolved) target[bucket] = (target[bucket] || 0) + seconds;
-                target.logged = (target.logged || 0) + seconds;
-            }
-            if (!row || unresolved) continue;
+            for (const target of [row, team]) target[bucket] = (target[bucket] || 0) + seconds;
             if (assigned) match.issue.logged = seconds;
             else {
-                const { key, issueId, summary, status } = match?.issue || entry;
+                const { summary, status } = match?.issue || entry;
                 row.contributions.push({ key, issueId, summary, status, logged: seconds });
             }
         }
     }
-    for (const row of authors.values()) {
-        if (row.issues.some(issue => !verified.has(issue.key))) partial = true;
-    }
+    // A verified total can survive missing assignment metadata. A split cannot.
     for (const target of [team, ...authors.values()]) {
-        target.loggedPartial = partial;
-        target.logged ??= partial ? null : 0;
-        for (const issue of [...(target.issues || []), ...(target.contributions || [])]) {
-            const eligibleAuthor = !eligible || eligible.has(target.accountId);
-            issue.loggedPartial = !eligibleAuthor || !verified.has(issue.key);
-            issue.logged ??= issue.loggedPartial ? null : 0;
+        if (target.splitUnknown) {
+            delete target.assignedSeconds;
+            delete target.contributedSeconds;
         }
     }
     return { rows, team };
 }
 
-export function loggedText(seconds, partial) {
-    if (seconds == null || (!seconds && partial)) return '—';
-    return formatLoggedPoints(seconds / SECONDS_PER_SP);
+export function loggedText(seconds) {
+    return seconds == null ? '—' : formatLoggedPoints(seconds / SECONDS_PER_SP);
 }
 
 // The two scales and the team bar (spec section 6). `phase === 'future'` draws taken (Done + In progress) and the rest;
@@ -208,15 +204,15 @@ export function computeBars({ buckets, people = [], unassigned = null, capacity 
         Math.max(max, (row?.total || 0) + (row?.killed || 0), (row?.logged || 0) / SECONDS_PER_SP), 0);
     const personWidth = (value) => (personScale > 0 && value > 0 ? (value / personScale) * 100 : 0);
     return { total, killed, teamScale, personScale, segments, markerAt, delta, personWidth,
-        logged: buckets?.logged, loggedPartial: buckets?.loggedPartial,
+        logged: buckets?.logged, splitUnknown: buckets?.splitUnknown,
         assignedSeconds: buckets?.assignedSeconds, contributedSeconds: buckets?.contributedSeconds };
 }
 
 // Partial when the cap stopped the read or no terminal page was confirmed; the two notes never mix (spec section 7).
 export function cohortCompleteness(meta, renderedCount) {
     if (meta && meta.complete === true && meta.capped !== true) return { partial: false, kind: 'complete', note: '', retry: false };
-    if (meta?.capped === true) return { partial: true, kind: 'capped', note: 'Showing the first 250 items. Totals are “at least”.', retry: false };
-    return { partial: true, kind: 'incomplete', note: `Some items could not be loaded. Totals are “at least” (rendered: ${renderedCount} items).`, retry: true };
+    if (meta?.capped === true) return { partial: true, kind: 'capped', note: 'Showing the first 250 items. Assigned totals are “at least”.', retry: false };
+    return { partial: true, kind: 'incomplete', note: `Some items could not be loaded. Assigned totals are “at least” (rendered: ${renderedCount} items).`, retry: true };
 }
 
 export const formatPoints = (value) => {

@@ -31,7 +31,7 @@ from tests.postgres_test_db import fresh_database_url
 
 ROOT = Path(__file__).resolve().parents[1]
 REVISION_FILE = ROOT / 'backend' / 'db' / 'migrations' / 'versions' / '20261023_0020_adopt_legacy_sprint_reviews.py'
-PARENT, ADOPTION, HEAD = '20261020_0019', '20261023_0020', '20261106_0024'
+PARENT, ADOPTION, HEAD = '20261020_0019', '20261023_0020', '20261218_0025'
 GROUPS = [{'id': 'group-x', 'name': 'Platform'}, {'id': 'group-y', 'name': 'Payments'}]
 SECRET_LABEL, SECRET_VALUE = 'Secret-Label-Zq', 'Secret-Value-4711'
 LOGGER = 'review_adoption'

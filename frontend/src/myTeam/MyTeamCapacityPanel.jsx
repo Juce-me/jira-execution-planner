@@ -1,5 +1,6 @@
 import * as React from 'react';
 import IconButton from '../ui/IconButton.jsx';
+import LoadingMark from '../ui/LoadingMark.jsx';
 import LoadingRows from '../ui/LoadingRows.jsx';
 import MyTeamPeople, { LoggedValue, SegmentBar, SortDropdown, trackPeopleSort, useBarReadout } from './MyTeamPeople.jsx';
 import CapacityStatusLine, { CapacityTotalEditor, PencilIcon } from './StoredCapacityEditor.jsx';
@@ -34,13 +35,22 @@ function deltaText(delta) {
     return 'No capacity (0)';
 }
 
-function incompleteNotice(reasons = []) {
-    if (reasons.includes('deadline')) return 'Some worklogs timed out.';
-    if (reasons.includes('detail_limit')) return 'Some tickets still need worklog details.';
-    if (reasons.includes('issue_limit') || reasons.includes('search_limit')) return 'Worklog search reached its ticket or page limit.';
-    if (reasons.includes('worklog_restricted')) return 'Jira restricted access to some worklogs.';
-    if (reasons.includes('roster_partial')) return 'The team roster is incomplete.';
-    return 'Logged totals are incomplete.';
+function WorklogNotice({ worklogs }) {
+    const { data, status, checked, total, message, retry, acknowledge } = worklogs;
+    return (
+        <div className="my-team-capacity-notice" data-worklog-notice role="status">
+            Eligible members · direct planning-ticket logs visible to you.{' '}
+            {data && <span>Checked {new Date(data.startedAt).toLocaleString()} – {new Date(data.checkedAt).toLocaleString()}. </span>}
+            {status === 'loading' && <><LoadingMark /> {data ? 'Refreshing worklogs…' : 'Checking worklogs…'}
+                {Number.isInteger(checked) && total > 0 && ` ${checked} of ${total} issues checked.`}</>}
+            {status === 'unavailable' && 'Worklogs unavailable.'}
+            {status === 'stale' && 'Refresh incomplete.'}
+            {status === 'error' && !message && 'Logged SP unavailable.'}
+            {message && <span>{message}</span>}
+            {retry && <button type="button" className="alert-action" onClick={retry}>Retry worklogs</button>}
+            {acknowledge && <button type="button" className="alert-action" onClick={acknowledge}>I checked Jira</button>}
+        </div>
+    );
 }
 
 function TeamRow({ model }) {
@@ -61,11 +71,11 @@ function TeamRow({ model }) {
             <SegmentBar team segments={bars.segments} markerAt={bars.markerAt} load={bars} scale={bars.teamScale} readout={readout} />
             <b className={`team-stat-value my-team-capacity-total${over ? ' is-over' : ''}`}>
                 <span className="my-team-capacity-figure">
-                    {formatPoints(bars.total)} /{' '}
+                    {model.worklogs.assignmentsKnown ? formatPoints(bars.total) : '—'} /{' '}
                     {editing
                         ? <CapacityTotalEditor inputRef={model.editorInputRef} teamName={model.teamName} branch={edit.branch} draft={edit.draft} onChange={edit.change} onSave={edit.save} onCancel={edit.discard} />
                         : capacity.value === null ? '—' : formatPoints(capacity.value)}
-                    {!editing && edit.pencil.visible && (
+                    {model.worklogs.assignmentsKnown && !editing && edit.pencil.visible && (
                         <IconButton variant="secondary compact" className="team-capacity-action team-capacity-edit-action my-team-capacity-pencil" size="sm"
                             ref={pencilRef} onClick={edit.open} disabled={edit.pencil.disabled}
                             aria-label="Edit team capacity" title={edit.pencil.disabled ? (edit.pencil.reason || 'Saving is unavailable') : edit.branch === 'jira' ? 'Edit team capacity in Jira' : 'Edit team capacity (not in Jira)'}>
@@ -73,7 +83,7 @@ function TeamRow({ model }) {
                         </IconButton>
                     )}
                 </span>
-                <small>{capacity.value === null ? reason : deltaText(bars.delta)}</small>
+                <small>{capacity.value === null ? reason : model.worklogs.assignmentsKnown && deltaText(bars.delta)}</small>
             </b>
             <LoggedValue load={bars} />
             {readout.node}
@@ -83,6 +93,7 @@ function TeamRow({ model }) {
 
 export default function MyTeamCapacityPanel({ model, highlightAccountId = null }) {
     const { worklogs, sprintValue, state, cohort, stored, capacity, edit, sort, onSort, phase, rows, bars, completeness, catchUpHref, teamName } = model;
+    const showRoster = Boolean(worklogs.data);
     const head = (
         <div className="my-team-capacity-head">
             <span className="my-team-capacity-label">Capacity · {sprintValue}</span>
@@ -92,20 +103,24 @@ export default function MyTeamCapacityPanel({ model, highlightAccountId = null }
     );
     let summary = null;
     let body = null;
-    if (state === 'loading') {
+    if (!showRoster && state === 'loading') {
         body = <LoadingRows className="my-team-capacity-loading" ariaLabel="Loading capacity" rows={3} columns={3} />;
-    } else if (state === 'error') {
+    } else if (!showRoster && state === 'error') {
         body = (
             <div className="my-team-message">
-                <b>Capacity and People could not be loaded</b> The Team’s work could not be read.
+                <b>Assignments could not be loaded</b> The Team’s work could not be read.
                 <button type="button" className="alert-action" onClick={cohort.retry}>Retry</button>
             </div>
         );
     } else {
         const noCapacity = capacity.value === null && capacity.unavailableReason === null;
-        const hasWork = bars.total + bars.killed > 0 || bars.logged > 0 || hasRenderableTickets(rows);
+        const hasWork = (showRoster && rows.length > 0) || bars.total + bars.killed > 0 || bars.logged > 0 || hasRenderableTickets(rows);
         summary = (
             <>
+                {!worklogs.assignmentsKnown && <div className="my-team-capacity-notice">
+                    {state === 'loading' ? 'Loading assignments…' : <>Assignments could not be loaded.
+                        <button type="button" className="alert-action" onClick={cohort.retry}>Retry</button></>}
+                </div>}
                 {cohort.stale && (
                     <div className="my-team-capacity-notice">
                         {cohort.updatedAt ? `Last updated ${clock(cohort.updatedAt)}` : 'Could not refresh'}
@@ -113,14 +128,14 @@ export default function MyTeamCapacityPanel({ model, highlightAccountId = null }
                     </div>
                 )}
                 <TeamRow model={model} />
-                {noCapacity && (
+                {worklogs.assignmentsKnown && noCapacity && (
                     <div className="my-team-message">
                         <b>No capacity set for {sprintValue}</b> The bar needs a Team capacity.
                         {edit.pencil.visible && !edit.pencil.disabled && <button type="button" className="alert-action" onClick={edit.open}>Set team capacity →</button>}
                     </div>
                 )}
-                {/* The partial note sits below the Team row and carries the "at least" wording for every total (mock cap-partial-*). */}
-                {completeness.partial && (
+                {/* The “at least” notice applies only to assigned totals. Logged SP has independent verification. */}
+                {worklogs.assignmentsKnown && completeness.partial && (
                     <div className="my-team-capacity-notice" role="status">
                         {completeness.note}
                         {completeness.retry && <button type="button" className="alert-action" onClick={cohort.retry}>Retry</button>}
@@ -130,15 +145,13 @@ export default function MyTeamCapacityPanel({ model, highlightAccountId = null }
                 {hasWork && (
                     <div className="my-team-people-header">
                         <div>
-                            <span><i className="my-team-logged-assigned" />Logged on assigned tickets</span>{'　'}
-                            <span><i className="my-team-logged-contributed" />Contributed to other tickets</span>
+                            {!bars.splitUnknown && <>
+                                <span><i className="my-team-logged-assigned" />Logged on assigned tickets</span>{'　'}
+                                <span><i className="my-team-logged-contributed" />Contributed to other tickets</span>
+                            </>}
                         </div>
                         <span>Assigned SP</span>
-                        <span>Logged SP{bars.loggedPartial && worklogs.data && (
-                            <button type="button" className="alert-action" onClick={event => {
-                                event.currentTarget.closest('.my-team-capacity').querySelector('[data-worklog-notice]').focus();
-                            }}>Partial</button>
-                        )}</span>
+                        <span>Logged SP</span>
                     </div>
                 )}
             </>
@@ -148,22 +161,11 @@ export default function MyTeamCapacityPanel({ model, highlightAccountId = null }
                 {hasWork
                     ? <MyTeamPeople worklogs={worklogs} key={model.scopeKey} rows={rows} bars={bars} phase={phase} sort={sort} viewerAccountId={model.viewerAccountId} highlightAccountId={highlightAccountId} jiraUrl={model.jiraUrl} assign={model.assign} />
                     : <div className="my-team-message">No work assigned in {sprintValue}</div>}
-                <div className="my-team-capacity-notice" data-worklog-notice role="status" tabIndex={-1}>
-                    Logged SP includes only worklogs visible to you.{' '}
-                    {worklogs.status === 'loading' && 'Loading worklogs…'}
-                    {worklogs.status === 'unavailable' && 'Worklogs unavailable.'}
-                    {worklogs.status === 'stale' && 'Showing stale worklogs.'}
-                    {worklogs.status === 'error' && !worklogs.message && 'Worklogs could not be loaded.'}
-                    {worklogs.data && bars.loggedPartial && worklogs.status === 'ready' && incompleteNotice(worklogs.data.reasons)}
-                    {worklogs.message && <span>{worklogs.message}</span>}
-                    {(worklogs.retry || (bars.loggedPartial && worklogs.retryCoverage)) && <button type="button" className="alert-action" onClick={worklogs.retry || worklogs.retryCoverage}>Retry worklogs</button>}
-                    {worklogs.acknowledge && <button type="button" className="alert-action" onClick={worklogs.acknowledge}>I checked Jira</button>}
-                </div>
             </>
         );
     }
     return (
-        <section className="my-team-capacity" data-worklogs={worklogs.status} aria-label={`Capacity · ${sprintValue}`}>
+        <section className="my-team-capacity" data-worklogs={showRoster && worklogs.status === 'loading' ? 'refreshing' : worklogs.status} aria-label={`Capacity · ${sprintValue}`}>
             <div data-capacity-summary>
                 {head}
                 <CapacityStatusLine draft={edit.draft} branch={edit.branch} firstSaveNote={capacity.source === 'inherited' ? FIRST_SAVE_NOTE : ''}
@@ -174,6 +176,7 @@ export default function MyTeamCapacityPanel({ model, highlightAccountId = null }
                         <button type="button" className="alert-action" onClick={stored.retryRead}>Retry</button>
                     </div>
                 )}
+                <WorklogNotice worklogs={worklogs} />
                 {summary}
             </div>
             {body}

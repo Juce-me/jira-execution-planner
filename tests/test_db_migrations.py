@@ -102,6 +102,29 @@ class DbMigrationTests(unittest.TestCase):
         finally:
             engine.dispose()
 
+    def test_worklog_snapshot_migration_and_downgrade(self):
+        database_url = fresh_database_url(self.addCleanup)
+        config = self._config(database_url)
+        command.upgrade(config, '20261106_0024')
+        engine = create_engine(database_url, future=True)
+        self.addCleanup(engine.dispose)
+        command.upgrade(config, '20261218_0025')
+        inspector = inspect(engine)
+        for model in (models.MyTeamWorklogSnapshot, models.MyTeamWorklogTarget):
+            table = model.__table__
+            self.assertEqual({column['name']: column['nullable'] for column in inspector.get_columns(table.name)},
+                             {column.name: column.nullable for column in table.columns})
+            self.assertEqual(inspector.get_pk_constraint(table.name)['constrained_columns'],
+                             [column.name for column in table.primary_key.columns])
+            self.assertEqual({i['name'] for i in inspector.get_indexes(table.name)}, {i.name for i in table.indexes})
+        epoch = next(c for c in inspector.get_columns('auth_connections') if c['name'] == 'identity_epoch')
+        self.assertFalse(epoch['nullable'])
+        self.assertIsNotNone(epoch['default'])
+        command.downgrade(config, '20261106_0024')
+        inspector = inspect(engine)
+        self.assertNotIn('identity_epoch', {c['name'] for c in inspector.get_columns('auth_connections')})
+        self.assertFalse({'my_team_worklog_targets', 'my_team_worklog_snapshots'} & set(inspector.get_table_names()))
+
     def test_browser_csrf_tokens_migration_preserves_sessions_and_stores_hashes_only(self):
         """Revision 0024 adds hash-only CSRF rows that die with their browser session."""
         database_url = fresh_database_url(self.addCleanup)
@@ -109,16 +132,20 @@ class DbMigrationTests(unittest.TestCase):
         command.upgrade(config, '20261102_0023')
         engine = create_engine(database_url, future=True)
         self.addCleanup(engine.dispose)
-        with Session(engine) as session:  # the 0023 schema already matches these models
+        with Session(engine) as session:
             workspace = models.Workspace(environment_key='synthetic-csrf', name='Synthetic')
             user = models.User(external_provider='test', external_subject='synthetic-csrf-user')
             session.add_all([workspace, user])
             session.flush()
-            connection = models.AuthConnection(user_id=user.id, workspace_id=workspace.id, provider='atlassian_oauth')
-            session.add(connection)
-            session.flush()
-            browser_session_id = create_browser_session(
-                session, user_id=user.id, workspace_id=workspace.id, auth_connection_id=connection.id).id
+            # Insert the pre-epoch connection and session using revision 0023 columns.
+            session.execute(text("""
+                INSERT INTO auth_connections (id, user_id, workspace_id, provider, status, token_version,
+                                              created_at, updated_at)
+                VALUES ('connection', :uid, :wid, 'atlassian_oauth', 'active', 1, now(), now())
+            """), {'uid': user.id, 'wid': workspace.id})
+            browser_session_id = 'session'
+            session.add(models.BrowserSession(id=browser_session_id, user_id=user.id, workspace_id=workspace.id,
+                                              auth_connection_id='connection'))
             session.commit()
         command.upgrade(config, '20261106_0024')
         inspector = inspect(engine)

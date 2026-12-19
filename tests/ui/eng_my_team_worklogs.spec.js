@@ -271,22 +271,13 @@ test('returning from a missing roster restores worklogs and any unresolved appen
     expect(myTeamCalls(calls, 'worklogs').filter(c => c.method === 'POST')).toHaveLength(1);
 });
 
-test('verified snapshot paints before refresh and replaces all zeroes after completion', async ({ page }) => {
-    let releaseRefresh, releaseAssignments;
+test('a verified snapshot paints once and starts no background scan (T7)', async ({ page }) => {
+    let releaseAssignments;
     const assignments = new Promise(resolve => { releaseAssignments = resolve; });
-    const refresh = new Promise(resolve => { releaseRefresh = resolve; });
     const calls = await installMyTeamFixture(page, {
         prefs: { showMyTeam: true, showPlanning: false, showStats: false, showBoard: false },
         tasks: async () => { await assignments; return { status: 200, body: tasksBody() }; },
-        worklogs: async (url, request, calls, people) => {
-            if (!url.searchParams.has('refresh')) {
-                return { status: 200, body: { ...worklogsBody(url, people), refreshNeeded: true } };
-            }
-            await refresh;
-            return { status: 200, body: worklogsBody(url, people, [{ key, id: '107' }], [
-                { key, issueId: '107', inSelectedTeam: false, authors: [{ accountId: viewer.accountId, seconds: 288000 }] },
-            ], 2) };
-        },
+        worklogs: async (url, request, calls, people) => ({ status: 200, body: worklogsBody(url, people) }),
     });
     await page.route('**/epm-burst.svg', route => route.fulfill({ path: 'assets/epm-burst.svg', contentType: 'image/svg+xml' }));
     await page.goto(appBaseUrl + '/', { waitUntil: 'domcontentloaded' });
@@ -294,18 +285,27 @@ test('verified snapshot paints before refresh and replaces all zeroes after comp
     await expect(value(page, 'a')).toHaveText('0');
     await expect(value(page, 'd')).toHaveText('0');
     await expect(panel.locator('.my-team-capacity-total')).toContainText('— /');
-    await expect(panel.locator('[data-worklog-notice] .loading-mark-spinner')).toHaveCSS('animation-name', 'epm-loading-spin');
-    await expect(panel.locator('[data-worklog-notice]')).toContainText('Refreshing worklogs');
-    await panel.screenshot({ path: 'tmp/worklogs/refreshing.png' });
     releaseAssignments();
     await expect(panel.locator('.my-team-capacity-total')).toContainText('0 /');
-    releaseRefresh();
-    await expect(value(page, 'a')).toHaveText('1');
-    await expect(panel.locator('.my-team-people-row--team .my-team-logged-value')).toHaveText('1');
+    await page.waitForTimeout(1500);
     await expect(panel.locator('[data-worklog-notice] .loading-mark')).toHaveCount(0);
-    expect(myTeamCalls(calls, 'worklogs').map(call => call.params.refresh)).toEqual([undefined, 'true']);
-    expect(myTeamCalls(calls, 'worklogs').map(call => call.params.exact), 'the automatic refresh uses the narrowed read set')
-        .toEqual([undefined, undefined]);
+    expect(myTeamCalls(calls, 'worklogs').map(call => [call.params.refresh, call.params.check])).toEqual([[undefined, undefined]]);
+});
+
+test('a second tab waits while another tab admits the scan, then shows the result without an error', async ({ page }) => {
+    let count = 0;
+    const calls = await installMyTeamFixture(page, {
+        prefs: { showMyTeam: true, showPlanning: false, showStats: false, showBoard: false },
+        worklogs: (url, request, calls, people) => {
+            if (++count <= 5) return { status: 200, body: { version: 2, scanState: 'admitting', retryAfterSeconds: 1 } };
+            return { status: 200, body: worklogsBody(url, people) };
+        },
+    });
+    await page.goto(appBaseUrl + '/', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('.my-team-people-row--team .my-team-logged-value')).toHaveText('0', { timeout: 15000 });
+    await expect(page.getByRole('button', { name: 'Retry worklogs' })).toHaveCount(0);
+    await expect(page.locator('[data-worklog-notice]')).not.toContainText('Jira is busy');
+    expect(myTeamCalls(calls, 'worklogs')).toHaveLength(6);
 });
 
 test('the explicit Refresh asks for an exact worklog scan', async ({ page }) => {
@@ -320,18 +320,11 @@ test('the explicit Refresh asks for an exact worklog scan', async ({ page }) => 
     expect(read.params.continuation).toBeUndefined();
 });
 
-test('expiration clears saved results while refresh is held and denial cannot restore them', async ({ page }) => {
-    let release;
-    const held = new Promise(resolve => { release = resolve; });
-    await installMyTeamFixture(page, {
+test('expiration clears saved results, points to Refresh and sends no request (T7)', async ({ page }) => {
+    const calls = await installMyTeamFixture(page, {
         prefs: { showMyTeam: true, showPlanning: false, showStats: false, showBoard: false },
         worklogs: async (url, request, calls, people) => {
-            if (url.searchParams.has('refresh')) {
-                await held;
-                return { status: 403, body: { error: 'roster_restricted' } };
-            }
             const body = worklogsBody(url, people);
-            body.refreshNeeded = true;
             body.snapshot.expiresAt = new Date(Date.now() + 1800).toISOString();
             return { status: 200, body };
         },
@@ -340,9 +333,10 @@ test('expiration clears saved results while refresh is held and denial cannot re
     const total = page.locator('.my-team-people-row--team .my-team-logged-value');
     await expect(total).toHaveText('0');
     await expect(total).toHaveText('—', { timeout: 5000 });
-    release();
-    await expect(page.locator('[data-worklog-notice]')).toContainText('Request View voters and watchers access');
-    await expect(total).toHaveText('—');
+    await expect(page.locator('[data-worklog-notice]')).toContainText('Logged SP expired at');
+    await expect(page.locator('[data-worklog-notice]')).toContainText('Refresh');
+    await page.waitForTimeout(1000);
+    expect(myTeamCalls(calls, 'worklogs')).toHaveLength(1);
 });
 
 test('an expired carried snapshot resumes through roster failure and rejects invalid error payloads', async ({ page }) => {
@@ -352,13 +346,12 @@ test('an expired carried snapshot resumes through roster failure and rejects inv
         worklogs: async (url, request, calls, people) => {
             const body = worklogsBody(url, people);
             count++;
-            if (count === 1) return { status: 200, body: { ...body, refreshNeeded: true } };
-            if (count === 2) {
+            if (count === 1) {
                 const expired = worklogsBody(url, people, [], [], 1, Date.now() - 301000);
                 return { status: 200, body: { ...expired, scanGeneration: 2, scanState: 'running', continuation: 'after40' } };
             }
-            if (count === 3) return { status: 503, body: { error: 'roster_unavailable' } };
-            if (count === 4) return { status: 502, body };
+            if (count === 2) return { status: 503, body: { error: 'roster_unavailable' } };
+            if (count === 3) return { status: 502, body };
             return { status: 200, body: worklogsBody(url, people, [], [], 2) };
         },
     });
@@ -367,12 +360,12 @@ test('an expired carried snapshot resumes through roster failure and rejects inv
     const total = page.locator('.my-team-people-row--team .my-team-logged-value');
     await expect(retry).toBeVisible();
     await expect(total).toHaveText('—');
-    expect(count).toBe(3);
+    expect(count).toBe(2);
     await retry.click();
-    await expect.poll(() => count).toBe(4);
+    await expect.poll(() => count).toBe(3);
     await expect(retry).toBeVisible();
     await expect(total).toHaveText('—');
-    expect(myTeamCalls(calls, 'worklogs').slice(2).map(call => call.params.continuation)).toEqual(['after40', 'after40']);
+    expect(myTeamCalls(calls, 'worklogs').slice(1).map(call => call.params.continuation)).toEqual(['after40', 'after40']);
     await retry.click();
     await expect(total).toHaveText('0');
 });
@@ -382,7 +375,7 @@ test('returning to a visible tab rechecks access before expiry and clears totals
     let release;
     const check = new Promise(resolve => { release = resolve; });
     let count = 0;
-    await installMyTeamFixture(page, {
+    const calls = await installMyTeamFixture(page, {
         prefs: { showMyTeam: true, showPlanning: false, showStats: false, showBoard: false },
         worklogs: async (url, request, calls, people) => {
             if (++count === 1) return { status: 200, body: worklogsBody(url, people) };
@@ -396,6 +389,9 @@ test('returning to a visible tab rechecks access before expiry and clears totals
     await lifecycle.setState('hidden');
     await lifecycle.setState('focused');
     await expect.poll(() => count).toBe(2);
+    const recheck = myTeamCalls(calls, 'worklogs')[1].params;
+    expect([recheck.check, recheck.refresh, recheck.continuation], 'a tab return reads with check, never a scan (T7)')
+        .toEqual(['1', undefined, undefined]);
     await expect(total).toHaveText('0');
     release();
     await expect(page.locator('[data-worklog-notice]')).toContainText('Request View voters and watchers access');

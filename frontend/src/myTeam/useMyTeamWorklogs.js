@@ -73,7 +73,7 @@ export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId
         return () => reads.current?.abort();
     }, [key, stale]);
 
-    async function run(refresh, exact = false) {
+    async function run(refresh, { exact = false, check = false } = {}) {
         if (!key || current.current.scope !== scope || current.current.stale) return;
         if (cooling) {
             setState(previous => previous.key === key && previous.data ? { ...previous, status: 'stale' } : { ...EMPTY, key, status: 'error' });
@@ -86,7 +86,7 @@ export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId
         const saved = confirmations.current.get(teamKey);
         const receipts = saved?.ticket === ticket ? [saved.receipt] : [];
         const loading = { key, status: 'loading', data: null };
-        setState(previous => ({ ...loading, data: previous.key === key && !receipts.length ? previous.data : null }));
+        if (!check) setState(previous => ({ ...loading, data: previous.key === key && !receipts.length ? previous.data : null }));
         const fail = (clear = false, message = '') => setState(previous => !clear && previous.key === key && previous.data
             ? { ...previous, status: 'stale', message } : { ...EMPTY, key, status: 'error', message });
         // An explicit Refresh starts a new exact scan rather than resuming a narrowed one.
@@ -95,10 +95,11 @@ export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId
         let throttles = 0;
         try {
             while (active()) {
-                const response = await fetchMyTeamWorklogs(backendUrl, { ...scope, refresh, exact, continuation }, { signal: controller.signal, receipts });
+                const response = await fetchMyTeamWorklogs(backendUrl, { ...scope, refresh, exact, check, continuation }, { signal: controller.signal, receipts });
                 exact = false;
                 const body = await response.json().catch(() => null);
                 if (!active()) return;
+                if (check && (response.status === 429 || body?.scanState === 'admitting')) return;
                 if (response.status === 429) {
                     const delay = Number(response.headers.get('Retry-After')) || Number(body?.retryAfterSeconds) || 8;
                     const ms = Math.max(1000, delay * 1000);
@@ -126,6 +127,16 @@ export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId
                     if (body?.error === 'roster_restricted') return fail(true, 'Request View voters and watchers access in Jira.');
                     return fail(body?.clearSnapshot === true || [400, 401, 403, 404, 409].includes(response.status)
                         || ['roster_unavailable', 'worklog_scope_unavailable', 'worklog_window_unavailable'].includes(body?.error));
+                }
+                if (body?.scanState === 'idle') {
+                    // No authorized snapshot is left: show why, and leave the next scan to Refresh (T7).
+                    setState({ ...EMPTY, key, status: 'error', message: 'Logged SP needs a refresh. Use Refresh to update it.' });
+                    return;
+                }
+                if (body?.scanState === 'admitting') {
+                    // Another tab of this viewer holds admission (T6): wait, then join its scan. Not a throttle.
+                    await pause(Math.max(1000, (Number(body.retryAfterSeconds) || 1) * 1000), controller.signal);
+                    continue;
                 }
                 // A carried snapshot may expire in transit. Its independent scan
                 // still has a useful cursor and must continue without any values.
@@ -165,7 +176,7 @@ export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId
                 resume.current = scanState !== 'complete' && typeof body.continuation === 'string'
                     ? { scope, token: body.continuation } : null;
                 const result = snapshot && { ...snapshot, writeContext: body.writeContext, startDate: body.startDate, endDate: body.endDate };
-                if (scanState === 'complete' && !(body.refreshNeeded && !refresh && !continuation)) {
+                if (scanState === 'complete') {
                     if (saved) {
                         confirmations.current.delete(teamKey);
                         setNotice({ key, message: saved.ticket !== ticket || !body.inRoster ? 'Work saved. The roster has changed.' : 'Work logged.' });
@@ -178,16 +189,10 @@ export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId
                 setState({ ...loading, data: receipts.length ? null : result, checked: body.checked, total: body.total,
                     message: delay ? 'Retrying after ' + new Date(Date.now() + delay * 1000).toLocaleTimeString() + '.' : '' });
                 if (scanState === 'paused') return fail();
-                if (scanState === 'complete') {
-                    // Let the browser paint the authorized snapshot before starting the background scan.
-                    refresh = true;
-                    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                } else {
-                    if (typeof body.continuation !== 'string' || !body.continuation) return fail(true);
-                    continuation = body.continuation;
-                    refresh = false;
-                    await pause(delay * 1000, controller.signal);
-                }
+                if (typeof body.continuation !== 'string' || !body.continuation) return fail(true);
+                continuation = body.continuation;
+                refresh = false;
+                await pause(delay * 1000, controller.signal);
             }
         } catch (error) {
             if (active()) fail(isAuthenticationRequiredError(error));
@@ -200,11 +205,12 @@ export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId
         const expire = () => {
             if (!expired && Date.parse(view.data.expiresAt) <= Date.now()) {
                 expired = true;
+                // T7: expiry clears the values and points to Refresh; it never starts a scan.
+                const at = new Date(view.data.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                 setState(previous => previous.data === view.data
-                    ? { ...previous, data: null, status: previous.status === 'loading' ? 'loading' : 'error' } : previous);
-                if (current.current.scope === scope && current.current.status === 'ready' && !document.hidden) {
-                    current.current.run(false);
-                }
+                    ? { ...previous, data: null, status: previous.status === 'loading' ? 'loading' : 'error',
+                        message: previous.status === 'loading' ? previous.message : `Logged SP expired at ${at}. Use Refresh to update it.` }
+                    : previous);
             }
         };
         const timer = setTimeout(expire, Math.max(0, Date.parse(view.data.expiresAt) - Date.now()));
@@ -213,7 +219,7 @@ export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId
     React.useEffect(() => {
         if (!key || stale) return;
         const recheckAccess = () => {
-            if (document.visibilityState === 'visible' && current.current.scope === scope) current.current.run(false);
+            if (document.visibilityState === 'visible' && current.current.scope === scope) current.current.check();
         };
         document.addEventListener('visibilitychange', recheckAccess);
         return () => document.removeEventListener('visibilitychange', recheckAccess);
@@ -224,8 +230,9 @@ export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId
         run(true);
     }, [conflict, view.status, scope]);
 
-    // Only the explicit Refresh (the trigger's forced bypass) asks for an exact scan.
-    useMyTeamReadTrigger({ key: stale ? '' : key, teams, read, run: forced => run(forced, forced), resetOnClose: true });
+    // Only the explicit Refresh (the trigger's forced bypass) asks for an exact scan; a Teams re-settle only checks (T7).
+    useMyTeamReadTrigger({ key: stale ? '' : key, teams, read, resetOnClose: true,
+        run: (forced, followed) => (followed ? current.current.check() : run(forced, { exact: forced })) });
     // The lock lives above the rows. Collapsing a person or opening a second copy cannot dispatch twice.
     function begin(draft) {
         const shouldSend = () => current.current.scope === draft.scope && current.current.ready
@@ -265,6 +272,12 @@ export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId
         }
     }
     current.current.run = run;
+    // T7: re-validate access and serve the authorized snapshot without scanning. Never interrupt a running scan
+    // or a pending save confirmation.
+    current.current.check = () => {
+        if (!key || current.current.status === 'loading' || confirmations.current.has(teamKey)) return;
+        run(false, { check: true });
+    };
     React.useEffect(() => {
         if (!unknown || !key) return;
         // A lost response can precede a delayed commit. Never repeat the write.

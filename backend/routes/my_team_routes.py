@@ -652,6 +652,8 @@ def _worklog_read(state, scope, receipts, lock):
 
     limiter = WORKLOG_LIMITER if args['refresh'] else WORKLOG_MISS_LIMITER
     result = snapshots.read(state['context'], scope, roster, args, receipts, budget, search, get, verify, limiter, lock)
+    if result == snapshots.IDLE:
+        return _respond(result)
     oversized = len(authors) > worklogs.MAX_AUTHORS
     return _respond(dict(meta, rosterTicket=roster.ticket_key, eligibleAccountIds=list(authors),
                          writeContext=None if oversized else scope.proof(roster.ticket_key),
@@ -661,7 +663,7 @@ def _worklog_read(state, scope, receipts, lock):
 
 _WORKLOG_REQUIRED = ('group', 'team', 'sprint', 'sprintId')
 _WORKLOG_SELECTORS = ('quarter', 'configurationId', 'configurationRevision', 'configurationDigest')
-_WORKLOG_ARGS = _WORKLOG_REQUIRED + _WORKLOG_SELECTORS + ('ticket', 'refresh', 'continuation', 'exact')
+_WORKLOG_ARGS = _WORKLOG_REQUIRED + _WORKLOG_SELECTORS + ('ticket', 'refresh', 'continuation', 'exact', 'check')
 
 
 def _worklog_request(state):
@@ -681,6 +683,11 @@ def _worklog_request(state):
     if raw is not None and not re.fullmatch('[0-9a-f]{64}(?:,[0-9a-f]{64}){0,15}', raw):
         raise service.invalid_input()
     receipts = tuple(sorted(set(raw.split(',')))) if raw else ()
+    # T7: a check read serves the authorized snapshot and never scans, so it takes no scan selector.
+    if args['check'] not in ('', '1') or (args['check'] and (
+            receipts or args['continuation'] or 'refresh' in request.args or 'exact' in request.args)):
+        raise service.invalid_input()
+    args['check'] = args['check'] == '1'
     if args['quarter'] and args['quarter'] != args['sprint']:
         raise WorkConfigError('sprint_catalog_mismatch')
     work, failure = work_request.admit(request.args, state['context'], sprint_id=args['sprintId'])
@@ -720,6 +727,8 @@ def _my_team_worklogs():
             return failure
         with snapshots.admission(state['context'], scope) as lock:
             return _worklog_read(state, scope, receipts, lock)
+    except snapshots.Admitting:
+        return _respond({'version': 2, 'scanState': 'admitting', 'retryAfterSeconds': 1})
     except service.MyTeamError as error:
         if error.status in (401, 403):
             snapshots.invalidate(state['context'])

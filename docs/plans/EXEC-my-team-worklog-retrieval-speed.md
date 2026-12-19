@@ -1,10 +1,10 @@
 # My Team · Faster verified Logged SP retrieval
 
-> **Status:** In progress, revision 4 (2026-12-19). Done and measured: T5 (pipelined reads), checkpoint batching (the flush half of T4), Server-Timing and D9 (author discovery for the read set). Decided: T7 as planned, which takes precedence over D9's automatic refresh (operator, 2026-12-19). Open: T7, a reduced T6, a reduced P0a and the final documentation. Obsolete after the measurements: P0e, T3, T4 fencing, and the deferred G1 and G3. Deferred: T1 and the quota items. Conditional on P0a: T2 and D7 part 1. Revision 4 re-checked every open task against the code and the live measurements (see [Revision 4 validation](#revision-4-validation)). Builds on [Verified My Team worklog snapshots](EXEC-my-team-worklog-snapshots.md) on `bugfix/my-team-partial-feedback`.
+> **Status:** In progress, revision 4 (2026-12-19). Done and measured: T5 (pipelined reads), checkpoint batching (the flush half of T4), Server-Timing and D9 (author discovery for the read set). Done, not yet measured live: the reduced T6 (a second tab waits for admission instead of failing) and T7 (automatic first scan, then manual refresh), which takes precedence over D9's automatic refresh (operator, 2026-12-19). Open: a reduced P0a and the post-T7 measurement. Obsolete after the measurements: P0e, T3, T4 fencing, and the deferred G1 and G3. Deferred: T1 and the quota items. Conditional on P0a: T2 and D7 part 1. Revision 4 re-checked every open task against the code and the live measurements (see [Revision 4 validation](#revision-4-validation)). Builds on [Verified My Team worklog snapshots](EXEC-my-team-worklog-snapshots.md) on `bugfix/my-team-partial-feedback`.
 
 ## Outcome and current accuracy
 
-Executed: T5, checkpoint batching, Server-Timing and D9, each measured below and in its own section. The rest is open, obsolete or deferred as the status line says.
+Executed: T5, checkpoint batching, Server-Timing and D9, each measured below and in its own section; T6 and T7, verified by tests only (see their sections). The rest is open, obsolete or deferred as the status line says.
 
 **Measured on 2026-12-19** on the operator's local server against live Jira. The Firefox network panel recorded one cold Team switch for the same Team, with 230 eligible issues. Only request durations were recorded, no Jira data.
 
@@ -77,9 +77,9 @@ One synthetic serialization-only run on 2026-12-19 drove the real `advance()` ov
 
 These issue counts are test sizes, not the site's size. PostgreSQL write time, WAL and the read-back were not measured separately; live `Server-Timing` later measured checkpoint writes at 0.27 s per scan after batching.
 
-### Refresh triggers today
+### Refresh triggers before T7
 
-Automatic scans start from four places:
+T7 removed all of these; they are kept as the evidence for D2. Automatic scans started from four places:
 - **The read key opening:** `useMyTeamReadTrigger` in [useMyTeamTasks.js](../../frontend/src/myTeam/useMyTeamTasks.js).
 - **A Teams payload settling again:** the trigger's "followed" path.
 - **The tab becoming visible again:** the `visibilitychange` handler in the [read hook](../../frontend/src/myTeam/useMyTeamWorklogs.js).
@@ -211,12 +211,22 @@ This follows the live-data rule in root [`AGENTS.md`](../../AGENTS.md) section 1
 
 ### T6 · Second tab joins the running scan
 
+**Implemented 2026-12-19, as specified.** `admission()` raises `Admitting`; the route answers `200 {"version": 2, "scanState": "admitting", "retryAfterSeconds": 1}` without a Jira call, and the read hook waits and retries without counting a throttle. Tests: `test_concurrent_continuation…` in `test_my_team_worklogs.py` now expects the admitting body and no HTTP call; the Chromium spec "a second tab waits while another tab admits the scan" sees five admitting responses, then the result, with no Retry or busy message.
+
 **Reduced (revision 4).** Today a second tab of the same viewer and scope, opened while a slice holds the admission lease, gets `429 worklog_busy` with `Retry-After: 1`. The client retries each second and fails after four throttles, while a slice can take 3–5 s.
 
 - **Change:** the admission gate returns `200` with `scanState: "admitting"` and `retryAfterSeconds: 1` instead, and the hook polls without counting a throttle. When the lease is released the waiting tab continues the same scan through the normal claim.
 - **Tests:** replace the `worklog_busy` expectation in [test_my_team_worklogs.py](../../tests/test_my_team_worklogs.py); a joining request makes no Jira call; a second tab in Chromium shows the result without an error.
 
 ### T7 · Automatic first scan, then manual refresh (D2)
+
+**Implemented 2026-12-19, with these details beyond the spec.**
+- `check=1` is accepted only as exactly `1` and is rejected (400) with `refresh`, `exact`, a continuation or a save receipt. It runs admission, the roster read and the roster binding, then only peeks at the stored row: it creates no row, applies no limiter and claims nothing.
+- A check that finds no authorized snapshot (`idle`) clears the values and says "Logged SP needs a refresh. Use Refresh to update it." A check that meets a busy admission or a 429 does nothing.
+- The tab-return and Teams re-settle checks are skipped while a scan is loading or a save confirmation is pending, so they never interrupt a scan or the Log work readback.
+- Expiry shows "Logged SP expired at HH:MM. Use Refresh to update it."
+- `refreshNeeded` existed only in the server response and the hook; the validator never read it.
+- **Tests:** `test_check_read_serves_the_snapshot_or_idle_and_never_scans` (cold idle, served snapshot, idle after expiry on a shifted clock, no generation claimed), `test_check_read_rejects_scan_selectors_and_receipts`, `test_expiry_never_slides_on_a_hit` (no `refreshNeeded`); Chromium: a verified snapshot paints once and starts no background scan, expiry sends no request, a tab return sends one `check=1` read. The second Refresh click joining a scan is covered by T6's admitting path.
 
 | Trigger | Starts a scan? |
 | --- | --- |
@@ -286,7 +296,7 @@ The scope predicate, the Log work proof, reconciliation of known and target IDs,
 - **Read directly:** the union of tickets the member worklog search finds (`worklogAuthor` in the eligible roster plus the padded window, within the scope predicate), tickets with an app Log work receipt (targets), tickets with member time in the previous snapshot, and tickets that change or appear between opening and closing.
 - **Every other listed ticket:** reported verified with zero, on the worklog index's evidence.
 - **Manual Refresh:** sends `exact=true` and reads every listed ticket directly, as before. An exact request restarts a narrowed scan that is in progress.
-- **Accepted risks:** a worklog entered in Jira itself within the index lag before a scan, or absent from Jira's worklog search for another reason, shows as missing until the user clicks Refresh (exact). Until T7 ships, the automatic refresh about a minute later also corrects a lagging index; after T7 only Refresh does (D2, reaffirmed 2026-12-19). Either case can only lower a total, never raise one.
+- **Accepted risks:** a worklog entered in Jira itself within the index lag before a scan, or absent from Jira's worklog search for another reason, shows as missing until the user clicks Refresh (exact). Since T7, only Refresh corrects a lagging index (D2, reaffirmed 2026-12-19). Either case can only lower a total, never raise one.
 - **Author batches:** the author list is split so each search fits the encoded-request budget; account IDs are never stored in progress, only slice bounds.
 - **Implementation (2026-12-19):** a new scan records `narrow` and the previous snapshot's `counted` IDs in progress unless the request is exact. After opening, a `discovery` phase runs the author-batched searches (authors split before Teams), then zero-fills every listed ticket outside the read set. Closing, reconciliation, omission checks and aggregation are unchanged. The client sends `exact=true` only from the app-header Refresh. The local diagnostic now compares the exact scan with the narrowed one. Tests: narrowed read set, unnarrowed default, author batches within the budget with no account IDs in progress, exact flag validation and restart, counted IDs carried from the snapshot, and the header Refresh in Chromium.
 - **Measured 2026-12-19 (operator's local server, live Jira, the 230-ticket Team, 10 roster members):** the diagnostic listed 230 tickets in both modes; the narrowed scan read 35 with 42 requests in 3.1 s, against 230 reads, 236 requests and 8.4 s exact. Counted tickets, member seconds and Team seconds were identical (all three flags true). On the page one narrowed scan completed in a single request of 5.0 s, against four requests and 12.9 s before; which Team that page scan was is not recorded. Scans the old code left in progress resume in their original mode, so each such Team runs one more full scan before narrowing.
@@ -385,7 +395,7 @@ npm run test:frontend:ui -- eng_my_team_request_counts.spec.js
 
 ## Order of work and completion
 
-1. T6 (reduced), then T7.
+1. T6 (reduced), then T7. **Done 2026-12-19.**
 2. P0a (reduced) once the operator runs it; re-decide T2 and D7 part 1 from it.
 3. Before finalizing:
    - update the parent plan's retrieval, progress and read-contract sections for batching, D9, T6 and T7;

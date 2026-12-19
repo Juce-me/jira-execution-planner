@@ -18,7 +18,6 @@ from backend.services import my_team as team, my_team_snapshot_store as store, m
 from backend.services.my_team_transport import MyTeamBudgetExhausted
 
 DISPLAY_FOR = timedelta(minutes=5)
-REFRESH_AFTER = timedelta(minutes=1)
 LEASE = timedelta(seconds=60)
 # Each write rewrites the whole progress JSON; one per issue cost about 22 ms (2026-12-19).
 CHECKPOINT_EVERY = 1.0
@@ -69,8 +68,7 @@ def _response(row, scope, status, delay=0, hide=False):
                 scanState=status, checked=scan.get('checked', 0), total=scan.get('total', 0),
                 continuation=None if status == 'complete' else _token(scope, row, row.step),
                 retryAfterSeconds=delay, snapshot=saved,
-                uncertainIssueKeys=(saved or {}).get('uncertainIssueKeys', []),
-                refreshNeeded=bool(saved and status == 'complete' and row.checked_at + REFRESH_AFTER <= now()))
+                uncertainIssueKeys=(saved or {}).get('uncertainIssueKeys', []))
 
 
 def _locked(session, key, lease):
@@ -84,6 +82,22 @@ def _ensure_row(session, key, context):
     session.execute(insert(Snapshot).values(key=key, partition=store.partition(context),
                                             connection_id=context.auth_connection_id)
                     .on_conflict_do_nothing(index_elements=['key']))
+
+
+IDLE = {'version': 2, 'scanState': 'idle'}
+
+
+def _peek(key, scope):
+    """T7 check read: serve the authorized snapshot, or idle. It never claims a scan or a generation."""
+    with session_scope() as session:
+        row = session.get(Snapshot, key)
+        if row is None or not row.snapshot or not row.expires_at or row.expires_at <= now():
+            return dict(IDLE)
+        return _response(row, scope, 'complete')
+
+
+class Admitting(Exception):
+    """Another request of this viewer and scope holds admission; the caller waits and joins its scan (T6)."""
 
 
 @contextmanager
@@ -100,7 +114,7 @@ def admission(context, scope):
         if gate.retry_at and gate.retry_at > current:
             raise team.MyTeamRateLimited(math.ceil((gate.retry_at - current).total_seconds()))
         if gate.lease and gate.lease_until > current:
-            raise team.MyTeamError('worklog_busy', 429, 'Refresh in progress.', retry_after=1)
+            raise Admitting()
         gate.lease, gate.lease_until = lease, current + LEASE
     lock = {'key': key, 'lease': lease, 'identity': identity}
     try:
@@ -189,6 +203,8 @@ def read(context, scope, roster, args, receipts, budget, search, get, verify, li
         raise conflict()
     key = team.digest(('worklogs-v2', identity, scope.proof(roster.ticket_key), roster.ticket_id, roles(roster)))
     _bind_roster(lock, key)
+    if args.get('check'):
+        return _peek(key, scope)
     authors = logs.eligible(roster.people)
     lease = secrets.token_hex(16)
     with timed('claim'):

@@ -185,6 +185,33 @@ class WorklogRouteTests(MyTeamRouteCase):
         error = self.read(sprintId=0)
         self.assertRegex(error.headers['Server-Timing'], r'total;dur=\d+$')
 
+    def test_check_read_serves_the_snapshot_or_idle_and_never_scans(self):
+        instant = reads.now()
+        self.patch(reads, 'now', lambda: instant)
+        cold = self.read(check='1').get_json()
+        self.assertEqual(cold, {'version': 2, 'scanState': 'idle'})
+        self.assertEqual(len(self.details), 0)
+        first = self.read().get_json()
+        self.assertEqual(first['scanState'], 'complete')
+        served = self.read(check='1').get_json()
+        self.assertEqual(served['scanState'], 'complete')
+        self.assertEqual(served['snapshot'], first['snapshot'])
+        self.assertEqual(served['scanGeneration'], first['scanGeneration'])
+        self.assertEqual(served['rosterTicket'], first['rosterTicket'])
+        instant += timedelta(minutes=6)
+        self.now[0] += 360
+        self.assertEqual(self.read(check='1').get_json(), {'version': 2, 'scanState': 'idle'})
+        self.assertEqual(len(self.details), 1)
+        rescan = self.read().get_json()
+        self.assertGreater(rescan['scanGeneration'], first['scanGeneration'])
+
+    def test_check_read_rejects_scan_selectors_and_receipts(self):
+        for params in ({'check': '1', 'refresh': 'true'}, {'check': '1', 'refresh': 'true', 'exact': 'true'},
+                       {'check': '1', 'continuation': '1.' + 'a' * 64}, {'check': 'true'}, {'check': '0'}):
+            self.assertEqual(self.read(**params).status_code, 400, params)
+        self.assertEqual(self.read(check='1', headers={'X-Worklog-Receipts': 'a' * 64}).status_code, 400)
+        self.assertEqual(len(self.details), 0)
+
     def test_pending_receipt_bypasses_cache(self):
         self.assertEqual(self.read().status_code, 200)
         self.now[0] += 9
@@ -197,7 +224,7 @@ class WorklogRouteTests(MyTeamRouteCase):
         first = self.read().get_json()
         instant += timedelta(seconds=61)
         aged = self.read().get_json()
-        self.assertTrue(aged['refreshNeeded'])
+        self.assertNotIn('refreshNeeded', aged)
         self.assertEqual(aged['snapshot'], first['snapshot'])
         instant += timedelta(seconds=240)
         self.now[0] += 301
@@ -446,7 +473,9 @@ class WorklogRouteTests(MyTeamRouteCase):
             try:
                 self.assertTrue(entered.wait(5))
                 before = len(self.http_calls())
-                self.assert_error(self.read(continuation=token), 429, 'worklog_busy')
+                joining = self.read(continuation=token)
+                self.assertEqual(joining.status_code, 200)
+                self.assertEqual(joining.get_json(), {'version': 2, 'scanState': 'admitting', 'retryAfterSeconds': 1})
                 self.assertEqual(len(self.http_calls()), before)
             finally:
                 release.set()

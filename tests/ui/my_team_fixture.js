@@ -83,7 +83,7 @@ function worklogsBody(url, roster, tickets = [], issues = [], generation = 1, no
     for (const ticket of issues) for (const { accountId, seconds } of ticket.authors) memberSeconds[accountId] += seconds;
     return {
         version: 2, scopeDigest: 'test', scanGeneration: generation, step: 1, scanState: 'complete',
-        continuation: null, refreshNeeded: false, rosterTicket: roster.ticketKey, viewerAccountId: roster.viewerAccountId,
+        continuation: null, rosterTicket: roster.ticketKey, viewerAccountId: roster.viewerAccountId,
         teamId: url.searchParams.get('team'), sprintId: Number(url.searchParams.get('sprintId')), eligibleAccountIds,
         inRoster: eligibleAccountIds.includes(roster.viewerAccountId), writeContext: null,
         startDate: '2026-10-01T00:00:00Z', endDate: '2027-01-01T00:00:00Z',

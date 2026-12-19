@@ -1,10 +1,23 @@
 # My Team · Faster verified Logged SP retrieval
 
-> **Status:** Planned, revision 3 (2026-12-19). Not started. Revision 3 removes work that was built on failure modes nobody had shown to exist (see [Revision 3 corrections](#revision-3-corrections)). D1 is approved. D2 is decided: the first scan is automatic and later scans are manual. D7 part 2 (one deadline with reserves) is decided. D7 part 1 (selected-Team discovery, also for Log work) is reopened until P0a counts the candidate-search chunks. Implementation starts with P0e. Builds on [Verified My Team worklog snapshots](EXEC-my-team-worklog-snapshots.md) on `bugfix/my-team-partial-feedback`.
+> **Status:** Planned, revision 3 (2026-12-19). In progress: T5 (pipelined worklog reads, 6 in flight) is implemented and measured, the rest is not started. Revision 3 removes work that was built on failure modes nobody had shown to exist (see [Revision 3 corrections](#revision-3-corrections)). D1 is approved. D2 is decided: the first scan is automatic and later scans are manual. D7 part 2 (one deadline with reserves) is decided. D7 part 1 (selected-Team discovery, also for Log work) is reopened until P0a counts the candidate-search chunks. Implementation starts with P0e. Builds on [Verified My Team worklog snapshots](EXEC-my-team-worklog-snapshots.md) on `bugfix/my-team-partial-feedback`.
 
 ## Outcome and current accuracy
 
-Not executed.
+T5 is implemented and measured. Nothing else is executed.
+
+**Measured on 2026-12-19** on the operator's local server against live Jira. The Firefox network panel recorded one cold Team switch for the same Team, with 230 eligible issues. Only request durations were recorded, no Jira data.
+
+| | Before (2 reads in lockstep pairs) | After T5 (6 reads in flight) |
+| --- | --- | --- |
+| `worklogs` requests (slices) | 5: 0.46, 9.08, 8.39, 8.49, 2.23 s | 4: 4.31, 3.67, 3.58, 4.27 s |
+| Sum of `worklogs` durations | 28.6 s | 15.8 s |
+| Checked interval (first worklog read to completion) | 27.9 and 32.5 s (two scans, read from the snapshot table) | 14 s (shown in the UI) |
+| Throttled responses | none | none (all 200) |
+
+- **Result:** load time fell by about 45%, not by the estimated two thirds.
+- **Remaining time:** a derived split, not a measured one. Each slice reads about 76 issues at an average of about 0.26 s per read with 6 in flight, which accounts for about 10 s for 230 issues. The other 4–6 s are serial search pages (3 opening and 3 closing) and the two roster reads that every slice repeats.
+- **What is left to decide:** B, skipping issues with no logged time.
 
 - **Baseline:** the snapshot implementation is committed at `5d92cff2` and `5d26cf8d`.
 - **Measurements:** the only measurement is one synthetic run of checkpoint serialization. Every other figure is an estimate.
@@ -74,7 +87,7 @@ A repeat visit to a snapshot older than one minute also starts a background scan
 
 | Behaviour | Evidence |
 | --- | --- |
-| Detail reads run in lockstep pairs, so one slow read holds the next issue | `_details` submits two reads and waits for both. The process-wide `POOL` has 4 workers. |
+| Detail reads ran in lockstep pairs, so one slow read held the next issue (fixed by T5) | `_details` submitted two reads and waited for both. The process-wide `POOL` had 4 workers. |
 | A second tab cannot follow a running scan | `admission()` returns `429 worklog_busy` with `retry_after=1`. The client stops on the fourth consecutive 429 (`++throttles > 3`). |
 | One budget for everything in a slice | Candidate rebuild, roster reads, the scan and the final `verify()` share one `MyTeamBudget('worklogs')` of 80 attempts and 20 seconds (`ATTEMPT_LIMITS` in [transport](../../backend/services/my_team_transport.py)). |
 | Phase-keyed failures accumulate | A budget failure without an operation is counted under the phase name. `retryCounts[phase]` is cleared only after a search page (`advance`). After three such failures in the details phase the scan pauses, even if many issues advanced in between. |
@@ -207,17 +220,19 @@ This follows the live-data rule in root [`AGENTS.md`](../../AGENTS.md) section 1
 - Serialization failure.
 - Checkpoint count and bytes per scan, compared with P0e.
 
-### T5 · Pipelined detail reads
+### T5 · Pipelined detail reads (implemented 2026-12-19)
 
-- **Single coordinator.** One coordinator per slice owns all state changes.
-- **Pipelining.** At most 2 reads per scan are in flight. The next issue starts as soon as either finishes (`FIRST_COMPLETED`). No issue is in flight twice.
-- **Validation.** Each response is validated before it joins the batch. A failed read never changes accepted evidence.
-- **Ending a slice.** The slice ends after its in-flight reads finish. A 401 or 403 discards the batch, as today.
+- **Concurrency.** `_details` keeps up to `DETAIL_CONCURRENCY = 6` worklog reads in flight. The next issue starts as soon as any read finishes (`FIRST_COMPLETED`). No issue is in flight twice.
+- **Coordinator.** Only the calling thread validates responses and writes checkpoints. A failed read never changes accepted evidence.
+- **Attempt reserve.** A read starts only while the attempts already used plus the reads in flight stay two below the slice limit, keeping the final roster verification's two attempts.
+- **Ending a slice.** After any failure no new read starts, and the slice returns only after every in-flight read has finished. A 401 or 403 outranks any other failure.
+- **Pool.** The process-wide `POOL` has 12 workers, enough for two concurrent scans.
+- **Measured.** See [Outcome and current accuracy](#outcome-and-current-accuracy).
 
-**Tests:**
-- One slow read does not block the next issue.
-- The peak number of in-flight reads per scan is 2.
-- A denial during a batch publishes nothing.
+**Tests** (in [test_my_team_scan.py](../../tests/test_my_team_scan.py)):
+- `test_detail_reads_pipeline_up_to_the_concurrency_limit`: six reads in flight at once, and a slow read does not block other issues. It fails against the lockstep code.
+- `test_detail_reads_never_spend_the_verification_attempts`.
+- The simulated-timing and retry-count tests updated for 6 reads in flight.
 
 ### T6 · Second tab joins the running scan
 

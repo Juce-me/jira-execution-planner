@@ -208,8 +208,8 @@ class ScanTests(unittest.TestCase):
                     nonlocal elapsed_ms
                     with lock:
                         budget.reserve()
-                        # Each pair runs in parallel and costs one simulated round trip.
-                        if calls['detail'] % 2 == 0:
+                        # Each group of DETAIL_CONCURRENCY reads runs in parallel and costs one simulated round trip.
+                        if calls['detail'] % logs.DETAIL_CONCURRENCY == 0:
                             elapsed_ms += 400
                         calls['detail'] += 1
                     return FakeResponse(200, page([]))
@@ -222,7 +222,69 @@ class ScanTests(unittest.TestCase):
                 self.assertIsNotNone(result)
                 self.assertEqual(calls['detail'], size)
                 self.assertEqual(calls['search'], 2 * ((size + 99) // 100))
-                self.assertEqual(elapsed_ms, (size // 2 + calls['search']) * 400)
+                self.assertEqual(elapsed_ms, (-(-size // logs.DETAIL_CONCURRENCY) + calls['search']) * 400)
+
+    def test_detail_reads_pipeline_up_to_the_concurrency_limit(self):
+        size, active, peak = 20, 0, 0
+        lock, others_done = threading.Lock(), threading.Event()
+        first = threading.Barrier(logs.DETAIL_CONCURRENCY, timeout=5)
+        finished, started = Counter(), Counter()
+
+        def search(payload):
+            return results([issue([], i) for i in range(1, size + 1)])
+
+        def get(path, params):
+            nonlocal active, peak
+            identity = int(path.split('/')[-2])
+            with lock:
+                active += 1
+                peak = max(peak, active)
+                started[identity] += 1
+                opening = sum(started.values()) <= logs.DETAIL_CONCURRENCY
+            try:
+                # The first reads start together: lockstep pairs would never fill the barrier.
+                if opening:
+                    first.wait()
+                # The first issue stays slow until every other issue was read: lockstep rounds would stall.
+                if identity == 1:
+                    self.assertTrue(others_done.wait(5), 'a slow read blocked later issues')
+                return FakeResponse(200, page([entry(str(identity), seconds=1)]))
+            finally:
+                with lock:
+                    active -= 1
+                    finished[identity] += 1
+                    if sum(finished.values()) == size - 1 and not finished[1]:
+                        others_done.set()
+
+        data = self.collect(search, get)
+        self.assertEqual(peak, logs.DETAIL_CONCURRENCY)
+        self.assertEqual(finished, Counter(range(1, size + 1)))
+        self.assertEqual(data['memberSeconds'], {VIEWER: size})
+
+    def test_detail_reads_never_spend_the_verification_attempts(self):
+        state, limit = {}, 10
+
+        def search(payload):
+            return results([issue([], i) for i in range(1, 31)])
+
+        for _ in range(20):
+            budget = MyTeamBudget('worklogs')
+            budget.limit = limit
+
+            def counted(path, params):
+                budget.reserve()
+                return FakeResponse(200, page([]))
+
+            def counted_search(payload):
+                budget.reserve()
+                return search(payload)
+
+            result = logs.advance(SCOPE, (VIEWER,), counted_search, counted, budget, state, lambda _: None)
+            self.assertLessEqual(budget.attempts, limit - 2)
+            if result is not None:
+                break
+        self.assertIsNotNone(result)
+        self.assertEqual(state['checked'], 30)
 
     def test_move_outside_window_or_roster_still_invalidates_source_seconds(self):
         for destination in (entry(started='2027-01-01T00:00:00Z'), entry(author='outside')):
@@ -243,8 +305,8 @@ class ScanTests(unittest.TestCase):
                 self.assertEqual(calls, {'1': 2, '2': 2})
 
     def test_failed_page_keeps_its_retry_count_when_peer_advances(self):
-        search = lambda _: results([issue([], i) for i in range(1, 7)])
-        state = {}
+        search = lambda _: results([issue([], i) for i in range(1, 40)])
+        state, checked = {}, 0
         operation = 'detail:1:1'
 
         def get(path, params):
@@ -258,7 +320,9 @@ class ScanTests(unittest.TestCase):
             with self.assertRaises(my_team.MyTeamError) as error:
                 logs.advance(SCOPE, (VIEWER,), search, get, MyTeamBudget('worklogs'), state, lambda _: None)
             self.assertEqual(error.exception.operation, operation)
-            self.assertEqual(state['checked'], attempt + 2)
+            # Peers in flight still complete while issue 1 keeps failing.
+            self.assertGreater(state['checked'], checked)
+            checked = state['checked']
             counts = state.setdefault('retryCounts', {})
             self.assertEqual(counts.get(operation, 0), attempt)
             counts[operation] = attempt + 1

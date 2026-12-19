@@ -8,7 +8,7 @@ import json
 import re
 import time
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -19,7 +19,9 @@ from backend.services.my_team_transport import MyTeamBudgetExhausted, retry_afte
 from backend.services.planning_work import quote_jql
 from backend.services.workspace_catalog_config import _top_level_parts
 
-POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix='my-team-worklogs')
+POOL = ThreadPoolExecutor(max_workers=12, thread_name_prefix='my-team-worklogs')
+# Worklog reads in flight per scan. Load time is about issues / DETAIL_CONCURRENCY round trips.
+DETAIL_CONCURRENCY = 6
 MAX_AUTHORS = 250
 MAX_SAFE_SECONDS = 2 ** 53 - 1
 
@@ -404,56 +406,70 @@ def _consume_page(scope, authors, identity, page, data):
     return None
 
 
-def _details(scope, authors, get, state, checkpoint):
+def _details(scope, authors, get, state, checkpoint, can_submit):
     pending = state['queue']
     pages = state['pages']
     state.setdefault('observedAt', datetime.now(timezone.utc).isoformat())
-    # Never release the scan lease with an outstanding socket. The transport clamps
-    # both requests to the slice budget. Only the caller writes checkpoints.
-    tasks = {identity: POOL.submit(_read_page, scope, get, identity,
-                                   pages.get(identity, {}).get('offset', 0), identity in state['targets'])
-             for identity in pending[:2]}
-    wait(tasks.values())
-    # A simultaneous denial must outrank a deadline (or a throttle) on the other call.
-    for task in tasks.values():
-        error = task.exception()
-        if isinstance(error, AuthError) or getattr(error, 'status', 0) in (401, 403):
-            raise error
-    errors = []
-    for identity, task in tasks.items():
-        # A failed page must not leak its unvalidated entries into a peer's checkpoint.
-        page = {k: v.copy() if isinstance(v, (list, dict)) else v
-                for k, v in pages.get(identity, {}).items()}
-        operation = f"detail:{identity}:{page.get('offset', 0)}"
-        try:
-            data = task.result()
-            if identity in state['targets'] and isinstance(data.get('worklogs'), list):
-                page.setdefault('receipts', []).extend(
-                    scope._sign('my-team-log-id-v1', identity, str(row['id']))
-                    for row in data['worklogs'] if isinstance(row, dict) and 'id' in row)
-            entries = _consume_page(scope, authors, identity, page, data)
-        except (my_team.MyTeamError, my_team.MyTeamRateLimited, MyTeamBudgetExhausted, ValueError, OSError) as exc:
-            error = _invalid() if isinstance(exc, (ValueError, OSError)) else exc
-            if getattr(error, 'invalid_evidence', False) and page.get('offset', 0):
-                pages[identity] = {'previous': None}
-                checkpoint(state)
-            error.operation = operation
-            errors.append(error)
+    # Keep up to DETAIL_CONCURRENCY reads in flight and start the next issue as soon as any
+    # read finishes. Never return with an outstanding socket: after a failure stop submitting
+    # and drain. The transport clamps every request to the slice budget. Only this thread
+    # writes checkpoints.
+    running, errors, denial = {}, [], None
+    while True:
+        if not errors and denial is None:
+            for identity in pending:
+                if len(running) >= DETAIL_CONCURRENCY or not can_submit(len(running)):
+                    break
+                if identity not in running.values():
+                    running[POOL.submit(_read_page, scope, get, identity, pages.get(identity, {}).get('offset', 0),
+                                        identity in state['targets'])] = identity
+        if not running:
+            break
+        done, _ = wait(list(running), return_when=FIRST_COMPLETED)
+        finished = [(task, running.pop(task)) for task in done]
+        # A denial must outrank a deadline (or a throttle) on any other call, even a later one.
+        for task, _ in finished:
+            error = task.exception()
+            if isinstance(error, AuthError) or getattr(error, 'status', 0) in (401, 403):
+                denial = denial or error
+        if denial is not None:
             continue
-        if entries is None:
-            pages[identity] = page
-        else:
-            state['entries'][identity] = entries
-            # A moved log may no longer be eligible on its new ticket. Its identity
-            # still contradicts any previous observation of the same ID elsewhere.
-            state['logIds'][identity] = list(page['fingerprints'])
-            if 'receipts' in page:
-                state['receipts'][identity] = page['receipts']
-            pages.pop(identity, None)
-            pending.remove(identity)
-            state['checked'] += 1
-        state.get('retryCounts', {}).pop(operation, None)
-        checkpoint(state)
+        for task, identity in finished:
+            # A failed page must not leak its unvalidated entries into a peer's checkpoint.
+            page = {k: v.copy() if isinstance(v, (list, dict)) else v
+                    for k, v in pages.get(identity, {}).items()}
+            operation = f"detail:{identity}:{page.get('offset', 0)}"
+            try:
+                data = task.result()
+                if identity in state['targets'] and isinstance(data.get('worklogs'), list):
+                    page.setdefault('receipts', []).extend(
+                        scope._sign('my-team-log-id-v1', identity, str(row['id']))
+                        for row in data['worklogs'] if isinstance(row, dict) and 'id' in row)
+                entries = _consume_page(scope, authors, identity, page, data)
+            except (my_team.MyTeamError, my_team.MyTeamRateLimited, MyTeamBudgetExhausted, ValueError, OSError) as exc:
+                error = _invalid() if isinstance(exc, (ValueError, OSError)) else exc
+                if getattr(error, 'invalid_evidence', False) and page.get('offset', 0):
+                    pages[identity] = {'previous': None}
+                    checkpoint(state)
+                error.operation = operation
+                errors.append(error)
+                continue
+            if entries is None:
+                pages[identity] = page
+            else:
+                state['entries'][identity] = entries
+                # A moved log may no longer be eligible on its new ticket. Its identity
+                # still contradicts any previous observation of the same ID elsewhere.
+                state['logIds'][identity] = list(page['fingerprints'])
+                if 'receipts' in page:
+                    state['receipts'][identity] = page['receipts']
+                pages.pop(identity, None)
+                pending.remove(identity)
+                state['checked'] += 1
+            state.get('retryCounts', {}).pop(operation, None)
+            checkpoint(state)
+    if denial is not None:
+        raise denial
     if errors:
         error = next((e for e in errors if isinstance(e, my_team.MyTeamRateLimited)), errors[0])
         if any(getattr(e, 'invalid_evidence', False) for e in errors):
@@ -621,9 +637,13 @@ def advance(scope, authors, search, get, budget, state, checkpoint):
                      entries={}, receipts={}, logIds={}, pages={}, checked=0, total=0)
     author_keys = {author: scope._sign('worklog-author', author) for author in authors}
     deadline = time.monotonic() + 15
-    # Leave two physical attempts to verify the roster before publishing.
-    while (not budget.expired and budget.remaining_seconds() > 1 and budget.attempts < budget.limit - 2
-           and time.monotonic() < deadline):
+
+    def can_submit(in_flight):
+        # Leave two physical attempts to verify the roster before publishing.
+        return (not budget.expired and budget.remaining_seconds() > 1
+                and budget.attempts + in_flight < budget.limit - 2 and time.monotonic() < deadline)
+
+    while can_submit(0):
         try:
             if state['phase'] in ('opening', 'closing', 'reconcile') and state['batches']:
                 _search_page(scope, fields, search, get, state, checkpoint)
@@ -631,7 +651,7 @@ def advance(scope, authors, search, get, budget, state, checkpoint):
             elif state['phase'] == 'reconcile' and state.get('omissions'):
                 _check_omission(scope, fields, state, get, checkpoint)
             elif state['phase'] in ('details', 'verify') and state['queue']:
-                _details(scope, author_keys, get, state, checkpoint)
+                _details(scope, author_keys, get, state, checkpoint, can_submit)
                 continue
             elif state['phase'] == 'verify' and not state['dirty']:
                 result = _aggregate(state, {v: k for k, v in author_keys.items()})

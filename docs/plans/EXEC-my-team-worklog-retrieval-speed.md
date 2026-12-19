@@ -1,10 +1,10 @@
 # My Team · Faster verified Logged SP retrieval
 
-> **Status:** Planned, revision 3 (2026-12-19). In progress: T5 (pipelined worklog reads, 6 in flight), checkpoint batching and Server-Timing are implemented and measured; D9 (author discovery for the read set) is approved, implemented and measured; the rest is not started. Revision 3 removes work that was built on failure modes nobody had shown to exist (see [Revision 3 corrections](#revision-3-corrections)). D1 is approved. D2 is decided: the first scan is automatic and later scans are manual. D7 part 2 (one deadline with reserves) is decided. D7 part 1 (selected-Team discovery, also for Log work) is reopened until P0a counts the candidate-search chunks. Implementation starts with P0e. Builds on [Verified My Team worklog snapshots](EXEC-my-team-worklog-snapshots.md) on `bugfix/my-team-partial-feedback`.
+> **Status:** In progress, revision 4 (2026-12-19). Done and measured: T5 (pipelined reads), checkpoint batching (the flush half of T4), Server-Timing and D9 (author discovery for the read set). Decided: T7 as planned, which takes precedence over D9's automatic refresh (operator, 2026-12-19). Open: T7, a reduced T6, a reduced P0a and the final documentation. Obsolete after the measurements: P0e, T3, T4 fencing, and the deferred G1 and G3. Deferred: T1 and the quota items. Conditional on P0a: T2 and D7 part 1. Revision 4 re-checked every open task against the code and the live measurements (see [Revision 4 validation](#revision-4-validation)). Builds on [Verified My Team worklog snapshots](EXEC-my-team-worklog-snapshots.md) on `bugfix/my-team-partial-feedback`.
 
 ## Outcome and current accuracy
 
-T5 is implemented and measured. Nothing else is executed.
+Executed: T5, checkpoint batching, Server-Timing and D9, each measured below and in its own section. The rest is open, obsolete or deferred as the status line says.
 
 **Measured on 2026-12-19** on the operator's local server against live Jira. The Firefox network panel recorded one cold Team switch for the same Team, with 230 eligible issues. Only request durations were recorded, no Jira data.
 
@@ -24,7 +24,7 @@ T5 is implemented and measured. Nothing else is executed.
 - **What that means for B.** A `timespent > 0` filter can skip at most those 71 issues (32% of reads, about 3 s), and fewer if they hold older logs. A read-only count of `timespent` was attempted with the Basic service account, which could see none of the issues, so that number was not obtained.
 
 - **Baseline:** the snapshot implementation is committed at `5d92cff2` and `5d26cf8d`.
-- **Measurements:** the only measurement is one synthetic run of checkpoint serialization. Every other figure is an estimate.
+- **Measurements:** live timings come from `Server-Timing` and the local diagnostic on one 230-ticket Team. Real scale across Teams is still unmeasured.
 - **Real scale is unknown:** the number of eligible issues per scan, worklogs per issue and candidate-search chunks per Department have not been measured. P0a measures them.
 - **No live data:** no live Jira or production database was used.
 
@@ -75,7 +75,7 @@ One synthetic serialization-only run on 2026-12-19 drove the real `advance()` ov
 | 1,000 | about 1,025 | 1.0–2.8 MB | 0.53–1.44 GB | 1.8–4.3 s |
 | 3,000 | about 3,065 | 3.1–8.4 MB | 4.8–12.9 GB | 16–39 s |
 
-These issue counts are test sizes, not the site's size. PostgreSQL write time, WAL and the read-back were not measured. P0e measures them.
+These issue counts are test sizes, not the site's size. PostgreSQL write time, WAL and the read-back were not measured separately; live `Server-Timing` later measured checkpoint writes at 0.27 s per scan after batching.
 
 ### Refresh triggers today
 
@@ -131,26 +131,40 @@ Revision 2 planned work for failure modes it had not shown to exist. Each item b
 
 **Not changed by these corrections.** The roster watcher read really does need Jira's "View voters and watchers" permission, and the parent already handles it as `roster_restricted`.
 
+## Revision 4 validation
+
+Each open task was re-checked on 2026-12-19 against the current code and these measurements: the 230-ticket Team scans in one request of about 5 s, checkpoint writes take 0.27 s, and no slice came near its deadline.
+
+| Task | Verdict | Reason |
+| --- | --- | --- |
+| T7 | Needed | Operator decision. It removes the automatic rescans and changes D9's accepted risk (see D9). |
+| T6 | Needed, reduced | A second tab during a scan gets `429 worklog_busy` from the admission gate; the client retries each second and fails after four tries, while a slice still takes 3–5 s. |
+| P0a | Needed, reduced | The only evidence for T2 and D7 part 1; so far one Team is measured. |
+| Final documentation | Needed | The parent plan, feature guide and ontology do not describe batching, D9 or T7. |
+| P0e | Obsolete | It was a baseline before the fixes; live `Server-Timing` replaced it. |
+| T3 | Obsolete | `can_submit` already keeps two attempts, and the 15 s scan deadline inside the 20 s budget leaves at least 5 s for verify; no slice came near either limit and no stall loop was observed. |
+| T4 fencing | Obsolete | Each slice holds a random lease and `_locked` refuses a superseded or expired one (`test_stale_worker_cannot_publish_after_invalidation`); each checkpoint is one transaction. |
+| G1, G3 (deferred) | Obsolete | After D9 a scan makes about 35 reads, and checkpoints take 0.27 s; neither is a bottleneck. |
+| T1 | Deferred | No missed or duplicate ticket was observed, and the closing listing with reconciliation would catch one. |
+| T2, D7 part 1 | Conditional on P0a | The largest worklog list seen is 43; the candidate lookup costs 0–476 ms, only on a Team switch. |
+
 ## Decisions
 
 | ID | Decision | State |
 | --- | --- | --- |
-| D1 | Batch checkpoints under the T4 flush policy. A crash replays only reads that are safe to repeat. | **Approved 2026-12-19** |
-| D2 | The first scan is automatic. After that, a scan runs only when the user requests it, by Refresh or a Log work save. No expiry, visibility, Teams-settle or aging-cache scans. | **Decided 2026-12-19** |
+| D1 | Batch checkpoints under the T4 flush policy. A crash replays only reads that are safe to repeat. | **Approved 2026-12-19; implemented** as at most one write per second (T4 fencing obsolete). |
+| D2 | The first scan is automatic. After that, a scan runs only when the user requests it, by Refresh or a Log work save. No expiry, visibility, Teams-settle or aging-cache scans. | **Decided 2026-12-19; reaffirmed** over D9's automatic refresh (T7 as planned). |
 | D7 part 1 | Selected-Team-only candidate discovery, also used by Log work. | **Reopened 2026-12-19 (revision 3).** It was decided earlier that day on revision 2's claim that other Teams' searches block the selected Team. It helps only Departments with more than one chunk. Re-decide after P0a. |
-| D7 part 2 | One 20-second deadline per request, with a 2-attempt, 3-second roster reserve and verification reserve (T3). | **Decided 2026-12-19** |
+| D7 part 2 | One 20-second deadline per request, with a 2-attempt, 3-second roster reserve and verification reserve (T3). | **Decided 2026-12-19; obsolete** in revision 4: the existing limits already cover it (see T3). |
+| D9 | Author discovery chooses which listed tickets are read in automatic scans; manual Refresh stays exact. | **Approved and implemented 2026-12-19** (see D9 below). |
 
 ## Dependencies
 
 | Work | Gate |
 | --- | --- |
-| P0e local baseline | None. Runs first, with synthetic data only. |
-| T3, T5, T7 prerequisites | P0e |
-| T4 | P0e, D1, and T5's coordinator (they land together) |
-| T6 | T4 fencing |
-| T7 | D2 and T6 |
-| T1 | P0e. Small and independent. |
-| P0a | An operator-approved read-only identity (see P0a) |
+| T6 (reduced) | None. The existing lease checks already fence a superseded slice. |
+| T7 | D2. Lands after T6, so a second Refresh click joins the running scan. |
+| P0a (reduced) | An operator-approved read-only identity (see P0a) |
 | T2, D7 part 1 | P0a results |
 | Release | The parent's independent reconciliation plus the publication checks in root `AGENTS.md` section 10 |
 
@@ -158,30 +172,14 @@ Revision 2 planned work for failure modes it had not shown to exist. Each item b
 
 ### P0e · Local baseline (no site access)
 
-Add `tests/test_my_team_worklog_benchmarks.py` (Create), run by name through the isolated backend runner and excluded from the default selection.
-
-- **Fixture:**
-  - generated from a fixed seed;
-  - 60, 300, 1,500 and 3,000 issues with 0–20 worklogs each;
-  - 10 and 50 members;
-  - mocked Jira latency of 100 and 400 ms on a controlled clock;
-  - one warm-up run, then 5 samples, reporting the median and the nearest-rank p95.
-- **Record:**
-  - requests by phase;
-  - slices;
-  - checkpoint count, serialized bytes and time;
-  - PostgreSQL write and locked read-back time, plus row size (`pg_column_size`);
-  - route completion time.
-- **Browser:** in [request counts](../../tests/ui/eng_my_team_request_counts.spec.js), count worklog requests per user action and measure first verified paint.
+**Obsolete (revision 4).** It was the baseline to take before the fixes. Live `Server-Timing` on the operator's local server measured each phase instead (see [Outcome and current accuracy](#outcome-and-current-accuracy)), with real Jira latency rather than a mocked one.
 
 ### P0a · Real scale (numbers only)
 
-Read-only counts on the operator's site, run by the operator. No output is stored in the repository except the sanitized numbers recorded here.
+**Reduced (revision 4).** Read-only counts on the operator's site, run by the operator. Only the sanitized numbers are recorded here.
 
-- `N`: eligible issues for one representative Team batch.
-- A histogram of visible worklogs per issue: 0, 1–20, 21–100, 101–999, 1,000+.
-- Candidate-search chunks per configured Department: the count of requests `assemble_candidate_set` plans.
-- Whether any candidate search needs more than one page.
+- The largest number of visible worklogs on one eligible ticket, per Team. It decides T2 (1,000 or more).
+- Candidate-search chunks per configured Department: the count of requests `assemble_candidate_set` plans. It decides D7 part 1 (more than one).
 
 This follows the live-data rule in root [`AGENTS.md`](../../AGENTS.md) section 11: read-only, transient and numbers-only. The operator chooses the identity. Nothing is written to Jira.
 
@@ -189,40 +187,13 @@ This follows the live-data rule in root [`AGENTS.md`](../../AGENTS.md) section 1
 
 ### T3 · One deadline with reserves, and progress classes (D7 part 2)
 
-**Deadline and reserves.**
-- Each request keeps one outer deadline of 20 seconds and 80 attempts.
-- Inside it:
-  - **roster reserve:** 2 attempts and 3 seconds for the roster reads, protected from candidate discovery;
-  - **verification reserve:** 2 attempts and 3 seconds held back from the scan for `verify()`.
-- Implement these as sub-budgets of one `MyTeamBudget`, so a request can never exceed 20 seconds.
-- Transport behaviour tied to the route name `worklogs` must cover every sub-budget: redirect suppression, and `MyTeamRateLimited` with the full `Retry-After`.
-
-**Progress classes.**
-- Replace the phase-keyed counter with a durable `advanced` counter of committed evidence.
-- A scan pauses only after consecutive slices with no advance. Per-operation failures (`detail:<issue>:<offset>`) stay as today.
-- Keep `test_retry_backoff_is_bounded_even_as_other_pages_advance`.
-
-**Tests:**
-- Budget exhaustion just before final verification still verifies.
-- No worklog request exceeds 20 seconds.
-- Four no-progress slices spaced between advancing slices finish the scan.
-- Four consecutive no-progress slices pause it.
+**Obsolete (revision 4).** The reserves already exist: `can_submit` starts a read only while two attempts stay free for the roster verification, and the scan stops at 15 s inside the 20 s request budget, leaving at least 5 s for `verify()`. Measured slices took 3–5 s and none came near either limit. No stall loop was observed, so progress classes would fix nothing seen. `test_retry_backoff_is_bounded_even_as_other_pages_advance` stays.
 
 ### T4 · Batched checkpoints with fencing (D1)
 
-**Flush.** Flush when state is dirty and either condition holds:
-- 2 seconds have passed since the last flush (monotonic clock);
-- a mandatory boundary is reached: a phase change, the end of a search page, a cursor rewind, a deletion-feed page, a target recheck, before an error is raised, or before the slice returns.
+**Flush: implemented (2026-12-19).** `read()` writes progress at most once per `CHECKPOINT_EVERY` (1 s) and stores the last checkpointed state on every exit; see the measurement under the D9 experiment section.
 
-**Fencing.** `_locked(session, key, lease, generation, step)` replaces the lease-only check. A mismatch discards the in-memory batch and returns `worklog_superseded`.
-
-**Failure.** A failed serialization or transaction leaves the previous durable state untouched, and the batch is replayed.
-
-**Tests:**
-- A crash before and after commit replays without double counting.
-- Same-generation takeover after lease expiry.
-- Serialization failure.
-- Checkpoint count and bytes per scan, compared with P0e.
+**Fencing: obsolete (revision 4).** Each slice claims a random lease, and `_locked` refuses a write whose lease was replaced or expired, so a superseded worker cannot write (`test_stale_worker_cannot_publish_after_invalidation`). Each checkpoint is one transaction, so a failed write leaves the previous durable state.
 
 ### T5 · Pipelined detail reads (implemented 2026-12-19)
 
@@ -240,17 +211,10 @@ This follows the live-data rule in root [`AGENTS.md`](../../AGENTS.md) section 1
 
 ### T6 · Second tab joins the running scan
 
-- **Admission pending.** A tab that opens while another tab of the same viewer and scope holds the admission lease gets `200` with `scanState: "admitting"` and `retryAfterSeconds: 1`, instead of `429 worklog_busy`. The hook polls without counting a throttle.
-- **Scan running.** The joining request runs its own live admission. If its scan key matches the running row, it receives the scan's progress, a continuation signed for that key, generation and step, and the prior snapshot if that is still authorized. A mismatch returns the existing error.
-- **Taking over.** The joiner takes over only after the owner's lease is released or expires. Supplied receipts hide the snapshot, as today.
+**Reduced (revision 4).** Today a second tab of the same viewer and scope, opened while a slice holds the admission lease, gets `429 worklog_busy` with `Retry-After: 1`. The client retries each second and fails after four throttles, while a slice can take 3–5 s.
 
-**Tests:**
-- Replace the `worklog_busy` expectation in [test_my_team_worklogs.py](../../tests/test_my_team_worklogs.py).
-- A changed roster.
-- Owner death.
-- Completion between two polls.
-- No Jira call from a joining request.
-- Two tabs in Chromium against the real backend.
+- **Change:** the admission gate returns `200` with `scanState: "admitting"` and `retryAfterSeconds: 1` instead, and the hook polls without counting a throttle. When the lease is released the waiting tab continues the same scan through the normal claim.
+- **Tests:** replace the `worklog_busy` expectation in [test_my_team_worklogs.py](../../tests/test_my_team_worklogs.py); a joining request makes no Jira call; a second tab in Chromium shows the result without an error.
 
 ### T7 · Automatic first scan, then manual refresh (D2)
 
@@ -281,14 +245,9 @@ This follows the live-data rule in root [`AGENTS.md`](../../AGENTS.md) section 1
 - Log work starts one scan.
 - `check` never claims a generation.
 
+**Interaction with D9 (decided 2026-12-19).** T7 removes the automatic refresh that would have corrected a worklog Jira's index missed. Such a ticket stays at its narrowed value until the user clicks Refresh, which sends `exact=true` and reads every ticket. The status line for an aging snapshot must point to Refresh.
+
 **Analytics.** No event is added. Refresh and Log work keep their tracked call sites. Record in [analytics](../README_ANALYTICS.md) that `check` reads are untracked if the source guard requires it.
-
-### T1 · Stable enumeration order (small)
-
-- Enumerate the opening, closing and reconcile searches with `ORDER BY id ASC` instead of `scope.order`. This removes Rank movement between pages.
-- The predicate, `proof()` and receipts are unchanged.
-- Progress gains `format: 2`, and an old-format scan restarts its open search batch.
-- Update `test_group_disjunction_order_and_template` in [test_my_team_worklogs.py](../../tests/test_my_team_worklogs.py).
 
 ### Experiment · Worklog-author discovery (built 2026-12-19, not adopted)
 
@@ -327,7 +286,7 @@ The scope predicate, the Log work proof, reconciliation of known and target IDs,
 - **Read directly:** the union of tickets the member worklog search finds (`worklogAuthor` in the eligible roster plus the padded window, within the scope predicate), tickets with an app Log work receipt (targets), tickets with member time in the previous snapshot, and tickets that change or appear between opening and closing.
 - **Every other listed ticket:** reported verified with zero, on the worklog index's evidence.
 - **Manual Refresh:** sends `exact=true` and reads every listed ticket directly, as before. An exact request restarts a narrowed scan that is in progress.
-- **Accepted risks:** a worklog entered in Jira itself within the index lag before a scan shows as missing until the next refresh; an entry absent from Jira's worklog search for another reason is missed until an exact Refresh. Both can only lower a total, never raise one.
+- **Accepted risks:** a worklog entered in Jira itself within the index lag before a scan, or absent from Jira's worklog search for another reason, shows as missing until the user clicks Refresh (exact). Until T7 ships, the automatic refresh about a minute later also corrects a lagging index; after T7 only Refresh does (D2, reaffirmed 2026-12-19). Either case can only lower a total, never raise one.
 - **Author batches:** the author list is split so each search fits the encoded-request budget; account IDs are never stored in progress, only slice bounds.
 - **Implementation (2026-12-19):** a new scan records `narrow` and the previous snapshot's `counted` IDs in progress unless the request is exact. After opening, a `discovery` phase runs the author-batched searches (authors split before Teams), then zero-fills every listed ticket outside the read set. Closing, reconciliation, omission checks and aggregation are unchanged. The client sends `exact=true` only from the app-header Refresh. The local diagnostic now compares the exact scan with the narrowed one. Tests: narrowed read set, unnarrowed default, author batches within the budget with no account IDs in progress, exact flag validation and restart, counted IDs carried from the snapshot, and the header Refresh in Chromium.
 - **Measured 2026-12-19 (operator's local server, live Jira, the 230-ticket Team, 10 roster members):** the diagnostic listed 230 tickets in both modes; the narrowed scan read 35 with 42 requests in 3.1 s, against 230 reads, 236 requests and 8.4 s exact. Counted tickets, member seconds and Team seconds were identical (all three flags true). On the page one narrowed scan completed in a single request of 5.0 s, against four requests and 12.9 s before; which Team that page scan was is not recorded. Scans the old code left in progress resume in their original mode, so each such Team runs one more full scan before narrowing.
@@ -339,7 +298,7 @@ The scope predicate, the Log work proof, reconciliation of known and target IDs,
 
 ### Conditional on P0a
 
-- **T2 · Large worklog lists.** Only if P0a finds issues with 1,000 or more visible worklogs: add a terminal check for page-relative `total` and tests at the observed sizes. Otherwise the current `_page` and `_consume_page` validation stays.
+- **T2 · Large worklog lists.** The largest list seen so far is 43 worklogs on one ticket. Only if P0a finds issues with 1,000 or more visible worklogs: add a terminal check for page-relative `total` and tests at the observed sizes. Otherwise the current `_page` and `_consume_page` validation stays.
 - **D7 part 1 · Selected-Team discovery.** Only if P0a finds Departments with more than one candidate-search chunk. For Log work, first evaluate the smaller option: read the selected `args['ticket']` directly and check its project, summary pattern and Team, instead of running any search.
 
 ## Deferred until evidence exists
@@ -347,8 +306,9 @@ The scope predicate, the Log work proof, reconciliation of known and target IDs,
 These are not planned. Each needs measured evidence after Phase 1 before it gets a plan.
 
 - **Quota-aware pauses (former T8, D8) and a shared limiter (former G2, D5):** need observed 429s or a measured request rate near the quota.
-- **Batched embedded worklog reads (former G1, D4) and their site probes (former P0b–P0d, D3):** need the per-issue read cost to remain the bottleneck after T5.
-- **Per-issue evidence rows (former G3, D6):** need P0e to show that checkpoint cost stays material after T4.
+- **Batched embedded worklog reads (former G1, D4) and their site probes (former P0b–P0d, D3): obsolete (revision 4).** After D9 a scan makes about 35 reads.
+- **Per-issue evidence rows (former G3, D6): obsolete (revision 4).** Checkpoint writes take 0.27 s per scan after batching.
+- **T1 · Stable enumeration order:** enumerate with `ORDER BY id ASC` instead of `scope.order`. Needs an observed missed or duplicated ticket; the closing listing and reconciliation would already catch one.
 
 ## Forbidden regressions
 
@@ -366,7 +326,6 @@ These are not planned. Each needs measured evidence after Phase 1 before it gets
   - [`my_team_worklogs.py`](../../backend/services/my_team_worklogs.py)
   - [`my_team_snapshot_reads.py`](../../backend/services/my_team_snapshot_reads.py)
   - [`my_team_snapshot_store.py`](../../backend/services/my_team_snapshot_store.py)
-  - [`my_team_transport.py`](../../backend/services/my_team_transport.py), T3 sub-budgets only
   - [`my_team_routes.py`](../../backend/routes/my_team_routes.py)
 - **Frontend:**
   - [`useMyTeamWorklogs.js`](../../frontend/src/myTeam/useMyTeamWorklogs.js)
@@ -422,17 +381,14 @@ npm run test:frontend:ui -- eng_my_team_request_counts.spec.js
 
 **Scenario exclusion.** The read hook is used only by [useMyTeamShell.js](../../frontend/src/myTeam/useMyTeamShell.js), and nothing here touches Scenario or shared sticky geometry. Scenario suites are therefore excluded from focused checks, but not from the full publication suite.
 
-**Benchmarks.** Repeat P0e after T4 and T5 on identical fixtures, and report measured and estimated values separately.
+**Measurement.** After T6 and T7, capture one cold Team switch with `Server-Timing` and run the local diagnostic on the same Team; record measured values separately from estimates.
 
 ## Order of work and completion
 
-1. P0e, and P0a once the operator runs it.
-2. T3, then T4 together with T5.
-3. T6, then T7.
-4. T1.
-5. Re-decide D7 part 1 and T2 from P0a.
-6. Before finalizing:
-   - update the parent plan's retrieval, progress and read-contract sections for D1, D2, D7 part 2, T6 and T7;
+1. T6 (reduced), then T7.
+2. P0a (reduced) once the operator runs it; re-decide T2 and D7 part 1 from it.
+3. Before finalizing:
+   - update the parent plan's retrieval, progress and read-contract sections for batching, D9, T6 and T7;
    - update the feature guide and the ontology's `Verified on` date;
    - record the measured results here.
-7. Rename to `DONE-*` only for the delivered work. Record anything deferred in the status note and [TODO](../TODO.md).
+4. Rename to `DONE-*` for the delivered work. Record anything deferred in the status note and [TODO](../TODO.md).

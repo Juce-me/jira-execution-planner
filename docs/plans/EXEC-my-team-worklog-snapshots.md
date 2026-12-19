@@ -4,7 +4,7 @@
 
 ## Outcome and current accuracy
 
-Implemented on the working branch. Full verification and live Jira reconciliation remain pending. A viewer-specific lease covers roster admission and cooldown before Jira requests. A changed roster discards the previous result. Each completed scan retains its issue IDs so that an omitted issue requires positive evidence of departure. Checkpoints allow retries to resume without publishing provisional totals.
+Implemented on the working branch. Full verification and live Jira reconciliation remain pending. A viewer-specific lease covers roster admission and cooldown before Jira requests. A changed roster discards the previous result. Each completed scan retains its issue IDs so that an omitted issue requires positive evidence of departure. Checkpoints allow retries to resume without publishing provisional totals. Retrieval speed, enumeration order and checkpoint cost follow-ups are planned in [Faster verified Logged SP retrieval](EXEC-my-team-worklog-retrieval-speed.md); its approved D1 (checkpoint flush policy) and revised D2 (automatic first scan, then manual refresh only, which replaces the one-minute background refresh and the expiry and visibility rescans), decided D7 (selected-Team candidate discovery and one 20-second deadline with roster and verification reserves), and D4, D5 and D6 once recorded, amend this plan's retrieval, progress, PostgreSQL and read contracts as listed there.
 
 ## Release criterion
 

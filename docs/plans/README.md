@@ -85,6 +85,7 @@ Reviewed on 2026-11-24 against released `main` commit `19b05ee9`. The operator c
 - [My Team workspace #311](DONE-my-team-workspace-311.md): execution plan for the My Team mode (role and roster routes, mode shell, team strip, capacity with People, attention list, in-place Story Points, Join team).
 - [My Team worklogs](DONE-my-team-worklogs.md) — Done on `feature/my-team-worklogs`. Includes Assigned SP, Logged SP, contributor tickets and signed-in Log work.
 - [Verified My Team worklog snapshots](EXEC-my-team-worklog-snapshots.md): per-member coverage, PostgreSQL snapshots and in-place refresh of Logged SP.
+- [Faster verified Logged SP retrieval](EXEC-my-team-worklog-retrieval-speed.md): local baseline and gated site probe, pagination, admission and stall fixes, fenced checkpoints, tab joining, automatic first scan with manual refresh, quota handling and gated batched reads, concurrency and evidence storage for My Team.
 
 ## Dashboard decomposition
 

@@ -14,7 +14,7 @@ from time import perf_counter
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, jsonify, make_response, request
 from sqlalchemy.exc import OperationalError
 
 from backend.auth.cache_policy import build_jira_home_process_cache_key, jira_home_partitioned_process_cache_enabled
@@ -623,7 +623,8 @@ def _worklog_read(state, scope, receipts, lock):
     args, cache = state['args'], service.CANDIDATE_CACHE
     budget = MyTeamBudget('worklogs', base_session=state['server'].HTTP_SESSION)
     search, get, _ = _jira_callables(state, budget)
-    chosen = _worklog_candidate(state, scope, budget, search)
+    with snapshots.timed('candidate'):
+        chosen = _worklog_candidate(state, scope, budget, search)
     meta = {'sprintId': scope.sprint_id, 'teamId': scope.selected, 'viewerAccountId': scope.viewer,
             'startDate': scope.start.isoformat(), 'endDate': scope.end.isoformat()}
 
@@ -639,7 +640,8 @@ def _worklog_read(state, scope, receipts, lock):
             raise service.MyTeamError('roster_unavailable', 503, 'Roster unavailable.')
         return roster
 
-    roster = current_roster()
+    with snapshots.timed('roster'):
+        roster = current_roster()
     authors = worklogs.eligible(roster.people)
 
     def verify():
@@ -691,12 +693,25 @@ def _worklog_request(state):
 
 @bp.route('/api/my-team/worklogs', methods=['GET'])
 def my_team_worklogs():
-    state, failure = _admit(_WORKLOG_REQUIRED + _WORKLOG_SELECTORS + ('ticket', 'refresh', 'continuation'),
-                            _WORKLOG_REQUIRED)
+    timings, started = {}, perf_counter()
+    token = snapshots.TIMINGS.set(timings)
+    try:
+        response = make_response(_my_team_worklogs())
+    finally:
+        snapshots.TIMINGS.reset(token)
+    response.headers['Server-Timing'] = snapshots.server_timing(timings, perf_counter() - started)
+    return response
+
+
+def _my_team_worklogs():
+    with snapshots.timed('admit'):
+        state, failure = _admit(_WORKLOG_REQUIRED + _WORKLOG_SELECTORS + ('ticket', 'refresh', 'continuation'),
+                                _WORKLOG_REQUIRED)
     if failure is not None:
         return failure
     try:
-        scope, receipts, failure = _worklog_request(state)
+        with snapshots.timed('scope'):
+            scope, receipts, failure = _worklog_request(state)
         if failure is not None:
             return failure
         with snapshots.admission(state['context'], scope) as lock:

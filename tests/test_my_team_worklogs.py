@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 import json
 import os
+import re
 import threading
 from unittest import mock
 from types import SimpleNamespace
@@ -171,6 +172,19 @@ class WorklogRouteTests(MyTeamRouteCase):
         self.assertEqual(len(self.details), 2)
         self.assertEqual(self.read(refresh='true').status_code, 429)
 
+    def test_server_timing_reports_numeric_phases_only(self):
+        response = self.read()
+        self.assertEqual(response.status_code, 200, response.get_json())
+        header = response.headers['Server-Timing']
+        phases = dict(re.fullmatch(r'(\w+);dur=\d+(?:;desc="\d+")?', part.strip()).group(1, 0)
+                      for part in header.split(','))
+        self.assertTrue({'admit', 'scope', 'candidate', 'roster', 'claim', 'advance',
+                         'total'} <= set(phases), header)
+        for secret in (VIEWER, 'acc-ann', 'CAP-1', 't-alpha', SPRINT):
+            self.assertNotIn(secret, header)
+        error = self.read(sprintId=0)
+        self.assertRegex(error.headers['Server-Timing'], r'total;dur=\d+$')
+
     def test_pending_receipt_bypasses_cache(self):
         self.assertEqual(self.read().status_code, 200)
         self.now[0] += 9
@@ -230,6 +244,36 @@ class WorklogRouteTests(MyTeamRouteCase):
         self.jira.get_hook = previous
         resumed = self.read(continuation=initial['continuation']).get_json()
         self.assertEqual(resumed['checked'], 2)
+
+    def test_throttled_checkpoints_persist_the_last_state_on_every_exit(self):
+        instant = reads.now()
+        self.patch(reads, 'now', lambda: instant)
+        seen = []
+
+        def advance(scope, authors, search, get, budget, state, checkpoint):
+            seen.append(state.get('checked', 0))
+            for _ in range(5):
+                state['checked'] = state.get('checked', 0) + 1
+                checkpoint(state)
+            state['checked'] += 100  # mutated after the last checkpoint: never persisted
+            if len(seen) == 2:
+                error = my_team.MyTeamError('upstream', 502, 'Unavailable')
+                error.operation = 'detail:1:0'
+                raise error
+            return None
+        self.patch(logs, 'advance', advance)
+        first = self.read()
+        self.assertEqual(first.get_json()['scanState'], 'running')
+        self.assertNotIn('checkpoint;', first.headers['Server-Timing'])
+        failed = self.read(continuation=first.get_json()['continuation'])
+        self.assertEqual(failed.get_json()['scanState'], 'waiting')
+        self.assertNotIn('checkpoint;', failed.headers['Server-Timing'])
+        instant += timedelta(seconds=2)
+        self.patch(reads, 'CHECKPOINT_EVERY', 0)
+        resumed = self.read(continuation=failed.get_json()['continuation'])
+        self.assertIn('checkpoint;dur=', resumed.headers['Server-Timing'])
+        self.assertRegex(resumed.headers['Server-Timing'], r'checkpoint;dur=\d+;desc="5"')
+        self.assertEqual(seen, [0, 5, 10])
 
     def test_cleanup_reclaims_expired_leases_only(self):
         from backend.db.engine import session_scope

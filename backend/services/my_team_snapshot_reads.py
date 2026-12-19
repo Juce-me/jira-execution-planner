@@ -1,9 +1,12 @@
 """One resumable scan per admitted viewer and roster. No transaction spans Jira I/O."""
 
 import hmac
+import json
 import math
 import secrets
 from contextlib import contextmanager
+from contextvars import ContextVar
+from time import perf_counter
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import delete, or_, select
@@ -17,10 +20,33 @@ from backend.services.my_team_transport import MyTeamBudgetExhausted
 DISPLAY_FOR = timedelta(minutes=5)
 REFRESH_AFTER = timedelta(minutes=1)
 LEASE = timedelta(seconds=60)
+# Each write rewrites the whole progress JSON; one per issue cost about 22 ms (2026-12-19).
+CHECKPOINT_EVERY = 1.0
+
+
+TIMINGS = ContextVar('my_team_worklog_timings', default=None)
 
 
 def now():
     return datetime.now(timezone.utc)
+
+
+@contextmanager
+def timed(name):
+    """Accumulate wall time and calls per phase for Server-Timing; a no-op outside a timed request."""
+    timings, started = TIMINGS.get(), perf_counter()
+    try:
+        yield
+    finally:
+        if timings is not None:
+            total, calls = timings.get(name, (0.0, 0))
+            timings[name] = (total + perf_counter() - started, calls + 1)
+
+
+def server_timing(timings, total):
+    """Durations in milliseconds and call counts only. ``advance`` includes ``checkpoint``."""
+    parts = [f'{name};dur={seconds * 1000:.0f};desc="{calls}"' for name, (seconds, calls) in timings.items()]
+    return ', '.join(parts + [f'total;dur={total * 1000:.0f}'])
 
 
 def conflict():
@@ -161,19 +187,38 @@ def read(context, scope, roster, args, receipts, budget, search, get, verify, li
     _bind_roster(lock, key)
     authors = logs.eligible(roster.people)
     lease = secrets.token_hex(16)
-    claim = _claim(context, key, scope, args, receipts, limiter, lease)
+    with timed('claim'):
+        claim = _claim(context, key, scope, args, receipts, limiter, lease)
     if isinstance(claim, dict):
         return claim
     progress, first_step = claim
 
-    def checkpoint(data):
-        with session_scope() as session:
+    held, written = None, perf_counter()
+
+    def write(data):
+        nonlocal held, written
+        with timed('checkpoint'), session_scope() as session:
             row = _locked(session, key, lease)
             gate = _locked(session, lock['key'], lock['lease'])
             gate.lease_until = now() + LEASE
             row.progress = data
             row.step += 1
             row.lease_until = now() + LEASE
+        held, written = None, perf_counter()
+
+    def checkpoint(data):
+        # Persist at most once per CHECKPOINT_EVERY. Between writes hold an exact copy of the
+        # latest checkpointed state, so every exit below stores what a per-call write would have.
+        nonlocal held
+        if perf_counter() - written >= CHECKPOINT_EVERY:
+            write(data)
+        else:
+            held = json.dumps(data)
+
+    def release(row):
+        if held is not None:
+            row.progress = json.loads(held)
+            row.step += 1
 
     try:
         revisions = store.targets(context)
@@ -182,7 +227,8 @@ def read(context, scope, roster, args, receipts, budget, search, get, verify, li
             logs.recheck(progress, changed)
             progress['revisions'] = revisions
             checkpoint(progress)
-        result = logs.advance(scope, authors, search, get, budget, progress, checkpoint)
+        with timed('advance'):
+            result = logs.advance(scope, authors, search, get, budget, progress, checkpoint)
         eligible = scope.viewer in authors
         if result is not None and eligible:
             since, missing = store.missing_deletions(context, scope, result, receipts)
@@ -194,11 +240,13 @@ def read(context, scope, roster, args, receipts, budget, search, get, verify, li
                 else:
                     result['receiptDigests'].extend(evidence)
         if result is not None:
-            verify()
+            with timed('verify'):
+                verify()
         with session_scope() as session:
             row = _locked(session, key, lease)
             if store.identity(context, session=session) != identity:
                 raise conflict()
+            release(row)
             row.lease = row.lease_until = None
             if result is None:
                 if row.step == first_step:
@@ -235,6 +283,7 @@ def read(context, scope, roster, args, receipts, budget, search, get, verify, li
     except Exception as error:
         with session_scope() as session:
             row = _locked(session, key, lease)
+            release(row)
             row.lease = row.lease_until = None
             row.step += 1
             if getattr(error, 'invalid_evidence', False):

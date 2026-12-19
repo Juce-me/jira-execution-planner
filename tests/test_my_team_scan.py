@@ -286,6 +286,18 @@ class ScanTests(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(state['checked'], 30)
 
+    def test_author_discovery_narrows_enumeration_but_not_scope_or_reconciliation(self):
+        narrowed = replace(SCOPE, discovery=logs.author_discovery(SCOPE, (VIEWER,)))
+        self.assertEqual(narrowed.predicate(), SCOPE.predicate())
+        self.assertEqual(narrowed.proof('CAP-1'), SCOPE.proof('CAP-1'))
+        fields = ['summary']
+        opening = next(logs._search_batches(narrowed, fields, SCOPE.team_ids))
+        self.assertEqual(opening['ids'], [])
+        self.assertIn('worklogAuthor in (', logs._enumeration_jql(narrowed, SCOPE.team_ids, ()))
+        self.assertIn('worklogDate >= "', logs._enumeration_jql(narrowed, SCOPE.team_ids, ()))
+        self.assertNotIn('worklogAuthor', logs._enumeration_jql(narrowed, SCOPE.team_ids, ['7']))
+        self.assertNotIn('worklogAuthor', logs._enumeration_jql(SCOPE, SCOPE.team_ids, ()))
+
     def test_move_outside_window_or_roster_still_invalidates_source_seconds(self):
         for destination in (entry(started='2027-01-01T00:00:00Z'), entry(author='outside')):
             with self.subTest(destination=destination):

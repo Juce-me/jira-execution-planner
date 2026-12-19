@@ -2,7 +2,10 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+import json
+import os
 import threading
+from unittest import mock
 from types import SimpleNamespace
 import unittest
 from dataclasses import replace
@@ -316,6 +319,32 @@ class WorklogRouteTests(MyTeamRouteCase):
         result = self.read(refresh='true').get_json()
         self.assertIsNone(result['snapshot'])
         self.assertEqual(result['scanState'], 'waiting')
+
+    def discovery(self):
+        return self.client.get('/api/dev/my-team-worklog-discovery', query_string={
+            'group': 'g1', 'team': 't-alpha', 'sprint': SPRINT, 'sprintId': '12'})
+
+    def test_discovery_comparison_is_local_diagnostic_only(self):
+        before = len(self.http_calls())
+        with mock.patch.dict(os.environ, {'ALLOW_DEV_DIAGNOSTIC_ENDPOINTS': ''}):
+            self.assertEqual(self.discovery().status_code, 404)
+        self.assertEqual(len(self.http_calls()), before)
+
+    def test_discovery_comparison_reports_only_numbers_and_flags(self):
+        with mock.patch.dict(os.environ, {'ALLOW_DEV_DIAGNOSTIC_ENDPOINTS': '1'}):
+            response = self.discovery()
+        body = response.get_json()
+        self.assertEqual(response.status_code, 200, body)
+        self.assertEqual(set(body), {'author', 'direct', 'members', 'countedIssues', 'countedIssuesOnlyDirect',
+                                     'countedIssuesOnlyAuthor', 'sameCountedIssues', 'sameMemberSeconds',
+                                     'sameTeamSeconds'})
+        self.assertTrue(body['sameMemberSeconds'] and body['sameTeamSeconds'] and body['sameCountedIssues'])
+        self.assertEqual(set(body['direct']), {'seconds', 'requests', 'issuesListed', 'issuesRead'})
+        self.assertNotIn(VIEWER, json.dumps(body))
+        filtered = [call for call in self.calls if 'worklogAuthor' in call['jql']]
+        self.assertTrue(filtered)
+        self.assertTrue(all('worklogDate >= ' in call['jql'] for call in filtered))
+        self.assertTrue(any('worklogAuthor' not in call['jql'] for call in self.calls))
 
     def test_concurrent_continuation_does_not_dispatch_admission_or_detail_twice(self):
         advance = logs.advance

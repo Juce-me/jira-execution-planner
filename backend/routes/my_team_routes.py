@@ -10,6 +10,7 @@ import dataclasses
 import re
 import threading
 from concurrent.futures import TimeoutError as FutureTimeoutError
+from time import perf_counter
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 
@@ -586,10 +587,8 @@ def _worklog_roster(state, scope, candidate, get):
     return roster
 
 
-def _worklog_read(state, scope, receipts, lock):
+def _worklog_candidate(state, scope, budget, search):
     args, cache = state['args'], service.CANDIDATE_CACHE
-    budget = MyTeamBudget('worklogs', base_session=state['server'].HTTP_SESSION)
-    search, get, _ = _jira_callables(state, budget)
     candidate_key = state['key'] + ('worklog_candidates',)
     entry, _ = cache.get(state['key'])
     if not entry and not args['refresh']:
@@ -615,10 +614,18 @@ def _worklog_read(state, scope, receipts, lock):
         raise service.invalid_input()
     if not chosen and candidate_set.team_states.get(scope.selected) == 'ok':
         chosen = candidates[0]
-    meta = {'sprintId': scope.sprint_id, 'teamId': scope.selected, 'viewerAccountId': scope.viewer,
-            'startDate': scope.start.isoformat(), 'endDate': scope.end.isoformat()}
     if not chosen:
         raise service.MyTeamError('roster_unavailable', 503, 'Select a roster ticket.')
+    return chosen
+
+
+def _worklog_read(state, scope, receipts, lock):
+    args, cache = state['args'], service.CANDIDATE_CACHE
+    budget = MyTeamBudget('worklogs', base_session=state['server'].HTTP_SESSION)
+    search, get, _ = _jira_callables(state, budget)
+    chosen = _worklog_candidate(state, scope, budget, search)
+    meta = {'sprintId': scope.sprint_id, 'teamId': scope.selected, 'viewerAccountId': scope.viewer,
+            'startDate': scope.start.isoformat(), 'endDate': scope.end.isoformat()}
 
     def current_roster():
         roster = service.call_with_deadline(lambda: _worklog_roster(state, scope, chosen, get),
@@ -650,37 +657,48 @@ def _worklog_read(state, scope, receipts, lock):
                          inRoster=scope.viewer in authors, **result))
 
 
+_WORKLOG_REQUIRED = ('group', 'team', 'sprint', 'sprintId')
+_WORKLOG_SELECTORS = ('quarter', 'configurationId', 'configurationRevision', 'configurationDigest')
+
+
+def _worklog_request(state):
+    """Validate a worklog read and resolve its scope; return (scope, receipts, failure)."""
+    args = state['args']
+    if (request.stream.read(1) or not re.fullmatch('[1-9][0-9]{0,17}', args['sprintId']) or
+            any(not request.args[name].strip() for name in request.args)):
+        raise service.invalid_input()
+    if args['continuation'] and ('refresh' in request.args or not re.fullmatch(
+            r'[0-9]{1,10}\.[0-9a-f]{64}', args['continuation'])):
+        raise service.invalid_input()
+    raw = request.headers.get('X-Worklog-Receipts')
+    if raw is not None and not re.fullmatch('[0-9a-f]{64}(?:,[0-9a-f]{64}){0,15}', raw):
+        raise service.invalid_input()
+    receipts = tuple(sorted(set(raw.split(',')))) if raw else ()
+    if args['quarter'] and args['quarter'] != args['sprint']:
+        raise WorkConfigError('sprint_catalog_mismatch')
+    work, failure = work_request.admit(request.args, state['context'], sprint_id=args['sprintId'])
+    if failure is not None:
+        return None, None, failure
+    if work:
+        if (not args['configurationRevision'] or not args['configurationId'] or
+                (args['configurationDigest'] and args['configurationDigest'] != work.context.digest)):
+            raise WorkConfigError('configuration_scope_changed')
+    elif any(args[name] for name in _WORKLOG_SELECTORS):
+        raise service.invalid_input()
+    scope = _worklog_scope(state, work)
+    return scope, receipts, None
+
+
 @bp.route('/api/my-team/worklogs', methods=['GET'])
 def my_team_worklogs():
-    required = ('group', 'team', 'sprint', 'sprintId')
-    selectors = ('quarter', 'configurationId', 'configurationRevision', 'configurationDigest')
-    state, failure = _admit(required + selectors + ('ticket', 'refresh', 'continuation'), required)
+    state, failure = _admit(_WORKLOG_REQUIRED + _WORKLOG_SELECTORS + ('ticket', 'refresh', 'continuation'),
+                            _WORKLOG_REQUIRED)
     if failure is not None:
         return failure
-    args = state['args']
     try:
-        if (request.stream.read(1) or not re.fullmatch('[1-9][0-9]{0,17}', args['sprintId']) or
-                any(not request.args[name].strip() for name in request.args)):
-            raise service.invalid_input()
-        if args['continuation'] and ('refresh' in request.args or not re.fullmatch(
-                r'[0-9]{1,10}\.[0-9a-f]{64}', args['continuation'])):
-            raise service.invalid_input()
-        raw = request.headers.get('X-Worklog-Receipts')
-        if raw is not None and not re.fullmatch('[0-9a-f]{64}(?:,[0-9a-f]{64}){0,15}', raw):
-            raise service.invalid_input()
-        receipts = tuple(sorted(set(raw.split(',')))) if raw else ()
-        if args['quarter'] and args['quarter'] != args['sprint']:
-            raise WorkConfigError('sprint_catalog_mismatch')
-        work, failure = work_request.admit(request.args, state['context'], sprint_id=args['sprintId'])
+        scope, receipts, failure = _worklog_request(state)
         if failure is not None:
             return failure
-        if work:
-            if (not args['configurationRevision'] or not args['configurationId'] or
-                    (args['configurationDigest'] and args['configurationDigest'] != work.context.digest)):
-                raise WorkConfigError('configuration_scope_changed')
-        elif any(args[name] for name in selectors):
-            raise service.invalid_input()
-        scope = _worklog_scope(state, work)
         with snapshots.admission(state['context'], scope) as lock:
             return _worklog_read(state, scope, receipts, lock)
     except service.MyTeamError as error:
@@ -700,6 +718,73 @@ def my_team_worklogs():
         return _storage_unavailable()
     except Exception as error:
         service.log_failure('worklogs', error)
+        return _upstream_failed()
+
+
+def _discovery_run(state, scope, authors):
+    """Collect one complete in-memory scan. Nothing is stored and no snapshot changes."""
+    progress, requests, started = {}, 0, perf_counter()
+    for _ in range(60):
+        budget = MyTeamBudget('worklogs', base_session=state['server'].HTTP_SESSION)
+        search, get, _ = _jira_callables(state, budget)
+        try:
+            result = worklogs.advance(scope, authors, search, get, budget, progress, lambda _: None)
+        finally:
+            requests += budget.attempts
+        if result is not None:
+            counted = {item['issueId']: sorted((row['accountId'], row['seconds']) for row in item['authors'])
+                       for item in result['issues']}
+            return result, counted, {'seconds': round(perf_counter() - started, 1), 'requests': requests,
+                                     'issuesListed': progress.get('total'), 'issuesRead': progress.get('checked')}
+    raise service.MyTeamError('worklog_discovery_stalled', 503, 'The comparison did not finish.')
+
+
+@bp.route('/api/dev/my-team-worklog-discovery', methods=['GET'])
+def my_team_worklog_discovery():
+    """Local-only experiment: direct reads versus worklog-author discovery. Numbers and flags only."""
+    from backend.routes import get_jira_server
+    from backend.security.guards import _require_dev_local
+    blocked = _require_dev_local(get_jira_server())
+    if blocked is not None:
+        return blocked
+    state, failure = _admit(_WORKLOG_REQUIRED + _WORKLOG_SELECTORS + ('ticket', 'refresh', 'continuation'),
+                            _WORKLOG_REQUIRED)
+    if failure is not None:
+        return failure
+    try:
+        scope, _, failure = _worklog_request(state)
+        if failure is not None:
+            return failure
+        budget = MyTeamBudget('worklogs', base_session=state['server'].HTTP_SESSION)
+        search, get, _ = _jira_callables(state, budget)
+        roster = _worklog_roster(state, scope, _worklog_candidate(state, scope, budget, search), get)
+        if roster.roster_status not in ('ok', 'empty') or not roster.ticket_id:
+            raise service.MyTeamError('roster_unavailable', 503, 'Roster unavailable.')
+        authors = worklogs.eligible(roster.people)
+        if not authors:
+            raise service.MyTeamError('roster_empty', 409, 'The roster has no eligible authors.')
+        author_scope = dataclasses.replace(scope, discovery=worklogs.author_discovery(scope, authors))
+        author, author_counted, author_stats = _discovery_run(state, author_scope, authors)
+        direct, direct_counted, direct_stats = _discovery_run(state, scope, authors)
+        return jsonify({
+            'author': author_stats, 'direct': direct_stats, 'members': len(authors),
+            'countedIssues': len(direct_counted),
+            'countedIssuesOnlyDirect': len(direct_counted.keys() - author_counted.keys()),
+            'countedIssuesOnlyAuthor': len(author_counted.keys() - direct_counted.keys()),
+            'sameCountedIssues': direct_counted == author_counted,
+            'sameMemberSeconds': direct['memberSeconds'] == author['memberSeconds'],
+            'sameTeamSeconds': direct['teamSeconds'] == author['teamSeconds'],
+        })
+    except service.MyTeamError as error:
+        return _service_error(error)
+    except service.MyTeamRateLimited as error:
+        return _rate_limited(error)
+    except AuthError as error:
+        return _auth_error(error)
+    except WorkConfigError as error:
+        return work_structure_routes.work_error_response(error)
+    except Exception as error:
+        service.log_failure('worklog_discovery', error)
         return _upstream_failed()
 
 

@@ -17,7 +17,11 @@ T5 is implemented and measured. Nothing else is executed.
 
 - **Result:** load time fell by about 45%, not by the estimated two thirds.
 - **Remaining time:** a derived split, not a measured one. Each slice reads about 76 issues at an average of about 0.26 s per read with 6 in flight, which accounts for about 10 s for 230 issues. The other 4–6 s are serial search pages (3 opening and 3 closing) and the two roster reads that every slice repeats.
-- **What is left to decide:** B, skipping issues with no logged time.
+- **Evidence for B (skipping issues with no logged time), measured 2026-12-19.** These counts come from the last scan's own direct reads (`progress.logIds`, read-only, aggregates only) for 224 issues:
+  - 71 issues had no worklogs inside the quarter window;
+  - 149 had 1–20 worklogs, 4 had more than 20, and the largest had 43;
+  - 35 had worklogs from roster members.
+- **What that means for B.** A `timespent > 0` filter can skip at most those 71 issues (32% of reads, about 3 s), and fewer if they hold older logs. A read-only count of `timespent` was attempted with the Basic service account, which could see none of the issues, so that number was not obtained.
 
 - **Baseline:** the snapshot implementation is committed at `5d92cff2` and `5d26cf8d`.
 - **Measurements:** the only measurement is one synthetic run of checkpoint serialization. Every other figure is an estimate.
@@ -285,6 +289,42 @@ This follows the live-data rule in root [`AGENTS.md`](../../AGENTS.md) section 1
 - The predicate, `proof()` and receipts are unchanged.
 - Progress gains `format: 2`, and an old-format scan restarts its open search batch.
 - Update `test_group_disjunction_order_and_template` in [test_my_team_worklogs.py](../../tests/test_my_team_worklogs.py).
+
+### Experiment · Worklog-author discovery (built 2026-12-19, not adopted)
+
+**Question.** Can Jira's worklog search pick the tickets to read, instead of reading every eligible ticket? Today 35 of 224 tickets carry roster worklogs.
+
+**Mode.** `author_discovery` narrows only the opening and closing enumeration, adding:
+
+```
+worklogAuthor in (roster) AND worklogDate >= start - 1 day AND worklogDate < end + 1 day
+```
+
+The scope predicate, the Log work proof, reconciliation of known and target IDs, and the direct worklog reads that supply the amounts are unchanged. Only the choice of tickets depends on Jira's worklog index.
+
+**Product path.** Unchanged. The client requires every Team ticket in `verifiedIssues`, so a narrowed scan cannot be served there without a contract change.
+
+**Diagnostic.** `GET /api/dev/my-team-worklog-discovery`, with the same selectors as `/api/my-team/worklogs`.
+- Local only: it needs `ALLOW_DEV_DIAGNOSTIC_ENDPOINTS=1`, a local environment and a loopback request.
+- It runs both modes in memory for the selected Team, author mode first. Nothing is stored, and no snapshot changes.
+- It returns only timings, request and issue counts, and match flags: counted issues, member seconds and Team seconds.
+
+**Run 1, 2026-12-19.** Operator's local server, live Jira, 8 roster members, one Team. Values are as returned.
+
+| | Direct reads | Worklog-author discovery |
+| --- | --- | --- |
+| Tickets listed / read | 230 / 230 | 32 / 32 |
+| Jira requests | 236 | 34 |
+| Collection time (server, in memory) | 8.5 s | 1.6 s |
+| Counted tickets, member seconds, Team seconds | baseline | identical (all flags true) |
+
+- **Index lag not measured:** the operator skipped the fresh-worklog lag test on 2026-12-19. Lag after a new worklog remains unknown; Atlassian documents search as eventually consistent, from seconds to minutes.
+- **New gap:** the page took 15.8 s for the same direct collection that takes 8.5 s here. The difference, about 7 s, is outside the Jira reads. It has not been measured, and is attributed to nothing yet. Candidates are per-issue PostgreSQL checkpoints, per-slice admission and roster reads, and browser round trips.
+
+**Decision rule.** Adopting the mode replaces the 2026-12-18 direct-reads rule. It needs:
+- all three match flags true on repeated runs, including just after a fresh worklog is logged;
+- the measured speed gain;
+- an operator decision, plus a client contract for tickets that were not read.
 
 ### Conditional on P0a
 

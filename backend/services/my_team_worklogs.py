@@ -116,6 +116,8 @@ class Scope:
     identity: tuple
     configuration: tuple
     secret: bytes = field(repr=False)
+    # Experimental enumeration filter, never part of predicate() or proof(); see author_discovery.
+    discovery: str = ''
 
     def includes(self, started):
         # Use the calendar date in Jira's supplied offset, before any UTC conversion.
@@ -257,12 +259,30 @@ def _invalid(reason='incomplete_page'):
     return error
 
 
+def author_discovery(scope, authors):
+    """Experimental: enumerate only tickets with an eligible author's worklog in the padded quarter.
+
+    Jira's worklog index decides which tickets are read, so a log it has not indexed yet is missed.
+    Reconciliation of known and target IDs keeps the full predicate.
+    """
+    pad = timedelta(days=1)
+    names = ', '.join(quote_jql(author) for author in sorted(authors))
+    return (f'worklogAuthor in ({names}) AND worklogDate >= "{scope.start - pad:%Y-%m-%d}" '
+            f'AND worklogDate < "{scope.end + pad:%Y-%m-%d}"')
+
+
+def _enumeration_jql(scope, teams, ids):
+    jql = scope.predicate(teams)
+    if ids:
+        return f'({jql}) AND id in ({",".join(ids)})'
+    return f'({jql}) AND {scope.discovery}' if scope.discovery else jql
+
+
 def _search_batches(scope, fields, teams, ids=()):
     """Bound the actual encoded GET including reconciliation IDs and token headroom."""
-    jql = scope.predicate(teams)
+    jql = _enumeration_jql(scope, teams, ids)
     extra = 0
     if ids:
-        jql = f'({jql}) AND id in ({",".join(ids)})'
         extra = 1 + len(urlencode({'reconcileIssues': ids}, doseq=True))
     if eng_board.paged_search_bytes(jql + scope.order, fields) + extra <= eng_board.MAX_ENCODED_REQUEST_BYTES:
         yield {'teams': list(teams), 'ids': list(ids)}
@@ -299,9 +319,7 @@ def _candidate(scope, issue, batch):
 def _search_page(scope, fields, search, get, state, checkpoint):
     batch = state['batches'][0]
     ids = batch['ids']
-    jql = scope.predicate(batch['teams'])
-    if ids:
-        jql = f'({jql}) AND id in ({",".join(ids)})'
+    jql = _enumeration_jql(scope, batch['teams'], ids)
     payload = {'jql': jql + scope.order, 'fields': fields, 'maxResults': eng_board.PAGE_SIZE}
     if batch.get('token'):
         payload['nextPageToken'] = batch['token']

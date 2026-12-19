@@ -304,6 +304,20 @@ test('verified snapshot paints before refresh and replaces all zeroes after comp
     await expect(panel.locator('.my-team-people-row--team .my-team-logged-value')).toHaveText('1');
     await expect(panel.locator('[data-worklog-notice] .loading-mark')).toHaveCount(0);
     expect(myTeamCalls(calls, 'worklogs').map(call => call.params.refresh)).toEqual([undefined, 'true']);
+    expect(myTeamCalls(calls, 'worklogs').map(call => call.params.exact), 'the automatic refresh uses the narrowed read set')
+        .toEqual([undefined, undefined]);
+});
+
+test('the explicit Refresh asks for an exact worklog scan', async ({ page }) => {
+    const calls = await open(page);
+    await expect(value(page, 'a')).not.toHaveText('');
+    const before = myTeamCalls(calls, 'worklogs').length;
+    await page.getByRole('button', { name: 'Refresh tasks and sprints from Jira' }).click();
+    await expect.poll(() => myTeamCalls(calls, 'worklogs').length).toBeGreaterThan(before);
+    const read = myTeamCalls(calls, 'worklogs')[before];
+    expect(read.params.refresh).toBe('true');
+    expect(read.params.exact).toBe('true');
+    expect(read.params.continuation).toBeUndefined();
 });
 
 test('expiration clears saved results while refresh is held and denial cannot restore them', async ({ page }) => {

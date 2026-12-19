@@ -17,7 +17,7 @@ def results(rows, **extra):
 
 
 class ScanTests(unittest.TestCase):
-    def collect(self, search, get, *, state=None, authors=(VIEWER,), limit=80):
+    def collect(self, search, get, *, state=None, authors=(VIEWER,), limit=80, discovery=False):
         state = {} if state is None else state
         for _ in range(100):
             budget = MyTeamBudget('worklogs')
@@ -27,7 +27,8 @@ class ScanTests(unittest.TestCase):
                 budget.reserve()
                 self.assertNotIn('worklog', payload['fields'])
                 self.assertNotIn('timespent', payload['fields'])
-                self.assertNotIn('worklogAuthor', payload['jql'])
+                if not discovery:
+                    self.assertNotIn('worklogAuthor', payload['jql'])
                 return search(payload)
 
             def counted_get(path, params):
@@ -286,17 +287,82 @@ class ScanTests(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(state['checked'], 30)
 
-    def test_author_discovery_narrows_enumeration_but_not_scope_or_reconciliation(self):
-        narrowed = replace(SCOPE, discovery=logs.author_discovery(SCOPE, (VIEWER,)))
-        self.assertEqual(narrowed.predicate(), SCOPE.predicate())
-        self.assertEqual(narrowed.proof('CAP-1'), SCOPE.proof('CAP-1'))
-        fields = ['summary']
-        opening = next(logs._search_batches(narrowed, fields, SCOPE.team_ids))
-        self.assertEqual(opening['ids'], [])
-        self.assertIn('worklogAuthor in (', logs._enumeration_jql(narrowed, SCOPE.team_ids, ()))
-        self.assertIn('worklogDate >= "', logs._enumeration_jql(narrowed, SCOPE.team_ids, ()))
-        self.assertNotIn('worklogAuthor', logs._enumeration_jql(narrowed, SCOPE.team_ids, ['7']))
-        self.assertNotIn('worklogAuthor', logs._enumeration_jql(SCOPE, SCOPE.team_ids, ()))
+    def test_narrowed_scan_reads_discovered_targets_counted_and_changed_tickets_only(self):
+        reads, listings, discovered = Counter(), 0, []
+
+        def search(payload):
+            nonlocal listings
+            jql = payload['jql']
+            if 'worklogAuthor' in jql:
+                discovered.append(jql)
+                return results([issue([], 2)])
+            listings += 1
+            rows = [issue([], i) for i in range(1, 7)]
+            rows[5]['fields']['updated'] = str(listings)  # ticket 6 changes between opening and closing
+            return results(rows)
+
+        def get(path, params):
+            if path.endswith('/search/jql'):
+                return results([issue([], int(i)) for i in params['reconcileIssues']])
+            identity = path.split('/')[-2]
+            reads[identity] += 1
+            rows = {'2': [entry('20', seconds=60)], '3': [entry('30', seconds=30)],
+                    '5': [entry('50', seconds=999)], '6': [entry('60', seconds=5)]}
+            return FakeResponse(200, page(rows.get(identity, [])))
+
+        state = {'narrow': True, 'targets': ['3'], 'counted': ['4']}
+        data = self.collect(search, get, state=state, discovery=True)
+        # Ticket 5's log is missing from the worklog index: the accepted D9 risk reports zero.
+        self.assertEqual(set(reads), {'2', '3', '4', '6'})
+        self.assertEqual(len(data['verifiedIssues']), 6)
+        self.assertEqual(data['teamSeconds'], 95)
+        self.assertEqual(len(discovered), 1)
+        jql = discovered[0]
+        self.assertIn(SCOPE.predicate(), jql)
+        self.assertIn('worklogAuthor in ("acc-viewer")', jql)
+        self.assertIn('worklogDate >= "2026-09-30"', jql)
+        self.assertIn('worklogDate < "2027-01-02"', jql)
+
+    def test_unnarrowed_scan_reads_every_listed_ticket(self):
+        reads = Counter()
+
+        def search(payload):
+            return results([issue([], i) for i in range(1, 5)])
+
+        def get(path, params):
+            reads[path.split('/')[-2]] += 1
+            return FakeResponse(200, page([]))
+
+        self.collect(search, get, state={'counted': ['1']})
+        self.assertEqual(set(reads), {'1', '2', '3', '4'})
+
+    def test_author_batches_fit_the_request_budget_and_progress_keeps_no_account_ids(self):
+        from backend.services import eng_board
+        authors = [VIEWER] + [f'712020:{i:08d}-aaaa-bbbb-cccc-{i:012d}' for i in range(250)]
+        seen, fields = [], None
+
+        def search(payload):
+            nonlocal fields
+            fields = payload['fields']
+            if 'worklogAuthor' in payload['jql']:
+                seen.append(payload['jql'])
+                self.assertLessEqual(eng_board.paged_search_bytes(payload['jql'], ','.join(fields)),
+                                     eng_board.MAX_ENCODED_REQUEST_BYTES)
+            return results([issue([], 1)] if 't-alpha' in payload['jql'] else [])
+
+        saved = []
+        state = {'narrow': True}
+        for _ in range(20):
+            budget = MyTeamBudget('worklogs')
+            result = logs.advance(SCOPE, authors, search, lambda path, params: FakeResponse(200, page([])),
+                                  budget, state, lambda data: saved.append(json.dumps(data)))
+            if result is not None:
+                break
+        self.assertIsNotNone(result)
+        self.assertGreater(len([jql for jql in seen if 't-alpha' in jql]), 1)
+        self.assertEqual({a for a in authors if any(f'"{a}"' in jql for jql in seen)}, set(authors))
+        self.assertTrue(saved)
+        self.assertFalse([a for a in authors if any(a in blob for blob in saved)])
 
     def test_move_outside_window_or_roster_still_invalidates_source_seconds(self):
         for destination in (entry(started='2027-01-01T00:00:00Z'), entry(author='outside')):

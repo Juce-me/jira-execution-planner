@@ -275,6 +275,36 @@ class WorklogRouteTests(MyTeamRouteCase):
         self.assertRegex(resumed.headers['Server-Timing'], r'checkpoint;dur=\d+;desc="5"')
         self.assertEqual(seen, [0, 5, 10])
 
+    def test_exact_refresh_reads_directly_and_restarts_a_narrowed_scan(self):
+        modes = []
+
+        def advance(scope, authors, search, get, budget, state, checkpoint):
+            modes.append(bool(state.get('narrow')))
+            state['checked'] = state.get('checked', 0) + 1
+            checkpoint(state)
+            return None
+        self.patch(logs, 'advance', advance)
+        for params in ({'exact': 'true'}, {'exact': 'yes', 'refresh': 'true'}, {'exact': 'false', 'refresh': 'true'}):
+            self.assertEqual(self.read(**params).status_code, 400, params)
+        running = self.read().get_json()
+        self.assertEqual(running['scanState'], 'running')
+        self.assertEqual(self.read(continuation=running['continuation']).get_json()['scanState'], 'running')
+        self.assertEqual(self.read(refresh='true', exact='true').get_json()['scanState'], 'running')
+        self.assertEqual(modes, [True, True, False])
+
+    def test_narrowed_scan_always_reads_the_previous_snapshots_counted_tickets(self):
+        body = self.read().get_json()
+        counted = [item['issueId'] for item in body['snapshot']['issues']]
+        self.assertTrue(counted)
+        seen = []
+
+        def advance(scope, authors, search, get, budget, state, checkpoint):
+            seen.append((state.get('narrow'), state.get('counted')))
+            return None
+        self.patch(logs, 'advance', advance)
+        self.read(refresh='true')
+        self.assertEqual(seen, [(True, counted)])
+
     def test_cleanup_reclaims_expired_leases_only(self):
         from backend.db.engine import session_scope
         now = reads.now()

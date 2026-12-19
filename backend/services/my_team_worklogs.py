@@ -116,8 +116,6 @@ class Scope:
     identity: tuple
     configuration: tuple
     secret: bytes = field(repr=False)
-    # Experimental enumeration filter, never part of predicate() or proof(); see author_discovery.
-    discovery: str = ''
 
     def includes(self, started):
         # Use the calendar date in Jira's supplied offset, before any UTC conversion.
@@ -259,38 +257,45 @@ def _invalid(reason='incomplete_page'):
     return error
 
 
-def author_discovery(scope, authors):
-    """Experimental: enumerate only tickets with an eligible author's worklog in the padded quarter.
-
-    Jira's worklog index decides which tickets are read, so a log it has not indexed yet is missed.
-    Reconciliation of known and target IDs keeps the full predicate.
-    """
+def _discovery_clause(scope, authors):
+    """Tickets with an eligible author's worklog in the padded quarter (D9). Jira's worklog index
+    decides this, so it only chooses which listed tickets to read; it never lists the Team's tickets."""
     pad = timedelta(days=1)
-    names = ', '.join(quote_jql(author) for author in sorted(authors))
+    names = ', '.join(quote_jql(author) for author in authors)
     return (f'worklogAuthor in ({names}) AND worklogDate >= "{scope.start - pad:%Y-%m-%d}" '
             f'AND worklogDate < "{scope.end + pad:%Y-%m-%d}"')
 
 
-def _enumeration_jql(scope, teams, ids):
+def _enumeration_jql(scope, teams, ids, authors=()):
     jql = scope.predicate(teams)
     if ids:
         return f'({jql}) AND id in ({",".join(ids)})'
-    return f'({jql}) AND {scope.discovery}' if scope.discovery else jql
+    return f'({jql}) AND {_discovery_clause(scope, authors)}' if authors else jql
 
 
-def _search_batches(scope, fields, teams, ids=()):
-    """Bound the actual encoded GET including reconciliation IDs and token headroom."""
-    jql = _enumeration_jql(scope, teams, ids)
+def _search_batches(scope, fields, teams, ids=(), authors=(), span=None):
+    """Bound the actual encoded GET including reconciliation IDs and token headroom.
+
+    A discovery batch keeps only the slice bounds of the sorted author list, never account IDs."""
+    if authors and span is None:
+        span = (0, len(authors))
+    names = authors[span[0]:span[1]] if authors else ()
+    jql = _enumeration_jql(scope, teams, ids, names)
     extra = 0
     if ids:
         extra = 1 + len(urlencode({'reconcileIssues': ids}, doseq=True))
     if eng_board.paged_search_bytes(jql + scope.order, fields) + extra <= eng_board.MAX_ENCODED_REQUEST_BYTES:
-        yield {'teams': list(teams), 'ids': list(ids)}
+        yield {'teams': list(teams), 'ids': list(ids), **({'authors': list(span)} if authors else {})}
         return
-    if len(teams) > 1:
+    if names and len(names) > 1:
+        # The author list is what grows a discovery query; split it before the Teams.
+        middle = span[0] + len(names) // 2
+        for part in ((span[0], middle), (middle, span[1])):
+            yield from _search_batches(scope, fields, teams, ids, authors, part)
+    elif len(teams) > 1:
         middle = len(teams) // 2
         for group in (teams[:middle], teams[middle:]):
-            yield from _search_batches(scope, fields, group, ids)
+            yield from _search_batches(scope, fields, group, ids, authors, span)
     elif len(ids) > 1:
         middle = len(ids) // 2
         for group in (ids[:middle], ids[middle:]):
@@ -316,10 +321,11 @@ def _candidate(scope, issue, batch):
                       'updated': fields.get('updated'), 'team': team}
 
 
-def _search_page(scope, fields, search, get, state, checkpoint):
+def _search_page(scope, fields, search, get, state, checkpoint, authors=()):
     batch = state['batches'][0]
     ids = batch['ids']
-    jql = _enumeration_jql(scope, batch['teams'], ids)
+    span = batch.get('authors')
+    jql = _enumeration_jql(scope, batch['teams'], ids, authors[span[0]:span[1]] if span else ())
     payload = {'jql': jql + scope.order, 'fields': fields, 'maxResults': eng_board.PAGE_SIZE}
     if batch.get('token'):
         payload['nextPageToken'] = batch['token']
@@ -359,9 +365,14 @@ def _search_page(scope, fields, search, get, state, checkpoint):
         batch['token'] = token
         return
     target = state['membership']
-    if target.keys() & current.keys():
+    if span:
+        # Author batches overlap on tickets several members logged on; only the IDs matter here.
+        for identity, item in current.items():
+            target.setdefault(identity, item)
+    elif target.keys() & current.keys():
         raise _invalid()
-    target.update(current)
+    else:
+        target.update(current)
     if batch.get('restarted'):
         operation = 'cursor:' + my_team.digest([state['phase'], batch['teams'], ids])
         state.get('retryCounts', {}).pop(operation, None)
@@ -611,9 +622,24 @@ def _check_omission(scope, fields, state, get, checkpoint):
 
 def _transition(scope, fields, state):
     phase = state['phase']
-    if phase == 'opening':
+    if phase == 'opening' and state.get('narrow'):
+        state.update(phase='discovery', issues=state.pop('membership'), membership={},
+                     batches=state.pop('discoveryBatches'))
+    elif phase == 'opening':
         issues = state.pop('membership')
         state.update(phase='details', issues=issues, queue=sorted(issues, key=int), total=len(issues))
+    elif phase == 'discovery':
+        # D9: read what the worklog index names, app Log work targets and the previous snapshot's
+        # counted tickets; every other listed ticket is verified zero on the index's evidence.
+        found, issues = state.pop('membership'), state['issues']
+        for identity, item in found.items():
+            issues.setdefault(identity, item)
+        read = (found.keys() | set(state['targets']) | set(state.get('counted', ()))) & issues.keys()
+        zero = issues.keys() - read
+        for identity in zero:
+            state['entries'][identity] = {}
+            state['logIds'][identity] = []
+        state.update(phase='details', queue=sorted(read, key=int), total=len(issues), checked=len(zero))
     elif phase == 'details':
         state.update(phase='closing', membership={},
                      batches=list(_search_batches(scope, fields, scope.team_ids)))
@@ -648,11 +674,14 @@ def _transition(scope, fields, state):
 def advance(scope, authors, search, get, budget, state, checkpoint):
     """Advance one bounded slice. Only return totals after all evidence is settled."""
     fields = ['summary', 'status', 'assignee', 'updated', scope.team_field, scope.sprint_field, 'issuetype']
+    ordered = sorted(authors)
     if 'phase' not in state:
         state.setdefault('known', [])
         state.setdefault('targets', [])
         state.update(phase='opening', membership={}, batches=list(_search_batches(scope, fields, scope.team_ids)),
                      entries={}, receipts={}, logIds={}, pages={}, checked=0, total=0)
+        if state.get('narrow'):
+            state['discoveryBatches'] = list(_search_batches(scope, fields, scope.team_ids, authors=ordered))
     author_keys = {author: scope._sign('worklog-author', author) for author in authors}
     deadline = time.monotonic() + 15
 
@@ -663,8 +692,8 @@ def advance(scope, authors, search, get, budget, state, checkpoint):
 
     while can_submit(0):
         try:
-            if state['phase'] in ('opening', 'closing', 'reconcile') and state['batches']:
-                _search_page(scope, fields, search, get, state, checkpoint)
+            if state['phase'] in ('opening', 'discovery', 'closing', 'reconcile') and state['batches']:
+                _search_page(scope, fields, search, get, state, checkpoint, ordered)
                 state.get('retryCounts', {}).pop(state['phase'], None)
             elif state['phase'] == 'reconcile' and state.get('omissions'):
                 _check_omission(scope, fields, state, get, checkpoint)

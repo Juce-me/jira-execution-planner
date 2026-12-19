@@ -138,6 +138,9 @@ def _claim(context, key, scope, args, receipts, limiter, lease):
         if not row:
             raise conflict()
         token = args['continuation']
+        # D9: tickets with member time in the previous snapshot are always read in a narrowed scan.
+        counted = [item['issueId'] for item in (row.snapshot or {}).get('issues', [])]
+        exact = args.get('exact') and not token
         if token:
             step = int(token.partition('.')[0])
             if step > row.step or not hmac.compare_digest(token, _token(scope, row, step)):
@@ -148,7 +151,7 @@ def _claim(context, key, scope, args, receipts, limiter, lease):
             return _response(row, scope, 'waiting', math.ceil((row.retry_at - current).total_seconds()))
         if row.lease and row.lease_until > current:
             return _response(row, scope, 'waiting', 1)
-        if row.progress is None:
+        if row.progress is None or (exact and row.progress.get('narrow')):
             if row.snapshot and row.expires_at > current and not args['refresh']:
                 return _response(row, scope, 'complete')
             if token:
@@ -161,7 +164,8 @@ def _claim(context, key, scope, args, receipts, limiter, lease):
             row.step = 0
             known = list(row.known)
             revisions = store.targets(context, session=session)
-            row.progress = {'known': known, 'targets': list(revisions), 'revisions': revisions}
+            row.progress = {'known': known, 'targets': list(revisions), 'revisions': revisions,
+                            **({} if exact else {'narrow': True, 'counted': counted})}
         elif token and step < row.step:
             return _response(row, scope, 'running')
         row.lease, row.lease_until = lease, current + LEASE

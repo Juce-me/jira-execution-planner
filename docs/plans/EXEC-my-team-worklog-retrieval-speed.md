@@ -1,6 +1,6 @@
 # My Team · Faster verified Logged SP retrieval
 
-> **Status:** Planned, revision 3 (2026-12-19). In progress: T5 (pipelined worklog reads, 6 in flight) is implemented and measured, the rest is not started. Revision 3 removes work that was built on failure modes nobody had shown to exist (see [Revision 3 corrections](#revision-3-corrections)). D1 is approved. D2 is decided: the first scan is automatic and later scans are manual. D7 part 2 (one deadline with reserves) is decided. D7 part 1 (selected-Team discovery, also for Log work) is reopened until P0a counts the candidate-search chunks. Implementation starts with P0e. Builds on [Verified My Team worklog snapshots](EXEC-my-team-worklog-snapshots.md) on `bugfix/my-team-partial-feedback`.
+> **Status:** Planned, revision 3 (2026-12-19). In progress: T5 (pipelined worklog reads, 6 in flight), checkpoint batching and Server-Timing are implemented and measured; D9 (author discovery for the read set) is approved, implemented and measured; the rest is not started. Revision 3 removes work that was built on failure modes nobody had shown to exist (see [Revision 3 corrections](#revision-3-corrections)). D1 is approved. D2 is decided: the first scan is automatic and later scans are manual. D7 part 2 (one deadline with reserves) is decided. D7 part 1 (selected-Team discovery, also for Log work) is reopened until P0a counts the candidate-search chunks. Implementation starts with P0e. Builds on [Verified My Team worklog snapshots](EXEC-my-team-worklog-snapshots.md) on `bugfix/my-team-partial-feedback`.
 
 ## Outcome and current accuracy
 
@@ -322,7 +322,17 @@ The scope predicate, the Log work proof, reconciliation of known and target IDs,
 - **Gap attributed (2026-12-19, `Server-Timing`, one cold Team switch, local):** the first request (0.55 s) returns the saved snapshot so old numbers paint at once; the scan then takes four slices, 15.4 s on the server and 15.9 s in the browser, so browser round trips cost about 0.1 s in total. Server time splits into Jira reads about 8.0 s (advance minus checkpoint, matching the 8.5 s in-memory run), per-issue checkpoint writes 5.4 s (246 writes, about 22 ms each, each rewriting the 64–71 KB progress JSON), fixed per-slice work 1.75 s (admit about 65 ms, scope about 25 ms, roster read 260–350 ms, claim about 20 ms, four times) and the closing verify 0.36 s.
 - **Checkpoint batching (implemented, measured 2026-12-19):** `read()` writes progress at most once per `CHECKPOINT_EVERY` (1 s). Between writes it holds a JSON copy of the last checkpointed state, and every exit (running, waiting, paused, failure) stores that copy, so the database holds exactly what per-issue writes would have. A crash loses at most one second of reads, which the next slice repeats. Accuracy rules are unchanged. Measured on the four-slice scan: server time 15.8 s to 12.8 s (browser 15.9 s to 12.9 s); checkpoint writes 5.4 s to 0.27 s (8 writes). The saving is 3.0 s, not 5.1 s: advance minus checkpoint rose from 8.0 s to 10.1 s, so part of the old write time had overlapped reads in flight (or Jira varied between runs; one run each). What remains: Jira reads about 10 s at six in flight, fixed per-slice work about 1.8 s (roster read 280–400 ms per slice), verify 0.3 s, browser about 0.1 s.
 
-**Decision rule.** Adopting the mode replaces the 2026-12-18 direct-reads rule. It needs:
+**D9 · Author discovery for the read set: approved by the operator on 2026-12-19.** This replaces the 2026-12-18 direct-reads rule for automatic scans.
+- **Listed:** every ticket matching the scope predicate, at opening and closing, as before. `verifiedIssues` still holds every listed ticket, so the client's cohort check is unchanged.
+- **Read directly:** the union of tickets the member worklog search finds (`worklogAuthor` in the eligible roster plus the padded window, within the scope predicate), tickets with an app Log work receipt (targets), tickets with member time in the previous snapshot, and tickets that change or appear between opening and closing.
+- **Every other listed ticket:** reported verified with zero, on the worklog index's evidence.
+- **Manual Refresh:** sends `exact=true` and reads every listed ticket directly, as before. An exact request restarts a narrowed scan that is in progress.
+- **Accepted risks:** a worklog entered in Jira itself within the index lag before a scan shows as missing until the next refresh; an entry absent from Jira's worklog search for another reason is missed until an exact Refresh. Both can only lower a total, never raise one.
+- **Author batches:** the author list is split so each search fits the encoded-request budget; account IDs are never stored in progress, only slice bounds.
+- **Implementation (2026-12-19):** a new scan records `narrow` and the previous snapshot's `counted` IDs in progress unless the request is exact. After opening, a `discovery` phase runs the author-batched searches (authors split before Teams), then zero-fills every listed ticket outside the read set. Closing, reconciliation, omission checks and aggregation are unchanged. The client sends `exact=true` only from the app-header Refresh. The local diagnostic now compares the exact scan with the narrowed one. Tests: narrowed read set, unnarrowed default, author batches within the budget with no account IDs in progress, exact flag validation and restart, counted IDs carried from the snapshot, and the header Refresh in Chromium.
+- **Measured 2026-12-19 (operator's local server, live Jira, the 230-ticket Team, 10 roster members):** the diagnostic listed 230 tickets in both modes; the narrowed scan read 35 with 42 requests in 3.1 s, against 230 reads, 236 requests and 8.4 s exact. Counted tickets, member seconds and Team seconds were identical (all three flags true). On the page one narrowed scan completed in a single request of 5.0 s, against four requests and 12.9 s before; which Team that page scan was is not recorded. Scans the old code left in progress resume in their original mode, so each such Team runs one more full scan before narrowing.
+
+**Earlier decision rule (superseded by D9).** Adopting the mode replaces the 2026-12-18 direct-reads rule. It needs:
 - all three match flags true on repeated runs, including just after a fresh worklog is logged;
 - the measured speed gain;
 - an operator decision, plus a client contract for tickets that were not read.
@@ -343,9 +353,9 @@ These are not planned. Each needs measured evidence after Phase 1 before it gets
 ## Forbidden regressions
 
 - No change to eligibility, the scope predicate, the quarter window, author attribution, roster rules or the conversion constant.
-- No published total from an unverified scan, and no zero without a completed read.
+- No published total from an unverified scan. A zero needs a completed read, except a listed ticket that the member worklog search does not return in an automatic scan (D9).
 - No sharing of evidence across viewers, connections, scopes or generations.
-- Worklog JQL and the worklog change feeds are never completeness evidence.
+- Worklog JQL is completeness evidence only for D9's zero, and never for listing the Team's tickets; the worklog change feeds never are. Manual Refresh never uses it.
 - No Jira write in any read path. Log work's single POST is unchanged.
 - No raw Jira payloads, tokens or diagnostic identifiers in the database, logs, tests or this plan. Committed fixtures use synthetic keys.
 - Sticky headings, sorting, expanded rows and Log work behaviour stay unchanged.

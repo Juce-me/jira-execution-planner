@@ -73,7 +73,7 @@ export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId
         return () => reads.current?.abort();
     }, [key, stale]);
 
-    async function run(refresh) {
+    async function run(refresh, exact = false) {
         if (!key || current.current.scope !== scope || current.current.stale) return;
         if (cooling) {
             setState(previous => previous.key === key && previous.data ? { ...previous, status: 'stale' } : { ...EMPTY, key, status: 'error' });
@@ -89,12 +89,14 @@ export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId
         setState(previous => ({ ...loading, data: previous.key === key && !receipts.length ? previous.data : null }));
         const fail = (clear = false, message = '') => setState(previous => !clear && previous.key === key && previous.data
             ? { ...previous, status: 'stale', message } : { ...EMPTY, key, status: 'error', message });
-        let continuation = resume.current?.scope === scope ? resume.current.token : null;
+        // An explicit Refresh starts a new exact scan rather than resuming a narrowed one.
+        let continuation = !exact && resume.current?.scope === scope ? resume.current.token : null;
         if (continuation) refresh = false;
         let throttles = 0;
         try {
             while (active()) {
-                const response = await fetchMyTeamWorklogs(backendUrl, { ...scope, refresh, continuation }, { signal: controller.signal, receipts });
+                const response = await fetchMyTeamWorklogs(backendUrl, { ...scope, refresh, exact, continuation }, { signal: controller.signal, receipts });
+                exact = false;
                 const body = await response.json().catch(() => null);
                 if (!active()) return;
                 if (response.status === 429) {
@@ -222,7 +224,8 @@ export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId
         run(true);
     }, [conflict, view.status, scope]);
 
-    useMyTeamReadTrigger({ key: stale ? '' : key, teams, read, run, resetOnClose: true });
+    // Only the explicit Refresh (the trigger's forced bypass) asks for an exact scan.
+    useMyTeamReadTrigger({ key: stale ? '' : key, teams, read, run: forced => run(forced, forced), resetOnClose: true });
     // The lock lives above the rows. Collapsing a person or opening a second copy cannot dispatch twice.
     function begin(draft) {
         const shouldSend = () => current.current.scope === draft.scope && current.current.ready

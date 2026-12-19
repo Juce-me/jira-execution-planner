@@ -661,6 +661,7 @@ def _worklog_read(state, scope, receipts, lock):
 
 _WORKLOG_REQUIRED = ('group', 'team', 'sprint', 'sprintId')
 _WORKLOG_SELECTORS = ('quarter', 'configurationId', 'configurationRevision', 'configurationDigest')
+_WORKLOG_ARGS = _WORKLOG_REQUIRED + _WORKLOG_SELECTORS + ('ticket', 'refresh', 'continuation', 'exact')
 
 
 def _worklog_request(state):
@@ -672,6 +673,10 @@ def _worklog_request(state):
     if args['continuation'] and ('refresh' in request.args or not re.fullmatch(
             r'[0-9]{1,10}\.[0-9a-f]{64}', args['continuation'])):
         raise service.invalid_input()
+    # Manual Refresh reads every listed ticket directly (D9); only a refresh may ask for it.
+    if args['exact'] not in ('', 'true') or (args['exact'] and not args['refresh']):
+        raise service.invalid_input()
+    args['exact'] = args['exact'] == 'true'
     raw = request.headers.get('X-Worklog-Receipts')
     if raw is not None and not re.fullmatch('[0-9a-f]{64}(?:,[0-9a-f]{64}){0,15}', raw):
         raise service.invalid_input()
@@ -705,8 +710,7 @@ def my_team_worklogs():
 
 def _my_team_worklogs():
     with snapshots.timed('admit'):
-        state, failure = _admit(_WORKLOG_REQUIRED + _WORKLOG_SELECTORS + ('ticket', 'refresh', 'continuation'),
-                                _WORKLOG_REQUIRED)
+        state, failure = _admit(_WORKLOG_ARGS, _WORKLOG_REQUIRED)
     if failure is not None:
         return failure
     try:
@@ -736,12 +740,17 @@ def _my_team_worklogs():
         return _upstream_failed()
 
 
-def _discovery_run(state, scope, authors):
+def _discovery_run(state, scope, authors, progress):
     """Collect one complete in-memory scan. Nothing is stored and no snapshot changes."""
-    progress, requests, started = {}, 0, perf_counter()
+    requests, reads, started = 0, set(), perf_counter()
     for _ in range(60):
         budget = MyTeamBudget('worklogs', base_session=state['server'].HTTP_SESSION)
-        search, get, _ = _jira_callables(state, budget)
+        search, jira_get, _ = _jira_callables(state, budget)
+
+        def get(path, params=None, _get=jira_get):
+            if path.endswith('/worklog'):
+                reads.add(path)
+            return _get(path, params=params)
         try:
             result = worklogs.advance(scope, authors, search, get, budget, progress, lambda _: None)
         finally:
@@ -750,20 +759,19 @@ def _discovery_run(state, scope, authors):
             counted = {item['issueId']: sorted((row['accountId'], row['seconds']) for row in item['authors'])
                        for item in result['issues']}
             return result, counted, {'seconds': round(perf_counter() - started, 1), 'requests': requests,
-                                     'issuesListed': progress.get('total'), 'issuesRead': progress.get('checked')}
+                                     'issuesListed': progress.get('total'), 'issuesRead': len(reads)}
     raise service.MyTeamError('worklog_discovery_stalled', 503, 'The comparison did not finish.')
 
 
 @bp.route('/api/dev/my-team-worklog-discovery', methods=['GET'])
 def my_team_worklog_discovery():
-    """Local-only experiment: direct reads versus worklog-author discovery. Numbers and flags only."""
+    """Local-only check: exact direct reads versus the D9 narrowed read set. Numbers and flags only."""
     from backend.routes import get_jira_server
     from backend.security.guards import _require_dev_local
     blocked = _require_dev_local(get_jira_server())
     if blocked is not None:
         return blocked
-    state, failure = _admit(_WORKLOG_REQUIRED + _WORKLOG_SELECTORS + ('ticket', 'refresh', 'continuation'),
-                            _WORKLOG_REQUIRED)
+    state, failure = _admit(_WORKLOG_ARGS, _WORKLOG_REQUIRED)
     if failure is not None:
         return failure
     try:
@@ -778,9 +786,8 @@ def my_team_worklog_discovery():
         authors = worklogs.eligible(roster.people)
         if not authors:
             raise service.MyTeamError('roster_empty', 409, 'The roster has no eligible authors.')
-        author_scope = dataclasses.replace(scope, discovery=worklogs.author_discovery(scope, authors))
-        author, author_counted, author_stats = _discovery_run(state, author_scope, authors)
-        direct, direct_counted, direct_stats = _discovery_run(state, scope, authors)
+        author, author_counted, author_stats = _discovery_run(state, scope, authors, {'narrow': True})
+        direct, direct_counted, direct_stats = _discovery_run(state, scope, authors, {})
         return jsonify({
             'author': author_stats, 'direct': direct_stats, 'members': len(authors),
             'countedIssues': len(direct_counted),

@@ -51,6 +51,7 @@ function worklogParams(scope) {
 
 export function fetchMyTeamWorklogs(backendUrl, scope, { signal, receipts }) {
     const params = stampParams(worklogParams(scope));
+    if (scope.continuation) params.set('continuation', scope.continuation);
     return runInWorkContext({ signal }, (init) => {
         return trackedFetch('my_team', `${backendUrl}/api/my-team/worklogs?${params}`, {
             ...init, method: 'GET', cache: 'no-store',

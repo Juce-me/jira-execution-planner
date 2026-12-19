@@ -60,9 +60,13 @@ The capacity summary, sort control, legend and Assigned SP and Logged SP heading
 
 ### Logged SP and Log work
 
-The thin strip under each status bar shows time on assigned tickets in teal and contributions in purple. While Jira loads, a grey strip marks pending worklogs. Hover the upper bar for statuses or the lower strip for logged work. Keyboard focus shows both. The app converts Jira time to Logged SP at 80 hours per point and rounds only after summing. Logged SP includes visible Jira worklogs by the lead and members on Department planning tickets in the selected Sprint. The Sprint name defines the calendar quarter for totals and Log work. For example, 2026Q4 includes October 1 through December 31 even if Jira activated the Sprint later. Each entry counts in full on its started date using the offset Jira supplies. My Team checks the selected Team’s tickets first, then searches the remaining Department Teams for contributions within the same request limits. A verified ticket can show an exact value, including zero. If coverage is incomplete, the totals include only the data received. Choose **Partial** in the sticky heading to show the explanation and any available retry action directly under the headings. Choose it again to return the notice to the bottom of the list. Verified time still counts toward totals if the assignment list has not caught up. Its bar segment waits until the assignment can be determined. A dash means the amount is unknown. Expand a person for assigned tickets followed by **Contributor Tickets**. Moving a ticket keeps credit with its authors.
+The thin strip under each status bar shows time on assigned tickets in teal and contributions in purple. While Jira loads, a grey strip marks pending worklogs. Hover the upper bar for statuses or the lower strip for logged work. Keyboard focus shows both. The app converts Jira time to Logged SP at 80 hours per point and rounds only after summing. Logged SP includes visible Jira worklogs by the lead and members on Department planning tickets in the selected Sprint. The Sprint name defines the calendar quarter for totals and Log work. For example, 2026Q4 includes October 1 through December 31 even if Jira activated the Sprint later. Each entry counts in full on its started date using the offset Jira supplies. Only direct planning-ticket logs count. Sub-task time is excluded. Members without assignments still appear. Zero means the scan verified no matching entries for that account. A dash means unknown or ineligible.
 
-Choose **Log work** on a ticket, enter minutes, a duration like `1d 4h` or `0.5SP`, check the date and save. This appends work as you, even on another person’s row. It leaves estimates unchanged. A viewer outside the roster can save without adding to roster totals. If confirmation is uncertain, check the ticket’s work log and date in Jira, then select **I checked Jira**. **Retry worklogs** only reads and cannot dismiss this warning. When Jira search lags, previous totals stay marked stale.
+My Team reads each eligible ticket directly. A large Department may take several minutes. Progress appears while the scan runs and a retry resumes from saved pages. If the roster is restricted, request **View voters and watchers** access in Jira. Incomplete scans never supply new totals.
+
+After verification, My Team can show your dated results for five minutes. Returning after one minute starts a background refresh. Use **Refresh tasks and sprints from Jira** to request a fresh scan. The spinner appears while the previous verified result remains valid. A known access denial or expiry clears it. Jira changes during a scan may appear on the next refresh. Expand a person for assigned tickets followed by **Contributor Tickets**. Moving a ticket keeps credit with its authors.
+
+Choose **Log work** on a ticket, enter minutes, a duration like `1d 4h` or `0.5SP`, check the date and save. This appends work as you, even on another person’s row. It leaves estimates unchanged. A viewer outside the roster can save without adding to roster totals. If confirmation is uncertain, check the ticket’s work log and date in Jira, then select **I checked Jira**. **Retry worklogs** only reads and cannot dismiss this warning. A save invalidates affected totals until Jira confirms the readback.
 
 ## Writes
 
@@ -78,7 +82,7 @@ My Team never creates a capacity ticket or a Team in Jira and never calls Planni
 
 ## Routes and data
 
-- `GET /api/my-team/worklogs` loads after roster and cohort for a current or previous Sprint. The service bounds author discovery and detail reads, returns aggregate seconds per visible author and ticket, and isolates cached results by viewer and scope.
+- `GET /api/my-team/worklogs` loads after roster admission for a current or previous Sprint. Version 2 returns progress and a nullable complete snapshot. Continuations resume per-viewer PostgreSQL checkpoints. Migration `20261218_0025` adds snapshots, per-ticket save revisions and an OAuth identity epoch. See the [verification plan](../plans/EXEC-my-team-worklog-snapshots.md).
 
 - `GET /api/my-team/teams`: the Department's Teams with names, the active Sprint state, capacity state and the viewer's roles. `GET /api/my-team/roster`: the selected Team's roster. `POST /api/my-team/join`. All three are no-store, OAuth-only and per user; there is no role-based 403.
 - The Team cohort (Capacity, People and the attention rows) is one read of `GET /api/tasks-with-team-name` for the selected Team and Sprint, up to 250 items; a capped or incomplete read is labelled partial.
@@ -87,7 +91,7 @@ My Team never creates a capacity ticket or a Team in Jira and never calls Planni
 
 ## Analytics
 
-`eng/my_team` pageview, the Team picker, row expand, Show more, People sort, Story Points edits (`source_surface=my_team`) and Join (`my_team_action`) are documented in [Analytics](../README_ANALYTICS.md#my-team). No event carries a Team, person, key or account id. Pinning the summary is passive layout behavior. Partial toggles a local notice and I checked Jira dismisses a local guard. These actions have no separate analytics event and send no ticket data.
+`eng/my_team` pageview, the Team picker, row expand, Show more, People sort, Story Points edits (`source_surface=my_team`) and Join (`my_team_action`) are documented in [Analytics](../README_ANALYTICS.md#my-team). No event carries a Team, person, key or account id. Pinning the summary is passive layout behavior. **I checked Jira** dismisses a local guard. These actions have no separate analytics event and send no ticket data.
 
 ## Verification
 

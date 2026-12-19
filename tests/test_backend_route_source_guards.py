@@ -571,6 +571,8 @@ class BackendRouteSourceGuardTests(unittest.TestCase):
             REPO_ROOT / "backend" / "services" / "my_team.py",
             REPO_ROOT / "backend" / "routes" / "my_team_log_work.py",
             REPO_ROOT / "backend" / "services" / "my_team_worklogs.py",
+            REPO_ROOT / "backend" / "services" / "my_team_snapshot_reads.py",
+            REPO_ROOT / "backend" / "services" / "my_team_snapshot_store.py",
             REPO_ROOT / "backend" / "services" / "my_team_log_work.py",
             REPO_ROOT / "backend" / "services" / "my_team_join.py",
             REPO_ROOT / "backend" / "services" / "my_team_transport.py",

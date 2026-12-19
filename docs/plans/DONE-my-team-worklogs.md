@@ -2,6 +2,8 @@
 
 > **Status:** Done. Implemented and verified on `feature/my-team-worklogs`. Live Jira validation remains a [rollout check](../TODO.md).
 
+> **Current accuracy.** The [verified worklog snapshots plan](EXEC-my-team-worklog-snapshots.md) supersedes this historical GET response, retrieval limits, partial-total display and cache design.
+
 ## Decision and acceptance
 
 Use the [compact prototype](../../assets/mockups/my-team-worklogs.html) and [design record](../agents/features/2026-12-17-executed-my-team-worklogs.md) as visual references. Integrate with the existing ENG My Team mode. The production view keeps its Department, Team and Sprint pickers, capacity controls, attention list, edits and refresh lifecycle. No layout switch, standalone Statistics page, editing or deleting existing worklogs, new dependency or database migration.

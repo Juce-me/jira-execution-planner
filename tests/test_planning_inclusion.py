@@ -282,7 +282,7 @@ class PlanMigrationTests(unittest.TestCase):
         url = fresh_database_url(self.addCleanup)
         config = Config('backend/db/alembic.ini')
         config.set_main_option('sqlalchemy.url', url)
-        self.assertEqual(ScriptDirectory.from_config(config).get_heads(), ['20261106_0024'])
+        self.assertEqual(ScriptDirectory.from_config(config).get_heads(), ['20261218_0025'])
         command.upgrade(config, '20261030_0022')
         engine = create_engine(url)
         try:

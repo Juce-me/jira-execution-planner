@@ -616,11 +616,44 @@ class AuthConnection(Base):
         String(32), nullable=False, default='unknown', server_default=text("'unknown'"),
     )
     status: Mapped[str] = mapped_column(String(32), nullable=False, default='active')
+    identity_epoch: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default=text("1"))
     token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     last_validated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow)
+
+
+class MyTeamWorklogSnapshot(Base):
+    __tablename__ = 'my_team_worklog_snapshots'
+
+    connection_id: Mapped[str] = mapped_column(ForeignKey('auth_connections.id', ondelete='CASCADE'), index=True)
+    known: Mapped[list] = mapped_column(JSON, default=list)
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    partition: Mapped[str] = mapped_column(String(64), index=True)
+    generation: Mapped[int] = mapped_column(Integer, default=0)
+    step: Mapped[int] = mapped_column(Integer, default=0)
+    lease: Mapped[Optional[str]] = mapped_column(String(64))
+    lease_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), index=True)
+    retry_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    snapshot: Mapped[Optional[dict]] = mapped_column(JSON(none_as_null=True))
+    progress: Mapped[Optional[dict]] = mapped_column(JSON(none_as_null=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow, index=True)
+
+
+class MyTeamWorklogTarget(Base):
+    __tablename__ = 'my_team_worklog_targets'
+
+    partition: Mapped[str] = mapped_column(String(64), primary_key=True)
+    issue_id: Mapped[str] = mapped_column(String(19), primary_key=True)
+    revision: Mapped[int] = mapped_column(Integer, default=0)
+    reserved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    pending: Mapped[list] = mapped_column(JSON, default=list)
+    confirmed: Mapped[list] = mapped_column(JSON, default=list)
+    uncertain_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
 
 class BrowserSession(Base):

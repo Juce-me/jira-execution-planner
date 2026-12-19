@@ -11,6 +11,7 @@ This module is not the ENG Board diagnostic transport: it imports nothing from t
 runtime and adds no response header or diagnostics field.
 """
 
+from email.utils import parsedate_to_datetime
 import math
 import os
 import threading
@@ -176,7 +177,16 @@ def my_team_call(budget, fn, *args, use_reserve=False, **kwargs):
     """Run ``fn`` (a ``current_jira_get``/``current_jira_search`` call) under the My Team binding."""
     token = _BINDING.set(my_team_binding(budget, use_reserve=use_reserve))
     try:
-        return fn(*args, **kwargs)
+        response = fn(*args, **kwargs)
+        if budget.route == 'worklogs' and getattr(response, 'status_code', None) == 429:
+            from backend.services.my_team import MyTeamRateLimited
+            raw = response.headers.get('Retry-After', '')
+            try:
+                seconds = int(raw) if raw.isdigit() else math.ceil(parsedate_to_datetime(raw).timestamp() - time.time())
+            except (TypeError, ValueError, OverflowError):
+                seconds = RETRY_AFTER_DEFAULT_SECONDS
+            raise MyTeamRateLimited(max(1, seconds))
+        return response
     finally:
         _BINDING.reset(token)
 

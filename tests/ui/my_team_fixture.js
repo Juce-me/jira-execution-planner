@@ -76,6 +76,26 @@ function rosterBody({ rosterStatus = 'ok', lead = ROSTER_LEAD, deliveryOwner = R
     };
 }
 
+function worklogsBody(url, roster, tickets = [], issues = [], generation = 1, now = Date.now()) {
+    const eligibleAccountIds = roster.people.filter(person => person.roles.some(role => role === 'team_lead' || role === 'member'))
+        .map(person => person.accountId);
+    const memberSeconds = Object.fromEntries(eligibleAccountIds.map(id => [id, 0]));
+    for (const ticket of issues) for (const { accountId, seconds } of ticket.authors) memberSeconds[accountId] += seconds;
+    return {
+        version: 2, scopeDigest: 'test', scanGeneration: generation, step: 1, scanState: 'complete',
+        continuation: null, refreshNeeded: false, rosterTicket: roster.ticketKey, viewerAccountId: roster.viewerAccountId,
+        teamId: url.searchParams.get('team'), sprintId: Number(url.searchParams.get('sprintId')), eligibleAccountIds,
+        inRoster: eligibleAccountIds.includes(roster.viewerAccountId), writeContext: null,
+        startDate: '2026-10-01T00:00:00Z', endDate: '2027-01-01T00:00:00Z',
+        snapshot: {
+            complete: true, generation, startedAt: new Date(now - 1000).toISOString(),
+            checkedAt: new Date(now).toISOString(), expiresAt: new Date(now + 300000).toISOString(),
+            verifiedIssues: tickets.map(({ key, id }) => ({ key, issueId: id })), issues, memberSeconds,
+            teamSeconds: Object.values(memberSeconds).reduce((sum, seconds) => sum + seconds, 0),
+        },
+    };
+}
+
 // Task 4: a cohort body with the additive completeness `meta`, and stored-number bodies shaped like the routes'.
 const tasksBody = ({ issues = [], meta = { capped: false, complete: true, epicsInScopeComplete: true } } = {}) => ({ issues, epics: {}, epicsInScope: [], names: {}, total: null, meta });
 const CAPABILITIES = { canRead: true, canSave: true, reason: null };
@@ -106,11 +126,7 @@ const json = (route, body, status = 200, headers = {}) => route.fulfill({ status
 async function installMyTeamFixture(page, {
     prefs = {}, capsule = null, remembered = null, groups = GROUPS, sprints = SPRINTS, sprintsStatus = 200, catalog = CATALOG,
     teams = (url) => ({ status: 200, body: teamsBody({ teamIds: (groups.find((group) => group.id === url.searchParams.get('group'))?.teamIds) || [] }) }),
-    worklogs = (url) => ({ status: 200, body: {
-        teamId: url.searchParams.get('team'), sprintId: Number(url.searchParams.get('sprintId')),
-        rosterTicket: url.searchParams.get('ticket'), viewerAccountId: 'acc-viewer',
-        complete: true, reasons: [], issues: [], inRoster: false, writeContext: null,
-    } }),
+    worklogs = (url, request, calls, roster) => ({ status: 200, body: worklogsBody(url, roster) }),
     roster = (url) => ({ status: 200, body: rosterBody({ sprint: url.searchParams.get('sprint') }) }),
     // Task 7: the Join team write (recorded in `calls` with its body); the default answers a confirmed join.
     join = () => ({ status: 200, body: { status: 'joined', role: 'member' } }),
@@ -147,6 +163,7 @@ async function installMyTeamFixture(page, {
         savedPrefs: { selectedView: 'eng', selectedSprint: 41, sprintName: '2026Q4', activeGroupId: 'grp-a', selectedTeams: ['all'], ...(delivery ? { selectedQuarter: '2026Q4' } : {}), ...prefs },
     });
     await page.route('**/frontend/dist/dashboard.js', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: dashboardJs }));
+    const rosterByTeam = new Map();
     await page.route('**/api/**', async (route) => {
         const url = new URL(route.request().url());
         if (url.pathname === '/api/my-team/teams') {
@@ -155,10 +172,11 @@ async function installMyTeamFixture(page, {
         }
         if (url.pathname === '/api/my-team/roster') {
             const answer = await roster(url, calls);
+            rosterByTeam.set(url.searchParams.get('team'), answer.body);
             return json(route, answer.body, answer.status, answer.headers || {});
         }
         if (url.pathname === '/api/my-team/worklogs' || url.pathname.startsWith('/api/my-team/worklogs/')) {
-            const answer = await worklogs(url, route.request(), calls);
+            const answer = await worklogs(url, route.request(), calls, rosterByTeam.get(url.searchParams.get('team')));
             if (answer.abort) return route.abort('failed');
             return json(route, answer.body, answer.status, answer.headers || {});
         }
@@ -254,4 +272,4 @@ const modeHeaderFrame = (page, surface = '.view-selector') => page.evaluate((roo
     };
 }, surface);
 
-module.exports = { readinessBody, DELIVERY_SUMMARIES, tasksBody, plannedReadBody, plannedSaveBody, CAPABILITIES, appBaseUrl, AUTH_RESUME_KEY, REMEMBERED_KEY, GROUPS, SPRINTS, CATALOG, teamsBody, rosterBody, rosterPerson, rosterMembers, installMyTeamFixture, engMode, myTeamCalls, settle, modeHeaderFrame };
+module.exports = { worklogsBody, readinessBody, DELIVERY_SUMMARIES, tasksBody, plannedReadBody, plannedSaveBody, CAPABILITIES, appBaseUrl, AUTH_RESUME_KEY, REMEMBERED_KEY, GROUPS, SPRINTS, CATALOG, teamsBody, rosterBody, rosterPerson, rosterMembers, installMyTeamFixture, engMode, myTeamCalls, settle, modeHeaderFrame };

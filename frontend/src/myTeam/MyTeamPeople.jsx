@@ -81,7 +81,7 @@ export function useBarReadout() {
 }
 
 export function LoggedValue({ load }) {
-    return <span className={`team-stat-value my-team-logged-value${load.logged === 0 ? ' is-zero' : ''}`}>{loggedText(load.logged, load.loggedPartial)}</span>;
+    return <span className={`team-stat-value my-team-logged-value${load.logged === 0 ? ' is-zero' : ''}`}>{loggedText(load.logged)}</span>;
 }
 
 export function SegmentBar({ segments, team = false, markerAt = null, readout, load, scale }) {
@@ -236,7 +236,7 @@ function PersonIssues({ issues, contributed = false, worklogs, jiraUrl, issueKin
                                     onSubmit={(value) => edits.submit(value, { editorId: edits.activeEditor?.id })} triggerClassName="task-inline-sp"
                                 />
                             ) : <span className="task-inline-sp">{contributed || issue.storyPoints == null ? '—' : issue.storyPoints}</span>}
-                            <span className="my-team-logged-value" title="Logged SP">{loggedText(issue.logged, issue.loggedPartial)}</span>
+                            <span className="my-team-logged-value" title="Logged SP">{loggedText(issue.logged)}</span>
                         </div>
                         {note && (
                             <div className="my-team-assign-note" role={note.role}>
@@ -362,7 +362,7 @@ export default function MyTeamPeople({ worklogs, rows, bars, phase, sort, viewer
                                 : <span className="my-team-avatar" data-tint={tintOf(row.accountId)} aria-label={[name, ...roleLabels(row.roles)].join(', ')}><PersonAvatar avatarUrl={row.avatarUrl} size={30}>{initialsOf(name)}</PersonAvatar></span>}
                             <span className="my-team-people-name">{expandable && <svg width="12" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d={open ? 'M1 3L5 7L9 3' : 'M3 1L7 5L3 9'} stroke="currentColor" fill="none" /></svg>}{name}{roleLine(row) && <span className="my-team-role-label">{roleLine(row)}</span>}</span>
                             {segments.length === 0 && !row.logged ? <span /> : <SegmentBar segments={segments} load={row} scale={bars.personScale} readout={readout} />}
-                            <b className={`team-stat-value${value === 0 ? ' is-zero' : ''}`}>{formatPoints(value)}</b>
+                            <b className={`team-stat-value${value === 0 ? ' is-zero' : ''}`}>{worklogs.assignmentsKnown ? formatPoints(value) : '—'}</b>
                             <LoggedValue load={row} />
                         </div>
                         {readout.node}

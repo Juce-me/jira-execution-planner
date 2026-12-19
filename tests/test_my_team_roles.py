@@ -135,7 +135,7 @@ class FakeJira:
         if match.group(2):
             return FakeResponse(200, {'watchCount': count, 'isWatching': self.viewer in item['watchers'],
                                       'watchers': [person(acc.replace('acc-', '')) for acc in item['watchers']]})
-        return FakeResponse(200, {'key': item['key'], 'fields': {
+        return FakeResponse(200, {'id': '100' + item['key'].split('-')[-1], 'key': item['key'], 'fields': {
             'project': {'key': item['key'].split('-')[0]}, 'summary': item['summary'],
             'reporter': item['reporter'], 'assignee': item['assignee'], FIELD: item['capacity'],
             'watches': {'watchCount': count, 'isWatching': self.viewer in item['watchers']}}})

@@ -10,7 +10,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import MetaData, Table, create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -19,7 +19,7 @@ from tests.postgres_test_db import fresh_database_url
 
 ROOT = Path(__file__).resolve().parents[1]
 PARENT, HEAD = '20261023_0020', '20261028_0021'
-LATEST = '20261106_0024'
+LATEST = '20261218_0025'
 TOKEN_PROVIDER = 'atlassian_user_api_token'
 TOKEN_INDEX = 'uq_auth_connections_user_api_token_cloud'
 # Every constraint of the table, rendered as `name definition`, joined in a stable order.
@@ -53,16 +53,19 @@ class RemoveUserApiTokenMigrationTests(unittest.TestCase):
             user = models.User(external_provider='atlassian', external_subject='subject-1')
             session.add_all([workspace, user])
             session.flush()
-            keep = models.AuthConnection(
-                user_id=user.id, workspace_id=workspace.id, provider='atlassian_oauth', cloud_id='cloud-1')
-            drop = models.AuthConnection(
-                user_id=user.id, workspace_id=workspace.id, provider=TOKEN_PROVIDER, cloud_id='cloud-1',
-                credential_subject='user@example.com', capabilities=['home_townsquare_graphql'])
-            session.add_all([keep, drop])
-            session.flush()
-            session.add_all([token_row(keep.id, 'access_token'), token_row(drop.id)])
+            # Seed the historical connection schema before the identity epoch existed.
+            table = Table('auth_connections', MetaData(), autoload_with=session.connection())
+            session.execute(table.insert(), [
+                dict(id=key, user_id=user.id, workspace_id=workspace.id, provider=provider,
+                     cloud_id='cloud-1', status='active', token_version=1,
+                     credential_subject=subject, capabilities=capabilities,
+                     created_at=user.created_at, updated_at=user.updated_at)
+                for key, provider, subject, capabilities in (
+                    ('keep', 'atlassian_oauth', None, []),
+                    ('drop', TOKEN_PROVIDER, 'user@example.com', ['home_townsquare_graphql']))])
+            session.add_all([token_row('keep', 'access_token'), token_row('drop')])
             session.commit()
-            return keep.id, drop.id
+            return 'keep', 'drop'
 
     def providers(self):
         with self.engine.connect() as connection:

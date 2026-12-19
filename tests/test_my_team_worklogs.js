@@ -30,3 +30,28 @@ test('date follows the named quarter and preserves local noon across offset chan
         if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous;
     }
 });
+
+test('snapshot rejects equal-team author swaps, duplicates, unsafe seconds and legacy replies', async () => {
+    const { validWorklogResponse } = await load();
+    const scope = { viewerAccountId: 'a', teamId: 'team', ticket: 'T-1', sprintId: '41' };
+    const snapshot = {
+        complete: true, generation: 1, startedAt: '2026-01-01T00:00:00Z', checkedAt: '2026-01-01T00:01:00Z',
+        expiresAt: '2026-01-01T00:06:00Z', memberSeconds: { a: 12, b: 0 }, teamSeconds: 12,
+        verifiedIssues: [{ key: 'T-2', issueId: '22' }, { key: 'T-3', issueId: '23' }],
+        issues: ['2', '3'].map(id => ({ key: 'T-' + id, issueId: '2' + id, inSelectedTeam: true,
+            authors: [{ accountId: 'a', seconds: 6 }] })),
+    };
+    const body = { ...scope, version: 2, eligibleAccountIds: ['a', 'b'], rosterTicket: 'T-1', scopeDigest: 'digest',
+        scanState: 'complete', scanGeneration: 1, step: 1, snapshot };
+    const check = value => validWorklogResponse(value, scope, ['a', 'b'], Date.parse('2026-01-01T00:04:00Z'));
+    assert.equal(check(body), true);
+    for (const override of [{ version: 1 }, { snapshot: null }, { eligibleAccountIds: ['b', 'c'] }, { step: -1 }]) {
+        assert.equal(check({ ...body, ...override }), false);
+    }
+    for (const override of [
+        { memberSeconds: { a: 0, b: 12 } }, { teamSeconds: 13 }, { complete: false }, { verifiedIssues: [] },
+        { issues: [snapshot.issues[0], snapshot.issues[0]] }, { expiresAt: snapshot.checkedAt },
+        { issues: [{ ...snapshot.issues[0], authors: [...snapshot.issues[0].authors, ...snapshot.issues[0].authors] }] },
+        { issues: [{ ...snapshot.issues[0], authors: [{ accountId: 'a', seconds: Number.MAX_SAFE_INTEGER + 1 }] }] },
+    ]) assert.equal(check({ ...body, snapshot: { ...snapshot, ...override } }), false);
+});

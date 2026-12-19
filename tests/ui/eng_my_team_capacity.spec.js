@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
-const { appBaseUrl, installMyTeamFixture, rosterBody, rosterPerson, rosterMembers, teamsBody, tasksBody, plannedReadBody, settle } = require('./my_team_fixture');
+const { worklogsBody, appBaseUrl, installMyTeamFixture, rosterBody, rosterPerson, rosterMembers, teamsBody, tasksBody, plannedReadBody, settle } = require('./my_team_fixture');
 
 const MY_TEAM_PREFS = { showMyTeam: true, showPlanning: false, showStats: false, showBoard: false };
 const SHOTS = path.join(__dirname, '..', '..', 'tmp', 'my-team-4');
@@ -16,7 +16,7 @@ const shot = (page, name) => panel(page).screenshot({ path: path.join(SHOTS, `ca
 const A = rosterPerson('a', 'Person A');
 const B = rosterPerson('b', 'Person B');
 const [C, D, E] = rosterMembers(3);
-const issue = (key, status, sp, assignee) => ({ key, fields: { summary: `Summary ${key}`, status: { name: status }, customfield_10004: sp, assignee: assignee ? { accountId: assignee.accountId, displayName: assignee.displayName } : null } });
+const issue = (key, status, sp, assignee) => ({ key, id: key.split('-')[1], fields: { summary: `Summary ${key}`, status: { name: status }, customfield_10004: sp, assignee: assignee ? { accountId: assignee.accountId, displayName: assignee.displayName } : null } });
 // Team total 56: Done 22, In progress 12, Left 22. Person A 8, B 7, C 4, D 0, Person X (not on the roster) 5, Unassigned 32.
 const ISSUES = [
     issue('TA-1', 'Done', 5, A), issue('TA-2', 'In Progress', 2, A), issue('TA-3', 'To Do', 1, A),
@@ -31,11 +31,9 @@ const nonReads = (calls) => calls.filter((call) => call.method && call.method !=
 async function open(page, options = {}) {
     const { issues = ISSUES, meta, roster, teams, planned, savePlanned, tasks, analytics = false } = options;
     const calls = await installMyTeamFixture(page, {
-        prefs: MY_TEAM_PREFS, worklogs: options.worklogs || (url => ({ status: 200, body: {
-            teamId: url.searchParams.get('team'), sprintId: Number(url.searchParams.get('sprintId')),
-            rosterTicket: url.searchParams.get('ticket'), viewerAccountId: 'acc-viewer',
-            complete: true, reasons: [], verifiedIssueKeys: issues.map(issue => issue.key), issues: [],
-        } })),
+        prefs: MY_TEAM_PREFS, worklogs: options.worklogs || ((url, request, calls, people) => ({
+            status: 200, body: worklogsBody(url, people, issues),
+        })),
         tasks: tasks || (() => ({ status: 200, body: tasksBody({ issues, ...(meta ? { meta } : {}) }) })),
         roster: roster || ((url) => ({ status: 200, body: rosterBody({ sprint: url.searchParams.get('sprint'), capacity: 60, watchers: [C, D] }) })),
         ...(teams ? { teams } : {}), ...(planned ? { planned } : {}), ...(savePlanned ? { savePlanned } : {}), analytics,
@@ -321,7 +319,7 @@ test('a restricted roster falls back to the work assignees labelled "from work"'
 test('a failed cohort shows Retry inside the block beside a healthy strip, and Retry recovers', async ({ page }) => {
     let fail = true;
     await open(page, { tasks: () => (fail ? { status: 502, body: { error: 'upstream' } } : { status: 200, body: tasksBody({ issues: ISSUES }) }) });
-    await expect(panel(page)).toContainText('Capacity and People could not be loaded');
+    await expect(panel(page)).toContainText('Assignments could not be loaded');
     await expect(view(page).locator('.my-team-strip')).toContainText('Person A');
     await settle(page);
     await shot(page, 'error');
@@ -332,7 +330,7 @@ test('a failed cohort shows Retry inside the block beside a healthy strip, and R
 
 test('partial cohorts: a capped result says the first 250, an early incomplete one says what rendered and never 250', async ({ page }) => {
     await open(page, { meta: { capped: true, complete: false, epicsInScopeComplete: true } });
-    await expect(panel(page).locator('.my-team-capacity-notice:not([data-worklog-notice])')).toContainText('Showing the first 250 items. Totals are “at least”.');
+    await expect(panel(page).locator('.my-team-capacity-notice:not([data-worklog-notice])')).toContainText('Showing the first 250 items. Assigned totals are “at least”.');
     // The note below the Team row carries "at least"; the total keeps the plain number and fits its column (mock cap-partial-capped).
     await expect(panel(page).locator('.my-team-capacity-total')).toContainText('56 / 60');
     const fit = await panel(page).locator('.my-team-capacity-total').evaluate((node) => node.scrollWidth <= node.clientWidth);
@@ -350,7 +348,7 @@ test('partial cohorts: a capped result says the first 250, an early incomplete o
 test('an early incomplete cohort names the rendered count with Retry', async ({ page }) => {
     await open(page, { meta: { capped: false, complete: false, epicsInScopeComplete: false } });
     const notice = panel(page).locator('.my-team-capacity-notice:not([data-worklog-notice])');
-    await expect(notice).toContainText(`Some items could not be loaded. Totals are “at least” (rendered: ${ISSUES.length} items).`);
+    await expect(notice).toContainText(`Some items could not be loaded. Assigned totals are “at least” (rendered: ${ISSUES.length} items).`);
     await expect(notice).not.toContainText('250');
     await expect(notice.getByRole('button', { name: 'Retry' })).toBeVisible();
 });
@@ -619,14 +617,11 @@ for (const width of [520, 820, 1120]) {
 }
 
 test('keyboard focus and hover expose the same live Team and person breakdown', async ({ page }) => {
-    await open(page, { worklogs: (url) => ({ status: 200, body: {
-        teamId: url.searchParams.get('team'), sprintId: Number(url.searchParams.get('sprintId')),
-        rosterTicket: url.searchParams.get('ticket'), viewerAccountId: 'acc-viewer',
-        complete: true, reasons: [], verifiedIssueKeys: ISSUES.map(issue => issue.key), writeContext: null, inRoster: false,
-        issues: ['TA-1', 'TA-7'].map((key, index) => ({
-            key, inSelectedTeam: true, authors: [{ accountId: A.accountId, seconds: (index + 1) * 288000 }],
-        })),
-    } }) });
+    await open(page, { worklogs: (url, request, calls, people) => ({ status: 200,
+        body: worklogsBody(url, people, ISSUES, ['TA-1', 'TA-7'].map((key, index) => ({
+            key, issueId: key.split('-')[1], inSelectedTeam: true, authors: [{ accountId: A.accountId, seconds: (index + 1) * 288000 }],
+        }))),
+    }) });
     const tooltip = page.getByRole('tooltip');
     const team = panel(page).locator('.my-team-people-row--team .my-team-workload');
     const person = panel(page).locator('[data-account-id="acc-a"]');
@@ -660,13 +655,9 @@ test('keyboard focus and hover expose the same live Team and person breakdown', 
 test('logged strips show loading independently of assigned bars and settle into zero', async ({ page }) => {
     let release;
     const pending = new Promise(resolve => { release = resolve; });
-    await open(page, { worklogs: async url => {
+    await open(page, { worklogs: async (url, request, calls, people) => {
         await pending;
-        return { status: 200, body: {
-            teamId: url.searchParams.get('team'), sprintId: Number(url.searchParams.get('sprintId')),
-            rosterTicket: url.searchParams.get('ticket'), viewerAccountId: 'acc-viewer',
-            complete: true, reasons: [], verifiedIssueKeys: ISSUES.map(issue => issue.key), issues: [],
-        } };
+        return { status: 200, body: worklogsBody(url, people, ISSUES) };
     } });
     const team = panel(page).locator('.my-team-people-row--team');
     const strip = team.locator('.my-team-logged-strip');

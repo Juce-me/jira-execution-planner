@@ -90,6 +90,12 @@ class TokenRefreshReuseTests(unittest.TestCase):
         )
 
         with self.factory() as session:
+            session.add(models.MyTeamWorklogSnapshot(connection_id=self.connection_id, key='snapshot',
+                                                      partition='viewer', snapshot={'complete': True},
+                                                      progress={'checked': 1}))
+            session.add(models.MyTeamWorklogTarget(partition='viewer', issue_id='123',
+                                                   pending=[{'receipt': 'digest'}]))
+            session.commit()
             with self.assertRaises(AuthError) as raised:
                 refresh_db_oauth_token(
                     session,
@@ -108,6 +114,9 @@ class TokenRefreshReuseTests(unittest.TestCase):
                 auth_connection_id=self.connection_id,
             ).count()
             audit_event = session.query(models.AuditEvent).filter_by(event_type='connection_revoked').one()
+            self.assertIsNone(session.get(models.MyTeamWorklogSnapshot, 'snapshot'))
+            self.assertEqual(session.get(models.MyTeamWorklogTarget, ('viewer', '123')).pending,
+                             [{'receipt': 'digest'}])
 
         self.assertEqual(connection.status, 'revoked')
         self.assertEqual(token_count, 0)

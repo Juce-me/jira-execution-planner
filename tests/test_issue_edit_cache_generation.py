@@ -1,5 +1,6 @@
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -73,34 +74,28 @@ class IssueEditCacheGenerationTests(unittest.TestCase):
         self.assertEqual(fresh['DEMO-1']['summary'], 'Fresh')
 
     def test_old_dependency_producer_cannot_repopulate_after_invalidation(self):
-        started = threading.Event()
-        release = threading.Event()
         calls = []
-        responses = []
 
         def blocked_collect(keys, context=None, **_kwargs):
             calls.append(list(keys))
             if len(calls) == 1:
-                started.set()
-                self.assertTrue(release.wait(5))
+                # Race the captured generation, without timing the request's DB admission.
+                pool.submit(jira_server.clear_auth_sensitive_caches, 'issue_field_edit').result(timeout=5)
             return {'DEMO-1': [{'key': 'OLD-1' if len(calls) == 1 else 'FRESH-1'}]}
 
         def request_once():
             with jira_server.app.test_request_context('/api/dependencies', method='POST', json={'keys': ['DEMO-1']}):
                 eng_routes._sync_server_globals()
-                responses.append(eng_routes.get_dependencies())
+                response = eng_routes.get_dependencies()
+                self.assertEqual(response.status_code, 200)
+                return response.get_json()['dependencies']['DEMO-1'][0]['key']
 
         with patch.object(jira_server, 'jira_home_partitioned_process_cache_enabled', return_value=True), \
-             patch.object(jira_server, 'collect_dependencies', side_effect=blocked_collect):
-            worker = threading.Thread(target=request_once)
-            worker.start()
-            self.assertTrue(started.wait(5))
-            jira_server.clear_auth_sensitive_caches('issue_field_edit')
-            release.set()
-            worker.join(5)
-            self.assertFalse(worker.is_alive())
+             patch.object(jira_server, 'collect_dependencies', side_effect=blocked_collect), \
+             ThreadPoolExecutor(max_workers=1) as pool:
+            self.assertEqual(request_once(), 'OLD-1')
             self.assertEqual(jira_server.DEPENDENCIES_CACHE, {})
-            request_once()
+            self.assertEqual(request_once(), 'FRESH-1')
 
         self.assertEqual(len(calls), 2)
 

@@ -89,6 +89,17 @@ My Team never creates a capacity ticket or a Team in Jira and never calls Planni
 - Readiness for Epics required is the one shared `useStoryReadiness` read, not a second request.
 - Sources: `backend/routes/my_team_routes.py`, `backend/services/my_team.py`, `backend/services/my_team_join.py`, `backend/services/my_team_transport.py`, `frontend/src/api/myTeamApi.js`, `frontend/src/myTeam/`.
 
+## Load performance
+
+In **Settings → Admin → Performance**, select **My Team**. The charts show elapsed seconds from opening the view or changing Department, Sprint or Team. Choose **initial** or **refresh** under Scope to separate these loads from manual refreshes. Refresh starts at the click, including the Sprint catalog wait.
+
+- **SP** ends when the Team row first paints complete Assigned SP. Partial “at least” counts are excluded.
+- **Time Logged** ends when the row first paints verified Logged SP. An authorized snapshot can satisfy a new open. Refresh waits for the new scan even while the old totals remain visible.
+
+The timers overlap. A verified zero counts, and a failure on one side leaves the other measurement intact. Polls and background checks add no samples or Jira reads. Each Monday UTC week in the 30-day window shows independent counts, averages, medians and p95s. A gap means there was no successful measurement for that side.
+
+The existing CSRF-protected performance endpoint accepts one UUID per successful paint. The `my_team` surface stores the metric enum (`sp` or `logged`) in the existing lane JSON and duration in milliseconds. The admin report returns `myTeamWeekly`. See [storage and access tests](../../tests/test_load_performance.py), [request counts](../../tests/ui/eng_my_team_request_counts.spec.js) and [weekly chart tests](../../tests/ui/load_performance.spec.js).
+
 ## Analytics
 
 `eng/my_team` pageview, the Team picker, row expand, Show more, People sort, Story Points edits (`source_surface=my_team`) and Join (`my_team_action`) are documented in [Analytics](../README_ANALYTICS.md#my-team). No event carries a Team, person, key or account id. Pinning the summary is passive layout behavior. **I checked Jira** dismisses a local guard. These actions have no separate analytics event and send no ticket data.

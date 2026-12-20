@@ -126,7 +126,7 @@ export function useMyTeamScopeState() {
         // A link with no admitted Team keeps `source: 'link'` until the default rule settles it, so the shell runs during the apply.
         setSelection(teamId ? { teamId: String(teamId), source, settled: true } : { teamId: null, source: source === 'link' ? 'link' : null, settled: source === 'default' });
     }, []);
-    const requestRead = React.useCallback(({ bypass = false } = {}) => setRead((previous) => ({ nonce: previous.nonce + 1, bypass })), []);
+    const requestRead = React.useCallback(({ bypass = false, refresh } = {}) => setRead((previous) => ({ nonce: previous.nonce + 1, bypass, refresh })), []);
     // The freshness owner reads through `read` (set by useMyTeamTeams) and pauses while `interaction` is true (picker open).
     const freshnessRef = React.useRef({ interaction: false, read: null });
     return { ...selection, selectTeam, read, requestRead, freshnessRef };

@@ -52,19 +52,20 @@ const filterHelp = {
 };
 
 // The service returns workspace-wide choices. Only Board has cohorts and only
-// Board and EPM store a scope. Catch Up cache matches every lane individually.
+const teamScopes = ['initial', 'refresh'];
 const boardScopes = ['all_work', 'component', 'allocation', 'sprint'];
 const epmScopes = ['active', 'backlog', 'archived'];
 function availableFilters({ surface, scopeType }) {
     const epm = surface === 'epm' || epmScopes.includes(scopeType);
+    const myTeam = surface === 'my_team' || teamScopes.includes(scopeType);
     const catchUp = surface === 'eng_sprint';
     return {
         groupId: !epm,
         projectId: surface === 'epm',
         scopeType: !catchUp,
         sprintId: !boardScopes.includes(scopeType) || scopeType === 'sprint',
-        cacheState: !epm,
-        scopeCohortDigest: !epm && !catchUp,
+        cacheState: !myTeam && !epm,
+        scopeCohortDigest: !myTeam && !epm && !catchUp,
     };
 }
 
@@ -72,7 +73,7 @@ function updatedFilters(previous, key, value) {
     const next = { ...previous, [key]: value };
     if (key === 'surface') {
         if ((previous.surface === 'epm') !== (value === 'epm')) next.scopeType = '';
-        if (value === 'eng_board' && epmScopes.includes(next.scopeType)) next.scopeType = '';
+        if (value === 'my_team' || (value === 'eng_board' && !boardScopes.includes(next.scopeType))) next.scopeType = '';
         if (value === 'eng_sprint' && next.cacheState === 'mixed') next.cacheState = '';
     }
     const available = availableFilters(next);
@@ -85,7 +86,7 @@ function updatedFilters(previous, key, value) {
 export default function PerformanceFilters({ filters, setFilters, options, loading, onRefresh, data, requestKey }) {
     const secondaryActive = ['sprintId', 'cacheState', 'revision', 'scopeCohortDigest'].filter(key => filters[key]).length;
     const available = availableFilters(filters);
-    const scopes = filters.surface === 'epm' ? epmScopes : boardScopes;
+    const scopes = filters.surface === 'my_team' ? teamScopes : filters.surface === 'epm' ? epmScopes : boardScopes;
     const scopeOptions = (options.scopeTypes || []).filter(value => !filters.surface || scopes.includes(value));
     const cacheOptions = (options.cacheStates || []).filter(value => filters.surface !== 'eng_sprint' || value !== 'mixed');
     // Options are strings, or {id, name} pairs (EPM projects); the project filter only means something on the EPM surface.

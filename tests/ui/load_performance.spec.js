@@ -881,3 +881,26 @@ test('pending clipboard and filter responses cannot restore a previous report or
     await expect(copy).toBeDisabled();
     await expect(copy).toHaveText('Copy latest results');
 });
+
+test('My Team weekly charts separate SP and Time Logged counts and refresh scope', async ({ page }) => {
+    const weeks = ['2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14'].map((weekStart, i) => ({
+        weekStart, partial: i === 3, spLoads: 30 + i, loggedLoads: i === 1 ? 0 : 25 + i,
+        sp: epmMetric([900, 1100, 750, 800][i], 1.5), logged: i === 1 ? {} : epmMetric([3200, 0, 2400, 2100][i], 1.7),
+    }));
+    await openPanel(page, { ...payload, myTeamWeekly: { weeks },
+        filters: { ...payload.filters, surfaces: ['my_team', 'eng_board'], scopeTypes: ['initial', 'refresh', 'sprint'] } });
+    await page.getByLabel('Performance surface', { exact: true }).selectOption('my_team');
+    const panel = page.getByLabel('My Team weekly load times');
+    await expect(panel.locator('[data-chart="sp"] .performance-line-point')).toHaveCount(12);
+    await expect(panel.locator('[data-chart="logged"] .performance-line-point')).toHaveCount(9);
+    await expect(panel.locator('tbody tr').nth(1).locator('td').last()).toHaveText('—');
+    for (const width of [1280, 1920]) {
+        await page.setViewportSize({ width, height: width === 1280 ? 800 : 1080 });
+        await expect(panel).toBeVisible();
+        expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        await page.screenshot({ path: path.join(root, 'tmp/load-performance/my-team-' + width + '.png'), animations: 'disabled', fullPage: true });
+    }
+    await page.getByLabel('Performance scope', { exact: true }).selectOption('refresh');
+    await expect(panel).toBeVisible();
+    await expect(page.getByLabel('Performance cache', { exact: true })).toHaveCount(0);
+});

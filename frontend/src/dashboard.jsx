@@ -5720,7 +5720,7 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 excludedCapacityStartSprintId, excludedCapacityEndSprintId, alertCounts, trackShareViewAction, analyticsReady,
             };
             const shareView = useShareViewApply(shareViewOptions);
-            const myTeamShell = useMyTeamShell({ active: selectedView === 'eng' && showMyTeam, linkApplying: !shareView.applyTerminal, backendUrl: BACKEND_URL, scope: myTeamScope, groupId: activeGroup?.id || null, teamIds: activeGroupTeamIds, catalogNames: teamNameLookup, configSettled: sharedConfigReady,
+            const myTeamShell = useMyTeamShell({ performanceGate, active: selectedView === 'eng' && showMyTeam, linkApplying: !shareView.applyTerminal, backendUrl: BACKEND_URL, scope: myTeamScope, groupId: activeGroup?.id || null, teamIds: activeGroupTeamIds, catalogNames: teamNameLookup, configSettled: sharedConfigReady,
                 sprintValue: myTeamSprintValue, sprintLabel: sprintName, sprintCatalogState, sprintCatalogReady, selectedSprint, workspaceId: authResumePrincipalRef.current?.workspaceId || '', sessionKey: `${authResumePrincipalRef.current?.workspaceId || ''}|${authResumePrincipalRef.current?.viewConfigId || ''}`,
                 pickerOpen: showTeamDropdown, openPicker: () => applyExclusiveDropdownState('team', false), closePicker: () => setShowTeamDropdown(false), trackFilterChanged,
                 onRefresh: () => refreshActiveViewFromJira({ operator: true }), openSettings: canEditSharedConfiguration ? () => openGroupManage('project') : null, jiraUrl, workContext, departmentComponents: activeGroup?.missingInfoComponents, boardColumns: activeGroup?.board?.columns,
@@ -6044,9 +6044,9 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
                 }
                 // My Team refreshes the Sprint catalog, then its own reads with refresh=true; never the Catch Up loaders.
                 if (showMyTeam) {
-                    // After the catalog settles, failed or not. Readiness gets refresh=true through its nonce only (never the Catch Up loaders),
-                    // and only when the attention gate reads it here: a closed gate would leave the forced read outstanding for Catch Up.
-                    const readMyTeam = () => { myTeamScope.requestRead({ bypass: true }); if (myTeamReadiness.gate.ok) setCatchUpAlertRefreshNonce(value => value + 1); };
+                    const refresh = myTeamShell.startRefresh();
+                    // Force readiness only for an open gate so a pending read cannot leak into Catch Up.
+                    const readMyTeam = () => { myTeamScope.requestRead({ bypass: true, refresh }); if (myTeamReadiness.gate.ok) setCatchUpAlertRefreshNonce(value => value + 1); };
                     void loadSprints(true, { queueIfBusy: true }).then(readMyTeam, readMyTeam);
                     return;
                 }

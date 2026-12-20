@@ -42,7 +42,7 @@ EPM_LANE_KEYS = {'project', 'name', 'durationMs'}
 EPM_GROUP_ID = 'epm'
 EPM_TABS = ('active', 'backlog', 'archived')
 EPM_MAX_LANES = 200
-SCOPE_TYPES = ('all_work', 'component', 'allocation', 'sprint') + EPM_TABS
+SCOPE_TYPES = ('all_work', 'component', 'allocation', 'sprint') + EPM_TABS + ('initial', 'refresh')
 
 
 def collection_enabled(environ=None):
@@ -153,7 +153,13 @@ def validate_load(payload):
         return _validate_board_load(payload)
     if isinstance(payload, dict) and payload.get('surface') == 'epm':
         return _validate_epm_load(payload)
-    if not isinstance(payload, dict) or set(payload) - {'dependencyDurationMs', 'firstContentMs'} != TOP_KEYS:
+    my_team = isinstance(payload, dict) and payload.get('surface') == 'my_team'
+    if my_team:
+        if (set(payload) != (TOP_KEYS - {'lanes'}) | {'scopeType', 'metric'}
+                or payload['metric'] not in ('sp', 'logged') or payload['outcome'] != 'success'
+                or payload['scopeType'] not in ('initial', 'refresh')):
+            raise ValueError('Invalid My Team measurement')
+    elif not isinstance(payload, dict) or set(payload) - {'dependencyDurationMs', 'firstContentMs'} != TOP_KEYS:
         raise ValueError('Invalid measurement fields')
     try:
         if str(uuid.UUID(payload['loadId'])) != payload['loadId']:
@@ -162,6 +168,9 @@ def validate_load(payload):
         raise ValueError('Invalid load id') from None
     _scope(payload['groupId'])
     _scope(payload['sprintId'])
+    if my_team:
+        _number(payload['durationMs'], 3600000)
+        return payload
     if payload['surface'] != 'eng_sprint' or payload['outcome'] not in ('success', 'error', 'cancelled'):
         raise ValueError('Invalid measurement outcome or surface')
     _number(payload['durationMs'], 3600000)
@@ -219,7 +228,8 @@ def record_load(session, workspace_id, payload, *, environment, revision, now=No
             session.add(LoadPerformance(
                 workspace_id=workspace_id, load_id=value['loadId'], group_id=value['groupId'],
                 sprint_id=value['sprintId'], surface=value['surface'], outcome=value['outcome'],
-                duration_ms=value['durationMs'], lanes=value.get('lanes', []), environment=environment[:128],
+                duration_ms=value['durationMs'], environment=environment[:128],
+                lanes=[{'metric': value['metric']}] if value['surface'] == 'my_team' else value.get('lanes', []),
                 dependency_duration_ms=value.get('dependencyDurationMs'),
                 first_content_ms=value.get('firstContentMs', value.get('firstFocusedContentMs')),
                 schema_version=value.get('schemaVersion'), scope_type=value.get('scopeType'),
@@ -250,7 +260,7 @@ def _percentile(values, percentile):
 
 
 def _complete(row):
-    if row.surface == 'epm':
+    if row.surface in ('epm', 'my_team'):
         return row.outcome == 'success'
     if row.surface == 'eng_board':
         return (row.schema_version == 1 and row.outcome == 'success' and row.completeness == 'complete'
@@ -261,7 +271,7 @@ def _complete(row):
 
 
 def _capped(row):
-    if row.surface in ('eng_board', 'epm'):
+    if row.surface in ('eng_board', 'epm', 'my_team'):
         return False
     return any(lane['completeness'] == 'capped' for lane in row.lanes)
 
@@ -446,7 +456,25 @@ def _epm_projects(rows, project_id=None):
     return table[:EPM_MAX_LANES]
 
 
+def _my_team_weekly(rows, now, truncated):
+    by_week = defaultdict(lambda: {'sp': [], 'logged': []})
+    for row in rows:
+        if row.surface == 'my_team' and row.outcome == 'success':
+            by_week[_week_start(row.recorded_at)][row.lanes[0]['metric']].append(row.duration_ms)
+    window_start = (now - timedelta(days=RETENTION_DAYS)).date()
+    weeks = []
+    for start, values in sorted(by_week.items()):
+        weeks.append(dict(
+            weekStart=start.isoformat(), spLoads=len(values['sp']), loggedLoads=len(values['logged']),
+            sp=_catch_up_metric(values['sp']), logged=_catch_up_metric(values['logged']),
+            partial=(start + timedelta(days=7) > now.date() or start <= window_start
+                     or (truncated and start == min(by_week)))))
+    return dict(weeks=weeks)
+
+
 def _cohort_key(row):
+    if row.surface == 'my_team':
+        return (row.surface, row.scope_type, row.lanes[0]['metric'], row.revision, None)
     if row.surface == 'epm':
         return (row.surface, row.scope_type, None, row.revision, None)
     if row.surface == 'eng_board':
@@ -489,7 +517,7 @@ def load_report(session, workspace_id, filters=None, *, limit=QUERY_LIMIT, envir
         _scope(value)
         if key == 'cacheState' and value not in ('hit', 'miss', 'mixed', 'unknown'):
             raise ValueError('Invalid cache state')
-        if key == 'surface' and value not in ('eng_sprint', 'eng_board', 'epm'):
+        if key == 'surface' and value not in ('eng_sprint', 'eng_board', 'epm', 'my_team'):
             raise ValueError('Invalid surface')
         if key == 'scopeType' and value not in SCOPE_TYPES:
             raise ValueError('Invalid scope type')
@@ -538,7 +566,7 @@ def load_report(session, workspace_id, filters=None, *, limit=QUERY_LIMIT, envir
     if cache_filter and not board_cache_filtered:
         rows = [row for row in rows if (
             row.cache_state == cache_filter if row.surface == 'eng_board'
-            else row.surface != 'epm' and row.lanes and all(lane['cacheState'] == cache_filter for lane in row.lanes)
+            else row.surface == 'eng_sprint' and row.lanes and all(lane['cacheState'] == cache_filter for lane in row.lanes)
         )]
     lane_names = {}
     for row in rows:
@@ -561,6 +589,7 @@ def load_report(session, workspace_id, filters=None, *, limit=QUERY_LIMIT, envir
                        p95FirstContentMs=None, breachCount=0, contextual=True, mixedCohorts=True)
     return dict(summary=summary, trend=trend, weekly=_weekly(rows, now),
                 catchUpWeekly=_catch_up_weekly(rows, now, truncated),
+                myTeamWeekly=_my_team_weekly(rows, now, truncated),
                 epmWeekly=_epm_weekly(rows, now, truncated, project_filter),
                 epmProjects=_epm_projects(rows, project_filter),
                 samples=[dict(loadId=row.load_id, groupId=row.group_id, sprintId=row.sprint_id,

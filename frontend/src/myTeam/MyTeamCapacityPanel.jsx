@@ -6,6 +6,7 @@ import MyTeamPeople, { LoggedValue, SegmentBar, SortDropdown, trackPeopleSort, u
 import CapacityStatusLine, { CapacityTotalEditor, PencilIcon } from './StoredCapacityEditor.jsx';
 import { FIRST_SAVE_NOTE } from './myTeamCapacity.js';
 import { hasRenderableTickets } from './myTeamPeople.js';
+import { useCapacityPaint } from './useMyTeamPerformance.js';
 import { formatPoints } from './capacityBars.js';
 
 // The My Team Capacity and People block (#311 Task 4, spec sections 6, 8 and 12; approved mock 03-capacity-people). It owns
@@ -94,6 +95,12 @@ function TeamRow({ model }) {
 export default function MyTeamCapacityPanel({ model, highlightAccountId = null }) {
     const { worklogs, sprintValue, state, cohort, stored, capacity, edit, sort, onSort, phase, rows, bars, completeness, catchUpHref, teamName } = model;
     const showRoster = Boolean(worklogs.data);
+    // A held, complete cohort can paint immediately on re-entry. Refresh needs its own reply.
+    const currentAssignments = !model.measurement?.refreshing || cohort.timing === model.measurement;
+    useCapacityPaint(model.measurement, 'sp', currentAssignments && state === 'ready'
+        && !cohort.stale && !completeness.partial && worklogs.assignmentsKnown);
+    useCapacityPaint(model.measurement, 'logged', worklogs.timing === model.measurement && worklogs.status === 'ready'
+        && showRoster && Number.isFinite(bars.logged));
     const head = (
         <div className="my-team-capacity-head">
             <span className="my-team-capacity-label">Capacity · {sprintValue}</span>

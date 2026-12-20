@@ -36,7 +36,7 @@ export function useMyTeamReadTrigger({ key, read, teams, run, resetOnClose = fal
     }, [key, nonce, settledAt]);
 }
 
-export function useMyTeamTasks({ backendUrl, enabled, context, groupId, read, teams }) {
+export function useMyTeamTasks({ measurement, backendUrl, enabled, context, groupId, read, teams }) {
     const key = enabled && context?.sprintId && context?.teamId && groupId ? `${groupId}|${sprintContextKey(context)}` : '';
     const [state, setState] = React.useState(IDLE);
     const requestRef = React.useRef(0);
@@ -47,7 +47,7 @@ export function useMyTeamTasks({ backendUrl, enabled, context, groupId, read, te
     const overlayRef = React.useRef(null);
     if (!overlayRef.current || overlayRef.current.key !== key) overlayRef.current = { key, overlay: createEstimateOverlay() };
 
-    const run = React.useCallback(async ({ refresh = false } = {}) => {
+    const run = React.useCallback(async ({ refresh = false, timing } = {}) => {
         const scope = scopeRef.current;
         if (!scope.key) return;
         // A scope marked stale by a write acknowledged under another fence reads past the server cache once.
@@ -72,7 +72,7 @@ export function useMyTeamTasks({ backendUrl, enabled, context, groupId, read, te
             try { body = await response.json(); } catch { body = null; }
             if (!current()) return;
             if (response.ok && body && Array.isArray(body.issues)) {
-                setState({ ...IDLE, key: scope.key, status: 'ready', payload: overlay.apply({ issues: body.issues, meta: body.meta || null }, readSeq), updatedAt: Date.now() });
+                setState({ ...IDLE, key: scope.key, status: 'ready', timing, payload: overlay.apply({ issues: body.issues, meta: body.meta || null }, readSeq), updatedAt: Date.now() });
                 return;
             }
             fail({ code: body?.error || `http_${response.status}`, status: response.status });
@@ -83,7 +83,7 @@ export function useMyTeamTasks({ backendUrl, enabled, context, groupId, read, te
         }
     }, []);
 
-    useMyTeamReadTrigger({ key, read, teams, run: (refresh) => run({ refresh }).catch(() => {}) });
+    useMyTeamReadTrigger({ key, read, teams, run: (refresh, followed) => run({ refresh, timing: followed ? null : measurement }).catch(() => {}) });
 
     React.useEffect(() => () => abortRef.current?.abort(), []);
     // A confirmed, optimistic or rolled-back field edit patches the held cohort like Catch Up's lists (one patch, both views).
@@ -106,6 +106,7 @@ export function useMyTeamTasks({ backendUrl, enabled, context, groupId, read, te
     const view = key && state.key === key ? state : null;
     return {
         status: !key ? 'idle' : (view ? view.status : 'loading'),
+        timing: view?.timing,
         payload: view?.payload || null,
         error: view?.error || null,
         stale: Boolean(view?.stale),

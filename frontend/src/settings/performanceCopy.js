@@ -3,9 +3,9 @@ import { count, seconds } from './performanceFormat.js';
 
 // The clipboard is a separate output boundary. Only public enum labels and numeric
 // measurements may cross it. In particular project names and revision strings are free text.
-export const surfaceLabels = { eng_board: 'Board', eng_sprint: 'Catch Up', epm: 'EPM' };
+export const surfaceLabels = { eng_board: 'Board', eng_sprint: 'Catch Up', epm: 'EPM', my_team: 'My Team' };
 const scopes = { all_work: 'All work', component: 'Component', allocation: 'Allocation', sprint: 'Sprint',
-    active: 'Active', backlog: 'Backlog', archived: 'Archived' };
+    initial: 'Initial', refresh: 'Refresh', active: 'Active', backlog: 'Backlog', archived: 'Archived' };
 const caches = { hit: 'Hit', miss: 'Miss', mixed: 'Mixed', unknown: 'Unknown' };
 const safe = (labels, key) => Object.hasOwn(labels, key) ? labels[key] : 'Selected';
 const date = value => /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : 'Unknown date';
@@ -32,6 +32,10 @@ function weeklyMetric(weeks, label, key, countKey) {
 }
 
 function latestMetrics(data, surface) {
+    if (surface === 'my_team') {
+        const weeks = data.myTeamWeekly?.weeks;
+        return [weeklyMetric(weeks, 'SP', 'sp', 'spLoads'), weeklyMetric(weeks, 'Time Logged', 'logged', 'loggedLoads')];
+    }
     if (surface === 'eng_board') {
         const board = data.weekly || {};
         return (board.mixedScopes ? board.splits : [board]).map(boardWeek);

@@ -40,12 +40,12 @@ def _strip_code_blocks(text):
 
 
 class EnvConfigDocsTests(unittest.TestCase):
-    def test_security_fixed_http_stack_requires_python_310_or_newer(self):
+    def test_python_minimum_and_ci_matrix(self):
         pyproject = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf8")
         workflow = (REPO_ROOT / ".github" / "workflows" / "verify-frontend-build.yml").read_text(encoding="utf8")
 
-        self.assertIn('requires-python = ">=3.10"', pyproject)
-        self.assertIn('"3.10"', workflow)
+        self.assertIn('requires-python = ">=3.11"', pyproject)
+        self.assertIn('python-version: ["3.11", "3.13"]', workflow)
         self.assertNotIn('"3.9"', workflow)
 
     def test_requirements_pin_security_fixed_urllib3_and_document_openssl_runtime(self):

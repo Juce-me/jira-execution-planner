@@ -8,7 +8,7 @@ Omitted, empty or whitespace selectors default to `JIRA_AUTH_MODE=atlassian_oaut
 
 ## 1. Python Environment
 
-Use Python 3.10+ linked against OpenSSL 1.1.1+. macOS system Python builds linked against LibreSSL are not supported because the security-patched HTTP dependency stack requires Python 3.10+ and OpenSSL.
+Use Python 3.11+ linked against OpenSSL 1.1.1+. macOS system Python builds linked against LibreSSL are not supported because the HTTP dependency stack requires OpenSSL.
 
 From the repo root:
 
@@ -19,7 +19,7 @@ python -m pip install -r requirements.txt
 python -m pip install -e .
 ```
 
-Source checkouts also need the frontend build, because `frontend/dist` is gitignored build output (Node 20.x):
+Source checkouts also need the frontend build, because `frontend/dist` is gitignored build output (Node 26.x):
 
 ```bash
 npm ci

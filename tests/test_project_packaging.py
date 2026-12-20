@@ -1,3 +1,4 @@
+import json
 import pathlib
 import unittest
 
@@ -9,8 +10,24 @@ class ProjectPackagingTests(unittest.TestCase):
     def test_pyproject_declares_runtime_package_and_python_version(self):
         source = (ROOT / "pyproject.toml").read_text(encoding="utf8")
         self.assertIn('name = "jira-execution-planner"', source)
-        self.assertIn('requires-python = ">=3.10"', source)
+        self.assertIn('requires-python = ">=3.11"', source)
         self.assertIn('jira-execution-planner = "jira_server:main"', source)
+
+    def test_runtime_pins_match_build_and_verification(self):
+        major = (ROOT / ".nvmrc").read_text().strip()
+        self.assertEqual(major, "26")
+        package = json.loads((ROOT / "package.json").read_text())
+        lock = json.loads((ROOT / "package-lock.json").read_text())
+        for manifest in (package, lock["packages"][""]):
+            self.assertEqual(manifest["engines"]["node"], f"{major}.x")
+        dockerfile = (ROOT / "Dockerfile").read_text()
+        self.assertIn(f"/node:{major}-bookworm-slim AS frontend-build", dockerfile)
+        self.assertIn("/python:3.11-slim AS runtime", dockerfile)
+        for name in ("release-latest", "verify-frontend-build"):
+            workflow = (ROOT / ".github" / "workflows" / f"{name}.yml").read_text()
+            self.assertRegex(workflow, rf"(?m)^ +node-version: {major}$")
+        self.assertIn(f"startswith('v{major}.')", (ROOT / "scripts/verify_tests.py").read_text())
+        self.assertIn(rf'fullmatch(r"v{major}\.', (ROOT / "tests/run_isolated_runtime_tests.py").read_text())
 
     def test_install_script_uses_requirements_file(self):
         source = (ROOT / "scripts" / "install.sh").read_text(encoding="utf8")

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run and time each stage of the complete local verification gate.
 
-Dependencies must already be installed and Node 20 must be on PATH. Logs and
+Dependencies must already be installed and Node 26 must be on PATH. Logs and
 machine-readable results stay in gitignored tmp/verification/. A nonzero stage
 exit is recorded and later stages still run. An interruption stops the run
 after owned-process cleanup.
@@ -122,8 +122,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     node = shutil.which('node')
     node_version = subprocess.check_output([node, '--version'], text=True).strip() if node else ''
-    if not node_version.startswith('v20.'):
-        parser.error('Put the pinned Node 20 toolchain on PATH before verification.')
+    if not node_version.startswith('v26.'):
+        parser.error('Put the pinned Node 26 toolchain on PATH before verification.')
     scratch = ROOT / 'tmp/verification'
     scratch.mkdir(parents=True, exist_ok=True)
     directory = Path(tempfile.mkdtemp(prefix='run-', dir=scratch))

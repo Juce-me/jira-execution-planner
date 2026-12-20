@@ -1,5 +1,5 @@
 ARG BASE_REGISTRY=docker.io/library
-FROM ${BASE_REGISTRY}/node:20-bookworm-slim AS frontend-build
+FROM ${BASE_REGISTRY}/node:26-bookworm-slim AS frontend-build
 
 WORKDIR /app
 

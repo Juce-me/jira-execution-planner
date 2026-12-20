@@ -55,8 +55,8 @@ def _auth_config_from_env(env: dict[str, str]) -> AuthConfig:
 
 
 def _check_runtime(env: dict[str, str]) -> str:
-    if sys.version_info < (3, 10):
-        raise PreflightError("Python 3.10+ is required.")
+    if sys.version_info < (3, 11):
+        raise PreflightError("Python 3.11+ is required.")
     openssl_version = getattr(ssl, "OPENSSL_VERSION", "")
     if "LibreSSL" in openssl_version:
         raise PreflightError("Python must be linked against OpenSSL 1.1.1+, not LibreSSL.")

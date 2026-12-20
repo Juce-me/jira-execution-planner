@@ -18,7 +18,7 @@ if [ -d frontend/src ] && [ ! -f frontend/dist/dashboard.js ]; then
         npm ci && npm run build
     else
         echo ""
-        echo "Node 20.x and npm are required to build the frontend from a source checkout."
+        echo "Node 26.x and npm are required to build the frontend from a source checkout."
         echo "Install them, then run: npm ci && npm run build"
         exit 1
     fi

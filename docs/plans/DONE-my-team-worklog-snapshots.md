@@ -1,10 +1,84 @@
 # My Team · Verified Logged SP and fast repeat loads
 
-> **Status:** In progress. Direct reads, PostgreSQL checkpoints and viewer-local confirmation approved 2026-12-18 on `bugfix/my-team-partial-feedback`.
+> **Status:** Done. Implemented in [#394](https://github.com/Juce-me/jira-execution-planner/pull/394) and verified for [#399](https://github.com/Juce-me/jira-execution-planner/issues/399) on `docs/399-worklog-reconciliation`. The operator accepted simulated access denial and recovery on 2026-12-20. Live overflow pagination and individual log identity comparisons remain outside the observed evidence. See [follow-ups](../TODO.md).
 
 ## Outcome and current accuracy
 
-Implemented on the working branch. Full verification and live Jira reconciliation remain pending. A viewer-specific lease covers roster admission and cooldown before Jira requests. A changed roster discards the previous result. Each completed scan retains its issue IDs so that an omitted issue requires positive evidence of departure. Checkpoints allow retries to resume without publishing provisional totals. Retrieval speed, enumeration order and checkpoint cost follow-ups are planned in [Faster verified Logged SP retrieval](EXEC-my-team-worklog-retrieval-speed.md); its approved D1 (checkpoint flush policy) and revised D2 (automatic first scan, then manual refresh only, which replaces the one-minute background refresh and the expiry and visibility rescans), and decided D7 part 2 (one 20-second deadline with roster and verification reserves) amend this plan's retrieval, progress, PostgreSQL and read contracts as listed there.
+All three exact Refresh results matched the independent ledger. Both paired automatic scans also matched. The approved save and readback passed. The [rollout evidence](#rollout-evidence-for-399) applies to the tested local build. The hosted dashboard still showed the earlier behavior during verification.
+
+The following amendments from the [retrieval plan](EXEC-my-team-worklog-retrieval-speed.md) supersede earlier requirements below wherever they conflict.
+
+- Automatic discovery lists planning tickets and uses Jira’s author index to select direct reads. It also checks prior credited tickets, write targets and changes detected at closing. Other listed tickets count as zero on index evidence. A new entry can lag. Exact Refresh bypasses author filtering for every listed ticket. Both paths remain subject to membership search lag.
+- The [collector](../../backend/services/my_team_worklogs.py) pipelines up to six detail reads. [Snapshot reads](../../backend/services/my_team_snapshot_reads.py) batch progress writes at one-second intervals and flush the last checkpoint on slice exit. A crash can replay unflushed pages. Only completed totals can publish.
+- A second tab waits during admission. A valid same-viewer result lasts at most five minutes. Tab return rechecks access. Expiry clears values. Neither starts a scan. Manual Refresh requests exact results. Save triggers readback.
+
+## Rollout evidence for 399
+
+On 2026-12-20, fetched main `84ee5bbc93eed06bcd9051d3973ad3a2e760efe2` and #394’s tested `6b777c97` both resolved to tree `a3db01ebe1b4729ce3f16ef3e32179b4430842f5`. #394 recorded passing fast checks and a 2,353-second Node 20 full run with build, isolated backend, frontend units and Chromium all passing. This is historical evidence for identical tracked inputs.
+
+### Isolated evidence
+
+The isolated PostgreSQL runner passed all 102 tests in `tests.test_my_team_scan`, `tests.test_my_team_snapshot_store`, `tests.test_my_team_worklogs`, `tests.test_my_team_log_work` and `tests.test_db_migrations` in 292.17 seconds.
+
+| Check | Observation |
+| --- | --- |
+| [Collector](../../tests/test_my_team_scan.py) | The fixed ledger spans 251 issues. Two authors receive 216,000 and 72,000 seconds, 249 receive zero and the Team receives 288,000 seconds (1 SP). Each stable ticket gets one detail traversal. The 60, 300 and 1,500 issue cases use a simulated clock. |
+| [Migration](../../tests/test_db_migrations.py) and [store](../../tests/test_my_team_snapshot_store.py) | Upgrade checks columns, primary keys and indexes. Downgrade removes both worklog tables and the connection epoch. Viewer partitions isolate receipts and target revisions. Rotation preserves identity, reconnect changes it and a disabled subject fails revalidation. |
+| [API](../../tests/test_my_team_worklogs.py) and [append](../../tests/test_my_team_log_work.py) | A stored hit after candidate cache eviction adds no detail call. Coverage includes restricted roster invalidation, stale worker rejection, concurrent continuations, throttled checkpoint recovery, replay, exact restart of narrowed discovery and synthetic write confirmation. |
+| [Worklog units](../../tests/test_my_team_worklogs.js) and [capacity](../../tests/test_my_team_capacity_bars.js) | Node 20 passed 34 cases covering rounding after summation, duplicate and swapped credit, roster changes and ticket attribution. |
+| [Chromium](../../tests/ui/eng_my_team_worklogs.spec.js) and [request counts](../../tests/ui/eng_my_team_request_counts.spec.js) | After the build, 39 of 40 passed on the first run, including restricted access, tab return, second-tab admission and exact Refresh. The restored preference check missed the deferred worklog request at 400 ms. It passed unchanged in three single-worker repeats. The fixed wait remains timing-sensitive. |
+
+Additional one-off synthetic probes on the same revision:
+
+- Across overlapping author batches and exact enumeration, four 60-second logs at the two Q4 boundaries yielded 120 seconds each way. The first instant of October (+14) and last second of December (−12) counted. The preceding and following seconds in their respective local calendars did not. A duplicate within one search page blocked publication.
+- A fresh Python process consumed serialized state after page 40. It requested offset 40 next, then confirmed offsets 0–40 and credited 41 one-second entries once. A separate isolated API test forced a checkpoint per page and terminated the worker on the next detail request. A new process with empty caches used the same disposable PostgreSQL schema after advancing the lease clock 61 seconds. A cursorless GET resumed at offset 40, confirmed offsets 0–40 and published 41 seconds for both the member and Team.
+- A Chromium DOM observer saw only a dash and then 2 SP through a 503 and Retry, and separately when an old running response was released after exact completion. Each sequence used two requests.
+
+### Synthetic browser timings
+
+One ticket, one eligible account, stubbed API, 20 fresh Chromium contexts. Each context navigated twice and then clicked Refresh. The endpoint was the animation frame after the expected member value became visible (1 SP on navigation, 2 SP on Refresh). The second navigation received another complete fixture response. These measurements include rendering and exclude live Jira and PostgreSQL latency.
+
+| Start | Samples | Median ms | Nearest-rank p95 ms |
+| --- | ---: | ---: | ---: |
+| First navigation | 20 | 797.2 | 859.3 |
+| Repeat navigation | 20 | 564.7 | 646.2 |
+| Exact Refresh click | 20 | 132.9 | 162.2 |
+
+### Live observations on 2026-12-20
+
+The hosted dashboard still showed a worklog Partial badge and provisional figures after reload. The local runner built fetched main and passed startup preflight at the migration head. All live checks below used that local build and one authorized viewer.
+
+| User action to visible Checked label | Samples | Median seconds | Nearest-rank p95 seconds |
+| --- | ---: | ---: | ---: |
+| Switch to a previously unopened Team | 7 | 4.650 | 5.983 |
+| Repeat navigation on the reference Team | 3 | 1.624 | 1.673 |
+| Exact Refresh on the reference Team | 3 | 14.343 | 14.937 |
+
+These small samples include browser automation overhead. Each p95 is the sample maximum. First opens spanned seven different Teams in one Department and Sprint. Repeat loads retained the original interval. Each exact Refresh advanced it and showed a 12-second scan at whole-second precision. The initial reference scan spanned two seconds. These observations support [#398](https://github.com/Juce-me/jira-execution-planner/issues/398). They do not measure server phase durations or request counts.
+
+One approved 3,600-second entry was saved through My Team. Jira’s Work log showed the signed-in author, requested date and duration. Readback completed with a new interval. The viewer held only the delivery owner role on the selected Team. The app explained the exclusion and the displayed Team total stayed at 9.6 SP.
+
+### Independent Jira reconciliation
+
+The local OAuth client read Jira as the same signed-in viewer. A temporary reader used the admitted Department, physical Sprint and planning types, independently checked reporter and watcher membership, and enumerated tickets without author or worklog filters. It fetched every direct page without date parameters, rejected duplicate log IDs, filtered by each timestamp’s supplied calendar date and summed integer seconds. It checked the issue set, roster and snapshot again at completion. No raw Jira data was saved by the reader.
+
+Each comparison covered the same 230 tickets, 230 direct pages and 534 visible entries before filtering. The largest ticket had 43 entries. Counts overlap across runs. All five comparisons matched every eligible member, every ticket and author pair, and the Team to the second.
+
+| Eligible members | Scan | Eligible entries | Verified zeroes | Team seconds | Absolute Team difference in seconds |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 2 | Exact Refresh | 158 | 0 | 2,764,800 | 0 |
+| 8 | Automatic and exact, checked separately | 137 | 0 | 9,748,800 | 0 |
+| 10 | Automatic and exact, checked separately | 129 | 1 | 9,289,080 | 0 |
+
+No index discrepancy appeared in either paired comparison. Both enumerations depend on Jira search, so newly moved tickets absent from both could still be missed. Published snapshots retain issue identities and author buckets. They do not expose individual log IDs for a retrospective one-to-one comparison. Live data did not exercise overflow pagination.
+
+### Restricted roster simulation
+
+All eight Q4 rosters in the selected Department were readable. No live permissions changed. The [isolated API case](../../tests/test_my_team_worklogs.py) returned a synthetic watcher 403 after a verified read. The API rejected the warm snapshot with `roster_restricted` and made a fresh detail read when access returned.
+
+A separate Chromium fixture began with [2 SP for both member and Team](../../assets/screenshots/my-team-399-before.png). On tab return, a simulated 403 [cleared both values and logged bars](../../assets/screenshots/my-team-399-restricted.png), preserved 4 assigned SP and showed the Jira permission to request. With no assigned tickets the member row disappeared and the Team showed a dash. In both cases no numeric Logged SP remained. After access returned, [Refresh restored 2 SP](../../assets/screenshots/my-team-399-restored.png).
+
+The operator accepted this simulation for #399 on 2026-12-20. No live restricted roster was available.
 
 ## Release criterion
 
@@ -22,7 +96,7 @@ The operator retained the [original worklog scope](DONE-my-team-worklogs.md). Co
 | --- | --- |
 | First visit, no complete result | Render capacity and assignments independently. Show — and “Checking worklogs…” with a spinner until verified. |
 | Authorized matching snapshot | Paint the complete set together with “Logged SP checked [local date and time]”. Skip worklog reads only inside an approved visibility window. |
-| Background or manual refresh | Keep the timestamp and values until expiry. Show “Refreshing worklogs…” with [LoadingMark](../../frontend/src/ui/LoadingMark.jsx) in the existing status area. Avoid moving sticky headings. |
+| Manual refresh | Keep the timestamp and values until expiry. Show “Refreshing worklogs…” with [LoadingMark](../../frontend/src/ui/LoadingMark.jsx) in the existing status area. Avoid moving sticky headings. |
 | Request budget reached or transient Jira failure | Continue automatically from saved progress. Respect Retry-After and show when the next attempt is due. |
 | Refresh cannot finish | Stop the spinner. Show “Last verified [time]” if still authorized, otherwise “Logged SP unavailable”. Give the specific cause and recovery action. Retry resumes outstanding work. |
 | Permission denied, roster uncertain or changed, sign-out or scope mismatch | Clear affected values immediately. Never fall back across scopes. Offer the relevant action, such as refresh roster, sign in or request Jira access. |
@@ -64,7 +138,7 @@ Add `my_team_worklog_snapshots` in [models](../../backend/db/models.py) and a fo
 
 - Derive the durable digest from workspace, cloud/site, user, OAuth connection, viewer, identity epoch, effective OAuth scopes and provenance, project access, Department revision and Team set, selected Team, capacity identity, roster roles, physical Sprint and dates, effective predicate, field mappings and configuration stamp. Exclude token version, session, process cache keys and volatile timestamps. Keep [process auth checks](../../backend/auth/cache_policy.py) unchanged.
 - Add a non-null `auth_connections.identity_epoch` defaulting to 1. Increment on reconnect/upsert, revocation and disconnect, never on routine [token renewal](../../backend/auth/db_tokens.py). Check uncached live database identity, status and grants each slice, at publication and before serving. Invalidate on identity or access events, denial, Join or roster change. A routine rotation with unchanged authorization preserves the snapshot and resumes at the next page. Remove the process worklog cache as an independent authority.
-- **Approved reuse window.** Show dated results only to the same admitted viewer for up to five minutes after verification. Never extend expiry on a cache hit. Show the observation interval because the scan itself can take minutes. Refresh in the background after one minute on a repeat visit. Clear on known denial or expiry. Recheck on tab return. Project access and roster checks cannot establish whether issue or worklog visibility changed inside that window.
+- **Approved reuse window.** Show dated results only to the same admitted viewer for up to five minutes after verification. Never extend expiry on a cache hit. Show the observation interval because the scan itself can take minutes. Clear on known denial or expiry. Recheck on tab return. Project access and roster checks cannot establish whether issue or worklog visibility changed inside that window.
 - If PostgreSQL cannot protect admission, checkpoints or publication, return unavailable. Do not revert to the old incomplete collector. During rollout gate the versioned reader until migration and compatible clients are ready. Roll back by disabling worklog display and writes that depend on the new pending records, draining workers and resolving pending writes before any downgrade. Preserve Jira and unrelated tables.
 
 ## Read and write contracts
@@ -101,7 +175,7 @@ A crash or lost response leaves the outcome uncertain. Read the issue directly b
 - Extend [backend reads](../../tests/test_my_team_worklogs.py) and [writes](../../tests/test_my_team_log_work.py) for limits crossed mid-page, duplicate entries, hidden details, incomplete watchers, changed membership, late saves, edited and deleted logs, date boundaries and an expired cursor. Prove a late worker cannot overwrite a newer result. Assert no Jira mutation during any read.
 - Run [migration tests](../../tests/test_db_migrations.py) on disposable PostgreSQL, update head assertions and fixture manifests, verify schema parity, upgrade and downgrade. Test two workers, restart with empty process caches, cache outage and isolation across users, sites, access revisions and Sprints. An approved in-window hit must make zero Jira worklog search or detail calls.
 - Extend [unit cases](../../tests/test_my_team_worklogs.js), [Chromium worklogs](../../tests/ui/eng_my_team_worklogs.spec.js) and [request counts](../../tests/ui/eng_my_team_request_counts.spec.js). In the approved reuse configuration hold Jira responses open to prove the saved values paint before release, one spinner appears, one manual refresh starts one scan, and no older response crosses a scope switch. In default mode prove no saved values appear before revalidation. Race a delayed running response against completion with the same prior snapshot. Check both desktop widths, sticky offsets, avatar navigation, sorting, retry and keyboard focus with before/after screenshots.
-- Use the isolated backend runner and Node 20 build before Chromium. Compare cold, warm and background-refresh timings on identical fixtures. Report median and p95 from admission to visible values separately from total page load and scan completion. On an authorized site, reconcile every eligible member against viewer-visible Jira entries and document discrepancies before rollout. Update the [feature guide](../features/my-team.md), design-system map and ontology with the verified behavior.
+- Use the isolated backend runner and Node 20 build before Chromium. Compare cold, warm and exact Refresh timings on identical fixtures. Report median and p95 from admission to visible values separately from total page load and scan completion. On an authorized site, reconcile every eligible member against viewer-visible Jira entries and document discrepancies before rollout. Update the [feature guide](../features/my-team.md), design-system map and ontology with the verified behavior.
 - Extend [merge tests](../../tests/test_my_team_capacity_bars.js) and the restricted-roster Chromium case. Assert a slow cohort, all-zero roster, key reuse, mixed unresolved splits, malformed or legacy replies, pending receipts across slices, stable draft focus, expiry during refresh, 120-second cooldown, access loss, two tabs and rotation mid-scan. Test crash before and after commit and write dispatch, stale leases, repeated steps and a running future after cancellation. Trap `jira_server.current_jira_request` on reads and require `current_jira_search` and `current_jira_get` to receive the admitted viewer. Reject missing request context and cross-viewer cursor reuse.
 - Update head pins in `tests/test_{review_adoption_migration,remove_user_api_token_migration,sprint_review_postgresql,planning_inclusion}.py` and [fixture manifest](../../tests/fixtures/db_oauth_server.py). Keep historical revision-specific tests intact. Check [analytics source guards](../../tests/test_analytics_source_guards.js). Record cold and warm median and p95, calls, per-phase elapsed time, memory, database row size and first verified paint under identical loads.
 

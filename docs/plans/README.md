@@ -84,7 +84,7 @@ Reviewed on 2026-11-24 against released `main` commit `19b05ee9`. The operator c
 - [My Team edit actions](DONE-my-team-edit-actions.md): execution plan for drag between people, person-row Story Points edits, the in-place Jira-writing capacity pencil and the Epics-required priority icon.
 - [My Team workspace #311](DONE-my-team-workspace-311.md): execution plan for the My Team mode (role and roster routes, mode shell, team strip, capacity with People, attention list, in-place Story Points, Join team).
 - [My Team worklogs](DONE-my-team-worklogs.md) — Done on `feature/my-team-worklogs`. Includes Assigned SP, Logged SP, contributor tickets and signed-in Log work.
-- [Verified My Team worklog snapshots](EXEC-my-team-worklog-snapshots.md): per-member coverage, PostgreSQL snapshots and in-place refresh of Logged SP.
+- [Verified My Team worklog snapshots](DONE-my-team-worklog-snapshots.md): per-member coverage, PostgreSQL snapshots, exact Refresh and rollout evidence for #399.
 - [Faster verified Logged SP retrieval](EXEC-my-team-worklog-retrieval-speed.md): local baseline and real-scale counts, batched fenced checkpoints, pipelined reads, budget reserves, tab joining and automatic first scan with manual refresh for My Team.
 
 ## Dashboard decomposition

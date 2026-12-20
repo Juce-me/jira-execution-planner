@@ -142,7 +142,7 @@ A stored lineage table (duplicates Jira, needs sync); other link types or a conf
 - **Postmortems:** MRT009 (sticky offsets unchanged), MRT010, MRT016, MRT017 (no readout over a control), MRT019, MRT020/MRT021 (reuse kinds without overriding layout), MRT028 (Epic header), MRT031 (`key in` batches via `key_batches`).
 - **Budgets:** `tests.test_codebase_structure_budgets`; re-sync `scripts/extraction_lint/owner_budgets.json` only for registered frontend files that grow (it has no backend entries).
 - **New Python modules:** `from __future__ import annotations` if using `X | None`.
-- **Runner commands.** `RUN` = `export PATH=/opt/homebrew/opt/node@20/bin:$PATH && .venv/bin/python tests/run_isolated_runtime_tests.py --node "$(command -v node)"`; red commands `--include` new tests, green commands add new sources. Node: `node --test tests/<file>.js` on Node 20. Chromium: `npm run build && npm run test:frontend:ui -- <spec>.js`.
+- **Runner commands.** `RUN` = `export PATH=/opt/homebrew/opt/node@26/bin:$PATH && .venv/bin/python tests/run_isolated_runtime_tests.py --node "$(command -v node)"`; red commands `--include` new tests, green commands add new sources. Node: `node --test tests/<file>.js` on Node 26. Chromium: `npm run build && npm run test:frontend:ui -- <spec>.js`.
 - **Fixtures.** Synthetic keys only (`LEG-*`, `DLV-*`).
 
 ## Performance and fan-out gates

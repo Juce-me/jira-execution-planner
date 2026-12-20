@@ -23,7 +23,7 @@ The two bounded reproduction approaches did not establish causes for the last th
 
 The ordered WebKit replay also observed keyboard Space failing to activate Catch Up during an in-flight push (`planning_assignee_capacity.spec.js`, original case near 4351). The original full gate passed that case; the final `bf188ff8` complete Chromium gate later failed at the same Space/mode assertion before its refresh assertions. It is a separate keyboard-only observation with no established cause, deferred under existing policy rather than a fifth confirmed bug.
 
-Fix verification must use the actual failing seam, retain assertions/default timeouts and existing skip policy, and run the repository's required final gates at the fix head. Use Node 20 and synthetic browser fixtures. Real-server tests use only their owned disposable PostgreSQL cluster; backend tests use `tests/run_isolated_runtime_tests.py`. Never use the running application's port/database or read private configuration/credential files for this work.
+Fix verification must use the actual failing seam, retain assertions/default timeouts and existing skip policy, and run the repository's required final gates at the fix head. Use Node 26 and synthetic browser fixtures. Real-server tests use only their owned disposable PostgreSQL cluster; backend tests use `tests/run_isolated_runtime_tests.py`. Never use the running application's port/database or read private configuration/credential files for this work.
 
 ## Release and product acceptance — #338
 

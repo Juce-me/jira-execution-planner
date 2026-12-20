@@ -367,7 +367,7 @@ These are not planned. Each needs measured evidence after Phase 1 before it gets
 .venv/bin/python tests/run_isolated_runtime_tests.py tests.test_my_team_scan tests.test_my_team_worklogs tests.test_my_team_snapshot_store tests.test_my_team_transport tests.test_my_team_routes tests.test_my_team_log_work
 ```
 
-**Frontend** (Node 20):
+**Frontend** (Node 26):
 
 ```bash
 npm run build

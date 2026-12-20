@@ -2,7 +2,7 @@
 
 > **Status:** Done. Implemented and verified on `feature/my-team-worklogs`. Live Jira validation remains a [rollout check](../TODO.md).
 
-> **Current accuracy.** The [verified worklog snapshots plan](EXEC-my-team-worklog-snapshots.md) supersedes this historical GET response, retrieval limits, partial-total display and cache design.
+> **Current accuracy.** The [verified worklog snapshots plan](DONE-my-team-worklog-snapshots.md) supersedes this historical GET response, retrieval limits, partial-total display and cache design.
 
 ## Decision and acceptance
 

@@ -1,6 +1,34 @@
 # Stack Update, Clean-up And Refresh Plan
 
-> **Status:** Proposed, awaiting operator approval. Nothing below is executed. Facts verified on 2026-12-02 against base `origin/main` commit `912d261e` (merge of #361, the Statistics lineage fix; re-checked on that base: none of the pin, guard, workflow or lockfile files changed, and `AGENTS.md` only gained the Node 20 `make verify` sentence on its line 92; this plan sits on top of it as one docs commit); re-verify versions, end-of-life dates and the pin locations before each layer. Validated on 2026-12-02 by three independent read-only reviews (facts, rule compliance, execution safety); their accepted findings are folded in.
+> **Status:** Done locally on 2026-12-20 for [#397](https://github.com/Juce-me/jira-execution-planner/issues/397) on `improvement/397-runtime-upgrade`, tested at `40d49f16b4ae464628bbee14a71dce40ea53aa57`. Publication and hosted CI remain open in [TODO](../TODO.md).
+
+## Outcome
+
+[PR #362](https://github.com/Juce-me/jira-execution-planner/pull/362) merged the plan and layer A at `d749d167`. The two npm manifests and requirements were unchanged from that merge through baseline `be87f0f24396689e31fa553a9aa2b92bb1c13195`. Layer C changed only the Node engine in those manifests. React 19.2.9, esbuild 0.27.2 and Playwright 1.59.1 remain pinned. No application dependency was added.
+
+| Layer | Revision | Disposition |
+| --- | --- | --- |
+| A | [PR #362](https://github.com/Juce-me/jira-execution-planner/pull/362) | Delivered. Node 20 verification passed in 2,309 s per the PR. |
+| B | — | Deferred. No behavior-changing package major was approved. |
+| C | `40d49f16` | Delivered locally. Node 26, Python minimum 3.11, CI 3.11 and 3.13, container Python 3.11. The browser upgrade is deferred to keep the runtime comparison on the same Chromium build. |
+| D | — | Unnecessary for this change. C replaced the old pins and guards. No separate orphan was established or removed. |
+
+Both clean revisions passed `make verify-fast` (47 and 48 checks) and `make verify` on Python 3.13.7 with disposable PostgreSQL 18.7 and desktop Chromium. Times below are seconds.
+
+| Revision | Node | Build | Backend | Frontend unit | Chromium | Total |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `be87f0f2` | 20.20.2 | 2.663 | 1160.023 | 20.812 | 1468.417 | 2652.241 |
+| `40d49f16` | 26.14.0 | 1.720 | 1067.500 | 16.360 | 1319.573 | 2405.382 |
+
+- Clean `npm ci` passed on both versions. The new pin check failed against 20 and passed on 26. All 18 non-map outputs matched after normalizing the build ID derived from both manifests. Both release zips had 383 entries, with only the lazy manifest filename changing.
+- A fresh Python 3.13 environment passed installation and `pip check`. Both CI-registry Docker builds passed (24.093 s and 11.745 s). Python 3.11 passed `pip check` in both images. Both base tags and the CI PostgreSQL 16 digest resolved.
+- Each revision passed startup preflight on Flask and Gunicorn using synthetic OAuth configuration. Fresh PostgreSQL 16 migrations reached `20261218_0025` and container schema dumps matched after removing dump restriction tokens. Container health returned 200. Both servers returned 401 `auth_required` at `/api/test`. Each signed-out Chromium landing made two requests, zero API requests and no console errors. No live sign-in was attempted.
+
+## Current Accuracy
+
+Use Node 26 for `make verify`. The original December 2 inventory, commands, candidate versions and task sequence below are historical. Hosted CI and its PostgreSQL parity job have no local verdict.
+
+## Original proposal
 
 **Goal:** Bring the toolchain and dependencies current in reviewable layers (patch/minor, approved majors, runtimes, clean-up) without changing application behavior.
 
@@ -20,17 +48,7 @@
 
 ## PR sequence and plan lifecycle
 
-1. This plan lands first in its own docs-only PR (`docs/plans/EXEC-stack-update-cleanup-refresh.md` and its README index line). Layer branches are cut from `origin/main` after it merges, so they contain the plan.
-2. Layers a, b (one PR per approved major), c and d follow in that order, one PR each. Each PR updates the status table below in the plan.
-3. The plan stays `EXEC-*` until the PR that completes the approved scope; that PR renames it to `DONE-*`, updates its Outcome, Current Accuracy, the `docs/plans/README.md` link and every link to the old name. If you do not approve layers b to d, the completing PR records them as not approved and still renames.
-
-| Layer | PR | Status |
-| --- | --- | --- |
-| Plan | docs-only | proposed |
-| a: patch/minor | not started | blocked on approval |
-| b: majors | not started | per item, needs approval |
-| c: runtimes | not started | needs decisions 1 and 2 |
-| d: clean-up | not started | skipped if nothing is orphaned |
+The plan landed with layer A in [PR #362](https://github.com/Juce-me/jira-execution-planner/pull/362). See the outcome above for the final disposition of each layer.
 
 ## Which Node runs `make verify`
 

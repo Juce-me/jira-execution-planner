@@ -1,5 +1,7 @@
 # TODO
 
+- After approved publication of [runtime upgrade #397](plans/DONE-stack-update-cleanup-refresh.md), link the tested revision and evidence on the issue and check hosted Python 3.11/3.13, PostgreSQL 16 parity and container workflows.
+
 - [First-run shared views #381](plans/DONE-first-run-share-links-381.md) follow-up for a future live acceptance run. Check the sign-in handoff and recipients with different access if those cases enter scope. Local verification covered signed-in users with equal access.
 
 - Release-closeout verification follow-ups (2026-11-24; released implementation is complete, and these historical checks are not newly attested):

@@ -4,6 +4,7 @@ import { readRememberedTeam, rememberExplicitTeamPick } from './rememberedTeam.j
 import { useMyTeamTeams } from './useMyTeamTeams.js';
 import { useMyTeamRoster } from './useMyTeamRoster.js';
 import { useMyTeamWorklogs } from './useMyTeamWorklogs.js';
+import { useMyTeamPerformance } from './useMyTeamPerformance.js';
 import { useMyTeamTasks } from './useMyTeamTasks.js';
 import { useMyTeamStoredCapacity } from './useMyTeamStoredCapacity.js';
 import { admitSprintContext, sprintContextKey, sprintPhase } from './sprintContext.js';
@@ -41,7 +42,7 @@ const BLOCKED_WRITE_REASONS = {
 };
 
 export function useMyTeamShell({
-    active, linkApplying, backendUrl, scope, groupId, teamIds, catalogNames, configSettled, sprintValue, sprintLabel, sprintCatalogState,
+    performanceGate, active, linkApplying, backendUrl, scope, groupId, teamIds, catalogNames, configSettled, sprintValue, sprintLabel, sprintCatalogState,
     sprintCatalogReady, selectedSprint, workspaceId, sessionKey, pickerOpen, openPicker, closePicker, trackFilterChanged, onRefresh, openSettings, jiraUrl,
     workContext = null, departmentComponents = [], boardColumns = [], siblingSprints = NO_SPRINTS, siblingsSettled = false, sprintsLoading = false, onFallbackSprint = null, attention = null,
 }) {
@@ -186,10 +187,13 @@ export function useMyTeamShell({
     const context = React.useMemo(() => admitSprintContext({
         sprintValue, sprintId, teamId, workConfiguration: workContext ? { id: workContext.id, revision: workContext.revision } : null,
     }), [sprintValue, sprintId, teamId, workContext?.id, workContext?.revision]);
-    const cohort = useMyTeamTasks({ backendUrl, enabled: blocksEnabled, context, groupId, read: scope.read, teams });
+    const { measurement, startRefresh } = useMyTeamPerformance({
+        reading, sessionKey, groupId, sprintValue, selectedSprint, teamId, workContext, read: scope.read, backendUrl, performanceGate,
+    });
+    const cohort = useMyTeamTasks({ measurement, backendUrl, enabled: blocksEnabled, context, groupId, read: scope.read, teams });
     const rawPhase = sprintPhase(sprintValue, teams.payload?.activeSprint);
     const worklogs = useMyTeamWorklogs({
-        enabled: active && blocksEnabled, backendUrl, context, phase: rawPhase, groupId,
+        measurement, enabled: active && blocksEnabled, backendUrl, context, phase: rawPhase, groupId,
         identity: JSON.stringify([sessionKey, workspaceId, attention?.principal, attention?.site]),
         workContext, teams, roster, cohort, read: scope.read,
     });
@@ -274,7 +278,7 @@ export function useMyTeamShell({
             scopeKey: sprintContextKey(context), state, sprintValue, phase, teamName: names[teamId] || null, cohort, stored, capacity, jiraTarget, edit, rows,
             pencil: pencilState({ sprintId: context.sprintId, capabilities: stored.doc?.capabilities || null }),
             bars: computeBars({ buckets: team ? { ...aggregate.team, ...team } : aggregate.team, people: rows, unassigned, capacity: capacity.value, phase }),
-            completeness, worklogs,
+            completeness, worklogs, measurement,
             // The People rows link each ticket to Jira; an Unassigned ticket can be assigned in place (null without OAuth editing).
             jiraUrl, assign: fieldEdits && editScope ? { fieldEdits, scope: editScope, issueKind: attention?.names?.childKind || 'epic' } : null,
             editorInputRef, sort: peopleSort, onSort: setPeopleSort, viewerAccountId: rosterPayload?.viewerAccountId || null,
@@ -339,7 +343,7 @@ export function useMyTeamShell({
     })();
 
     return {
-        teams, teamId, settled, guard, readBlocked, catalogBlocked, onRefresh, openSettings, capacity: capacityModel, attention: attentionModel, attentionGate: gate ? (gate.reason || 'ok') : 'none', editScope,
+        startRefresh, teams, teamId, settled, guard, readBlocked, catalogBlocked, onRefresh, openSettings, capacity: capacityModel, attention: attentionModel, attentionGate: gate ? (gate.reason || 'ok') : 'none', editScope,
         strip: {
             roster, jiraUrl, sprintValue, teamName: teamId ? names[teamId] || null : null,
             join: {

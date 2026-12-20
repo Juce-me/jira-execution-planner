@@ -83,6 +83,36 @@ class LoadPerformanceTests(unittest.TestCase):
         return performance.record_load(self.session, workspace, value,
                                        environment='local', revision='abc123', now=now)
 
+    def test_my_team_independent_paints(self):
+        now = datetime(2026, 10, 21, tzinfo=timezone.utc)
+        sample = dict(surface='my_team', groupId='dept', sprintId='42', scopeType='initial',
+                      outcome='success', durationMs=100, metric='sp', loadId=str(uuid.uuid4()))
+        for change in [dict(metric='other'), dict(scopeType='sprint'), dict(durationMs=True),
+                       dict(outcome='error'), dict(member='private'), dict(lanes=[]), dict(points=42)]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                performance.validate_load({**sample, **change})
+        self.assertTrue(self.save(sample, now=now))
+        self.assertFalse(self.save(sample, now=now))
+        for metric, ms, age, scope in [('sp', 300, 1, 'initial'), ('logged', 800, 1, 'initial'),
+                                       ('logged', 200, 0, 'refresh'), ('sp', 0, 3, 'initial')]:
+            self.save(dict(sample, loadId=str(uuid.uuid4()), durationMs=ms, metric=metric, scopeType=scope),
+                      now=now - timedelta(days=age))
+        self.save(sample, 'workspace-b', now)
+        self.save(observation(), now=now)
+        def report(**filters):
+            return performance.load_report(self.session, 'workspace-a', dict(surface='my_team', **filters), now=now)
+        result = report(scopeType='initial', groupId='dept', sprintId='42')
+        earlier, week = result['myTeamWeekly']['weeks']
+        self.assertEqual(('2026-10-19', 2, 1), (week['weekStart'], week['spLoads'], week['loggedLoads']))
+        self.assertEqual(dict(avgMs=200, medianMs=200, p95Ms=290), week['sp'])
+        self.assertEqual(800, week['logged']['medianMs'])
+        self.assertEqual(0, earlier['sp']['avgMs'])
+        self.assertIsNone(earlier['logged']['avgMs'])
+        self.assertIsNone(result['summary']['avgMs'])
+        self.assertEqual([], result['catchUpWeekly']['weeks'])
+        self.assertEqual([], report(cacheState='miss')['samples'])
+        self.assertEqual(200, report(scopeType='refresh')['myTeamWeekly']['weeks'][0]['logged']['avgMs'])
+
     def test_schema_rejects_untrusted_or_unbounded_data(self):
         for field, value in [('userId', 'other'), ('durationMs', True),
                              ('durationMs', float('nan')), ('durationMs', 10 ** 400), ('groupId', 'x' * 129),
@@ -788,6 +818,19 @@ class LoadPerformanceSecurityTests(unittest.TestCase):
         self.assertEqual(self.client.post('/api/performance/loads', data='x' * 16385, headers=self.csrf_headers()).status_code, 413)
         with patch.dict('os.environ', {'APP_PERFORMANCE_DEBUG': 'false'}):
             self.assertEqual(self.client.post('/api/performance/loads', json=observation(), headers=self.csrf_headers()).status_code, 404)
+
+    def test_my_team_admin_roundtrip(self):
+        self.sign_in(roles=('admin',))
+        payload = dict(surface='my_team', groupId='dept', sprintId='42', scopeType='refresh',
+                       outcome='success', durationMs=450, metric='logged', loadId=str(uuid.uuid4()))
+        endpoint = '/api/performance/loads'
+        self.assertEqual(self.client.post(endpoint, json=payload, headers=self.csrf_headers()).status_code, 201)
+        response = self.client.get('/api/admin/performance?surface=my_team&scopeType=refresh')
+        self.assertEqual(response.status_code, 200)
+        week, = response.get_json()['myTeamWeekly']['weeks']
+        self.assertEqual((0, 1, 450), (week['spLoads'], week['loggedLoads'], week['logged']['p95Ms']))
+        payload['worklogs'] = []
+        self.assertEqual(self.client.post(endpoint, json=payload, headers=self.csrf_headers()).status_code, 400)
 
     def test_oauth_allocation_load_roundtrips_without_sprint(self):
         self.sign_in(roles=('admin',))

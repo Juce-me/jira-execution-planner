@@ -2,10 +2,28 @@ import * as React from 'react';
 import { fetchAdminPerformance } from '../api/performanceApi.js';
 import { isAuthenticationRequiredError } from '../api/authRequired.js';
 import PerformanceBoardWeeks from './PerformanceBoardWeeks.jsx';
-import PerformanceCatchUpWeeks from './PerformanceCatchUpWeeks.jsx';
+import PerformanceCatchUpWeeks, { PerformanceWeeksView, SERIES } from './PerformanceCatchUpWeeks.jsx';
 import PerformanceEpmWeeks from './PerformanceEpmWeeks.jsx';
 import PerformanceFilters from './PerformanceFilters.jsx';
-import { count, seconds } from './performanceFormat.js';
+import { count, seconds, weekLabel } from './performanceFormat.js';
+
+const teamMetrics = [{ key: 'sp', countKey: 'spLoads', title: 'SP' }, { key: 'logged', countKey: 'loggedLoads', title: 'Time Logged' }];
+const teamCharts = {
+    label: 'My Team', metrics: teamMetrics,
+    notes: { sp: 'Time until complete Assigned SP first appears.', logged: 'Time until verified worklog totals first appear as Logged SP.' },
+    about: ['Both timers start together on open or scope change. Use Scope to separate initial loads from manual refreshes timed from the click.',
+        'Weeks start Monday UTC. Each chart counts successful paints independently. A dash means no measurements.'],
+    extras: week => 'SP ' + week.spLoads + ' · Time Logged ' + week.loggedLoads,
+    table: weeks => <details className="performance-methodology" open><summary>Weekly table</summary>
+        <div className="performance-table-scroll"><table>
+            <thead><tr><th scope="col">Week</th>{teamMetrics.flatMap(m => ['loads', 'avg', 'median', 'p95'].map(label =>
+                <th scope="col" className="num" key={m.key + label}>{m.title} {label}</th>))}</tr></thead>
+            <tbody>{weeks.map(w => <tr key={w.weekStart}><td>{weekLabel(w.weekStart)}{w.partial && '*'}</td>
+                {teamMetrics.map(m => <React.Fragment key={m.key}><td className="num">{w[m.countKey]}</td>
+                    {SERIES.map(s => <td className="num" key={s.key}>{w[m.countKey] ? seconds(w[m.key][s.key]) : '—'}</td>)}
+                </React.Fragment>)}</tr>)}</tbody>
+        </table></div></details>,
+};
 
 export function PerformanceTrend({ trend = [] }) {
     const rows = trend.filter(row => Number.isFinite(row.avgMs) && Number.isFinite(row.p95Ms));
@@ -36,6 +54,7 @@ export function PerformanceTrend({ trend = [] }) {
 }
 
 function LoadDetails({ sample }) {
+    if (sample.surface === 'my_team') return <p>{sample.recordedAt} · My Team · {sample.scopeType} · {sample.lanes[0].metric === 'sp' ? 'SP' : 'Time Logged'} · {seconds(sample.durationMs)}</p>;
     return <details className="performance-sample">
         <summary>{sample.recordedAt} · {sample.groupId} · {sample.sprintId || 'No sprint'} · {seconds(sample.durationMs)} · {sample.outcome}</summary>
         <p>{sample.surface} · Revision {sample.revision || 'Unknown'} · {sample.environment || 'Unknown environment'}</p>
@@ -101,12 +120,13 @@ export default function PerformanceSettings({ backendUrl }) {
         {loading && <p role="status">Loading performance history…</p>}
         {error && <p role="alert">{error}</p>}
         {data?.enabled === false && <p role="status">Collection is paused or database storage is unavailable.</p>}
-        {data?.enabled && summary?.sampleCount === 0 && <p role="status">No loads recorded in this selection yet. Open {epmSurface ? 'EPM' : 'ENG'} and refresh {epmSurface ? 'the board' : 'a Department'} to collect a measurement.</p>}
+        {data?.enabled && summary?.sampleCount === 0 && <p role="status">No loads recorded in this selection yet. Open {filters.surface === 'my_team' ? 'My Team' : epmSurface ? 'EPM' : 'ENG'} and refresh {epmSurface ? 'the board' : 'a Department'} to collect a measurement.</p>}
         {data?.truncated && <p role="status">History reached the {data.queryLimit} observation limit. Narrow the filters before comparing trends.</p>}
         {data?.filterOptionsTruncated && <p role="status">Only some filter values are available. Narrow the selection.</p>}
         {data?.samplesTruncated && <p>Showing the 200 most recent observations. Narrow the filters to investigate older loads.</p>}
         {data?.enabled && summary?.sampleCount > 0 && (filters.surface === 'eng_board'
             ? <PerformanceBoardWeeks weekly={data.weekly} samples={data.samples || []} />
+            : filters.surface === 'my_team' ? <PerformanceWeeksView weeks={data.myTeamWeekly?.weeks || []} config={teamCharts} />
             : epmSurface
             ? <PerformanceEpmWeeks weekly={data.epmWeekly} projects={data.epmProjects || []} projectName={selectedProject?.name || filters.projectId} />
             : <>

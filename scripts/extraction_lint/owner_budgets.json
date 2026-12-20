@@ -5329,7 +5329,7 @@
             "forwarded input backendUrl"
           ],
           "inventory": {
-            "sourceDigest": "404fbf583762a0f320f97eaab6a5a46b7c43934cc89772ed4e43fefbb4f8672b",
+            "sourceDigest": "aa0457cf6b208717e1cf123451d3315e0e499429cfa65fbaa2e04afd2d3fafc3",
             "reviewed": true,
             "memberNames": [
               "backendUrl"
@@ -19063,6 +19063,12 @@
               "symbol": "PerformanceWeeksView",
               "line": 75,
               "phase": "render"
+            },
+            {
+              "path": "frontend/src/settings/PerformanceSettings.jsx",
+              "symbol": "PerformanceWeeksView",
+              "line": 129,
+              "phase": "render"
             }
           ],
           "remainingAppReaders": [],
@@ -19874,7 +19880,7 @@
             "forwarded input filters"
           ],
           "inventory": {
-            "sourceDigest": "9c86c5bb9e0bb8c1c7e8c97abcfb87ff430ac6c2bfe9991f0b051227e4be4ab8",
+            "sourceDigest": "4e19d7bae278eac34b0356282ae6f6e198962590d970f99cbe7c6a8e41f3de06",
             "reviewed": true,
             "memberNames": [
               "filters.surface",

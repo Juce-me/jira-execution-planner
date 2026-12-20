@@ -1,6 +1,6 @@
 export default {
     performance: ['Load performance', 'Compare matching loads over 30 days. Change a filter or refresh to update the report.'],
-    performanceSurface: ['Surface', 'Choose Board, Catch Up or EPM for a weekly breakdown. All shows the daily trend.'],
+    performanceSurface: ['Surface', 'Choose Board, Catch Up, My Team or EPM for a weekly breakdown. All shows the daily trend.'],
     performanceDepartment: ['Department', 'Limit observations to loads recorded for one Department.'],
     performanceProject: ['Project', 'Use the rollup time for one project. List timing still covers the full list.'],
     performanceSprint: ['Sprint', 'Compare loads recorded for the same Sprint.'],
@@ -8,7 +8,7 @@ export default {
     performanceRevision: ['Revision', 'Compare loads recorded on the same application revision.'],
     performanceCohort: ['Configuration cohort', 'Limit Board results to loads with the same configuration.'],
     performanceRefresh: ['Refresh', 'Request the latest measurements using the current filters.'],
-    performanceScope: ['Scope', 'Compare loads with the same scope. Board separates scopes with different amounts of work.'],
+    performanceScope: ['Scope', 'Compare loads with the same scope. My Team separates initial loads from manual refreshes.'],
     performanceFilters: ['More filters', 'Narrow by Sprint, cache, revision or configuration to compare similar loads.'],
     performanceCopy: ['Copy latest results', 'Copy timings for the five newest matching loads, regardless of the week selected.'],
     performanceBoard: ['Board', 'Select a week to inspect its loads. Choose a phase in the legend to highlight it.'],

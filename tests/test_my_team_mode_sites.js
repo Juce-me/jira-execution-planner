@@ -198,7 +198,7 @@ test('mode sites: the manual Refresh has an explicit My Team branch before the C
 // when the attention gate reads readiness here (a closed gate would leave the forced read outstanding for Catch Up).
 test('mode sites: the My Team Refresh reads with bypass only after the Sprint catalog refresh settles, resolved or rejected', async () => {
     const branch = block(block(dashboard(), 'const refreshActiveViewFromJira = ', 'const manualRefreshDisabled'), 'if (showMyTeam) {', 'return;');
-    const run = new Function('showMyTeam', 'loadSprints', 'myTeamScope', 'setCatchUpAlertRefreshNonce', 'myTeamReadiness', `${branch} }`);
+    const run = new Function('showMyTeam', 'loadSprints', 'myTeamScope', 'setCatchUpAlertRefreshNonce', 'myTeamReadiness', 'myTeamShell', `${branch} }`);
     for (const gateOk of [true, false]) {
         for (const outcome of ['resolve', 'reject']) {
             const events = [];
@@ -207,12 +207,12 @@ test('mode sites: the My Team Refresh reads with bypass only after the Sprint ca
                 events.push(['loadSprints', force, options]);
                 return new Promise((resolve, reject) => { settle = outcome === 'resolve' ? resolve : reject; });
             };
-            run(true, loadSprints, { requestRead: (options) => events.push(['requestRead', options]) }, (update) => events.push(['readinessNonce', update(1)]), { gate: { ok: gateOk } });
+            run(true, loadSprints, { requestRead: (options) => events.push(['requestRead', options]) }, (update) => events.push(['readinessNonce', update(1)]), { gate: { ok: gateOk } }, { startRefresh: () => events.length });
             await new Promise((resolve) => setImmediate(resolve));
             assert.deepEqual(events, [['loadSprints', true, { queueIfBusy: true }]], `${outcome}: no My Team read while the catalog refresh is in flight`);
             settle(new Error('synthetic catalog failure'));
             await new Promise((resolve) => setImmediate(resolve));
-            assert.deepEqual(events.slice(1), gateOk ? [['requestRead', { bypass: true }], ['readinessNonce', 2]] : [['requestRead', { bypass: true }]],
+            assert.deepEqual(events.slice(1), gateOk ? [['requestRead', { bypass: true, refresh: 0 }], ['readinessNonce', 2]] : [['requestRead', { bypass: true, refresh: 0 }]],
                 `${outcome}, gate ${gateOk ? 'open' : 'closed'}: one bypass read${gateOk ? ' and one forced readiness' : ' and no forced readiness'} after the catalog settles`);
         }
     }

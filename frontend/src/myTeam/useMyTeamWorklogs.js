@@ -21,7 +21,7 @@ function pause(ms, signal) {
 }
 
 // A confirmed roster can admit worklogs before assignment details arrive.
-export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId, identity, workContext, teams, roster, cohort, read }) {
+export function useMyTeamWorklogs({ measurement, enabled, backendUrl, context, phase, groupId, identity, workContext, teams, roster, cohort, read }) {
     const { ticketKey: ticket, viewerAccountId, rosterStatus, people } = roster.payload || {};
     const eligible = (people || []).filter(p => p.roles?.some(role => role === 'team_lead' || role === 'member')).map(p => p.accountId).sort();
     const allowed = enabled && context.sprintId && ticket && viewerAccountId
@@ -73,7 +73,7 @@ export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId
         return () => reads.current?.abort();
     }, [key, stale]);
 
-    async function run(refresh, { exact = false, check = false } = {}) {
+    async function run(refresh, { exact = false, check = false, timing } = {}) {
         if (!key || current.current.scope !== scope || current.current.stale) return;
         if (cooling) {
             setState(previous => previous.key === key && previous.data ? { ...previous, status: 'stale' } : { ...EMPTY, key, status: 'error' });
@@ -181,7 +181,11 @@ export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId
                         confirmations.current.delete(teamKey);
                         setNotice({ key, message: saved.ticket !== ticket || !body.inRoster ? 'Work saved. The roster has changed.' : 'Work logged.' });
                     }
-                    setState({ key, data: result, status: 'ready', message: body.writeUnavailableReason === 'roster_too_large'
+                    const fresh = !timing?.refreshing || (result.generation === scanGeneration
+                        && (!view.data || result.generation > view.data.generation));
+                    // A same-snapshot access check may settle before the second paint frame.
+                    const paint = check && result.generation === view.data?.generation ? view.timing : timing;
+                    setState({ key, timing: fresh ? paint : null, data: result, status: 'ready', message: body.writeUnavailableReason === 'roster_too_large'
                         ? 'Log work is unavailable for rosters over 250 members.' : '' });
                     return;
                 }
@@ -232,7 +236,7 @@ export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId
 
     // Only the explicit Refresh (the trigger's forced bypass) asks for an exact scan; a Teams re-settle only checks (T7).
     useMyTeamReadTrigger({ key: stale ? '' : key, teams, read, resetOnClose: true,
-        run: (forced, followed) => (followed ? current.current.check() : run(forced, { exact: forced })) });
+        run: (forced, followed) => (followed ? current.current.check() : run(forced, { exact: forced, timing: measurement })) });
     // The lock lives above the rows. Collapsing a person or opening a second copy cannot dispatch twice.
     function begin(draft) {
         const shouldSend = () => current.current.scope === draft.scope && current.current.ready
@@ -290,7 +294,7 @@ export function useMyTeamWorklogs({ enabled, backendUrl, context, phase, groupId
     const status = conflict && view.status !== 'loading' ? 'error' : view.status;
     const restricted = ['restricted', 'partial'].includes(rosterStatus);
     return {
-        data, status, busy, begin, finish, checked: view.checked, total: view.total, assignmentsKnown: Boolean(cohort.payload),
+        timing: view.timing, data, status, busy, begin, finish, checked: view.checked, total: view.total, assignmentsKnown: Boolean(cohort.payload),
         message: restricted ? 'Request View voters and watchers access in Jira.'
             : unknown ? `Check Jira before logging again. ${unknown}`
             : view.message || (cooling ? 'Jira is busy. Please wait before retrying.' : notice?.key === key ? notice.message : ''),

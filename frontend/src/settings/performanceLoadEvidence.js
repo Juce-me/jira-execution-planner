@@ -9,7 +9,9 @@ export function formatLoadEvidence(row, project) {
     const timing = (label, ms) => {
         if (Number.isFinite(ms)) parts.push(label + ' ' + seconds(ms));
     };
-    if (row.surface === 'eng_sprint') {
+    if (row.surface === 'my_team') {
+        parts.push(row.scopeType === 'refresh' ? 'Refresh' : 'Initial', lanes[0]?.metric === 'sp' ? 'SP' : 'Time Logged');
+    } else if (row.surface === 'eng_sprint') {
         // Match catch_up_list_ms: the last required list to arrive, even if a later stage failed.
         const projects = lanes.map(lane => lane.project).sort().join(',');
         if (['all', 'product,tech'].includes(projects) && outcome !== 'unknown'

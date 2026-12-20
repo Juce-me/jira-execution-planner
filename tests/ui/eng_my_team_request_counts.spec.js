@@ -411,3 +411,104 @@ test('readiness: a Refresh that admits the Sprint id after a validated-empty cat
     await page.waitForTimeout(800);
     expect(readinessCalls(calls)).toHaveLength(1);
 });
+
+async function measuredTeam(page, options) {
+    const calls = await installMyTeamFixture(page, { prefs: MY_TEAM_PREFS, performanceDebugEnabled: true, ...options });
+    await page.route('**/api/performance/loads', route => route.fulfill({ json: { recorded: true } }));
+    await page.goto(appBaseUrl + '/', { waitUntil: 'domcontentloaded' });
+    const samples = () => calls.filter(c => c.body?.surface === 'my_team').map(c => c.body);
+    return { calls, samples, metrics: () => samples().map(s => s.metric) };
+}
+
+for (const first of ['sp', 'logged']) test('My Team timing counts a verified zero first for ' + first, async ({ page }) => {
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    const { calls, samples, metrics } = await measuredTeam(page, {
+        tasks: async () => {
+            if (first === 'logged') await held;
+            return { status: 200, body: { issues: [], meta: { complete: true } } };
+        },
+        worklogs: async (url, request, calls, roster) => {
+            if (first === 'sp') await held;
+            return { status: 200, body: worklogsBody(url, roster) };
+        },
+    });
+    await expect.poll(metrics).toEqual([first]);
+    release();
+    await expect.poll(metrics).toEqual([first, first === 'sp' ? 'logged' : 'sp']);
+    expect(samples()[1].durationMs).toBeGreaterThan(samples()[0].durationMs);
+    for (const sample of samples()) expect(sample).toEqual({
+        surface: 'my_team', scopeType: 'initial', groupId: 'grp-a', sprintId: '41', metric: expect.any(String),
+        outcome: 'success', durationMs: expect.any(Number), loadId: expect.any(String),
+    });
+    expect(cohortCalls(calls)).toHaveLength(1);
+    expect(myTeamCalls(calls, 'worklogs')).toHaveLength(1);
+});
+
+test('My Team timing preserves SP on scan failure and ignores an obsolete Team response', async ({ page }) => {
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    const { calls, metrics } = await measuredTeam(page, {
+        worklogs: async (url, request, calls, roster) => {
+            if (url.searchParams.get('team') === 'team-a1') return { status: 503, body: {} };
+            await held;
+            return { status: 200, body: worklogsBody(url, roster) };
+        },
+    });
+    await expect.poll(metrics).toEqual(['sp']);
+    await expect.poll(() => myTeamCalls(calls, 'worklogs').length).toBe(1);
+    await page.locator('.view-selector .team-dropdown-toggle').click();
+    await page.locator('.view-selector .team-dropdown-panel label.team-dropdown-option', { hasText: 'Team Beta' }).click();
+    await expect.poll(metrics).toEqual(['sp', 'sp']);
+    release();
+    await expect(page.locator('.my-team-capacity')).toHaveAttribute('data-worklogs', 'error');
+    expect(metrics()).toEqual(['sp', 'sp']);
+});
+
+test('My Team timing waits through refresh polling with retained totals and failed assignments', async ({ page }) => {
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    const { calls, samples } = await measuredTeam(page, {
+        tasks: url => url.searchParams.has('refresh') ? { status: 503, body: {} } : { status: 200, body: { issues: [], meta: { complete: true } } },
+        worklogs: async (url, request, calls, roster) => {
+            const body = worklogsBody(url, roster);
+            if (url.searchParams.has('continuation')) {
+                await held;
+                return { status: 200, body: worklogsBody(url, roster, [], [], 2) };
+            }
+            if (url.searchParams.get('refresh') === 'true') Object.assign(body, { scanState: 'running', scanGeneration: 2, step: 0, continuation: 'next' });
+            return { status: 200, body };
+        },
+    });
+    await expect.poll(() => samples().length).toBe(2);
+    await refresh(page).click();
+    await expect.poll(() => myTeamCalls(calls, 'worklogs').length).toBe(3);
+    await expect(page.locator('.my-team-capacity')).toHaveAttribute('data-worklogs', 'refreshing');
+    expect(samples()).toHaveLength(2);
+    release();
+    await expect.poll(() => samples().length).toBe(3);
+    expect(samples()[2]).toMatchObject({ scopeType: 'refresh', metric: 'logged' });
+    expect(cohortCalls(calls)).toHaveLength(2);
+    expect(myTeamCalls(calls, 'worklogs')).toHaveLength(3);
+});
+
+test('My Team timing counts a reused verified snapshot once per open and skips partial SP', async ({ page }) => {
+    let snapshot;
+    const { metrics, calls } = await measuredTeam(page, {
+        tasks: () => ({ status: 200, body: { issues: [], meta: { complete: false } } }),
+        worklogs: (url, request, calls, roster) => {
+            snapshot ??= worklogsBody(url, roster);
+            return { status: 200, body: snapshot };
+        },
+    });
+    await expect.poll(metrics).toEqual(['logged']);
+    await engMode(page, 'Catch Up').click();
+    await expect(page.locator('.my-team-capacity')).toHaveCount(0);
+    await engMode(page, 'My Team').click();
+    await expect.poll(metrics).toEqual(['logged', 'logged']);
+    // A Teams re-settle may also issue a read-only access check. It cannot start a scan.
+    const reads = myTeamCalls(calls, 'worklogs');
+    expect(reads.filter(call => !call.params.check)).toHaveLength(2);
+    expect(reads.filter(call => call.params.check === '1')).toHaveLength(reads.length - 2);
+    expect(reads.some(call => call.params.refresh || call.params.continuation)).toBe(false);
+});

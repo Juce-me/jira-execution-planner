@@ -137,7 +137,7 @@ async function installMyTeamFixture(page, {
     epmEnabled = false, viewport = { width: 1280, height: 900 }, userCanEditSettings = true, jiraUrl = 'https://jira.example',
     // Task 6: the Jira capacity PATCH (recorded in `calls`; an unstubbed write answers 500 so a spec that never expects one fails loudly).
     patchCapacity = () => ({ status: 500, body: { error: 'not_stubbed' } }),
-    analytics = false, delivery = false, readiness = (url) => ({ status: 200, body: readinessBody(url) }),
+    performanceDebugEnabled = false, analytics = false, delivery = false, readiness = (url) => ({ status: 200, body: readinessBody(url) }),
 } = {}) {
     await buildDashboardBundle();
     await page.setViewportSize(viewport);
@@ -193,7 +193,7 @@ async function installMyTeamFixture(page, {
         if (url.pathname === '/api/analytics/context') return json(route, analytics ? { enabled: true, measurementId: 'G-SYNTHETIC' } : { enabled: false });
         if (url.pathname === '/api/config') {
             return json(route, {
-                jiraUrl, capacityProject: '', authMode: 'atlassian_oauth', groupQueryTemplateEnabled: false,
+                performanceDebugEnabled, jiraUrl, capacityProject: '', authMode: 'atlassian_oauth', groupQueryTemplateEnabled: false,
                 settingsAdminOnly: !userCanEditSettings, userCanEditSettings, projectsConfigured: true, environmentConfigExists: true,
                 epmViewEnabled: epmEnabled, epmHomeReadAvailable: epmEnabled, epm: { version: 2, labelPrefix: '', scope: {}, projects: {} },
                 viewConfig: { workspaceId: 'workspace-test', viewConfigId: 'view-test', view: { epm: { version: 2, labelPrefix: '', scope: {}, projects: {}, ...(epmEnabled ? { enabled: true } : {}) } } },

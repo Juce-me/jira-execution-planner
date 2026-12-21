@@ -1,5 +1,8 @@
 import json
+import os
 import pathlib
+import subprocess
+import tempfile
 import unittest
 
 
@@ -26,8 +29,38 @@ class ProjectPackagingTests(unittest.TestCase):
         for name in ("release-latest", "verify-frontend-build"):
             workflow = (ROOT / ".github" / "workflows" / f"{name}.yml").read_text()
             self.assertRegex(workflow, rf"(?m)^ +node-version: {major}$")
-        self.assertIn(f"startswith('v{major}.')", (ROOT / "scripts/verify_tests.py").read_text())
-        self.assertIn(rf'fullmatch(r"v{major}\.', (ROOT / "tests/run_isolated_runtime_tests.py").read_text())
+        for guard in ("scripts/verify_tests.py", "tests/run_isolated_runtime_tests.py"):
+            self.assertIn(rf'fullmatch(r"v{major}\.', (ROOT / guard).read_text())
+
+    def test_source_install_checks_node_and_propagates_npm_failures(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            tools = root / ".venv/bin"
+            tools.mkdir(parents=True)
+            (root / "frontend/src").mkdir(parents=True)
+            for name, body in {
+                "python": "exit 0",
+                "node": 'echo "$VERSION"',
+                "npm": 'echo "npm $*"\nif [ "$1" = ci ]; then exit "$CI_STATUS"; fi\nexit "$BUILD_STATUS"',
+            }.items():
+                tool = tools / name
+                tool.write_text("#!/bin/sh\n" + body + "\n")
+                tool.chmod(0o755)
+            for version, ci, build, expected in (
+                ("v20.20.2", 0, 0, 1),
+                ("v26.14.0", 17, 0, 17),
+                ("v26.14.0", 0, 23, 23),
+                ("v26.14.0", 0, 0, 0),
+            ):
+                with self.subTest(version=version, ci=ci, build=build):
+                    result = subprocess.run(
+                        ["bash", ROOT / "scripts/install.sh"], cwd=root, text=True, capture_output=True,
+                        env={"PATH": str(tools) + os.pathsep + os.defpath, "VERSION": version,
+                             "CI_STATUS": str(ci), "BUILD_STATUS": str(build)},
+                    )
+                    self.assertEqual(result.returncode, expected, result.stderr)
+                    self.assertEqual("Installation complete." in result.stdout, expected == 0)
+                    self.assertEqual("npm run build" in result.stdout.splitlines(), expected in (0, 23))
 
     def test_install_script_uses_requirements_file(self):
         source = (ROOT / "scripts" / "install.sh").read_text(encoding="utf8")

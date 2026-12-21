@@ -368,7 +368,7 @@ Reviewed on 2026-11-24 against released `main` commit `19b05ee9`. The operator c
 
 ## Codebase Structure And Operability
 
-- [Stack update, clean-up and refresh](DONE-stack-update-cleanup-refresh.md) completed locally for #397 at `40d49f16`. Layer A shipped in [PR #362](https://github.com/Juce-me/jira-execution-planner/pull/362). Layer C verified Node 26 and Python 3.11+ with PostgreSQL 16 retained.
+- [Stack update, clean-up and refresh](DONE-stack-update-cleanup-refresh.md) covers dependency updates in #362 and the Node 26 and Python 3.11 runtime requirements for #397.
 
 1. `DONE-application-hosting-readiness.md`
    - Completed and merged in [PR #64](https://github.com/Juce-me/jira-execution-planner/pull/64). Internal container-app hosting readiness. Use for audit context only.

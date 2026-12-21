@@ -10,6 +10,8 @@ Omitted, empty or whitespace selectors default to `JIRA_AUTH_MODE=atlassian_oaut
 
 Use Python 3.11+ linked against OpenSSL 1.1.1+. macOS system Python builds linked against LibreSSL are not supported because the HTTP dependency stack requires OpenSSL.
 
+If your existing `.venv` uses Python 3.10, deactivate it and move it aside. Select Python 3.11 or newer as `python3` and recreate `.venv` using the steps below. The installer reuses an existing environment.
+
 From the repo root:
 
 ```bash
@@ -26,7 +28,7 @@ npm ci
 npm run build
 ```
 
-`./scripts/install.sh` runs this when `frontend/src` exists and `frontend/dist/dashboard.js` is missing. Release zips already contain a built `frontend/dist` and need no Node. Rebuild after pulling changes that touch `frontend/src`; preflight fails on a missing build and warns on a stale one.
+`./scripts/install.sh` runs this when `frontend/src` exists and `frontend/dist/dashboard.js` is missing. Release zips already contain a built `frontend/dist` and need no Node. Repeat both commands with Node 26 after changes to `frontend/src`, `package.json` or `package-lock.json`, including this runtime upgrade. Preflight fails on a missing build and warns on a stale one.
 
 ## 2. PostgreSQL
 

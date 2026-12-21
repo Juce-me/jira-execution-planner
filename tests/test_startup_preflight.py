@@ -58,6 +58,12 @@ class StartupPreflightTests(unittest.TestCase):
             "DATABASE_URL": database_url,
         })
 
+    def test_python_310_fails_runtime_preflight(self):
+        with patch("scripts.check_startup_preflight.sys.version_info", (3, 10, 14)):
+            code, output = self._run(self._hosted_oauth_env())
+        self.assertNotEqual(code, 0)
+        self.assertIn("FAIL runtime: Python 3.11+ is required.", output)
+
     def test_retired_basic_json_profile_rejects_before_database_checks(self):
         code, output = self._run({
             "JIRA_URL": "https://example.atlassian.net", "JIRA_AUTH_MODE": "basic",

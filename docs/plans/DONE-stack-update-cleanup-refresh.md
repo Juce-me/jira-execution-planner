@@ -1,6 +1,6 @@
 # Stack Update, Clean-up And Refresh Plan
 
-> **Status:** Done locally on 2026-12-20 for [#397](https://github.com/Juce-me/jira-execution-planner/issues/397) on `improvement/397-runtime-upgrade`, tested at `40d49f16b4ae464628bbee14a71dce40ea53aa57`. Publication and hosted CI remain open in [TODO](../TODO.md).
+> **Status:** Done locally on 2026-12-21 for [#397](https://github.com/Juce-me/jira-execution-planner/issues/397) on `improvement/397-runtime-upgrade`, initially tested at `40d49f16b4ae464628bbee14a71dce40ea53aa57`. Publication and hosted CI remain open in [TODO](../TODO.md).
 
 ## Outcome
 
@@ -23,6 +23,12 @@ Both clean revisions passed `make verify-fast` (47 and 48 checks) and `make veri
 - Clean `npm ci` passed on both versions. The new pin check failed against 20 and passed on 26. All 18 non-map outputs matched after normalizing the build ID derived from both manifests. Both release zips had 383 entries, with only the lazy manifest filename changing.
 - A fresh Python 3.13 environment passed installation and `pip check`. Both CI-registry Docker builds passed (24.093 s and 11.745 s). Python 3.11 passed `pip check` in both images. Both base tags and the CI PostgreSQL 16 digest resolved.
 - Each revision passed startup preflight on Flask and Gunicorn using synthetic OAuth configuration. Fresh PostgreSQL 16 migrations reached `20261218_0025` and container schema dumps matched after removing dump restriction tokens. Container health returned 200. Both servers returned 401 `auth_required` at `/api/test`. Each signed-out Chromium landing made two requests, zero API requests and no console errors. No live sign-in was attempted.
+
+### Review fixes and final verification
+
+On 2026-12-21 the local runner gained a Python version check before lock takeover and Docker access. Source installation checks Node 26 and stops on npm errors. Both verification entry points reject prereleases. The upgrade instructions cover existing Python 3.10 environments and lockfile changes.
+
+The reviewed patch on `60749363` passed 49 quick checks and 85 focused tests. Two backend subprocess timeouts passed individually. A complete `make verify ARGS="--backend-workers 2"` rerun passed in 2,791.375 s with unchanged test timeouts and coverage. Build took 2.461 s, backend 1,338.979 s, frontend unit 23.893 s and Chromium 1,425.883 s.
 
 ## Current Accuracy
 

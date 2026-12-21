@@ -14,6 +14,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -122,7 +123,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     node = shutil.which('node')
     node_version = subprocess.check_output([node, '--version'], text=True).strip() if node else ''
-    if not node_version.startswith('v26.'):
+    if not re.fullmatch(r"v26\.\d+\.\d+", node_version):
         parser.error('Put the pinned Node 26 toolchain on PATH before verification.')
     scratch = ROOT / 'tmp/verification'
     scratch.mkdir(parents=True, exist_ok=True)

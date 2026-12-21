@@ -119,6 +119,8 @@ cd jira-dashboard
 
 Use Python 3.11+ linked against OpenSSL 1.1.1+; macOS system Python builds linked against LibreSSL are not supported because the HTTP dependency stack requires OpenSSL.
 
+If your existing `.venv` uses Python 3.10, deactivate it and move it aside. Select Python 3.11 or newer as `python3` and recreate `.venv` using the steps below. The installer reuses an existing environment.
+
 **Option A - Using install script (recommended):**
 ```bash
 chmod +x scripts/install.sh
@@ -240,7 +242,7 @@ For setup details, see [INSTALL.md](INSTALL.md). For EPM behavior and configurat
 
 ## 🧱 Frontend build (contributors)
 
-`frontend/dist` is generated build output and is not committed. A source checkout must build it before the server can serve the dashboard; people without Node use the release zip, which ships a built `frontend/dist`. Build after cloning and after every pull or branch switch that touches `frontend/src`:
+`frontend/dist` is generated build output and is not committed. A source checkout must build it before the server can serve the dashboard; people without Node use the release zip, which ships a built `frontend/dist`. Use Node 26 to build after cloning and after any pull or branch switch that changes `frontend/src`, `package.json` or `package-lock.json`.
 
 ```bash
 npm ci

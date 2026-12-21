@@ -1,6 +1,6 @@
 """Pure orchestration checks for uncapped verification and owned cleanup."""
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import importlib.util
 import io
 import json
@@ -22,6 +22,17 @@ class VerificationGateTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix='verify-check-', dir=ROOT / 'tmp')
         self.addCleanup(self.temporary.cleanup)
         self.directory = Path(self.temporary.name)
+
+    def test_rejects_wrong_major_and_prerelease_before_starting_verification(self):
+        for version in ('v20.20.2', 'v26.0.0-rc.1'):
+            with self.subTest(version=version):
+                with patch.object(verify.shutil, 'which', return_value='node'), \
+                    patch.object(verify.subprocess, 'check_output', return_value=version), \
+                    patch.object(verify.tempfile, 'mkdtemp', side_effect=AssertionError('started verification')), \
+                    redirect_stderr(io.StringIO()) as errors, self.assertRaises(SystemExit) as caught:
+                    verify.main([])
+                self.assertEqual(caught.exception.code, 2)
+                self.assertIn('pinned Node 26', errors.getvalue())
 
     def run_gate(self, statuses, seconds):
         now = [0.0]

@@ -82,7 +82,7 @@ My Team never creates a capacity ticket or a Team in Jira and never calls Planni
 
 ## Routes and data
 
-- `GET /api/my-team/worklogs` loads after roster admission for a current or previous Sprint. Version 2 returns progress and a nullable complete snapshot. Continuations resume per-viewer PostgreSQL checkpoints. Migration `20261218_0025` adds snapshots, per-ticket save revisions and an OAuth identity epoch. See the [verification plan](../plans/DONE-my-team-worklog-snapshots.md).
+- `GET /api/my-team/worklogs` loads after roster admission for a current or previous Sprint. Version 2 returns progress and a nullable complete snapshot. A second tab waits during admission. Continuations resume per-viewer PostgreSQL checkpoints written in one-second batches and flushed at slice exit. Tab return uses `check=1` and manual Refresh uses `exact=true`. Migration `20261218_0025` adds snapshots, per-ticket save revisions and an OAuth identity epoch. See the [verification plan](../plans/DONE-my-team-worklog-snapshots.md).
 
 - `GET /api/my-team/teams`: the Department's Teams with names, the active Sprint state, capacity state and the viewer's roles. `GET /api/my-team/roster`: the selected Team's roster. `POST /api/my-team/join`. All three are no-store, OAuth-only and per user; there is no role-based 403.
 - The Team cohort (Capacity, People and the attention rows) is one read of `GET /api/tasks-with-team-name` for the selected Team and Sprint, up to 250 items; a capped or incomplete read is labelled partial.

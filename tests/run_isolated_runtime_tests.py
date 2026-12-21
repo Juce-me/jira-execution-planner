@@ -285,14 +285,14 @@ def approved_node(path):
         return None
     binary = Path(path).resolve()
     if not binary.is_file():
-        raise IsolationError("An explicit Node 20 executable is required.")
+        raise IsolationError("An explicit Node 26 executable is required.")
     try:
         result = subprocess.run([str(binary), "--version"], capture_output=True, text=True,
                                 timeout=5, env={"PATH": str(binary.parent)})
     except (OSError, subprocess.TimeoutExpired):
         raise IsolationError("The selected Node executable is unavailable.") from None
-    if result.returncode or not re.fullmatch(r"v20\.\d+\.\d+\s*", result.stdout):
-        raise IsolationError("Runtime tests require the pinned Node 20 toolchain.")
+    if result.returncode or not re.fullmatch(r"v26\.\d+\.\d+\s*", result.stdout):
+        raise IsolationError("Runtime tests require the pinned Node 26 toolchain.")
     return binary
 
 
@@ -491,7 +491,7 @@ def main(argv=None):
     parser.add_argument("--include", action="append", default=[], metavar="NEW_SOURCE")
     parser.add_argument("--postgres", action="store_true")
     parser.add_argument("--postgres-config", type=Path)
-    parser.add_argument("--node", type=Path, help="Explicit Node 20 executable for suites using frontend tools")
+    parser.add_argument("--node", type=Path, help="Explicit Node 26 executable for suites using frontend tools")
     parser.add_argument("--timings", action="store_true", help="Report sanitized phase and test-case timings")
     parser.add_argument("--workers", type=int, default=1, choices=range(1, 9), metavar="1..8")
     parser.add_argument("modules", nargs="*")

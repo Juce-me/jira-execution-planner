@@ -119,6 +119,9 @@ exit "${FAKE_BUILD_STATUS:-0}"
 
 PYTHON_STUB = r'''#!/usr/bin/env bash
 set -u
+if [[ "$1" == "-c" ]]; then
+  exit "${FAKE_RUNTIME_STATUS:-0}"
+fi
 printf 'python|%s|bind=%s|network=%s|basic=%s|debug=%s|auth=%s\n' \
   "$*" "${APP_BIND_HOST:-}" "${ALLOW_NETWORK_BIND:-}" \
   "${ALLOW_BASIC_AUTH_ON_NETWORK:-}" "${DEBUG_MODE:-}" "${JIRA_AUTH_MODE:-}" >> "$RUNNER_LOG"
@@ -631,6 +634,16 @@ exec /bin/sleep "$@"
         finally:
             launch_release.touch()
             self._cleanup_process(process, extra_pid_files=(up_pid_file,))
+
+    def test_unsupported_python_leaves_existing_lock_and_docker_untouched(self):
+        self.lock_dir.mkdir()
+        owner = self.lock_dir / "runner.pid"
+        owner.write_text("stale")
+        result = self._run(FAKE_RUNTIME_STATUS=1)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Python 3.11+", result.stderr)
+        self.assertEqual(owner.read_text(), "stale")
+        self.assertEqual(self._log_text(), "")
 
     def test_missing_venv_fails_without_docker_mutation(self):
         python_bin = self.repo / ".venv/bin/python"

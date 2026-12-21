@@ -71,7 +71,7 @@ Simple local dashboard to display Jira sprint tasks sorted by priority with Pyth
 
 For DB-backed Atlassian OAuth, use [INSTALL.md](INSTALL.md). The short version is:
 
-1. Create a virtualenv with Python 3.10+ linked against OpenSSL 1.1.1+ and install `requirements.txt`.
+1. Create a virtualenv with Python 3.11+ linked against OpenSSL 1.1.1+ and install `requirements.txt`.
 2. For a new installation, copy `.env.example` to `.env`; preserve any existing configuration.
 3. Configure PostgreSQL, Atlassian OAuth, and token-encryption values.
 4. Run Alembic migrations.
@@ -117,7 +117,9 @@ cd jira-dashboard
 
 ### Step 2: Install Python dependencies
 
-Use Python 3.10+ linked against OpenSSL 1.1.1+; macOS system Python builds linked against LibreSSL are not supported because the security-patched HTTP dependency stack requires Python 3.10+ and OpenSSL.
+Use Python 3.11+ linked against OpenSSL 1.1.1+; macOS system Python builds linked against LibreSSL are not supported because the HTTP dependency stack requires OpenSSL.
+
+If your existing `.venv` uses Python 3.10, deactivate it and move it aside. Select Python 3.11 or newer as `python3` and recreate `.venv` using the steps below. The installer reuses an existing environment.
 
 **Option A - Using install script (recommended):**
 ```bash
@@ -240,7 +242,7 @@ For setup details, see [INSTALL.md](INSTALL.md). For EPM behavior and configurat
 
 ## 🧱 Frontend build (contributors)
 
-`frontend/dist` is generated build output and is not committed. A source checkout must build it before the server can serve the dashboard; people without Node use the release zip, which ships a built `frontend/dist`. Build after cloning and after every pull or branch switch that touches `frontend/src`:
+`frontend/dist` is generated build output and is not committed. A source checkout must build it before the server can serve the dashboard; people without Node use the release zip, which ships a built `frontend/dist`. Use Node 26 to build after cloning and after any pull or branch switch that changes `frontend/src`, `package.json` or `package-lock.json`.
 
 ```bash
 npm ci
@@ -270,7 +272,7 @@ Before pushing code or opening a PR, run `make verify-fast` first. It checks pac
 
 The GitHub container and PostgreSQL jobs pull Docker Official Images through `mirror.gcr.io/library` to avoid Docker Hub login throttling on hosted runners. Local Docker builds default to `docker.io/library`. When changing images or registries, verify that the mirror serves both Dockerfile tags and the exact PostgreSQL digest before publication. A local contract test cannot confirm registry availability.
 
-Full verification has no overall cutoff. Later stages run after a nonzero stage exit and every required stage must pass. Individual test and fixture timeouts and bounded owned-process cleanup still apply. The runner records elapsed time, logs and `result.json` under gitignored `tmp/verification/`. Use Node 20 and the documented PostgreSQL binaries with dependencies installed. A repository-common advisory slot serializes cooperating full runs across worktrees. Coordinate older or custom runners separately to avoid CPU, disk, and database contention.
+Full verification has no overall cutoff. Later stages run after a nonzero stage exit and every required stage must pass. Individual test and fixture timeouts and bounded owned-process cleanup still apply. The runner records elapsed time, logs and `result.json` under gitignored `tmp/verification/`. Use Node 26 and the documented PostgreSQL binaries with dependencies installed. A repository-common advisory slot serializes cooperating full runs across worktrees. Coordinate older or custom runners separately to avoid CPU, disk, and database contention.
 
 Existing `make verify ARGS=--no-deadline` invocations are equivalent to `make verify`.
 

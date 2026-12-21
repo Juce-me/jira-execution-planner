@@ -301,6 +301,8 @@ runner_resources_form_exact_stack() {
 [[ -n "$runtime_tmp_dir" && -d "$runtime_tmp_dir" && -w "$runtime_tmp_dir" ]] ||
   fail "no writable temporary directory is available for the runner lock."
 [[ -x "$python_bin" ]] || fail "missing .venv; run make install first."
+"$python_bin" -c 'import sys; sys.exit(sys.version_info < (3, 11))' ||
+  fail "Python 3.11+ is required. Recreate .venv with a supported interpreter before restarting."
 [[ -f "${repo_root}/jira_server.py" && -f "${repo_root}/backend/db/alembic.ini" ]] ||
   fail "runner path does not resolve to a source checkout."
 command -v docker >/dev/null 2>&1 || fail "Docker is not installed."

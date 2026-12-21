@@ -39,7 +39,6 @@ Reviewed on 2026-11-24 against released `main` commit `19b05ee9`. The operator c
 - [Department-owned DELIVERY Allocation and distinct Board scope](DONE-department-allocation-board-scope.md): shared Department Allocation values and Product/Tech mapping, distinct era-specific Board scopes, safe saved-data transition, classification/cache isolation and existing-control relocation.
 - [Planning finalization follow-ups](FUTURE-planning-finalization-follow-ups.md): browser reliability fixes #337 and separated runtime/operator acceptance #338, preserving known exceptions and live-access boundaries.
 - [Work entity names and Jira type validation](DONE-work-entity-names-and-type-validation.md): configured Jira type names for every role on ENG surfaces, per-response type validation against Field mapping, analytics issue kinds and a literal-word guard.
-- [Stack update, clean-up and refresh](EXEC-stack-update-cleanup-refresh.md): layered dependency and runtime update (Node, Python, npm, pip) with the Node version for `make verify`, decisions and root clutter inventory.
 - [Legacy ↔ DELIVERY lineage in Catch Up and Statistics](EXEC-stats-lineage-migration.md): native Relates links shown on Legacy and DELIVERY Catch Up rows, and read by Statistics so Lead Times runs from the Legacy start to the related DELIVERY item's end and range views never double count the pair.
 - [Statistics source fixes and Legacy ↔ DELIVERY range compatibility](SUPPORT-statistics-source-fixes-and-era-compatibility-design.md): design for the Sprint-request quarter stamp that fails Excluded Capacity and Mono vs Cross, unavailable-not-zero in every range view, mixed-era ranges, and explicit Relates-link Lead Times verification.
 - [Statistics source fixes and Legacy ↔ DELIVERY range compatibility: implementation](DONE-statistics-source-fixes-and-era-compatibility.md): task-level plan for the design above, one PR in three steps (source fix and gaps, mixed-era ranges, Lead Times proof) with live gates.
@@ -368,6 +367,8 @@ Reviewed on 2026-11-24 against released `main` commit `19b05ee9`. The operator c
    - Output: Home update freshness classification, stale/missing/unknown badges, stale date styling, visual fixture coverage, and freshness source guards for the EPM project board.
 
 ## Codebase Structure And Operability
+
+- [Stack update, clean-up and refresh](DONE-stack-update-cleanup-refresh.md) covers dependency updates in #362 and the Node 26 and Python 3.11 runtime requirements for #397.
 
 1. `DONE-application-hosting-readiness.md`
    - Completed and merged in [PR #64](https://github.com/Juce-me/jira-execution-planner/pull/64). Internal container-app hosting readiness. Use for audit context only.

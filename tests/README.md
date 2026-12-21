@@ -55,11 +55,11 @@ python3 -m unittest tests.test_planning.PlanningSchedulerTests.test_dependency_o
 
 ## Extraction safety gate
 
-Use the pinned Node 20 runtime for the Scenario/Settings extraction gate and its synthetic controls:
+Use the pinned Node 26 runtime for the Scenario/Settings extraction gate and its synthetic controls:
 
 ```bash
-fnm exec --using 20 bash scripts/extraction_lint/run.sh
-fnm exec --using 20 bash scripts/extraction_lint/negative_controls.sh
+fnm exec --using 26 bash scripts/extraction_lint/run.sh
+fnm exec --using 26 bash scripts/extraction_lint/negative_controls.sh
 ```
 
 The gate verifies the complete pinned tool dependency set in ignored `tmp/lint`, runs ESLint and recursive hook/component interface checks, and validates the frozen owner manifest's per-file `lineCeiling`s (dashboard exact, owners with 10% headroom), owner registration and the `jira_server.py` ceiling; shrinking a file needs no manifest edit. Controls cover nested contracts, existing-hook conservation, manifest registration and dependency direction, physical shared-helper counting, authorized ownership transfer, and strict nested-caller diagnostics. Strict diagnostics require a caller/getter phase ledger: deferred closures are reported too, and a lint pass alone does not prove invocation timing. No production files are changed by the controls.
@@ -68,12 +68,12 @@ The six core tools are `scripts/extraction_lint/eslint.config.mjs`, `check_hook_
 
 `scripts/extraction_lint/check_app_metrics.mjs` (run by `run.sh`) prints the `App()` metrics table (names, courier names, bags of 25 or more keys, hook occurrences, ui-prefs keys, canary line counts, `dashboard.js` raw and gzip bytes) and enforces the handle-in-dependency guard over every file in `frontend/src`: a bare unstable handle (a custom `use*()` result that is not memoized) in a `useMemo`/`useCallback`/`useEffect` dependency array, or a handle read that a narrow dependency array omits, fails unless it is in the shrink-only `scripts/extraction_lint/handle_dependency_baseline.json` (each entry carries a reason; an entry that no longer occurs also fails, so delete it when the code is fixed). `tests/test_dashboard_regrowth_guard.js` (in `npm run test:frontend:unit`) compares the `useState(`, `useEffect(`, `useRef(`, `useMemo(`, `useCallback(`, `useReducer(`, `useLayoutEffect(` occurrence counts and the line count of `dashboard.jsx` with the exact ceilings under `dashboard` in `owner_budgets.json` (`lineCeiling`, `hookCeilings`) and names the manifest line to edit; exact on purpose, so adding an App-level hook is a one-line manifest edit in the same PR. `check_move_conservation.mjs` also accepts `--allow-effect-edit <oldDigest>=<newDigest>` for an effect edited in place (same owner and position); an unlisted edit still exits 1 and a relocation still needs `--allow-effect-move`.
 
-For conservation, run `fnm exec --using 20 node tmp/lint/check_move_conservation.mjs --base <revision> <complete-affected-hook-file-set>`. Existing hooks are read at both revisions; explicitly name new/deleted files with `--created-hook <file>` / `--deleted-hook <file>`. Scratch comparisons use `--base-file <dashboard>` plus `--dashboard <current-dashboard>` and `--base-hook <current-hook>=<base-hook>`. Exit 0 means effect order matches, **not** that residual edits are accepted; review every printed statement. Exit 1 means effect-order divergence; exit 2 means parse/coverage/tooling failure. Never treat either nonzero result as an empty successful comparison.
+For conservation, run `fnm exec --using 26 node tmp/lint/check_move_conservation.mjs --base <revision> <complete-affected-hook-file-set>`. Existing hooks are read at both revisions; explicitly name new/deleted files with `--created-hook <file>` / `--deleted-hook <file>`. Scratch comparisons use `--base-file <dashboard>` plus `--dashboard <current-dashboard>` and `--base-hook <current-hook>=<base-hook>`. Exit 0 means effect order matches, **not** that residual edits are accepted; review every printed statement. Exit 1 means effect-order divergence; exit 2 means parse/coverage/tooling failure. Never treat either nonzero result as an empty successful comparison.
 
 Run the 13 synthetic DOM-helper controls before trusting opt-in captures:
 
 ```bash
-fnm exec --using 20 npx playwright test tests/ui/dom_parity_helpers.spec.js --browser=chromium
+fnm exec --using 26 npx playwright test tests/ui/dom_parity_helpers.spec.js --browser=chromium
 ```
 
 `captureDomParity` in `ui/dom_parity_helpers.js` writes only when `JEP_DOM_PARITY_DIR` is set. Use two fresh ignored directories and run every instrumented spec in the extraction plan's DOM parity command, then compare nonempty matching filename lists and `diff -r`. Settings fixtures serve the source bundle; captures include every Settings subsection, a dirty Department draft, conflict/discard states, separate preserved-draft and auth-recovery roots, and first-run selection/saving/guide states. React identity normalization preserves reference relationships and live form values; invalid references or duplicate output labels fail before replacing a capture. Only the documented inactive-tab exceptions and app-owned EPM fetched-time readout are normalized.

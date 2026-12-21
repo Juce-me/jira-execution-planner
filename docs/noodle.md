@@ -24,7 +24,7 @@ the loop can dispatch agents and create worktrees; installation does not start
 it. Worktrees must start from freshly fetched `origin/main`. Human approval
 controls integration, and push/PR publication still follows the separate root
 workflow. Use focused verification during development and `make verify` before
-publication, with the required Node 20 and PostgreSQL toolchains.
+publication, with the required Node 26 and PostgreSQL toolchains.
 
 ## GitHub Issues backlog
 

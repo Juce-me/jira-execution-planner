@@ -582,13 +582,13 @@ connect=Connection.connect
     def test_explicit_node_tool_is_pinned_without_inheriting_environment(self):
         executable = self.root / "node"
         executable.write_text("synthetic executable")
-        with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "v20.20.2\n", "")) as run:
+        with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "v26.14.0\n", "")) as run:
             self.assertEqual(runner.approved_node(executable), executable)
             self.assertEqual(run.call_args.kwargs["env"], {"PATH": str(executable.parent)})
         snapshot, _ = self.snapshot()
         env = runner.synthetic_environment(snapshot, node=executable)
         self.assertTrue(env["PATH"].startswith(str(executable.parent) + ":"))
-        with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "v26.0.0\n", "")):
+        with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "v20.0.0\n", "")):
             with self.assertRaises(runner.IsolationError):
                 runner.approved_node(executable)
 

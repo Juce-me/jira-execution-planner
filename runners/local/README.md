@@ -4,7 +4,7 @@ This source-checkout-only runner builds the frontend (`npm run build`, before an
 
 ## Run
 
-Prerequisites: Docker Engine 28+ with a local Unix-socket context, Docker Compose with `--wait-timeout`, `.venv`, installed frontend dependencies (`npm ci`; the runner runs `npm run build` itself because `frontend/dist` is not committed and preflight fails without it), and a valid local `.env` for the application's auth/encryption settings.
+Prerequisites: Docker Engine 28+ with a local Unix-socket context, Docker Compose with `--wait-timeout`, Python 3.11+ in `.venv`, Node 26, installed frontend dependencies (`npm ci`; the runner runs `npm run build` itself because `frontend/dist` is not committed and preflight fails without it), and a valid local `.env` for the application's auth/encryption settings.
 
 ```bash
 ./runners/local/run.sh

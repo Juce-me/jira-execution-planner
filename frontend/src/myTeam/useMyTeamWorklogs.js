@@ -73,7 +73,7 @@ export function useMyTeamWorklogs({ measurement, enabled, backendUrl, context, p
         return () => reads.current?.abort();
     }, [key, stale]);
 
-    async function run(refresh, { exact = false, check = false, timing } = {}) {
+    async function run(refresh, { restart = false, check = false, timing } = {}) {
         if (!key || current.current.scope !== scope || current.current.stale) return;
         if (cooling) {
             setState(previous => previous.key === key && previous.data ? { ...previous, status: 'stale' } : { ...EMPTY, key, status: 'error' });
@@ -89,14 +89,14 @@ export function useMyTeamWorklogs({ measurement, enabled, backendUrl, context, p
         if (!check) setState(previous => ({ ...loading, data: previous.key === key && !receipts.length ? previous.data : null }));
         const fail = (clear = false, message = '') => setState(previous => !clear && previous.key === key && previous.data
             ? { ...previous, status: 'stale', message } : { ...EMPTY, key, status: 'error', message });
-        // An explicit Refresh starts a new exact scan rather than resuming a narrowed one.
-        let continuation = !exact && resume.current?.scope === scope ? resume.current.token : null;
+        // An explicit Refresh starts a new scan rather than resuming one.
+        let continuation = !restart && resume.current?.scope === scope ? resume.current.token : null;
         if (continuation) refresh = false;
         let throttles = 0;
         try {
             while (active()) {
-                const response = await fetchMyTeamWorklogs(backendUrl, { ...scope, refresh, exact, check, continuation }, { signal: controller.signal, receipts });
-                exact = false;
+                const response = await fetchMyTeamWorklogs(backendUrl, { ...scope, refresh, restart, check, continuation }, { signal: controller.signal, receipts });
+                restart = false;
                 const body = await response.json().catch(() => null);
                 if (!active()) return;
                 if (check && (response.status === 429 || body?.scanState === 'admitting')) return;
@@ -234,9 +234,9 @@ export function useMyTeamWorklogs({ measurement, enabled, backendUrl, context, p
         run(true);
     }, [conflict, view.status, scope]);
 
-    // Only the explicit Refresh (the trigger's forced bypass) asks for an exact scan; a Teams re-settle only checks (T7).
+    // Only the explicit Refresh (the trigger's forced bypass) restarts a scan; a Teams re-settle only checks (T7).
     useMyTeamReadTrigger({ key: stale ? '' : key, teams, read, resetOnClose: true,
-        run: (forced, followed) => (followed ? current.current.check() : run(forced, { exact: forced, timing: measurement })) });
+        run: (forced, followed) => (followed ? current.current.check() : run(forced, { restart: forced, timing: measurement })) });
     // The lock lives above the rows. Collapsing a person or opening a second copy cannot dispatch twice.
     function begin(draft) {
         const shouldSend = () => current.current.scope === draft.scope && current.current.ready

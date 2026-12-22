@@ -206,7 +206,7 @@ class WorklogRouteTests(MyTeamRouteCase):
         self.assertGreater(rescan['scanGeneration'], first['scanGeneration'])
 
     def test_check_read_rejects_scan_selectors_and_receipts(self):
-        for params in ({'check': '1', 'refresh': 'true'}, {'check': '1', 'refresh': 'true', 'exact': 'true'},
+        for params in ({'check': '1', 'refresh': 'true'}, {'check': '1', 'refresh': 'true', 'restart': 'true'},
                        {'check': '1', 'continuation': '1.' + 'a' * 64}, {'check': 'true'}, {'check': '0'}):
             self.assertEqual(self.read(**params).status_code, 400, params)
         self.assertEqual(self.read(check='1', headers={'X-Worklog-Receipts': 'a' * 64}).status_code, 400)
@@ -302,22 +302,24 @@ class WorklogRouteTests(MyTeamRouteCase):
         self.assertRegex(resumed.headers['Server-Timing'], r'checkpoint;dur=\d+;desc="5"')
         self.assertEqual(seen, [0, 5, 10])
 
-    def test_exact_refresh_reads_directly_and_restarts_a_narrowed_scan(self):
-        modes = []
+    def test_refresh_restarts_the_scan_with_the_narrowed_read_set(self):
+        scans = []
 
         def advance(scope, authors, search, get, budget, state, checkpoint):
-            modes.append(bool(state.get('narrow')))
             state['checked'] = state.get('checked', 0) + 1
+            scans.append((bool(state.get('narrow')), state['checked']))
             checkpoint(state)
             return None
         self.patch(logs, 'advance', advance)
-        for params in ({'exact': 'true'}, {'exact': 'yes', 'refresh': 'true'}, {'exact': 'false', 'refresh': 'true'}):
+        for params in ({'restart': 'true'}, {'restart': 'yes', 'refresh': 'true'}, {'exact': 'true', 'refresh': 'true'}):
             self.assertEqual(self.read(**params).status_code, 400, params)
         running = self.read().get_json()
         self.assertEqual(running['scanState'], 'running')
         self.assertEqual(self.read(continuation=running['continuation']).get_json()['scanState'], 'running')
-        self.assertEqual(self.read(refresh='true', exact='true').get_json()['scanState'], 'running')
-        self.assertEqual(modes, [True, True, False])
+        self.assertEqual(self.read(refresh='true').get_json()['scanState'], 'running')  # a retry resumes
+        self.now[0] += 9
+        self.assertEqual(self.read(refresh='true', restart='true').get_json()['scanState'], 'running')
+        self.assertEqual(scans, [(True, 1), (True, 2), (True, 3), (True, 1)])
 
     def test_narrowed_scan_always_reads_the_previous_snapshots_counted_tickets(self):
         body = self.read().get_json()

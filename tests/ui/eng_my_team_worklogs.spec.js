@@ -308,7 +308,7 @@ test('a second tab waits while another tab admits the scan, then shows the resul
     expect(myTeamCalls(calls, 'worklogs')).toHaveLength(6);
 });
 
-test('the explicit Refresh asks for an exact worklog scan', async ({ page }) => {
+test('the explicit Refresh restarts the worklog scan', async ({ page }) => {
     const calls = await open(page);
     await expect(value(page, 'a')).not.toHaveText('');
     const before = myTeamCalls(calls, 'worklogs').length;
@@ -316,7 +316,8 @@ test('the explicit Refresh asks for an exact worklog scan', async ({ page }) => 
     await expect.poll(() => myTeamCalls(calls, 'worklogs').length).toBeGreaterThan(before);
     const read = myTeamCalls(calls, 'worklogs')[before];
     expect(read.params.refresh).toBe('true');
-    expect(read.params.exact).toBe('true');
+    expect(read.params.restart).toBe('true');
+    expect(read.params.exact).toBeUndefined();
     expect(read.params.continuation).toBeUndefined();
 });
 

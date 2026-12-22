@@ -19,9 +19,9 @@ from backend.services.my_team_transport import MyTeamBudgetExhausted, retry_afte
 from backend.services.planning_work import quote_jql
 from backend.services.workspace_catalog_config import _top_level_parts
 
-POOL = ThreadPoolExecutor(max_workers=12, thread_name_prefix='my-team-worklogs')
+POOL = ThreadPoolExecutor(max_workers=24, thread_name_prefix='my-team-worklogs')
 # Worklog reads in flight per scan. Load time is about issues / DETAIL_CONCURRENCY round trips.
-DETAIL_CONCURRENCY = 6
+DETAIL_CONCURRENCY = 12
 MAX_AUTHORS = 250
 MAX_SAFE_SECONDS = 2 ** 53 - 1
 

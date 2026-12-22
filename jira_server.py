@@ -29,6 +29,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 import io
 from requests import Session
+from requests.adapters import HTTPAdapter
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from concurrent.futures import ThreadPoolExecutor, as_completed, wait, TimeoutError as FuturesTimeoutError
 from backend.services.request_performance import carry_performance, measure_task_load, mark_task_cache_hit, submit_with_performance
@@ -151,6 +152,7 @@ from backend.security.policy import (
 
 # Reuse a single HTTP session to avoid reconnect overhead on repeated calls
 HTTP_SESSION = Session()
+HTTP_SESSION.mount('https://', HTTPAdapter(pool_maxsize=32))  # two My Team scans read 24 at once
 logger = logging.getLogger(__name__)
 
 # CONFIGURATION - Load from environment variables

@@ -663,7 +663,7 @@ def _worklog_read(state, scope, receipts, lock):
 
 _WORKLOG_REQUIRED = ('group', 'team', 'sprint', 'sprintId')
 _WORKLOG_SELECTORS = ('quarter', 'configurationId', 'configurationRevision', 'configurationDigest')
-_WORKLOG_ARGS = _WORKLOG_REQUIRED + _WORKLOG_SELECTORS + ('ticket', 'refresh', 'continuation', 'exact', 'check')
+_WORKLOG_ARGS = _WORKLOG_REQUIRED + _WORKLOG_SELECTORS + ('ticket', 'refresh', 'continuation', 'restart', 'check')
 
 
 def _worklog_request(state):
@@ -675,17 +675,17 @@ def _worklog_request(state):
     if args['continuation'] and ('refresh' in request.args or not re.fullmatch(
             r'[0-9]{1,10}\.[0-9a-f]{64}', args['continuation'])):
         raise service.invalid_input()
-    # Manual Refresh reads every listed ticket directly (D9); only a refresh may ask for it.
-    if args['exact'] not in ('', 'true') or (args['exact'] and not args['refresh']):
+    # Manual Refresh starts a new scan instead of resuming one; only a refresh may ask for it.
+    if args['restart'] not in ('', 'true') or (args['restart'] and not args['refresh']):
         raise service.invalid_input()
-    args['exact'] = args['exact'] == 'true'
+    args['restart'] = args['restart'] == 'true'
     raw = request.headers.get('X-Worklog-Receipts')
     if raw is not None and not re.fullmatch('[0-9a-f]{64}(?:,[0-9a-f]{64}){0,15}', raw):
         raise service.invalid_input()
     receipts = tuple(sorted(set(raw.split(',')))) if raw else ()
     # T7: a check read serves the authorized snapshot and never scans, so it takes no scan selector.
     if args['check'] not in ('', '1') or (args['check'] and (
-            receipts or args['continuation'] or 'refresh' in request.args or 'exact' in request.args)):
+            receipts or args['continuation'] or 'refresh' in request.args or 'restart' in request.args)):
         raise service.invalid_input()
     args['check'] = args['check'] == '1'
     if args['quarter'] and args['quarter'] != args['sprint']:

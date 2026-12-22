@@ -52,8 +52,8 @@ function worklogParams(scope) {
 export function fetchMyTeamWorklogs(backendUrl, scope, { signal, receipts }) {
     const params = stampParams(worklogParams(scope));
     if (scope.continuation) params.set('continuation', scope.continuation);
-    // An explicit Refresh reads every listed ticket directly instead of the worklog-index read set.
-    if (scope.exact && scope.refresh && !scope.continuation) params.set('exact', 'true');
+    // An explicit Refresh starts a new scan instead of resuming one.
+    if (scope.restart && scope.refresh && !scope.continuation) params.set('restart', 'true');
     // A check read (T7) serves the authorized snapshot and never starts a scan.
     if (scope.check && !scope.refresh && !scope.continuation) params.set('check', '1');
     return runInWorkContext({ signal }, (init) => {

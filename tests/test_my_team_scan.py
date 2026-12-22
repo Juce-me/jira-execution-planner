@@ -6,6 +6,7 @@ import unittest
 from collections import Counter
 from dataclasses import replace
 
+import jira_server
 from backend.services import my_team, my_team_worklogs as logs
 from backend.services.my_team_transport import MyTeamBudget
 from tests.test_my_team_roles import FakeResponse, VIEWER
@@ -262,6 +263,12 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(finished, Counter(range(1, size + 1)))
         self.assertEqual(data['memberSeconds'], {VIEWER: size})
 
+    def test_two_scans_fit_the_worker_and_connection_pools(self):
+        self.assertEqual(logs.DETAIL_CONCURRENCY, 12)
+        self.assertGreaterEqual(logs.POOL._max_workers, 2 * logs.DETAIL_CONCURRENCY)
+        adapter = jira_server.HTTP_SESSION.get_adapter('https://example.atlassian.net/')
+        self.assertGreaterEqual(adapter._pool_maxsize, logs.POOL._max_workers)
+
     def test_detail_reads_never_spend_the_verification_attempts(self):
         state, limit = {}, 10
 
@@ -383,7 +390,7 @@ class ScanTests(unittest.TestCase):
                 self.assertEqual(calls, {'1': 2, '2': 2})
 
     def test_failed_page_keeps_its_retry_count_when_peer_advances(self):
-        search = lambda _: results([issue([], i) for i in range(1, 40)])
+        search = lambda _: results([issue([], i) for i in range(1, 7 * logs.DETAIL_CONCURRENCY)])
         state, checked = {}, 0
         operation = 'detail:1:1'
 

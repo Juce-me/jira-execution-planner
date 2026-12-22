@@ -1,6 +1,6 @@
 # My Team · Faster verified Logged SP retrieval
 
-> **Status:** Done, revision 4 (2026-12-21). T6 and T7 shipped in #394. Browser coverage followed in #401. Operator measurements and documentation for [#398](https://github.com/Juce-me/jira-execution-planner/issues/398) completed on `docs/398-my-team-scan-evidence`. Neither T2 nor D7 part 1 met its threshold. T1 and quota work remain [deferred](../TODO.md). P0e, T3, T4 fencing, G1 and G3 remain obsolete.
+> **Status:** Done, revision 4 (2026-12-21). T6 and T7 shipped in #394. Browser coverage followed in #401. Operator measurements and documentation for [#398](https://github.com/Juce-me/jira-execution-planner/issues/398) completed on `docs/398-my-team-scan-evidence`. Neither T2 nor D7 part 1 met its threshold. T1 and quota work remain [deferred](../TODO.md). P0e, T3, T4 fencing, G1 and G3 remain obsolete. Superseded on 2026-12-22 (operator): manual Refresh no longer reads every listed ticket (D9), and detail reads run 12 at a time instead of 6; [My Team](../features/my-team.md#routes-and-data) is current.
 
 ## Outcome and current accuracy
 

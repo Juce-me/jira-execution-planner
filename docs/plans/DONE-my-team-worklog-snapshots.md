@@ -10,7 +10,7 @@ The following amendments from the [retrieval plan](DONE-my-team-worklog-retrieva
 
 - Automatic discovery lists planning tickets and uses Jira’s author index to select direct reads. It also checks prior credited tickets, write targets and changes detected at closing. Other listed tickets count as zero on index evidence. A new entry can lag. Exact Refresh bypasses author filtering for every listed ticket. Both paths remain subject to membership search lag.
 - The [collector](../../backend/services/my_team_worklogs.py) pipelines up to six detail reads. [Snapshot reads](../../backend/services/my_team_snapshot_reads.py) batch progress writes at one-second intervals and flush the last checkpoint on slice exit. A crash can replay unflushed pages. Only completed totals can publish.
-- A second tab waits during admission. A valid same-viewer result lasts at most five minutes. Tab return rechecks access. Expiry clears values. Neither starts a scan. Manual Refresh requests exact results. Save triggers readback.
+- A second tab waits during admission. A valid same-viewer result lasts at most five minutes. Tab return rechecks access. Expiry clears values. Neither starts a scan. Manual Refresh requested exact results until 2026-12-22; it now [restarts the discovery scan](../features/my-team.md#routes-and-data). Save triggers readback.
 
 ## Rollout evidence for 399
 

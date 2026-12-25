@@ -11,10 +11,16 @@ import subprocess
 import sys
 
 
+POSTGRES_PASSWORD_ENV = "JEP_TEST_POSTGRES_PASSWORD"
+# Captured before any test can change os.environ; children without an explicit
+# environment start from it.
+child_environment = dict(os.environ)
 try:
     config = json.loads(Path(__file__).with_name("isolation.json").read_text())
-    child_environment = json.loads(Path(__file__).with_name("environment.json").read_text())
-except (OSError, ValueError, TypeError):
+    if config.get("postgres"):
+        # The password is never written to disk; a child that lacks it must not start.
+        config["postgres"]["password"] = child_environment[POSTGRES_PASSWORD_ENV]
+except (OSError, ValueError, TypeError, KeyError):
     raise SystemExit("Isolated-test startup configuration is invalid.") from None
 snapshot = Path(config["snapshot"]).resolve()
 original = Path(config["original"]).resolve()
@@ -203,6 +209,8 @@ def guarded_popen(self, args, *positional, **kwargs):
             nested_snapshot = Path(nested["snapshot"]).resolve()
             if owned(nested_snapshot) and candidate.is_relative_to(nested_snapshot):
                 child_bootstrap, child_snapshot = candidate, nested_snapshot
+    if child_bootstrap == bootstrap and config.get("postgres"):
+        env[POSTGRES_PASSWORD_ENV] = config["postgres"]["password"]
     env["PYTHONPATH"] = str(child_bootstrap) + os.pathsep + str(child_snapshot)
     env["PYTHONNOUSERSITE"] = "1"
     env["PYTHONDONTWRITEBYTECODE"] = "1"

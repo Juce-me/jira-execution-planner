@@ -81,12 +81,9 @@ class EnvFileBootstrapBehaviorTests(unittest.TestCase):
             self.snapshot / '.env', self.parent_env, self.cwd_env, self.config, self.legacy)}
 
     def child(self, body, **exports):
-        import json
         import subprocess
         import sys
         environment = {**self.environment, **exports}
-        bootstrap = self.snapshot / 'tmp/isolated-runtime/bootstrap'
-        (bootstrap / 'environment.json').write_text(json.dumps(environment))
         # Independent from the runner's generic I/O boundary: even an owned
         # poisoned token file must never be opened by application startup.
         setup = f'''

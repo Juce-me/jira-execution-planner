@@ -7,6 +7,7 @@ import argparse
 import json
 import math
 from pathlib import Path
+import re
 import sys
 from urllib.parse import urlparse
 from urllib.error import HTTPError
@@ -66,6 +67,8 @@ STOP_CONTEXT_KEYS = {'round', 'step', 'profile', 'phase', 'limit', 'observedBuck
 SENSITIVE_FRAGMENTS = ('campaignid', 'groupid', 'teamids', 'teamlabels', 'jql', 'url',
                        'header', 'token', 'secret', 'credential', 'issuekey', 'cloudid',
                        'workspaceid', 'userid', 'connectionid')
+# A leak detector over free text, not a URL check: any mention anywhere rejects.
+SENSITIVE_TEXT = re.compile(r'://|bearer |atlassian\.net', re.IGNORECASE)
 
 
 class InvalidDocument(ValueError):
@@ -109,8 +112,7 @@ def _scan_sensitive(value, key=''):
         for child in value:
             _scan_sensitive(child)
     elif isinstance(value, str):
-        lower = value.lower()
-        if '://' in lower or 'bearer ' in lower or 'atlassian.net' in lower:
+        if SENSITIVE_TEXT.search(value):
             raise SensitiveDocument('sensitive value')
 
 

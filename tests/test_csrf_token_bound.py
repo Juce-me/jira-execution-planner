@@ -323,8 +323,7 @@ class CsrfTokenBoundTests(unittest.TestCase):
             browser_session_id = flask_session['db_oauth_session']['db_browser_session_id']
         engine = self._locking_engine()
         with engine.connect() as holder:
-            holder.execute(text('SELECT pg_advisory_xact_lock(:key)'),
-                           {'key': csrf_store.csrf_lock_key(browser_session_id)})
+            csrf_store.lock_csrf_issuance(holder, browser_session_id)
             worker, result = self._in_thread(lambda: self._issue_token())
             self._wait_until_blocked(engine)
             holder.execute(text(

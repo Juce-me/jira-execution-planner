@@ -273,40 +273,46 @@ class TokenRefreshRaceTests(unittest.TestCase):
         self.assertEqual(data['access_token'], 'new-access')
         self.assertEqual(data['db_token_version'], '2')
 
-    def test_callback_advisory_lock_keys_are_stable_signed_sha256_values(self):
-        """Callback advisory lock keys are stable signed SHA-256-derived values."""
-        self.assertEqual(
-            db_tokens_module._callback_lock_key('atlassian-user:atlassian:account-123'),
-            5873179604012975869,
-        )
-        self.assertEqual(
-            db_tokens_module._callback_lock_key('jira-workspace:local:cloud-123'),
-            -4270788642796614953,
-        )
+    def test_callback_advisory_lock_keys_are_distinct_and_ordered_by_the_locked_key(self):
+        """Ordering follows the numeric key PostgreSQL locks, not the identity text."""
+        identities = [f'jira-workspace:local:cloud-{number}' for number in range(20)]
+        with _postgres_schema('review_race') as (factory, _key_provider, _engine), factory() as session:
+            single = [db_tokens_module._callback_lock_keys(session, [identity])[0] for identity in identities]
+            combined = db_tokens_module._callback_lock_keys(session, identities + identities[:3])
+        self.assertEqual(len(set(single)), 20)
+        self.assertNotEqual(single, sorted(single))
+        self.assertEqual(combined, sorted(single))
 
-    def test_callback_advisory_locks_use_sorted_postgresql_transaction_keys(self):
-        """PostgreSQL callback advisory locks acquire sorted transaction keys."""
-        class RecordingSession:
-            def __init__(self):
-                self.calls = []
+    def test_callback_advisory_locks_are_held_and_acquired_in_key_order(self):
+        """Callbacks acquire one transaction lock per natural key, lowest key first."""
+        acquired = []
 
-            def execute(self, statement, params):
-                self.calls.append((str(statement), params))
+        def record(conn, cursor, statement, parameters, context, executemany):
+            if 'pg_advisory_xact_lock' in statement:
+                acquired.append(parameters['lock_key'])
 
-        postgresql_session = RecordingSession()
-        db_tokens_module._lock_callback_natural_keys(
-            postgresql_session,
-            user_profile={'account_id': 'account-123', 'email': 'ignored@example.com'},
-            environment_key='local',
-            resource={'id': 'cloud-123', 'url': 'https://example.atlassian.net'},
-            configured_jira_url='https://fallback.atlassian.net',
-        )
-
-        self.assertEqual(postgresql_session.calls, [
-            ("SELECT set_config('lock_timeout', :lock_timeout, true)", {'lock_timeout': '5000ms'}),
-            ('SELECT pg_advisory_xact_lock(:lock_key)', {'lock_key': -4270788642796614953}),
-            ('SELECT pg_advisory_xact_lock(:lock_key)', {'lock_key': 5873179604012975869}),
-        ])
+        with _postgres_schema('review_race') as (factory, _key_provider, engine), factory() as session:
+            expected = db_tokens_module._callback_lock_keys(
+                session, ['atlassian-user:atlassian:account-123', 'jira-workspace:local:cloud-123'])
+            sqlalchemy_event.listen(engine, 'before_cursor_execute', record)
+            try:
+                db_tokens_module._lock_callback_natural_keys(
+                    session,
+                    user_profile={'account_id': 'account-123', 'email': 'ignored@example.com'},
+                    environment_key='local',
+                    resource={'id': 'cloud-123', 'url': 'https://example.atlassian.net'},
+                    configured_jira_url='https://fallback.atlassian.net',
+                )
+            finally:
+                sqlalchemy_event.remove(engine, 'before_cursor_execute', record)
+            held = session.execute(text(
+                'SELECT (classid::bigint << 32) | objid::bigint AS lock_key FROM pg_locks '
+                "WHERE locktype = 'advisory' AND pid = pg_backend_pid() ORDER BY lock_key")).scalars().all()
+            timeout = session.execute(text("SELECT current_setting('lock_timeout')")).scalar_one()
+        self.assertEqual(len(expected), 2)
+        self.assertEqual(acquired, expected)
+        self.assertEqual(held, expected)
+        self.assertEqual(timeout, '5s')
 
     def test_refresh_row_lock_uses_remaining_budget(self):
         class RecordingBudget:

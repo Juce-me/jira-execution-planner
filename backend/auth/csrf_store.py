@@ -8,7 +8,6 @@ the token row and never `browser_sessions` or `auth_connections`.
 
 from __future__ import annotations
 
-import hashlib
 import secrets
 
 from sqlalchemy import delete, func, insert, select, text
@@ -29,9 +28,10 @@ class CsrfStorageUnavailable(RuntimeError):
     """Token state could not be read or written; the request must not be dispatched."""
 
 
-def csrf_lock_key(browser_session_id: str) -> int:
-    digest = hashlib.sha256(f'browser-csrf:{browser_session_id}'.encode('utf-8')).digest()
-    return int.from_bytes(digest[:8], byteorder='big', signed=True)
+def lock_csrf_issuance(db, browser_session_id: str) -> None:
+    """Hold one browser session's issuance lock until commit; PostgreSQL derives the key."""
+    db.execute(text('SELECT pg_advisory_xact_lock(hashtextextended(:identity, 0))'),
+               {'identity': f'browser-csrf:{browser_session_id}'})
 
 
 def _browser_session_id(context) -> str:
@@ -61,7 +61,7 @@ def issue_csrf_token(context, *, budget=None) -> str:
         with session_scope() as db:
             _bound_timeouts(db, budget)
             # Serialize issuers of one browser session so pruning keeps exactly the newest tokens.
-            db.execute(text('SELECT pg_advisory_xact_lock(:key)'), {'key': csrf_lock_key(browser_session_id)})
+            lock_csrf_issuance(db, browser_session_id)
             db.execute(insert(tokens).values(token_hash=token_hash, browser_session_id=browser_session_id,
                                              created_at=func.clock_timestamp()))
             db.execute(delete(tokens).where(tokens.browser_session_id == browser_session_id,

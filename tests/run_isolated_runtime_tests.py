@@ -35,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BOOTSTRAP = "tests/isolated_runtime_sitecustomize.py"
 RUNNER = "tests/run_isolated_runtime_tests.py"
 CHILD_RUNNER = "tests/runtime_test_runner.py"
+POSTGRES_PASSWORD_ENV = "JEP_TEST_POSTGRES_PASSWORD"
 PRIVATE_NAMES = {
     "dashboard-config.json", "team-groups.json", "team-catalog.json", "teams.json",
     "sprints_cache.json", "stats_cache.json", "scenario-overrides.json",
@@ -297,6 +298,7 @@ def approved_node(path):
 
 
 def synthetic_environment(snapshot, *, postgres=None, cluster=None, node=None):
+    """Build the child environment; the database password lives only there, never in a file."""
     snapshot = Path(snapshot).resolve()
     private = snapshot / "tmp/isolated-runtime"
     if postgres and cluster:
@@ -327,19 +329,21 @@ def synthetic_environment(snapshot, *, postgres=None, cluster=None, node=None):
         env["PATH"] = str(Path(node).parent) + os.pathsep + env["PATH"]
     if cluster:
         env.update({"JEP_TEST_PG_BIN": cluster["binDir"], "JEP_TEST_OWNED_CLUSTER": "1",
+                    POSTGRES_PASSWORD_ENV: cluster["password"],
                     "REQUIRE_POSTGRES_REVIEW_CONCURRENCY": "1",
                     "REQUIRE_POSTGRES_CATALOG_CONCURRENCY": "1", "REQUIRE_POSTGRES_USER_VIEW_CONCURRENCY": "1"})
         config_path = private / "bootstrap/isolation.json"
         config = json.loads(config_path.read_text())
         config["postgres"] = {
             "host": cluster["host"], "port": cluster["port"], "dbname": cluster["adminDatabase"],
-            "user": cluster["user"], "password": cluster["password"], "owned": True,
+            "user": cluster["user"], "owned": True,
             "schema": None, "schemaPrefix": None,
         }
         config_path.write_text(json.dumps(config), encoding="utf-8")
     if postgres:
         data, parsed = postgres
         env.update({"DATABASE_URL": data["url"], "TEST_DATABASE_URL": data["url"],
+                    POSTGRES_PASSWORD_ENV: unquote(parsed.password),
                     "REQUIRE_POSTGRES_REVIEW_CONCURRENCY": "1"})
         if data.get("schema"):
             env["PGOPTIONS"] = "-c search_path=" + data["schema"]
@@ -348,11 +352,9 @@ def synthetic_environment(snapshot, *, postgres=None, cluster=None, node=None):
         config["postgres"] = {
             "host": parsed.hostname, "port": parsed.port or 5432,
             "dbname": unquote(parsed.path.lstrip("/")), "user": unquote(parsed.username),
-            "password": unquote(parsed.password), "schema": data.get("schema"),
-            "schemaPrefix": data.get("schemaPrefix"),
+            "schema": data.get("schema"), "schemaPrefix": data.get("schemaPrefix"),
         }
         config_path.write_text(json.dumps(config), encoding="utf-8")
-    (private / "bootstrap/environment.json").write_text(json.dumps(env), encoding="utf-8")
     return env
 
 

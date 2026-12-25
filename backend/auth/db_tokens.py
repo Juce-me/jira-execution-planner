@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -49,9 +48,15 @@ def _scope_list(token_data) -> list[str]:
     return [str(scope).strip() for scope in raw or [] if str(scope).strip()]
 
 
-def _callback_lock_key(value):
-    digest = hashlib.sha256(value.encode('utf-8')).digest()
-    return int.from_bytes(digest[:8], byteorder='big', signed=True)
+def _callback_lock_keys(session, identities):
+    """Distinct advisory-lock keys, derived by PostgreSQL, in the order they must be acquired."""
+    return session.execute(
+        text(
+            'SELECT DISTINCT hashtextextended(identity, 0) AS lock_key '
+            'FROM unnest(CAST(:identities AS text[])) AS identity ORDER BY lock_key'
+        ),
+        {'identities': sorted(identities)},
+    ).scalars().all()
 
 
 def _postgresql_lock_timeout_ms(cooperative_budget=None):
@@ -86,7 +91,8 @@ def _lock_callback_natural_keys(
         f'atlassian-user:atlassian:{account_id}',
         f'jira-workspace:{environment_key}:{cloud_id or site_url}',
     }
-    for lock_key in sorted(_callback_lock_key(value) for value in identities):
+    # Order by the key actually locked, one statement each, so callbacks cannot deadlock.
+    for lock_key in _callback_lock_keys(session, identities):
         session.execute(
             text('SELECT pg_advisory_xact_lock(:lock_key)'),
             {'lock_key': lock_key},

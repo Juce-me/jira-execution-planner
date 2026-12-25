@@ -132,6 +132,7 @@ from backend.services.alert_epics import (
     quote_jql_value,
 )
 from backend.services import planning_work as _planning_work
+from backend.services import jql_clauses as _jql_clauses
 from backend.services import planning_scope as _planning_scope
 from backend.services import allocation_classification as _allocation
 from backend.services import priority_weights as _priority_weights_service
@@ -1649,17 +1650,16 @@ def strip_sprint_clause(jql):
     """Remove Sprint clause if the base query already includes it."""
     if not jql:
         return jql
-    jql = re.sub(r'\s+AND\s+Sprint\s+in\s+\([^)]+\)', '', jql, flags=re.IGNORECASE)
-    return re.sub(r'\s+AND\s+Sprint\s*=\s*[^ ]+', '', jql, flags=re.IGNORECASE)
+    jql = _jql_clauses.remove_and_joined(jql, _jql_clauses.SPRINT_IN)
+    return _jql_clauses.remove_and_joined(jql, _jql_clauses.SPRINT_EQUALS)
 
 
 def extract_team_ids_from_jql(jql):
     """Extract Team[Team] ids from a JQL clause if present."""
     if not jql:
         return []
-    match_in = re.search(r'"Team\[Team\]"\s+in\s*\(([^)]+)\)', jql, flags=re.IGNORECASE)
-    if match_in:
-        raw = match_in.group(1)
+    raw = _jql_clauses.first_value(jql, _jql_clauses.TEAM_IN)
+    if raw is not None:
         parts = [p.strip() for p in raw.split(',')]
         ids = []
         for part in parts:
@@ -1683,26 +1683,18 @@ def add_sprint_label_alternative_to_jql(jql, sprint_label):
     if not label:
         return jql
     label_clause = f'labels in ("{_escape_jql_literal(label)}", "{_escape_jql_literal(label + "_candidate")}")'
-    sprint_clause = r'(?P<prefix>^|\s+AND\s+)(?P<clause>Sprint\s*=\s*(?:"[^"]+"|\'[^\']+\'|[^\s)]+))'
-    replacement = lambda match: f'{match.group("prefix")}({match.group("clause")} OR {label_clause})'
-    updated, count = re.subn(sprint_clause, replacement, jql, count=1, flags=re.IGNORECASE)
-    return updated if count else add_clause_to_jql(jql, label_clause)
+    span = _jql_clauses.first_sprint_comparison(jql)
+    if span is None:
+        return add_clause_to_jql(jql, label_clause)
+    start, end = span
+    return f'{jql[:start]}({jql[start:end]} OR {label_clause}){jql[end:]}'
 
 
 def remove_project_filter_from_jql(jql):
     """Remove project IN (...) and project = "..." filters from JQL query."""
     if not jql:
         return jql
-    # Remove project IN (...) pattern
-    jql = re.sub(r'\s+AND\s+project\s+IN\s*\([^)]+\)', '', jql, flags=re.IGNORECASE)
-    jql = re.sub(r'project\s+IN\s*\([^)]+\)\s+AND\s+', '', jql, flags=re.IGNORECASE)
-    # Remove project = "..." pattern
-    jql = re.sub(r'\s+AND\s+project\s*=\s*"[^"]+"', '', jql, flags=re.IGNORECASE)
-    jql = re.sub(r'project\s*=\s*"[^"]+"\s+AND\s+', '', jql, flags=re.IGNORECASE)
-    # Remove standalone project filter (only filter before ORDER BY)
-    jql = re.sub(r'project\s+IN\s*\([^)]+\)\s*(?=ORDER BY|$)', '', jql, flags=re.IGNORECASE)
-    jql = re.sub(r'project\s*=\s*"[^"]+"\s*(?=ORDER BY|$)', '', jql, flags=re.IGNORECASE)
-    return jql.strip()
+    return _jql_clauses.remove_filter(jql, _jql_clauses.PROJECT_IN, _jql_clauses.PROJECT_EQUALS)
 
 
 def get_stats_team_ids(roles=None):

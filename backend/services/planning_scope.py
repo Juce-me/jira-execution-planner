@@ -9,6 +9,7 @@ import hashlib
 import json
 import re
 
+from backend.services import jql_clauses
 from backend.services.planning_work import WorkRoles
 
 
@@ -39,13 +40,7 @@ def remove_discovery_team_filter(jql):
     """Keep the captured task reader's Team[Team] replacement semantics."""
     if not jql:
         return jql
-    jql = re.sub(r'\s+AND\s+"Team\[Team\]"\s+in\s*\([^)]+\)', '', jql, flags=re.IGNORECASE)
-    jql = re.sub(r'"Team\[Team\]"\s+in\s*\([^)]+\)\s+AND\s+', '', jql, flags=re.IGNORECASE)
-    jql = re.sub(r'\s+AND\s+"Team\[Team\]"\s*=\s*[^\s]+', '', jql, flags=re.IGNORECASE)
-    jql = re.sub(r'"Team\[Team\]"\s*=\s*[^\s]+\s+AND\s+', '', jql, flags=re.IGNORECASE)
-    jql = re.sub(r'"Team\[Team\]"\s+in\s*\([^)]+\)\s*(?=ORDER BY|$)', '', jql, flags=re.IGNORECASE)
-    jql = re.sub(r'"Team\[Team\]"\s*=\s*[^\s]+\s*(?=ORDER BY|$)', '', jql, flags=re.IGNORECASE)
-    return jql.strip()
+    return jql_clauses.remove_filter(jql, jql_clauses.TEAM_IN, jql_clauses.TEAM_EQUALS)
 
 
 def build_task_discovery_jql(base_jql, team_ids, sprint, *, roles=None, team_jql_template=''):

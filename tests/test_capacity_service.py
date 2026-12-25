@@ -339,7 +339,7 @@ class TestCapacityService(unittest.TestCase):
         phrases_seen = []
 
         def search_request(payload):
-            phrases = re.findall(r'summary ~ "\\"(.*?)\\""', payload['jql'])
+            phrases = re.findall(r'summary ~ "\\"([^"\\]*)\\""', payload['jql'])
             phrases_seen.extend(phrases)
             return FakeResponse(200, {'issues': [
                 {'key': key, 'fields': {'summary': title, 'customfield_capacity': value}}
@@ -367,7 +367,7 @@ class TestCapacityService(unittest.TestCase):
 
     def test_capacity_read_with_no_matching_title_returns_empty_entries(self):
         def search_request(payload):
-            phrases = re.findall(r'summary ~ "\\"(.*?)\\""', payload['jql'])
+            phrases = re.findall(r'summary ~ "\\"([^"\\]*)\\""', payload['jql'])
             return FakeResponse(200, {'issues': [
                 {'key': 'CAP-1', 'fields': {'summary': 'Team info 2026Q4 - Alpha', 'customfield_capacity': 10}}
             ] if any(phrase.lower() in 'team info 2026q4 - alpha' for phrase in phrases) else []})

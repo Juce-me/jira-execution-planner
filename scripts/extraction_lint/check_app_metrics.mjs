@@ -252,7 +252,7 @@ function guardFile(parsed, hookIndex, handleNames, relative) {
             const member = parent?.type === 'MemberExpression' && parent.object === id && !parent.computed ? parent.property.name : '';
             const handle = variable.name;
             // Covered when a dependency mentions the handle itself, or (for a member read) that member; conditional entries count.
-            const mention = new RegExp(`(^|[^\\w$.])${handle.replace(/\$/g, '\\$')}${member ? `(\\.${member}\\b|(?![\\w$.]))` : '(?![\\w$.])'}`);
+            const mention = new RegExp(`(^|[^\\w$.])${handle.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}${member ? `(\\.${member}\\b|(?![\\w$.]))` : '(?![\\w$.])'}`);
             const covered = entries.some((entry) => mention.test(entry));
             if (!covered) found.push({ kind: 'handle-read-in-narrow-deps', handle, member, owner, line: id.loc.start.line, hook });
         });

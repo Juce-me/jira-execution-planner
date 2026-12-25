@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { markupText } = require('./markup_text_helpers.js');
 
 const scenarioDir = path.join(__dirname, '../frontend/src/scenario');
 const viewPath = path.join(scenarioDir, 'ScenarioView.jsx');
@@ -167,7 +168,7 @@ const allDivs = (html, openTag) => {
     }
     return blocks;
 };
-const textOf = (fragment) => fragment.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, '').replace(/&#x27;/g, "'").trim();
+const textOf = (fragment) => markupText(fragment).replace(/&#x27;/g, "'").trim();
 const buttonsOf = (fragment) => [...fragment.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)]
     .map(([, attrs, inner]) => ({ text: textOf(inner), attrs, disabled: /\sdisabled=""/.test(attrs) }));
 const countOf = (html, pattern) => (html.match(pattern) || []).length;

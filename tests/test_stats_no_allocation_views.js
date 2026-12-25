@@ -5,6 +5,7 @@ const path = require('node:path');
 const esbuild = require('esbuild');
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
+const { markupText } = require('./markup_text_helpers.js');
 
 const root = path.join(__dirname, '..');
 
@@ -38,7 +39,7 @@ test('DELIVERY Stats Teams adds a No Allocation column and drops the project-bas
     // Only the two Total count cells keep their Jira links.
     assert.equal(count(markup, 'class="stats-link"'), 2);
     const body = markup.slice(markup.indexOf('<tbody>'));
-    const noneCells = [...body.matchAll(/<td class="metric stats-col none">(.*?)<\/td>/g)].map(match => match[1].replace(/<[^>]+>/g, ''));
+    const noneCells = [...body.matchAll(/<td class="metric stats-col none">(.*?)<\/td>/g)].map(match => markupText(match[1]));
     assert.deepEqual(noneCells, ['2', '1', '66.67%', '66.67%']);
     assert.ok(markup.indexOf('stats-col tech" colSpan') < markup.indexOf('stats-col none" colSpan'), 'No Allocation follows Tech');
 });

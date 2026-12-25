@@ -5,6 +5,12 @@ const { enabledEpmOptions, installDashboardFixture, selectedSprintId, selectedSp
 
 const appBaseUrl = process.env.JEP_TEST_BASE_URL || 'http://127.0.0.1:5050';
 
+const googleTagDomains = ['googletagmanager.com', 'google-analytics.com'];
+function isGoogleTagRequest(url) {
+    const { hostname } = new URL(url);
+    return googleTagDomains.some(domain => hostname === domain || hostname.endsWith(`.${domain}`));
+}
+
 async function installAnalyticsRoutes(page, context) {
     await page.route('**/api/analytics/context', route => route.fulfill({
         status: 200,
@@ -21,7 +27,7 @@ test('disabled analytics initializes dataLayer but does not request Google tags'
     });
     page.on('request', request => {
         const url = request.url();
-        if (url.includes('googletagmanager.com') || url.includes('google-analytics.com')) {
+        if (isGoogleTagRequest(url)) {
             googleRequests.push(url);
         }
     });

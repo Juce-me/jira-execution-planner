@@ -52,7 +52,7 @@ async function openWithPerimeterExpiry(page) {
             state.documents += 1;
             state.redirect = false;
         }
-        if (request.url().startsWith('https://idp.example.test')) state.idpRequests.push(request.url());
+        if (new URL(request.url()).origin === 'https://idp.example.test') state.idpRequests.push(request.url());
     });
     await installDashboardFixture(page, { authMode: 'atlassian_oauth' });
     await page.route('**/api/**', route => (state.redirect

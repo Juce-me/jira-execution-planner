@@ -4,13 +4,15 @@ import os
 import re
 from dataclasses import dataclass
 
+from backend.public_errors import PublicValueError
+
 
 TRUE_VALUES = {"1", "true", "yes"}
 GTM_CONTAINER_RE = re.compile(r"^GTM-[A-Z0-9]+$")
 GA4_MEASUREMENT_RE = re.compile(r"^G-[A-Z0-9]+$")
 
 
-class AnalyticsConfigError(ValueError):
+class AnalyticsConfigError(PublicValueError):
     """Raised when enabled analytics configuration is unsafe to serve."""
 
 

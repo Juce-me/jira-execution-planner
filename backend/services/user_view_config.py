@@ -17,6 +17,7 @@ from backend.config.view_validation import EPM_VIEW_ENABLED_KEY, normalize_epm_s
 from backend.db import engine as db_engine
 from backend.db import models
 from backend.epm.config import normalize_epm_config
+from backend.public_errors import PublicValueError
 from backend.services import shared_group_config
 
 
@@ -278,7 +279,7 @@ def create_user_view(
 ):
     payload = validate_private_view_ownership(payload)
     if view_type not in {'eng', 'epm', 'mixed'}:
-        raise ValueError('viewType must be eng, epm, or mixed')
+        raise PublicValueError('viewType must be eng, epm, or mixed')
 
     def operation(session):
         view_payload = payload
@@ -329,15 +330,15 @@ def mutate_user_view(
     if payload is not _UNSET:
         payload = validate_private_view_ownership(payload)
         if base_version is None or isinstance(base_version, bool):
-            raise ValueError('baseVersion is required for payload replacement')
+            raise PublicValueError('baseVersion is required for payload replacement')
         try:
             base_version = int(base_version)
         except (TypeError, ValueError) as error:
-            raise ValueError('baseVersion must be a non-negative integer') from error
+            raise PublicValueError('baseVersion must be a non-negative integer') from error
         if base_version < 0:
-            raise ValueError('baseVersion must be a non-negative integer')
+            raise PublicValueError('baseVersion must be a non-negative integer')
     if view_type is not _UNSET and view_type not in {'eng', 'epm', 'mixed'}:
-        raise ValueError('viewType must be eng, epm, or mixed')
+        raise PublicValueError('viewType must be eng, epm, or mixed')
 
     def operation(session):
         view = _selected_view(session, context, view_config_id)

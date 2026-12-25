@@ -104,6 +104,10 @@ class AnalyticsRoutesTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 500)
         self.assertEqual(response.get_json()["error"], "analytics_config_invalid")
+        self.assertEqual(
+            response.get_json()["message"],
+            "GTM_CONTAINER_ID must match GTM-[A-Z0-9]+ when GA4_ENABLED=true",
+        )
 
     def test_real_oauth_context_with_empty_subject_returns_null_user_id(self):
         empty_subject_context = SimpleNamespace(

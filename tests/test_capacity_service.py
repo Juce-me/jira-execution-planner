@@ -413,14 +413,17 @@ class TestCapacityService(unittest.TestCase):
             ],
         }
 
+        log_lines = []
         sizes, details = capacity.fetch_capacity_team_sizes(
             '2026Q2',
             None,
             capacity_project='CAP',
             search_request=lambda _payload: FakeResponse(200, payload),
             fetch_watchers_count=watcher_count,
+            log_debug_fn=log_lines.append,
         )
 
+        self.assertEqual(log_lines, ['Capacity sizes resolved teams=2 issues=2'], 'no names from Jira in the log')
         self.assertEqual(sizes, {'Alpha': 3, 'Beta': 4})
         self.assertEqual(details['Alpha']['reporter'], 'Owner A')
         self.assertEqual(details['Beta']['issue_key'], 'CAP-2')

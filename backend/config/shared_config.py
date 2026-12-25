@@ -10,6 +10,7 @@ from backend.config.view_validation import (
     USER_EPM_SETTINGS_KEYS,
     sanitize_user_view_payload,
 )
+from backend.public_errors import PublicValueError
 
 ADMIN_CONFIG_SECTIONS = frozenset({
     'version', 'projects', 'board', 'capacity', 'sprintField',
@@ -27,7 +28,7 @@ LEGACY_EXCLUDED_TOP_LEVEL_SECTIONS = frozenset({'filters', 'eng', 'epm', 'teamGr
 
 
 def _raise(path, message='unsupported configuration field'):
-    raise ValueError(f'{message}: {path}')
+    raise PublicValueError(f'{message}: {path}')
 
 
 def _require_dict(value, path):
@@ -147,7 +148,7 @@ def normalize_workspace_admin_payload(payload, *, allow_legacy_excluded_fields=F
 def normalize_shared_admin_section(section, value):
     """Validate raw route input and canonicalize one shared administrator section."""
     if section not in ADMIN_CONFIG_SECTIONS:
-        raise ValueError('unsupported workspace configuration section')
+        raise PublicValueError('unsupported workspace configuration section')
     return normalize_workspace_admin_payload({section: value})[section]
 
 

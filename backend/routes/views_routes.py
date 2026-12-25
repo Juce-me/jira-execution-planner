@@ -10,6 +10,7 @@ from backend.config.shared_config import sanitize_private_view_payload, validate
 from backend.config.view_validation import ViewPayloadValidationError, validate_user_view_payload
 from backend.db import models
 from backend.db.engine import DatabaseConfigurationError, session_scope
+from backend.public_errors import PublicValueError
 from backend.services.user_view_config import (
     UserViewConfigConflict,
     UserViewConfigNotFound,
@@ -103,7 +104,7 @@ def _next_version_number(session_obj, view_id):
 
 def _extract_view_payload(raw):
     if not isinstance(raw, dict):
-        raise ValueError('request body must be a JSON object')
+        raise PublicValueError('request body must be a JSON object')
     payload = raw.get('view')
     if payload is None:
         payload = raw.get('payload')
@@ -115,7 +116,7 @@ def _extract_view_payload(raw):
     payload = validate_private_view_ownership(payload, validate_sensitive=False)
     view_type = str(raw.get('viewType') or infer_view_type(payload)).strip().lower()
     if view_type not in VALID_VIEW_TYPES:
-        raise ValueError('viewType must be eng, epm, or mixed')
+        raise PublicValueError('viewType must be eng, epm, or mixed')
     name = str(raw.get('name') or 'Saved view').strip() or 'Saved view'
     return name[:255], view_type, payload
 
@@ -233,7 +234,12 @@ def _validate_view_references(context, payload):
 
 
 def _validation_error_response(error):
-    payload = {'error': 'invalid_view_payload', 'message': str(error)}
+    if isinstance(error, PublicValueError):
+        message = error.public_message
+    else:
+        logger.exception('Saved view validation failed')
+        message = 'Saved view payload is invalid.'
+    payload = {'error': 'invalid_view_payload', 'message': message}
     forbidden = getattr(error, 'forbidden_paths', None)
     if forbidden:
         payload['forbiddenPaths'] = list(forbidden)
@@ -289,7 +295,7 @@ def api_me_views_patch(view_id):
     context = g.auth_context
     raw = request.get_json(silent=True) or {}
     if not isinstance(raw, dict):
-        return _validation_error_response(ValueError('request body must be a JSON object'))
+        return _validation_error_response(PublicValueError('request body must be a JSON object'))
 
     try:
         payload_changed = 'view' in raw or 'payload' in raw
@@ -297,7 +303,7 @@ def api_me_views_patch(view_id):
         view_type = raw.get('viewType')
         if payload_changed:
             if 'baseVersion' not in raw:
-                return _validation_error_response(ValueError('baseVersion is required for payload replacement'))
+                return _validation_error_response(PublicValueError('baseVersion is required for payload replacement'))
             try:
                 _, view_type, payload = _extract_view_payload({
                     'viewType': view_type,
@@ -311,7 +317,7 @@ def api_me_views_patch(view_id):
         elif view_type is not None:
             view_type = str(view_type or '').strip().lower()
             if view_type not in VALID_VIEW_TYPES:
-                return _validation_error_response(ValueError('viewType must be eng, epm, or mixed'))
+                return _validation_error_response(PublicValueError('viewType must be eng, epm, or mixed'))
 
         kwargs = {}
         if 'name' in raw:

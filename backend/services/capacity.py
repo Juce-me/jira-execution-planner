@@ -493,9 +493,8 @@ def fetch_capacity_team_sizes(
                 'issue_key': issue.get('key'),
                 'reporter': reporter_name
             }
-            if issue.get('key'):
-                log_debug_fn(f'Capacity size resolved team={short_name} watchers={count} reporter={reporter_name}')
         except (TypeError, ValueError):
             continue
 
+    log_debug_fn(f'Capacity sizes resolved teams={len(sizes)} issues={len(issues)}')
     return sizes, details

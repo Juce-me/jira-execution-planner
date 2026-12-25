@@ -6,6 +6,7 @@ import re
 from backend.auth.token_crypto import SENSITIVE_TOKEN_KEYS
 from backend.epm.config import normalize_epm_config
 from backend.epm.home import HOME_GRAPHQL_PROBE_SENSITIVE_KEYS, HOME_WRITE_PROBE_SENSITIVE_KEYS
+from backend.public_errors import PublicValueError
 
 
 FORBIDDEN_VIEW_PAYLOAD_KEYS = (
@@ -46,7 +47,7 @@ PERSONAL_EPM_KEYS = frozenset({'tab', 'selectedSprint'})
 EPM_VIEW_ENABLED_KEY = 'viewEnabled'
 
 
-class ViewPayloadValidationError(ValueError):
+class ViewPayloadValidationError(PublicValueError):
     def __init__(self, forbidden_paths):
         self.forbidden_paths = tuple(sorted(set(forbidden_paths)))
         super().__init__('saved view payload contains forbidden fields: ' + ', '.join(self.forbidden_paths))

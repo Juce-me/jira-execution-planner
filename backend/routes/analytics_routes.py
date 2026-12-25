@@ -26,7 +26,7 @@ def analytics_context():
     except AnalyticsConfigError as error:
         response = jsonify({
             "error": "analytics_config_invalid",
-            "message": str(error),
+            "message": error.public_message,
         })
         response.status_code = 500
         response.headers["Cache-Control"] = "no-store"

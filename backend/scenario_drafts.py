@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import multiprocessing
 import queue
@@ -14,10 +15,13 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
+from backend.auth.jira_auth import AuthError
 from backend.db import engine as db_engine
 from backend.db import models
 from backend import runtime_state
 
+
+logger = logging.getLogger(__name__)
 
 MEMBERSHIP_SCOPE_KEYS = {
     'members',
@@ -82,7 +86,15 @@ class ScenarioDraftReloadTimeout(TimeoutError):
 
 
 class ScenarioDraftReloadUnavailable(RuntimeError):
-    """Raised when no scenario reload source loader is available."""
+    """Raised when a reload source cannot be loaded.
+
+    ``reason`` is a reload-gate code or fixed text and is returned to the browser: never pass another
+    exception's text.
+    """
+
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
 
 
 def scenario_source_hash(source: dict) -> str:
@@ -516,7 +528,7 @@ def _run_reload_source_loader_in_process(source_loader, context, draft_snapshot,
         return payload
     if status == 'timeout':
         raise ScenarioDraftReloadTimeout('scenario reload exceeded the synchronous SLA')
-    raise ScenarioDraftReloadUnavailable(str(payload or 'scenario reload source loader failed'))
+    raise ScenarioDraftReloadUnavailable(payload or 'scenario reload source loader failed')
 
 
 def _reload_source_loader_process_target(result_queue, source_loader, context, draft_snapshot, timeout_seconds):
@@ -524,8 +536,13 @@ def _reload_source_loader_process_target(result_queue, source_loader, context, d
         result_queue.put(('ok', source_loader(context, draft_snapshot, timeout_seconds)))
     except TimeoutError:
         result_queue.put(('timeout', None))
-    except Exception as exc:
-        result_queue.put(('error', str(exc)))
+    except ScenarioDraftReloadUnavailable as exc:
+        result_queue.put(('error', exc.reason))
+    except AuthError as exc:
+        result_queue.put(('error', exc.message))
+    except Exception:
+        logger.exception('Scenario reload source loader failed')
+        result_queue.put(('error', None))
 
 
 def preview_writeback(context, draft_id):

@@ -14070,9 +14070,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const num = v => { const n = parseFloat(String(v).replace(/[^\d.\-]/g, '')); return Number.isFinite(n) ? n : 0; };
 const fmt = n => String(Math.round(n * 1000) / 1000);
 const fmt1 = n => (Math.round(n * 10) / 10).toFixed(1);
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#x27': "'", nbsp: '\u00a0' };
-const decode = text => text.replace(/&(amp|lt|gt|quot|#x27|nbsp);/g, (_, name) => ENTITIES[name]);
-// Captured markup lives in inert <template> elements and is cloned as nodes, never re-parsed from a string.
+// The captured view controls and overview panels live in inert <template> elements and are cloned as nodes.
 const captured = id => document.getElementById(id).content.cloneNode(true);
 const raf = (() => { const pending = new Map(); return (key, fn) => { if (pending.has(key)) return; pending.set(key, requestAnimationFrame(() => { pending.delete(key); fn(); })); }; })();
 const ICON = {
@@ -14099,10 +14097,11 @@ for (const mode of MODES) {
     if (at >= 0) order.splice(at + 1, 0, 'accepted'); else { const firstCustom = order.findIndex(id => defs[id].custom); order.splice(firstCustom < 0 ? order.length : firstCustom, 0, 'accepted'); }
     const rows = t.rows.map((r, i) => ({ i, cls: r.cls, key: r.key, cells: r.cells, sort: r.sort, ...D.rowsMeta[mode][i] }));
     const values = {};
+    // The captured input values hold no character references, so the attribute text is the value.
     for (const c of t.cols) {
         if (!c.custom) continue;
         values[c.id] = {};
-        rows.forEach(r => { const html = r.cells[c.id]?.html || ''; const m = /<input[^>]* value="([^"]*)"/.exec(html); if (m && m[1] !== '') values[c.id][r.i] = decode(m[1]); });
+        rows.forEach(r => { const html = r.cells[c.id]?.html || ''; const m = /<input[^>]* value="([^"]*)"/.exec(html); if (m && m[1] !== '') values[c.id][r.i] = m[1]; });
     }
     const hiddenInit = D.params.defaultHiddenColumns.filter(id => defs[id]).concat(D.params.customColumnsVisibleByDefault ? [] : order.filter(id => defs[id].custom));
     M[mode] = { defs, order, hidden: new Set(hiddenInit), sort: [], rows, values, added: 0 };

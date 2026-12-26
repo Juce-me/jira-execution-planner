@@ -1,5 +1,7 @@
 """Stats priority weight normalization helpers."""
 
+from backend.public_errors import PublicValueError
+
 
 def _noop(*_args, **_kwargs):
     return None
@@ -17,25 +19,25 @@ def build_priority_weight_defaults(defaults):
 def normalize_priority_weight_rows(rows, name_aliases=None):
     """Validate and normalize weight rows into canonical list format."""
     if not isinstance(rows, list):
-        raise ValueError('weights must be an array')
+        raise PublicValueError('weights must be an array')
     normalized = []
     seen = set()
     for item in rows:
         if not isinstance(item, dict):
-            raise ValueError('each weight entry must be an object')
+            raise PublicValueError('each weight entry must be an object')
         priority = str(item.get('priority', '') or '').strip()
         if not priority:
-            raise ValueError('priority is required')
+            raise PublicValueError('priority is required')
         norm_name = normalize_priority_weight_name(priority, name_aliases)
         if norm_name in seen:
-            raise ValueError(f'duplicate priority: {priority}')
+            raise PublicValueError(f'duplicate priority: {priority}')
         raw_weight = item.get('weight', None)
         try:
             weight = float(raw_weight)
         except (TypeError, ValueError):
-            raise ValueError(f'invalid weight for {priority}')
+            raise PublicValueError(f'invalid weight for {priority}')
         if weight < 0:
-            raise ValueError(f'weight must be non-negative for {priority}')
+            raise PublicValueError(f'weight must be non-negative for {priority}')
         seen.add(norm_name)
         normalized.append({'priority': priority, 'weight': weight})
     return normalized

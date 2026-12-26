@@ -740,7 +740,10 @@ class TestCreateStoriesAlertPayloads(unittest.TestCase):
         client = app.test_client()
         task_page = {'issues': [], 'names': {'customfield_team': 'Team[Team]'},
                      'total': 0, 'isLast': True}
-        responses = [_mock_response(200, task_page), _mock_response(503)]
+
+        def search(payload, **_kwargs):  # the epic scan runs beside the task search: answer by query, not by order
+            return _mock_response(503) if 'Epic' in payload['jql'] else _mock_response(200, task_page)
+
         before_cache = dict(jira_server.TASKS_CACHE)
         try:
             jira_server.TASKS_CACHE.clear()
@@ -755,7 +758,7 @@ class TestCreateStoriesAlertPayloads(unittest.TestCase):
                  patch.object(jira_server, 'jira_home_partitioned_process_cache_enabled', return_value=True), \
                  patch.object(jira_server, 'build_jira_home_process_cache_key', side_effect=lambda _context, key: key), \
                  patch.object(jira_server, 'build_tasks_cache_key', wraps=jira_server.build_tasks_cache_key) as cache_key_mock, \
-                 patch.object(jira_server, 'jira_search_request', side_effect=responses):
+                 patch.object(jira_server, 'jira_search_request', side_effect=search):
                 response = client.get('/api/tasks-with-team-name?sprint=123&sprintName=2026Q3&purpose=alerts&refresh=true')
             self.assertEqual(response.status_code, 500)
             self.assertNotIn('epicsInScope', response.get_json() or {})

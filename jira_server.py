@@ -3787,7 +3787,6 @@ def fetch_tasks(include_team_name=False):
                                               fields_list=fields_list, max_results=max_results, page_size=page_size)
         if collected['failed_response'] is not None:
             response = collected['failed_response']
-            error_text = response.text
             log_error(f'Jira search failed: status={response.status_code}')
             try:
                 error_json = response.json()
@@ -3796,7 +3795,7 @@ def fetch_tasks(include_team_name=False):
                 pass
             error_response = jsonify({
                 'error': f'Jira API error: {response.status_code}',
-                'details': error_text,
+                'details': f'Jira returned status {response.status_code}',
                 'jql_used': collected['failed_jql']
             })
             error_response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'

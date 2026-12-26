@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from backend.auth.db_context import is_db_auth_context
 from backend.db import engine as db_engine
 from backend.db import models
+from backend.public_errors import PublicValueError
 from backend.services.group_config import teamless_group_errors
 
 
@@ -59,7 +60,7 @@ class ExistingSharedGroupsSnapshot:
     source: str = GROUPS_SOURCE_DB
 
 
-class InvalidGroupPreferences(ValueError):
+class InvalidGroupPreferences(PublicValueError):
     pass
 
 

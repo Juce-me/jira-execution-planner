@@ -18,6 +18,7 @@ from backend.config.repository import ConfigStorageError, config_storage_db_enab
 from backend.config.shared_config import normalize_shared_admin_section
 from backend.db.engine import DatabaseConfigurationError
 from backend.jira_client import KEY_BATCH_SIZE
+from backend.public_errors import PublicValueError
 from backend.services import eng_board, shared_group_config
 from backend.services import work_structure as work_structure_service
 from backend.services import shared_capacity_config
@@ -74,15 +75,15 @@ def _with_config_revision(payload):
 
 def _parse_shared_write(payload, allowed_fields):
     if not isinstance(payload, dict):
-        raise ValueError('request body must be a JSON object')
+        raise PublicValueError('request body must be a JSON object')
     allowed = set(allowed_fields)
     if config_storage_db_enabled():
         allowed.add('baseRevision')
         if 'baseRevision' not in payload:
-            raise ValueError('baseRevision is required')
+            raise PublicValueError('baseRevision is required')
     unknown = set(payload) - allowed
     if unknown:
-        raise ValueError(f'unsupported configuration field: {sorted(unknown)[0]}')
+        raise PublicValueError(f'unsupported configuration field: {sorted(unknown)[0]}')
     return payload.get('baseRevision')
 
 
@@ -121,6 +122,16 @@ def _persist_shared_section(section, value, base_revision):
     dashboard_config[section] = value
     save_dashboard_config(dashboard_config)
     return None
+
+
+def _shared_save_failure_response(error, summary):
+    """Answer an unsaved shared section from its ``except`` block; only deliberate input text leaves the server."""
+    if isinstance(error, PublicValueError):
+        message = error.public_message
+    else:
+        logger.exception(summary)
+        message = 'The setting could not be saved. Try again later.'
+    return jsonify({'error': summary, 'message': message}), 500
 
 
 def _has_dashboard_config_value(value):
@@ -554,11 +565,10 @@ def get_boards():
                     boards.append(board)
                     seen_board_ids.add(board_id)
             elif direct_resp.status_code not in (400, 401, 403, 404):
-                error_text = direct_resp.text
                 log_error(f'Board direct lookup failed: status={direct_resp.status_code}')
                 return jsonify({
                     'error': f'Jira API error: {direct_resp.status_code}',
-                    'details': error_text
+                    'details': f'Jira returned status {direct_resp.status_code}'
                 }), direct_resp.status_code
 
         while pages_fetched < max_pages:
@@ -570,11 +580,10 @@ def get_boards():
             log_debug(f'Boards response status={response.status_code} startAt={start_at}')
 
             if response.status_code != 200:
-                error_text = response.text
                 log_error(f'Boards fetch failed: status={response.status_code} startAt={start_at}')
                 return jsonify({
                     'error': f'Jira API error: {response.status_code}',
-                    'details': error_text
+                    'details': f'Jira returned status {response.status_code}'
                 }), response.status_code
 
             data = response.json() or {}
@@ -641,11 +650,11 @@ def get_boards():
     except AuthError:
         payload, status = oauth_auth_required_payload()
         return jsonify(payload), status
-    except Exception as e:
+    except Exception:
         logger.exception('Boards endpoint error')
         error_response = jsonify({
             'error': 'Failed to fetch boards from Jira',
-            'message': str(e)
+            'message': 'Jira boards could not be loaded. Try again later.'
         })
         error_response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
         return error_response, 500
@@ -1437,8 +1446,9 @@ def save_groups_config():
             return jsonify({'error': 'team groups cannot be cleared implicitly'}), 400
         dashboard_config['teamGroups'] = normalized
         save_dashboard_config(dashboard_config)
-    except Exception as e:
-        return jsonify({'error': 'Failed to save Departments config', 'message': str(e)}), 500
+    except Exception:
+        logger.exception('Failed to save Departments config')
+        return jsonify({'error': 'Failed to save Departments config', 'message': 'Departments could not be saved. Try again later.'}), 500
 
     if warnings:
         normalized['warnings'] = warnings
@@ -1481,7 +1491,7 @@ def save_groups_preferences():
             groups_config,
         )
     except shared_group_config.InvalidGroupPreferences as error:
-        return jsonify({'error': 'invalid_group_preferences', 'message': str(error)}), 400
+        return jsonify({'error': 'invalid_group_preferences', 'message': error.public_message}), 400
     groups_config_snapshot = dict(groups_config)
     groups_config_snapshot['preferences'] = preferences
     return jsonify({
@@ -1633,7 +1643,8 @@ def get_jira_projects():
 
             response = current_jira_get('/rest/api/3/project/search', params=params, timeout=15)
             if response.status_code != 200:
-                return jsonify({'error': 'Failed to fetch projects', 'details': response.text}), response.status_code
+                log_error(f'Projects fetch failed: status={response.status_code}')
+                return jsonify({'error': 'Failed to fetch projects', 'details': f'Jira returned status {response.status_code}'}), response.status_code
             data = response.json()
             values = data.get('values', [])
             for proj in values:
@@ -1688,8 +1699,9 @@ def get_jira_projects():
     except AuthError:
         payload, status = oauth_auth_required_payload()
         return jsonify(payload), status
-    except Exception as e:
-        return jsonify({'error': 'Failed to fetch projects', 'details': str(e)}), 500
+    except Exception:
+        logger.exception('Failed to fetch projects')
+        return jsonify({'error': 'Failed to fetch projects', 'details': 'Projects could not be loaded. Try again later.'}), 500
 
 
 @bp.route('/api/components', methods=['GET'])
@@ -1765,8 +1777,9 @@ def get_jira_components():
     except AuthError:
         payload, status = oauth_auth_required_payload()
         return jsonify(payload), status
-    except Exception as e:
-        return jsonify({'error': 'Failed to fetch components', 'details': str(e)}), 500
+    except Exception:
+        logger.exception('Failed to fetch components')
+        return jsonify({'error': 'Failed to fetch components', 'details': 'Components could not be loaded. Try again later.'}), 500
 
 
 @bp.route('/api/settings/capacity-issues', methods=['GET'])
@@ -1862,9 +1875,10 @@ def search_epics():
             'fields': ['summary', 'status', 'project', 'issuetype']
         })
         if response.status_code != 200:
+            log_error(f'Epic search failed: status={response.status_code}')
             return jsonify({
                 'error': f'Jira API error: {response.status_code}',
-                'details': response.text
+                'details': f'Jira returned status {response.status_code}'
             }), response.status_code
 
         issues = (response.json() or {}).get('issues') or []
@@ -1906,8 +1920,9 @@ def search_epics():
     except AuthError:
         payload, status = oauth_auth_required_payload()
         return jsonify(payload), status
-    except Exception as e:
-        return jsonify({'error': 'Failed to search epics', 'details': str(e)}), 500
+    except Exception:
+        logger.exception('Failed to search epics')
+        return jsonify({'error': 'Failed to search epics', 'details': 'The epic search could not be completed. Try again later.'}), 500
 
 
 @bp.route('/api/jira/labels', methods=['GET'])
@@ -1993,8 +2008,9 @@ def get_jira_labels():
     except AuthError:
         payload, status = oauth_auth_required_payload()
         return jsonify(payload), status
-    except Exception as e:
-        return jsonify({'error': 'Failed to fetch labels', 'details': str(e)}), 500
+    except Exception:
+        logger.exception('Failed to fetch labels')
+        return jsonify({'error': 'Failed to fetch labels', 'details': 'Labels could not be loaded. Try again later.'}), 500
 
 
 @bp.route('/api/projects/selected', methods=['GET'])
@@ -2010,14 +2026,14 @@ def save_selected_projects():
     payload = request.get_json(silent=True)
     try:
         base_revision = _parse_shared_write(payload, {'selected'})
-    except ValueError as error:
-        return jsonify({'error': str(error)}), 400
+    except PublicValueError as error:
+        return jsonify({'error': error.public_message}), 400
     try:
         sanitized = normalize_shared_admin_section(
             'projects', {'selected': payload.get('selected', [])},
         )['selected']
-    except ValueError as error:
-        return jsonify({'error': str(error)}), 400
+    except PublicValueError as error:
+        return jsonify({'error': error.public_message}), 400
 
     try:
         dashboard_config = load_dashboard_config() or {}
@@ -2032,8 +2048,8 @@ def save_selected_projects():
         return _config_fence_unavailable_response()
     except work_structure_service.WorkConfigError as error:
         return work_routes.work_error_response(error)
-    except Exception as e:
-        return jsonify({'error': 'Failed to save project selection', 'message': str(e)}), 500
+    except Exception as error:
+        return _shared_save_failure_response(error, 'Failed to save project selection')
 
     # Invalidate tasks cache since project scope changed
     with _cache_lock:
@@ -2074,15 +2090,15 @@ def save_board_config_endpoint():
     payload = request.get_json(silent=True)
     try:
         base_revision = _parse_shared_write(payload, {'boardId', 'boardName'})
-    except ValueError as error:
-        return jsonify({'error': str(error)}), 400
+    except PublicValueError as error:
+        return jsonify({'error': error.public_message}), 400
     try:
         board_value = normalize_shared_admin_section('board', {
             'boardId': payload.get('boardId', ''),
             'boardName': payload.get('boardName', ''),
         })
-    except ValueError as error:
-        return jsonify({'error': str(error)}), 400
+    except PublicValueError as error:
+        return jsonify({'error': error.public_message}), 400
     board_id = board_value['boardId']
     board_name = board_value['boardName']
 
@@ -2098,13 +2114,21 @@ def save_board_config_endpoint():
         return _config_fence_unavailable_response()
     except work_structure_service.WorkConfigError as error:
         return work_routes.work_error_response(error)
-    except Exception as e:
-        return jsonify({'error': 'Failed to save board config', 'message': str(e)}), 500
+    except Exception as error:
+        return _shared_save_failure_response(error, 'Failed to save board config')
 
     result = {'boardId': board_id, 'boardName': board_name, 'source': 'config'}
     if revision is not None:
         result['configRevision'] = revision
     return jsonify(result)
+
+
+def _board_statuses_status_failure(status_code, read):
+    logger.error('Board statuses Jira fetch failed: status=%s for %s', status_code, read)
+    return jsonify({
+        'error': 'board_statuses_fetch_failed',
+        'message': f'Jira returned status {status_code} for {read}',
+    }), 502
 
 
 @bp.route('/api/board-config/statuses', methods=['GET'])
@@ -2144,7 +2168,7 @@ def get_board_config_statuses():
                     'message': f'Jira refused the saved board read (status {board_response.status_code})',
                 }), 502
             if board_response.status_code != 200:
-                raise RuntimeError(f'Jira returned status {board_response.status_code} for the saved board read')
+                return _board_statuses_status_failure(board_response.status_code, 'the saved board read')
 
             board_data = board_response.json() or {}
             project_key = str((board_data.get('location') or {}).get('projectKey') or '').strip()
@@ -2168,16 +2192,14 @@ def get_board_config_statuses():
                         f'(status {statuses_response.status_code})',
                 }), 502
             if statuses_response.status_code != 200:
-                raise RuntimeError(
-                    f'Jira returned status {statuses_response.status_code} for the project statuses read'
-                )
+                return _board_statuses_status_failure(statuses_response.status_code, 'the project statuses read')
             project_issue_types.append((project_key, statuses_response.json() or []))
     except AuthError:
         payload, status = oauth_auth_required_payload()
         return jsonify(payload), status
-    except Exception as e:
+    except Exception:
         logger.exception('Board statuses Jira fetch failed')
-        return jsonify({'error': 'board_statuses_fetch_failed', 'message': str(e)}), 502
+        return jsonify({'error': 'board_statuses_fetch_failed', 'message': 'Jira could not complete the request.'}), 502
 
     statuses = []
     seen_status_ids = set()
@@ -2347,14 +2369,14 @@ def save_stats_priority_weights_config_endpoint():
     payload = request.get_json(silent=True)
     try:
         base_revision = _parse_shared_write(payload, {'weights'})
-    except ValueError as error:
-        return jsonify({'error': str(error)}), 400
+    except PublicValueError as error:
+        return jsonify({'error': error.public_message}), 400
     raw_weights = payload.get('weights', [])
     try:
         normalize_shared_admin_section('statsPriorityWeights', raw_weights)
         normalized = normalize_priority_weight_rows(raw_weights)
-    except ValueError as e:
-        return jsonify({'error': str(e)}), 400
+    except PublicValueError as error:
+        return jsonify({'error': error.public_message}), 400
 
     try:
         revision = _persist_shared_section('statsPriorityWeights', normalized, base_revision)
@@ -2362,8 +2384,8 @@ def save_stats_priority_weights_config_endpoint():
         return _workspace_conflict_response(error)
     except WorkspaceConfigFenceUnavailable:
         return _config_fence_unavailable_response()
-    except Exception as e:
-        return jsonify({'error': 'Failed to save stats priority weights', 'message': str(e)}), 500
+    except Exception as error:
+        return _shared_save_failure_response(error, 'Failed to save stats priority weights')
 
     result = {'weights': normalized, 'source': 'config'}
     if revision is not None:
@@ -2392,7 +2414,8 @@ def get_jira_issue_types():
 
         response = current_jira_get('/rest/api/3/issuetype', timeout=15)
         if response.status_code != 200:
-            return jsonify({'error': 'Failed to fetch issue types', 'details': response.text}), response.status_code
+            log_error(f'Issue types fetch failed: status={response.status_code}')
+            return jsonify({'error': 'Failed to fetch issue types', 'details': f'Jira returned status {response.status_code}'}), response.status_code
         data = response.json()
         result = []
         seen = set()
@@ -2416,8 +2439,9 @@ def get_jira_issue_types():
     except AuthError:
         payload, status = oauth_auth_required_payload()
         return jsonify(payload), status
-    except Exception as e:
-        return jsonify({'error': 'Failed to fetch issue types', 'details': str(e)}), 500
+    except Exception:
+        logger.exception('Failed to fetch issue types')
+        return jsonify({'error': 'Failed to fetch issue types', 'details': 'Issue types could not be loaded. Try again later.'}), 500
 
 
 ISSUE_TYPE_ICON_CACHE = {}
@@ -2487,12 +2511,12 @@ def save_issue_types_config_endpoint():
     payload = request.get_json(silent=True)
     try:
         base_revision = _parse_shared_write(payload, {'issueTypes'})
-    except ValueError as error:
-        return jsonify({'error': str(error)}), 400
+    except PublicValueError as error:
+        return jsonify({'error': error.public_message}), 400
     try:
         sanitized = normalize_shared_admin_section('issueTypes', payload.get('issueTypes', []))
-    except ValueError as error:
-        return jsonify({'error': str(error)}), 400
+    except PublicValueError as error:
+        return jsonify({'error': error.public_message}), 400
 
     try:
         revision = _persist_shared_section('issueTypes', sanitized, base_revision)
@@ -2502,8 +2526,8 @@ def save_issue_types_config_endpoint():
         return _config_fence_unavailable_response()
     except work_structure_service.WorkConfigError as error:
         return work_routes.work_error_response(error)
-    except Exception as e:
-        return jsonify({'error': 'Failed to save issue types config', 'message': str(e)}), 500
+    except Exception as error:
+        return _shared_save_failure_response(error, 'Failed to save issue types config')
 
     # Invalidate tasks cache since query scope changed
     with _cache_lock:
@@ -2555,7 +2579,8 @@ def get_jira_fields():
 
         response = current_jira_get('/rest/api/3/field', timeout=15)
         if response.status_code != 200:
-            return jsonify({'error': 'Failed to fetch fields', 'details': response.text}), response.status_code
+            log_error(f'Fields fetch failed: status={response.status_code}')
+            return jsonify({'error': 'Failed to fetch fields', 'details': f'Jira returned status {response.status_code}'}), response.status_code
         fields = response.json() or []
         result = []
         for field in fields:
@@ -2569,5 +2594,6 @@ def get_jira_fields():
     except AuthError:
         payload, status = oauth_auth_required_payload()
         return jsonify(payload), status
-    except Exception as e:
-        return jsonify({'error': 'Failed to fetch fields', 'details': str(e)}), 500
+    except Exception:
+        logger.exception('Failed to fetch fields')
+        return jsonify({'error': 'Failed to fetch fields', 'details': 'Fields could not be loaded. Try again later.'}), 500

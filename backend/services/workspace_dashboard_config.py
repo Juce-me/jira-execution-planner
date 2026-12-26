@@ -17,6 +17,7 @@ from backend.config.shared_config import (
 )
 from backend.db import engine as db_engine
 from backend.db import models
+from backend.public_errors import PublicValueError
 from backend.services import work_structure
 
 
@@ -158,13 +159,13 @@ def load_workspace_config_in_session(
 
 def _revision(value):
     if isinstance(value, bool):
-        raise ValueError('baseRevision must be a non-negative integer')
+        raise PublicValueError('baseRevision must be a non-negative integer')
     try:
         value = int(value)
     except (TypeError, ValueError) as error:
-        raise ValueError('baseRevision must be a non-negative integer') from error
+        raise PublicValueError('baseRevision must be a non-negative integer') from error
     if value < 0:
-        raise ValueError('baseRevision must be a non-negative integer')
+        raise PublicValueError('baseRevision must be a non-negative integer')
     return value
 
 

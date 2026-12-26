@@ -1130,9 +1130,9 @@ def get_dependencies():
         return response
     except AuthError as error:
         return _eng_auth_error_response(error)
-    except Exception as e:
+    except Exception:
         logger.exception('Dependencies endpoint error')
-        return jsonify({'error': 'Failed to fetch dependencies', 'message': str(e)}), 500
+        return jsonify({'error': 'Failed to fetch dependencies', 'message': 'Dependencies could not be loaded. Try again later.'}), 500
 
 
 @bp.route('/api/issues/lookup', methods=['GET'])
@@ -1200,9 +1200,9 @@ def lookup_issues():
         return jsonify({'issues': snapshots})
     except AuthError as error:
         return _eng_auth_error_response(error)
-    except Exception as e:
+    except Exception:
         logger.exception('Issue lookup error')
-        return jsonify({'error': 'Failed to lookup issues', 'message': str(e)}), 500
+        return jsonify({'error': 'Failed to lookup issues', 'message': 'The issues could not be loaded. Try again later.'}), 500
 
 
 @bp.route('/api/issues/subtasks', methods=['GET'])
@@ -1318,7 +1318,11 @@ def get_issue_description():
             # which one occurred.
             return jsonify({'error': 'issue_not_found'}), 404
         if response.status_code != 200:
-            raise RuntimeError(f'Jira returned status {response.status_code}')
+            logger.error('Issue description Jira fetch failed: status=%s', response.status_code)
+            return jsonify({
+                'error': 'issue_description_fetch_failed',
+                'message': f'Jira returned status {response.status_code}',
+            }), 502
         fields = (response.json() or {}).get('fields') or {}
         html = adf_to_html(fields.get('description'))
         payload = {'key': key, 'html': html, 'isEmpty': _adf_html_is_blank(html)}
@@ -1331,9 +1335,9 @@ def get_issue_description():
             payload['sprints'] = normalize_epm_sprint_field(raw_sprint) if sprint_field in fields else None
     except AuthError as error:
         return _eng_auth_error_response(error)
-    except Exception as e:
+    except Exception:
         logger.exception('Issue description Jira fetch failed')
-        return jsonify({'error': 'issue_description_fetch_failed', 'message': str(e)}), 502
+        return jsonify({'error': 'issue_description_fetch_failed', 'message': 'The description could not be loaded. Try again later.'}), 502
 
     return jsonify(payload)
 
@@ -1807,7 +1811,8 @@ def get_missing_info():
             'fields': epic_fields
         })
         if epics_resp.status_code != 200:
-            return jsonify({'error': 'Failed to fetch epics for missing-info scan', 'details': epics_resp.text}), 502
+            log_error(f'Missing-info epics fetch failed: status={epics_resp.status_code}')
+            return jsonify({'error': 'Failed to fetch epics for missing-info scan', 'details': f'Jira returned status {epics_resp.status_code}'}), 502
 
         epics_data = epics_resp.json() or {}
         epic_issues = epics_data.get('issues', []) or []
@@ -1983,9 +1988,9 @@ def get_missing_info():
         return response
     except AuthError as error:
         return _eng_auth_error_response(error)
-    except Exception as e:
+    except Exception:
         logger.exception('Missing-info error')
-        return jsonify({'error': 'Failed to compute missing-info', 'message': str(e)}), 500
+        return jsonify({'error': 'Failed to compute missing-info', 'message': 'Missing information could not be checked. Try again later.'}), 500
 
 
 _EPIC_REFRESH_LIMITER = epic_refresh.EpicRefreshLimiter()
@@ -2418,7 +2423,8 @@ def get_teams():
 
         all_issues, names_map, error_response = fetch_team_issues(jql)
         if error_response is not None:
-            return jsonify({'error': 'Failed to fetch teams', 'details': error_response.text}), error_response.status_code
+            log_error(f'Teams fetch failed: status={error_response.status_code}')
+            return jsonify({'error': 'Failed to fetch teams', 'details': f'Jira returned status {error_response.status_code}'}), error_response.status_code
 
         # Extract unique teams (no filtering - return all teams)
         teams_map = {}
@@ -2434,7 +2440,8 @@ def get_teams():
             if not teams_map and sprint and project_scope_jql and project_scope_jql != jql:
                 fallback_issues, fallback_names_map, error_response = fetch_team_issues(project_scope_jql)
                 if error_response is not None:
-                    return jsonify({'error': 'Failed to fetch teams', 'details': error_response.text}), error_response.status_code
+                    log_error(f'Teams fetch failed: status={error_response.status_code}')
+                    return jsonify({'error': 'Failed to fetch teams', 'details': f'Jira returned status {error_response.status_code}'}), error_response.status_code
                 collect_teams_from_issues(fallback_issues, fallback_names_map, teams_map)
 
         # Sort teams by name
@@ -2448,13 +2455,13 @@ def get_teams():
         return _team_catalog_response(
             {'error': 'catalog_storage_unavailable'}, 503, started_at,
         )
-    except Exception as e:
+    except Exception:
+        logger.exception('Team catalog request failed')
         if config_storage_db_enabled():
-            logger.exception('Team catalog request failed')
             return _team_catalog_response(
                 {'error': 'catalog_storage_unavailable'}, 503, started_at,
             )
-        return jsonify({'error': 'Failed to fetch teams', 'details': str(e)}), 500
+        return jsonify({'error': 'Failed to fetch teams', 'details': 'Teams could not be loaded. Try again later.'}), 500
 
 
 @bp.route('/api/teams/resolve', methods=['GET'])
@@ -2502,7 +2509,8 @@ def resolve_team_names():
                 payload['nextPageToken'] = next_page_token
             response = jira_search_request(payload)
             if response.status_code != 200:
-                return jsonify({'error': 'Failed to resolve teams', 'details': response.text}), response.status_code
+                log_error(f'Team names fetch failed: status={response.status_code}')
+                return jsonify({'error': 'Failed to resolve teams', 'details': f'Jira returned status {response.status_code}'}), response.status_code
             data = response.json() or {}
             issues = data.get('issues', []) or []
             if not issues:
@@ -2533,8 +2541,9 @@ def resolve_team_names():
 
     except AuthError as error:
         return _eng_auth_error_response(error)
-    except Exception as e:
-        return jsonify({'error': 'Failed to resolve teams', 'details': str(e)}), 500
+    except Exception:
+        logger.exception('Failed to resolve teams')
+        return jsonify({'error': 'Failed to resolve teams', 'details': 'Team names could not be loaded. Try again later.'}), 500
 
 
 def _all_teams_configuration_source(auth_context, sprint):
@@ -2635,7 +2644,8 @@ def get_all_teams_list():
 
             response = jira_search_request(payload)
             if response.status_code != 200:
-                return jsonify({'error': 'Failed to fetch teams', 'details': response.text}), response.status_code
+                log_error(f'Teams fetch failed: status={response.status_code}')
+                return jsonify({'error': 'Failed to fetch teams', 'details': f'Jira returned status {response.status_code}'}), response.status_code
 
             data = response.json()
             issues = data.get('issues', [])
@@ -2692,8 +2702,9 @@ def get_all_teams_list():
 
     except AuthError as error:
         return _eng_auth_error_response(error)
-    except Exception as e:
-        return jsonify({'error': 'Failed to fetch all teams', 'details': str(e)}), 500
+    except Exception:
+        logger.exception('Failed to fetch all teams')
+        return jsonify({'error': 'Failed to fetch all teams', 'details': 'Teams could not be loaded. Try again later.'}), 500
 
 
 @bp.route('/api/backlog-epics', methods=['GET'])
@@ -2773,5 +2784,6 @@ def get_backlog_epics():
         return jsonify({'epics': epics})
     except AuthError as error:
         return _eng_auth_error_response(error)
-    except Exception as e:
-        return jsonify({'error': 'Failed to fetch backlog epics', 'details': str(e)}), 500
+    except Exception:
+        logger.exception('Failed to fetch backlog epics')
+        return jsonify({'error': 'Failed to fetch backlog epics', 'details': 'Backlog epics could not be loaded. Try again later.'}), 500

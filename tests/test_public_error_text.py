@@ -276,6 +276,51 @@ class RouteModuleErrorTextTests(unittest.TestCase):
                 self.assertEqual((response.status_code, response.get_json()),
                                  (502, {'error': error, 'message': message}))
 
+    def test_jira_error_bodies_are_not_forwarded(self):
+        def failed(*_args, **_kwargs):
+            return SimpleNamespace(status_code=503, text=LEAK, json=lambda: {})
+
+        eng = {name: (lambda *_a, **_k: None) for name in (
+            'current_request_auth_context', 'admit_work_request', 'resolve_team_field_id', 'resolve_epic_link_field_id')}
+        eng.update(admit_work_request=lambda *_a, **_k: (None, None), jira_search_request=failed,
+                   build_base_jql=lambda *_a, **_k: 'project = "PROJ"')
+        no_selection = {'_metadata_selection': lambda **_k: (None, None), '_settings_process_cache_enabled': lambda: False}
+        settings = {'current_jira_get': failed, 'jira_search_request': failed, 'get_selected_projects': lambda: ['PROJ'],
+                    'current_request_auth_context': lambda: None}
+        cases = (
+            (eng_routes, 'get_missing_info', '/?sprint=1&teamIds=team-1&components=API', 502,
+             'Failed to fetch epics for missing-info scan'),
+            (eng_routes, 'get_teams', '/', 503, 'Failed to fetch teams'),
+            (eng_routes, 'resolve_team_names', '/?teamIds=team-1', 503, 'Failed to resolve teams'),
+            (eng_routes, 'get_all_teams_list', '/', 503, 'Failed to fetch teams'),
+            (settings_routes, 'get_boards', '/?query=7', 503, 'Jira API error: 503'),
+            (settings_routes, 'get_boards', '/', 503, 'Jira API error: 503'),
+            (settings_routes, 'get_jira_projects', '/', 503, 'Failed to fetch projects'),
+            (settings_routes, 'search_epics', '/?query=one', 503, 'Jira API error: 503'),
+            (settings_routes, 'get_jira_issue_types', '/', 503, 'Failed to fetch issue types'),
+            (settings_routes, 'get_jira_fields', '/', 503, 'Failed to fetch fields'),
+        )
+        for module, view, path, status, error in cases:
+            with self.subTest(view=view, path=path), patch.multiple(settings_routes, **no_selection), \
+                 patch.object(settings_routes.work_routes, 'work_feature_active', return_value=False), \
+                 self.assertLogs(jira_server.logger, 'ERROR') as logs:
+                response = self.call(module, view, path=path, **(eng if module is eng_routes else settings))
+                self.assertEqual((response.status_code, response.get_json()),
+                                 (status, {'error': error, 'details': 'Jira returned status 503'}))
+                self.assertIn('status=503', '\n'.join(logs.output))
+
+    def test_all_teams_fallback_hides_the_jira_error_body(self):
+        searches = [SimpleNamespace(status_code=200, json=lambda: {'issues': []}),
+                    SimpleNamespace(status_code=503, text=LEAK)]
+        with self.assertLogs(jira_server.logger, 'ERROR'):
+            response = self.call(
+                eng_routes, 'get_teams', path='/?all=true&sprint=1', current_request_auth_context=lambda: None,
+                resolve_team_field_id=lambda *_a, **_k: None, build_base_jql=lambda *_a, **_k: 'project = "PROJ"',
+                fetch_teams_from_jira_api=lambda: {}, jira_search_request=lambda _payload: searches.pop(0))
+        self.assertEqual(searches, [])
+        self.assertEqual((response.status_code, response.get_json()),
+                         (503, {'error': 'Failed to fetch teams', 'details': 'Jira returned status 503'}))
+
 
 class ScenarioReloadErrorTextTests(unittest.TestCase):
     def child_result(self, error):

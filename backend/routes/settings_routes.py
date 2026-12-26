@@ -565,11 +565,10 @@ def get_boards():
                     boards.append(board)
                     seen_board_ids.add(board_id)
             elif direct_resp.status_code not in (400, 401, 403, 404):
-                error_text = direct_resp.text
                 log_error(f'Board direct lookup failed: status={direct_resp.status_code}')
                 return jsonify({
                     'error': f'Jira API error: {direct_resp.status_code}',
-                    'details': error_text
+                    'details': f'Jira returned status {direct_resp.status_code}'
                 }), direct_resp.status_code
 
         while pages_fetched < max_pages:
@@ -581,11 +580,10 @@ def get_boards():
             log_debug(f'Boards response status={response.status_code} startAt={start_at}')
 
             if response.status_code != 200:
-                error_text = response.text
                 log_error(f'Boards fetch failed: status={response.status_code} startAt={start_at}')
                 return jsonify({
                     'error': f'Jira API error: {response.status_code}',
-                    'details': error_text
+                    'details': f'Jira returned status {response.status_code}'
                 }), response.status_code
 
             data = response.json() or {}
@@ -1645,7 +1643,8 @@ def get_jira_projects():
 
             response = current_jira_get('/rest/api/3/project/search', params=params, timeout=15)
             if response.status_code != 200:
-                return jsonify({'error': 'Failed to fetch projects', 'details': response.text}), response.status_code
+                log_error(f'Projects fetch failed: status={response.status_code}')
+                return jsonify({'error': 'Failed to fetch projects', 'details': f'Jira returned status {response.status_code}'}), response.status_code
             data = response.json()
             values = data.get('values', [])
             for proj in values:
@@ -1876,9 +1875,10 @@ def search_epics():
             'fields': ['summary', 'status', 'project', 'issuetype']
         })
         if response.status_code != 200:
+            log_error(f'Epic search failed: status={response.status_code}')
             return jsonify({
                 'error': f'Jira API error: {response.status_code}',
-                'details': response.text
+                'details': f'Jira returned status {response.status_code}'
             }), response.status_code
 
         issues = (response.json() or {}).get('issues') or []
@@ -2414,7 +2414,8 @@ def get_jira_issue_types():
 
         response = current_jira_get('/rest/api/3/issuetype', timeout=15)
         if response.status_code != 200:
-            return jsonify({'error': 'Failed to fetch issue types', 'details': response.text}), response.status_code
+            log_error(f'Issue types fetch failed: status={response.status_code}')
+            return jsonify({'error': 'Failed to fetch issue types', 'details': f'Jira returned status {response.status_code}'}), response.status_code
         data = response.json()
         result = []
         seen = set()
@@ -2578,7 +2579,8 @@ def get_jira_fields():
 
         response = current_jira_get('/rest/api/3/field', timeout=15)
         if response.status_code != 200:
-            return jsonify({'error': 'Failed to fetch fields', 'details': response.text}), response.status_code
+            log_error(f'Fields fetch failed: status={response.status_code}')
+            return jsonify({'error': 'Failed to fetch fields', 'details': f'Jira returned status {response.status_code}'}), response.status_code
         fields = response.json() or []
         result = []
         for field in fields:

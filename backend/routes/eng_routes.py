@@ -1811,7 +1811,8 @@ def get_missing_info():
             'fields': epic_fields
         })
         if epics_resp.status_code != 200:
-            return jsonify({'error': 'Failed to fetch epics for missing-info scan', 'details': epics_resp.text}), 502
+            log_error(f'Missing-info epics fetch failed: status={epics_resp.status_code}')
+            return jsonify({'error': 'Failed to fetch epics for missing-info scan', 'details': f'Jira returned status {epics_resp.status_code}'}), 502
 
         epics_data = epics_resp.json() or {}
         epic_issues = epics_data.get('issues', []) or []
@@ -2422,7 +2423,8 @@ def get_teams():
 
         all_issues, names_map, error_response = fetch_team_issues(jql)
         if error_response is not None:
-            return jsonify({'error': 'Failed to fetch teams', 'details': error_response.text}), error_response.status_code
+            log_error(f'Teams fetch failed: status={error_response.status_code}')
+            return jsonify({'error': 'Failed to fetch teams', 'details': f'Jira returned status {error_response.status_code}'}), error_response.status_code
 
         # Extract unique teams (no filtering - return all teams)
         teams_map = {}
@@ -2438,7 +2440,8 @@ def get_teams():
             if not teams_map and sprint and project_scope_jql and project_scope_jql != jql:
                 fallback_issues, fallback_names_map, error_response = fetch_team_issues(project_scope_jql)
                 if error_response is not None:
-                    return jsonify({'error': 'Failed to fetch teams', 'details': error_response.text}), error_response.status_code
+                    log_error(f'Teams fetch failed: status={error_response.status_code}')
+                    return jsonify({'error': 'Failed to fetch teams', 'details': f'Jira returned status {error_response.status_code}'}), error_response.status_code
                 collect_teams_from_issues(fallback_issues, fallback_names_map, teams_map)
 
         # Sort teams by name
@@ -2506,7 +2509,8 @@ def resolve_team_names():
                 payload['nextPageToken'] = next_page_token
             response = jira_search_request(payload)
             if response.status_code != 200:
-                return jsonify({'error': 'Failed to resolve teams', 'details': response.text}), response.status_code
+                log_error(f'Team names fetch failed: status={response.status_code}')
+                return jsonify({'error': 'Failed to resolve teams', 'details': f'Jira returned status {response.status_code}'}), response.status_code
             data = response.json() or {}
             issues = data.get('issues', []) or []
             if not issues:
@@ -2640,7 +2644,8 @@ def get_all_teams_list():
 
             response = jira_search_request(payload)
             if response.status_code != 200:
-                return jsonify({'error': 'Failed to fetch teams', 'details': response.text}), response.status_code
+                log_error(f'Teams fetch failed: status={response.status_code}')
+                return jsonify({'error': 'Failed to fetch teams', 'details': f'Jira returned status {response.status_code}'}), response.status_code
 
             data = response.json()
             issues = data.get('issues', [])

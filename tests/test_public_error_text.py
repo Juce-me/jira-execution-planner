@@ -1,5 +1,6 @@
 """Responses carry deliberate text only; unexpected exception text stays in the server log."""
 
+import pickle
 import queue
 import unittest
 from unittest.mock import patch
@@ -159,6 +160,23 @@ class ScenarioReloadErrorTextTests(unittest.TestCase):
         with self.assertLogs(scenario_drafts.logger, 'ERROR') as logs:
             self.assertEqual(self.child_result(RuntimeError(LEAK)), ('error', None))
         self.assertIn(LEAK, '\n'.join(logs.output))
+
+    def test_reason_crosses_the_worker_process(self):
+        cases = (
+            (ScenarioDraftReloadUnavailable('scenario_not_supported'), 'scenario_not_supported'),
+            (AuthError('auth_required', 'Atlassian authentication is required.'), 'Atlassian authentication is required.'),
+        )
+        for error, reason in cases:
+            def loader(*_args, error=error):
+                raise error
+            with self.subTest(error=error), self.assertRaises(ScenarioDraftReloadUnavailable) as raised:
+                scenario_drafts._run_reload_source_loader_in_process(loader, None, {}, timeout_seconds=10)
+            self.assertEqual((raised.exception.reason, str(raised.exception)), (reason, reason))
+
+    def test_unavailable_error_survives_pickling(self):
+        copy = pickle.loads(pickle.dumps(ScenarioDraftReloadUnavailable('scenario_not_supported')))
+        self.assertIs(type(copy), ScenarioDraftReloadUnavailable)
+        self.assertEqual((copy.reason, str(copy)), ('scenario_not_supported', 'scenario_not_supported'))
 
     def test_parent_falls_back_to_fixed_text(self):
         with patch.object(scenario_drafts.logger, 'exception'), \

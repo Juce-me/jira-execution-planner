@@ -20,7 +20,11 @@ REFRESH_REUSE_ERROR_CODES = {"invalid_grant", "token_already_used", "refresh_tok
 
 
 class AuthError(Exception):
-    """Coded auth failure. ``message`` is returned to the browser: never pass another exception's text."""
+    """Coded auth failure.
+
+    ``message`` can be returned to the browser: pass text written for the user, never an unexpected
+    exception's text.
+    """
 
     def __init__(self, code, message=None):
         self.code = code

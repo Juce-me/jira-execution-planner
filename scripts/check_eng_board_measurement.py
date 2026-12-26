@@ -68,7 +68,7 @@ SENSITIVE_FRAGMENTS = ('campaignid', 'groupid', 'teamids', 'teamlabels', 'jql', 
                        'header', 'token', 'secret', 'credential', 'issuekey', 'cloudid',
                        'workspaceid', 'userid', 'connectionid')
 # A leak detector over free text, not a URL check: any mention anywhere rejects.
-SENSITIVE_TEXT = re.compile(r'://|bearer |atlassian\.net', re.IGNORECASE)
+SENSITIVE_TEXT = re.compile(r'://|bearer |atlassian\.net')
 
 
 class InvalidDocument(ValueError):
@@ -112,7 +112,7 @@ def _scan_sensitive(value, key=''):
         for child in value:
             _scan_sensitive(child)
     elif isinstance(value, str):
-        if SENSITIVE_TEXT.search(value):
+        if SENSITIVE_TEXT.search(value.lower()):
             raise SensitiveDocument('sensitive value')
 
 

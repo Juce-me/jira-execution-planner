@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from backend.auth.csrf import MAX_CSRF_TOKENS, csrf_session_data_for_auth_context, csrf_token_hash
 from backend.auth.db_context import revalidate_db_request_auth_context
+from backend.auth.db_tokens import ADVISORY_LOCK_KEY_SQL
 from backend.auth.jira_auth import AuthError
 from backend.db import models
 from backend.db.engine import session_scope
@@ -30,7 +31,8 @@ class CsrfStorageUnavailable(RuntimeError):
 
 def lock_csrf_issuance(db, browser_session_id: str) -> None:
     """Hold one browser session's issuance lock until commit; PostgreSQL derives the key."""
-    db.execute(text('SELECT pg_advisory_xact_lock(hashtextextended(:identity, 0))'),
+    db.execute(text(f'SELECT pg_advisory_xact_lock({ADVISORY_LOCK_KEY_SQL}) '
+                    'FROM (SELECT CAST(:identity AS text) AS identity) AS source'),
                {'identity': f'browser-csrf:{browser_session_id}'})
 
 

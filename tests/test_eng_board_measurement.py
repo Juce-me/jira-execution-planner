@@ -85,7 +85,7 @@ class EngBoardMeasurementCoreTests(unittest.TestCase):
                       'jdbc://host', 'Authorization: Bearer abc'):
             with self.subTest(value=value), self.assertRaises(checker.SensitiveDocument):
                 checker._scan_sensitive({'rounds': [{'note': value}]})
-        for value in ('atlassian-net', 'forbearer', 'product'):
+        for value in ('atlassian-net', 'forbearer', 'product', 'atla\u017f\u017fian.net'):
             with self.subTest(value=value):
                 checker._scan_sensitive({'rounds': [{'note': value}]})
 

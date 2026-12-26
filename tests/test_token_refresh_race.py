@@ -273,15 +273,14 @@ class TokenRefreshRaceTests(unittest.TestCase):
         self.assertEqual(data['access_token'], 'new-access')
         self.assertEqual(data['db_token_version'], '2')
 
-    def test_callback_advisory_lock_keys_are_distinct_and_ordered_by_the_locked_key(self):
-        """Ordering follows the numeric key PostgreSQL locks, not the identity text."""
-        identities = [f'jira-workspace:local:cloud-{number}' for number in range(20)]
+    def test_callback_advisory_lock_keys_are_stable_and_ordered(self):
+        """Keys match every earlier release, so old and new processes serialize during a deploy."""
+        user, workspace = 'atlassian-user:atlassian:account-123', 'jira-workspace:local:cloud-123'
         with _postgres_schema('review_race') as (factory, _key_provider, _engine), factory() as session:
-            single = [db_tokens_module._callback_lock_keys(session, [identity])[0] for identity in identities]
-            combined = db_tokens_module._callback_lock_keys(session, identities + identities[:3])
-        self.assertEqual(len(set(single)), 20)
-        self.assertNotEqual(single, sorted(single))
-        self.assertEqual(combined, sorted(single))
+            keys = db_tokens_module._callback_lock_keys(session, [user, workspace, user])
+            user_key = db_tokens_module._callback_lock_keys(session, [user])
+        self.assertEqual(keys, [-4270788642796614953, 5873179604012975869])
+        self.assertEqual(user_key, [5873179604012975869])
 
     def test_callback_advisory_locks_are_held_and_acquired_in_key_order(self):
         """Callbacks acquire one transaction lock per natural key, lowest key first."""
@@ -292,8 +291,6 @@ class TokenRefreshRaceTests(unittest.TestCase):
                 acquired.append(parameters['lock_key'])
 
         with _postgres_schema('review_race') as (factory, _key_provider, engine), factory() as session:
-            expected = db_tokens_module._callback_lock_keys(
-                session, ['atlassian-user:atlassian:account-123', 'jira-workspace:local:cloud-123'])
             sqlalchemy_event.listen(engine, 'before_cursor_execute', record)
             try:
                 db_tokens_module._lock_callback_natural_keys(
@@ -309,7 +306,7 @@ class TokenRefreshRaceTests(unittest.TestCase):
                 'SELECT (classid::bigint << 32) | objid::bigint AS lock_key FROM pg_locks '
                 "WHERE locktype = 'advisory' AND pid = pg_backend_pid() ORDER BY lock_key")).scalars().all()
             timeout = session.execute(text("SELECT current_setting('lock_timeout')")).scalar_one()
-        self.assertEqual(len(expected), 2)
+        expected = [-4270788642796614953, 5873179604012975869]
         self.assertEqual(acquired, expected)
         self.assertEqual(held, expected)
         self.assertEqual(timeout, '5s')

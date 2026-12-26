@@ -19,6 +19,11 @@ from backend.db import models
 
 
 POSTGRESQL_LOCK_TIMEOUT_MS = 5000
+# The first eight big-endian bytes of the identity's SHA-256 as a signed bigint. Processes of
+# different releases serialize only while they derive the same key, so never change this value.
+ADVISORY_LOCK_KEY_SQL = (
+    "CAST(CAST('x' || encode(substr(sha256(convert_to(identity, 'UTF8')), 1, 8), 'hex') AS bit(64)) AS bigint)"
+)
 
 
 @dataclass(frozen=True)
@@ -52,10 +57,10 @@ def _callback_lock_keys(session, identities):
     """Distinct advisory-lock keys, derived by PostgreSQL, in the order they must be acquired."""
     return session.execute(
         text(
-            'SELECT DISTINCT hashtextextended(identity, 0) AS lock_key '
+            f'SELECT DISTINCT {ADVISORY_LOCK_KEY_SQL} AS lock_key '
             'FROM unnest(CAST(:identities AS text[])) AS identity ORDER BY lock_key'
         ),
-        {'identities': sorted(identities)},
+        {'identities': list(identities)},
     ).scalars().all()
 
 
@@ -91,7 +96,6 @@ def _lock_callback_natural_keys(
         f'atlassian-user:atlassian:{account_id}',
         f'jira-workspace:{environment_key}:{cloud_id or site_url}',
     }
-    # Order by the key actually locked, one statement each, so callbacks cannot deadlock.
     for lock_key in _callback_lock_keys(session, identities):
         session.execute(
             text('SELECT pg_advisory_xact_lock(:lock_key)'),

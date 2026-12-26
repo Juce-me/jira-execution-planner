@@ -316,6 +316,15 @@ class CsrfTokenBoundTests(unittest.TestCase):
         self.assertEqual(result.get('value'), 200)
         self.assertEqual(self._user_status(), 'disabled')
 
+    def test_issuance_lock_key_matches_earlier_releases(self):
+        """Old and new processes must serialize on one key during a rolling deploy."""
+        with self._locking_engine().connect() as holder:
+            csrf_store.lock_csrf_issuance(holder, 'session-123')
+            held = holder.execute(text(
+                'SELECT (classid::bigint << 32) | objid::bigint FROM pg_locks '
+                "WHERE locktype = 'advisory' AND pid = pg_backend_pid()")).scalars().all()
+        self.assertEqual(held, [-4694969190351341075])
+
     def test_issuance_waits_for_a_concurrent_issuer_and_both_tokens_survive(self):
         self._install_session(self.client, session_id='race-issue',
                               account_id='admin-account', connection_id=self.admin_connection_id)

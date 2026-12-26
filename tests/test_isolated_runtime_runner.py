@@ -440,20 +440,19 @@ class IsolatedRuntimeRunnerTests(unittest.TestCase):
         with self.assertRaises(runner.IsolationError):
             runner.synthetic_environment(self.root / "snapshot", cluster={"host": "x"}, postgres=({}, None))
 
-    def private_file_text(self, snapshot):
-        private = snapshot / "tmp/isolated-runtime"
-        return "\n".join(path.read_text() for path in private.rglob("*") if path.is_file())
+    def snapshot_text(self, snapshot):
+        return "\n".join(path.read_text() for path in snapshot.rglob("*") if path.is_file())
 
     def test_database_passwords_are_never_written_into_the_snapshot(self):
         snapshot, env = self.owned_cluster_environment()
         self.assertIn("fake-owned-password", env["DATABASE_URL"])
-        self.assertNotIn("fake-owned-password", self.private_file_text(snapshot))
+        self.assertNotIn("fake-owned-password", self.snapshot_text(snapshot))
         descriptor = self.root / "approved-test.json"
         descriptor.write_text(json.dumps({"approvedDisposable": True, "schema": "test_reviews",
             "url": "postgresql://fixture:fake%2Fpassword@127.0.0.1:55499/fixture_db"}))
         env = runner.synthetic_environment(snapshot, postgres=runner.approved_postgres(descriptor))
         self.assertEqual(env[runner.POSTGRES_PASSWORD_ENV], "fake/password")
-        written = self.private_file_text(snapshot)
+        written = self.snapshot_text(snapshot)
         self.assertNotIn("fake%2Fpassword", written)
         self.assertNotIn("fake/password", written)
 

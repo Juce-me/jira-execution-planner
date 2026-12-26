@@ -3,7 +3,7 @@ import time
 import unittest
 
 import jira_server
-from backend.services.planning_scope import remove_discovery_team_filter
+from backend.services.planning_scope import planning_candidate_intersection_jql, remove_discovery_team_filter
 
 
 class JqlClauseTests(unittest.TestCase):
@@ -28,6 +28,9 @@ class JqlClauseTests(unittest.TestCase):
             ('"Team[Team]" in (a) OR x = 1', '"Team[Team]" in (a) OR x = 1'),
             ('x = 1 AND "Team[Team]" in ()', 'x = 1 AND "Team[Team]" in ()'),
             ('x = 1 AND "Team[Team]" in (a', 'x = 1 AND "Team[Team]" in (a'),
+            # A list opened inside an unclosed one still ends at the shared parenthesis.
+            ('x = 1 AND "Team[Team]" in ("Team[Team]" in (a) AND y = 2', 'x = 1 AND y = 2'),
+            ('x = 1\u00a0AND\u3000"Team[Team]"\tin\n(a)\nORDER BY rank', 'x = 1\nORDER BY rank'),
         ])
 
     def test_project_filter_removal(self):
@@ -70,28 +73,34 @@ class JqlClauseTests(unittest.TestCase):
         ])
 
     def test_hostile_queries_are_processed_in_linear_time(self):
-        # Quadratic scanning needs minutes at this size; linear scanning needs well under a second.
+        # Quadratic scanning needs over ten seconds here; linear scanning needs well under one.
         count = 50_000
         functions = (
             remove_discovery_team_filter, jira_server.remove_project_filter_from_jql,
             jira_server.strip_sprint_clause, jira_server.extract_team_ids_from_jql,
             lambda jql: jira_server.add_sprint_label_alternative_to_jql(jql, 'Q1'),
+            lambda jql: planning_candidate_intersection_jql(['1'], jql),
         )
         queries = {
             'whitespace': 'x' + ' ' * count + 'x',
+            'top-level words': 'x ' * count * 10,
             'unclosed team lists': 'x' + ' AND "Team[Team]" in (' * count,
             'nested team lists': '"Team[Team]" in (' * count + 'a)' + ' ' * count + 'x',
             'chained team values': '"Team[Team]"=' * count + 'a x',
             'unclosed project lists': 'x' + ' AND project in (' * count,
             'nested project lists': 'project in (' * count + 'a)' + ' ' * count + 'x',
             'unclosed sprint lists': 'x' + ' AND Sprint in (' * count,
+            'unclosed sprint quotes': 'x' + ' OR Sprint = "' * count,
         }
         for name, jql in queries.items():
             for index, function in enumerate(functions):
                 with self.subTest(query=name, function=index):
                     started = time.process_time()
-                    function(jql)
-                    self.assertLess(time.process_time() - started, 10)
+                    try:
+                        function(jql)
+                    except ValueError:
+                        pass  # The candidate check rejects unbalanced queries.
+                    self.assertLess(time.process_time() - started, 5)
 
 
 if __name__ == '__main__':

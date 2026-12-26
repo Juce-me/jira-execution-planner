@@ -1,142 +1,95 @@
 """Linear-time lookup and removal of single clauses in user-supplied JQL.
 
-Every search anchors on the literal field name and walks outward from it. The
-equivalent regexes start with an unbounded ``\\s+`` or run a value past repeated
-clause openers, which takes quadratic time on hostile input. Here each whitespace
-run is walked once per pass, and a value terminator shared by several openers is
-located once.
+A regex that starts with ``\\s+`` or runs a value past repeated clause openers takes
+quadratic time on hostile input. Here patterns start on a fixed character, a value
+terminator shared by several openers is located once, and each whitespace run around
+a clause is walked once per pass.
 
 This edits text, it does not parse JQL: a list ends at the first ``)`` even inside
 quotes, matching the behavior its callers have always had.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
 import re
+from typing import NamedTuple
 
 
-@dataclass(frozen=True)
-class JqlClause:
-    """``field in (...)``, ``field = "..."`` or, without an opener, ``field = bare``."""
-    field: str
-    operator: str
-    opener: str = ''
-    closer: str = ''  # A bare value ends at this character, or at any whitespace when empty.
-    space_before_opener: bool = False
+class JqlClause(NamedTuple):
+    head: str  # Pattern for everything before the value.
+    terminator: str  # Pattern for the one character that ends the value.
+    delimited: bool = True  # The terminator is required and belongs to the clause.
 
 
-TEAM_IN = JqlClause('"Team[Team]"', 'in', '(', ')')
-TEAM_EQUALS = JqlClause('"Team[Team]"', '=')
-PROJECT_IN = JqlClause('project', 'in', '(', ')')
-PROJECT_EQUALS = JqlClause('project', '=', '"', '"')
-SPRINT_IN = JqlClause('Sprint', 'in', '(', ')', space_before_opener=True)
-SPRINT_EQUALS = JqlClause('Sprint', '=', closer=' ')
+TEAM_IN = JqlClause(r'"Team\[Team\]"\s+in\s*\(', r'\)')
+TEAM_EQUALS = JqlClause(r'"Team\[Team\]"\s*=\s*', r'\s', delimited=False)
+PROJECT_IN = JqlClause(r'project\s+in\s*\(', r'\)')
+PROJECT_EQUALS = JqlClause(r'project\s*=\s*"', r'"')
+SPRINT_IN = JqlClause(r'Sprint\s+in\s+\(', r'\)')
+SPRINT_EQUALS = JqlClause(r'Sprint\s*=\s*', r' ', delimited=False)
 
-_SPRINT_COMPARISON = re.compile(r'''Sprint\s*=\s*(?:"[^"]+"|'[^']+'|[^\s)]+)''', re.IGNORECASE)
-
-
-def _skip_space(jql, pos):
-    while pos < len(jql) and jql[pos].isspace():
-        pos += 1
-    return pos
+_SPRINT_COMPARISON = re.compile(
+    r'''(?:^|\sAND\s+)(Sprint\s*=\s*(?:"[^"]+"|'[^']+'|[^\s)]+))''', re.IGNORECASE)
+_AND = re.compile(r'AND\s+', re.IGNORECASE)
+_QUERY_END = re.compile(r'ORDER BY|\Z', re.IGNORECASE)
+_SPACE_END = re.compile(r'\S|\Z')
 
 
-def _skip_space_back(jql, pos, floor):
-    while pos > floor and jql[pos - 1].isspace():
-        pos -= 1
-    return pos
-
-
-def _and_before(jql, start, floor=0):
-    """Start of the whitespace-delimited AND that ends at ``start``, or None."""
-    word_end = _skip_space_back(jql, start, floor)
-    word_start = word_end - 3
-    if word_end == start or word_start < floor or jql[word_start:word_end].lower() != 'and':
-        return None
-    lead = _skip_space_back(jql, word_start, floor)
-    return lead if lead < word_start else None
-
-
-def _and_after(jql, end):
-    """End of the whitespace-delimited AND that begins at ``end``, or None."""
-    word_start = _skip_space(jql, end)
-    word_end = word_start + 3
-    if word_start == end or jql[word_start:word_end].lower() != 'and':
-        return None
-    tail = _skip_space(jql, word_end)
-    return tail if tail > word_end else None
-
-
-def _query_end_after(jql, end):
-    """Position of the ORDER BY or end of query that follows ``end``, or None."""
-    tail = _skip_space(jql, end)
-    return tail if tail == len(jql) or jql[tail:tail + 8].lower() == 'order by' else None
-
-
-def _value_start(jql, pos, clause):
-    operator_start = _skip_space(jql, pos)
-    operator_end = operator_start + len(clause.operator)
-    if jql[operator_start:operator_end].lower() != clause.operator:
-        return None
-    if clause.operator == 'in' and operator_start == pos:
-        return None
-    value = _skip_space(jql, operator_end)
-    if clause.space_before_opener and value == operator_end:
-        return None
-    return value + len(clause.opener) if jql.startswith(clause.opener, value) else None
-
-
-def _value_end(jql, pos, clause):
-    if clause.closer:
-        found = jql.find(clause.closer, pos)
-        return len(jql) if found < 0 else found
-    while pos < len(jql) and not jql[pos].isspace():
-        pos += 1
-    return pos
-
-
-def _find_clauses(jql, clause):
-    """Yield (clause start, value start, value end, clause end) for each occurrence."""
-    field = re.compile(re.escape(clause.field), re.IGNORECASE)
+def _find_clauses(jql, clause, prefix=''):
+    """Yield (start, value start, value end, clause end) for each non-empty clause."""
+    terminator = re.compile(clause.terminator)
     value_end = -1
-    match = field.search(jql)
-    while match:
-        value = _value_start(jql, match.end(), clause)
-        if value is not None:
-            if value_end < value:  # Otherwise the terminator already found is still the next one.
-                value_end = _value_end(jql, value, clause)
-            closed = not clause.opener or value_end < len(jql)
-            if closed and value_end > value:
-                yield match.start(), value, value_end, value_end + len(clause.opener)
-        match = field.search(jql, match.start() + 1)
+    for head in re.finditer(prefix + clause.head, jql, re.IGNORECASE):
+        value = head.end()
+        if value_end < value:  # Otherwise the terminator already found is still the next one.
+            found = terminator.search(jql, value)
+            value_end = found.start() if found else len(jql)
+        if value_end == value or (clause.delimited and value_end == len(jql)):
+            continue
+        yield head.start(), value, value_end, value_end + 1 if clause.delimited else value_end
 
 
 def remove_and_joined(jql, clause):
     """Remove every occurrence preceded by AND, together with that AND."""
     kept, floor = [], 0
-    for start, _value, _value_stop, end in _find_clauses(jql, clause):
-        lead = _and_before(jql, start, floor) if start >= floor else None
-        if lead is not None:
-            kept.append(jql[floor:lead])
-            floor = end
+    for start, _value, _value_end, end in _find_clauses(jql, clause, prefix=r'\sAND\s+'):
+        if start < floor:
+            continue
+        while start > floor and jql[start - 1].isspace():
+            start -= 1
+        kept.append(jql[floor:start])
+        floor = end
     return ''.join(kept) + jql[floor:]
 
 
-def _remove_with_tail(jql, clause, find_tail):
-    """Remove occurrences through the tail ``find_tail`` accepts after them."""
-    kept, floor, seen_end, tail = [], 0, -1, None
-    for start, value, _value_stop, end in _find_clauses(jql, clause):
-        if start < floor:
+def _after_and(jql, _value, end):
+    """Position after the whitespace-delimited AND that begins at ``end``, or None."""
+    word = _SPACE_END.search(jql, end).start()
+    joiner = _AND.match(jql, word)
+    return joiner.end() if joiner and word > end else None
+
+
+def _before_query_end(jql, value, end):
+    """Position of the ORDER BY or end of query that follows ``end``, or None."""
+    rest = _SPACE_END.search(jql, end).start()
+    if _QUERY_END.match(jql, rest):
+        return rest
+    # `= "value"ORDER BY`: the undelimited value ran into the keyword.
+    glued = end - len('ORDER')
+    return glued if glued > value and _QUERY_END.match(jql, glued) else None
+
+
+def _remove_through(jql, clause, find_tail):
+    """Remove occurrences together with the tail that ``find_tail`` accepts after them."""
+    kept, floor, rejected = [], 0, -1
+    for start, value, _value_end, end in _find_clauses(jql, clause):
+        if start < floor or end == rejected:  # Nested openers share one end; check it once.
             continue
-        if end != seen_end:  # Nested openers can share one end; walk what follows it once.
-            seen_end, tail = end, find_tail(jql, end)
-        stop = tail
-        if (stop is None and find_tail is _query_end_after and not clause.opener
-                and end - 5 > value and jql[end - 5:end + 3].lower() == 'order by'):
-            stop = end - 5  # `= "value"ORDER BY`: the bare value swallowed the keyword.
-        if stop is not None:
-            kept.append(jql[floor:start])
-            floor = stop
+        tail = find_tail(jql, value, end)
+        if tail is None:
+            rejected = end
+            continue
+        kept.append(jql[floor:start])
+        floor = tail
     return ''.join(kept) + jql[floor:]
 
 
@@ -144,9 +97,9 @@ def remove_filter(jql, list_clause, equals_clause):
     """Remove a field's filters with one adjoining AND, or before ORDER BY/end when alone."""
     for clause in (list_clause, equals_clause):
         jql = remove_and_joined(jql, clause)
-        jql = _remove_with_tail(jql, clause, _and_after)
+        jql = _remove_through(jql, clause, _after_and)
     for clause in (list_clause, equals_clause):
-        jql = _remove_with_tail(jql, clause, _query_end_after)
+        jql = _remove_through(jql, clause, _before_query_end)
     return jql.strip()
 
 
@@ -159,10 +112,5 @@ def first_value(jql, clause):
 
 def first_sprint_comparison(jql):
     """Span of the first ``Sprint = value`` that opens the query or follows AND, or None."""
-    for field in re.finditer('Sprint', jql, re.IGNORECASE):
-        start = field.start()
-        if start == 0 or _and_before(jql, start) is not None:
-            match = _SPRINT_COMPARISON.match(jql, start)
-            if match:
-                return match.span()
-    return None
+    match = _SPRINT_COMPARISON.search(jql)
+    return match.span(1) if match else None

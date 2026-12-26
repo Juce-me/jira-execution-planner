@@ -12,6 +12,8 @@ import re
 from backend.services import jql_clauses
 from backend.services.planning_work import WorkRoles
 
+_ORDER_BY = re.compile(r'ORDER\s+BY\b', re.IGNORECASE)
+
 
 def normalize_discovery_team_ids(team_ids):
     seen, result = set(), []
@@ -151,9 +153,9 @@ def _candidate_predicate(candidate_jql):
             if depth < 0:
                 raise ValueError('Unbalanced inclusion candidate predicate')
         elif depth == 0 and order_start is None and (index == 0 or candidate_jql[index - 1].isspace()):
-            marker = re.match(r'ORDER\s+BY\b', candidate_jql[index:], flags=re.IGNORECASE)
+            marker = _ORDER_BY.match(candidate_jql, index)
             if marker:
-                end, order_start = index, index + marker.end()
+                end, order_start = index, marker.end()
     if quote is not None or depth != 0:
         raise ValueError('Unbalanced inclusion candidate predicate')
     if order_start is not None:

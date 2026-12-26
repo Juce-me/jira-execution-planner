@@ -14,7 +14,7 @@ from backend.config.shared_config import normalize_shared_admin_section
 from backend.config.view_validation import ViewPayloadValidationError
 from backend.epm import home as epm_home
 from backend.public_errors import PublicValueError
-from backend.routes import eng_routes, settings_routes, views_routes
+from backend.routes import eng_routes, settings_routes, views_routes, work_request
 from backend.scenario_drafts import ScenarioDraftReloadUnavailable
 from backend.services import shared_group_config, workspace_dashboard_config
 
@@ -108,6 +108,49 @@ class UnexpectedErrorTextTests(unittest.TestCase):
         self.assertIn(LEAK, '\n'.join(logs.output))
 
 
+class ServerJiraBodyTests(unittest.TestCase):
+    """Handlers in jira_server.py answer a failed Jira read with its status, never its body."""
+
+    def test_jira_error_bodies_are_not_forwarded(self):
+        failed = SimpleNamespace(status_code=503, text=LEAK, json=lambda: {'errorMessages': [LEAK]})
+        admitted = lambda *_a, **_k: (None, None)
+        common = {'current_request_auth_context': lambda: None, 'dev_diagnostics_allowed': lambda: True,
+                  'jira_home_process_cache_enabled': lambda _context: False, 'build_base_jql': lambda: 'q',
+                  'resolve_team_field_id': lambda *_a, **_k: None, 'get_stats_team_ids': lambda _roles: [],
+                  'admit_sprint_id_groups': admitted, 'admit_quarter_work_request': admitted,
+                  '_cohort_project_scope': lambda _roles: [], '_work_test_connection_response': lambda _context: None,
+                  'jira_search_request': lambda _payload: failed, 'current_jira_get': lambda *_a, **_k: failed}
+        detail = 'Jira returned status 503'
+        cases = (
+            ('get_excluded_capacity_stats_source', {'json': {'sprintIds': ['1']}},
+             {'fetch_excluded_capacity_stats_source': lambda *_a, **_k: (None, failed)},
+             {'error': 'Failed to fetch excluded-capacity stats source', 'details': detail}),
+            ('get_completed_sprint_stats', {'path': '/?sprint=2026Q4'},
+             {'fetch_stats_for_sprint': lambda *_a, **_k: (None, failed)},
+             {'error': 'Failed to fetch stats', 'details': detail}),
+            ('get_burnout_stats', {'json': {'sprint': '2026Q4'}},
+             {'fetch_burnout_events_for_sprint': lambda *_a, **_k: (None, failed, {'jql': 'q'})},
+             {'error': 'Failed to fetch burnout stats', 'details': detail, 'query': {'jql': 'q'}}),
+            ('get_epic_cohort_stats', {'json': {'startQuarter': '2026Q3', 'endQuarter': '2026Q4'}},
+             {'fetch_epic_cohort_data': lambda *_a, **_k: (None, failed)},
+             {'error': 'Failed to fetch epic cohort stats', 'details': detail}),
+            ('test_connection', {}, {}, {'status': 'error', 'code': 503, 'message': detail}),
+            ('debug_fields', {}, {}, {'error': 'Jira API error: 503', 'details': detail}),
+            ('get_tasks_fields', {}, {}, {'error': 'Jira API error: 503', 'details': detail}),
+        )
+        for view, request, patches, expected in cases:
+            method = 'POST' if 'json' in request else 'GET'
+            with self.subTest(view=view), \
+                 jira_server.app.test_request_context(**{'path': '/', 'method': method, **request}), \
+                 patch.object(work_request, 'admit_quarter_range', admitted), \
+                 patch.multiple(jira_server, **{**common, **patches}), \
+                 self.assertLogs(jira_server.logger, 'ERROR') as logs:
+                response = jira_server.app.make_response(getattr(jira_server, view)())
+                self.assertEqual((response.status_code, response.get_json()), (503, expected))
+                self.assertIn('status=503', '\n'.join(logs.output))
+                self.assertNotIn(LEAK, '\n'.join(logs.output))
+
+
 class DeliberateErrorTextTests(unittest.TestCase):
     def test_auth_error_text_is_preserved(self):
         with jira_server.app.test_request_context('/'):
@@ -125,6 +168,17 @@ class DeliberateErrorTextTests(unittest.TestCase):
             response, status = jira_server.test_connection()
         self.assertEqual(status, 500)
         self.assertEqual(response.get_json(), {'status': 'error', 'message': error.message})
+
+    def test_connection_test_keeps_the_unavailable_text(self):
+        message = 'Jira is temporarily unavailable. Please retry shortly.'
+        unavailable = jira_server._build_jira_unavailable_response(message)
+        with jira_server.app.test_request_context('/'), \
+             patch.multiple(jira_server, current_request_auth_context=lambda: None,
+                            _work_test_connection_response=lambda _context: None,
+                            current_jira_get=lambda *_a, **_k: unavailable):
+            response, status = jira_server.test_connection()
+        self.assertEqual(status, 503)
+        self.assertEqual(response.get_json(), {'status': 'error', 'code': 503, 'message': message})
 
     def test_view_validation_keeps_field_level_text(self):
         cases = (
@@ -318,6 +372,43 @@ class RouteModuleErrorTextTests(unittest.TestCase):
                 self.assertEqual((response.status_code, response.get_json()),
                                  (status, {'error': error, 'details': 'Jira returned status 503'}))
                 self.assertIn('status=503', '\n'.join(logs.output))
+
+    def test_scoped_settings_reads_log_the_cause(self):
+        selection = {'id': 'config-1', 'revision': 1, 'projects': ['PROJ'], 'entry': {}}
+        cases = (
+            ('get_jira_components', '/', 'current_jira_get', 'jira_unavailable'),
+            ('search_epics', '/?query=one', 'jira_search_request', 'jira_unavailable'),
+            ('get_board_config_statuses', '/', 'current_jira_get', 'board_statuses_fetch_failed'),
+            ('get_jira_issue_types', '/', 'current_jira_get', 'jira_unavailable'),
+            ('get_capacity_issues', '/?keys=PROJ-1', 'fetch_issues_by_keys', 'jira_unavailable'),
+        )
+        for view, path, target, error in cases:
+            with self.subTest(view=view), \
+                 patch.object(settings_routes, '_metadata_selection', return_value=(selection, None)), \
+                 patch.object(settings_routes, '_selection_incomplete', return_value=None), \
+                 patch.object(settings_routes.work_routes, 'work_feature_active', return_value=True), \
+                 patch.object(settings_routes.work_routes, 'parent_type_authority', return_value=('name', 'Epic')), \
+                 self.assertLogs(jira_server.logger, 'ERROR') as logs:
+                response = self.call(settings_routes, view, path=path, current_request_auth_context=lambda: None,
+                                     **{target: boom})
+                self.assertEqual((response.status_code, response.get_json()), (502, {
+                    'error': error, 'status': 'error', 'message': 'Jira could not complete the request.'}))
+                self.assertIn(LEAK, '\n'.join(logs.output), 'the cause must stay diagnosable in the log')
+
+    def test_story_readiness_logs_the_cause(self):
+        local = {'_story_readiness_dashboard_snapshot': lambda *_a, **_k: None,
+                 '_story_readiness_config': lambda *_a: {}, '_story_readiness_projects': lambda *_a, **_k: [{'type': 'product'}],
+                 '_story_readiness_access_denied': lambda *_a: None, '_story_readiness_effective_groups': lambda *_a: {},
+                 '_story_readiness_team_catalog': lambda *_a: {},
+                 '_story_readiness_group_snapshot': lambda *_a: {'teams': [{'id': 'team-1', 'labels': ['one']}]},
+                 '_story_readiness_cache_key': lambda *_a: 'public-error-text', '_story_readiness_compute': boom}
+        with patch.multiple(eng_routes, **local), self.assertLogs(jira_server.logger, 'ERROR') as logs:
+            response = self.call(
+                eng_routes, 'get_story_readiness', path='/?sprint=1&sprintName=One&sprintState=active&groupId=dept',
+                current_request_auth_context=lambda: None, admit_work_request=lambda *_a, **_k: (None, None))
+        self.assertEqual((response.status_code, response.get_json()['error']), (502, 'story_readiness_unavailable'))
+        self.assertNotIn(LEAK, response.get_data(as_text=True))
+        self.assertIn(LEAK, '\n'.join(logs.output), 'the cause must stay diagnosable in the log')
 
     def test_task_routes_hide_the_jira_error_body(self):
         failed = {'failed_response': SimpleNamespace(status_code=400, text=LEAK, json=lambda: {}), 'failed_jql': 'q'}

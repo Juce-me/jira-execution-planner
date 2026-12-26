@@ -514,11 +514,11 @@ def api_scenario_draft_reload_from_jira_route(draft_id):
     except ScenarioDraftReloadTimeout:
         return _reload_timeout_response()
     except ScenarioDraftReloadUnavailable as error:
-        if str(error) in _RELOAD_DENIAL_CODES:
-            if str(error) == 'scenario_configuration_mismatch':
+        if error.reason in _RELOAD_DENIAL_CODES:
+            if error.reason == 'scenario_configuration_mismatch':
                 return _configuration_mismatch_response()
-            return _error_response(str(error), 'Scenario Planner is not available for this period.', 409)
-        return _error_response('scenario_reload_unavailable', str(error), 503)
+            return _error_response(error.reason, 'Scenario Planner is not available for this period.', 409)
+        return _error_response('scenario_reload_unavailable', error.reason, 503)
     except ScenarioDraftValidationError as error:
         return _validation_error_response(error)
     except ScenarioDraftNotFound as error:

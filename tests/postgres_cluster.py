@@ -138,11 +138,13 @@ def _free_port() -> int:
         return probe.getsockname()[1]
 
 
-def _run(bin_dir: Path, args: list[str], *, password: str | None = None) -> subprocess.CompletedProcess:
+def _run(bin_dir: Path, args: list[str], *, password: str | None = None,
+         stdin: str | None = None) -> subprocess.CompletedProcess:
     env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "LC_ALL": "C", "LANG": "C"}
     if password is not None:
         env["PGPASSWORD"] = password
-    return subprocess.run([str(bin_dir / args[0]), *args[1:]], capture_output=True, text=True, env=env)
+    return subprocess.run([str(bin_dir / args[0]), *args[1:]], capture_output=True, text=True, env=env,
+                          input=stdin)
 
 
 def _owned_postmaster(data: Path, expected_port: int):
@@ -194,17 +196,11 @@ def owned_cluster(base: Path, environ: Mapping[str, str] | None = None) -> Itera
         base.rmdir()
         raise
     password = secrets.token_hex(24)
-    password_file = base / "initdb-password"
-    descriptor = os.open(password_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        handle.write(password)
     try:
-        try:
-            result = _run(bin_dir, ["initdb", "-D", str(data), "-U", USER, "--auth=scram-sha-256",
-                                    f"--pwfile={password_file}", "--no-sync", "--no-instructions",
-                                    "-E", "UTF8", "--locale=C"])
-        finally:
-            password_file.unlink(missing_ok=True)
+        # The password goes through a pipe so it never reaches a file.
+        result = _run(bin_dir, ["initdb", "-D", str(data), "-U", USER, "--auth=scram-sha-256",
+                                "--pwfile=/dev/stdin", "--no-sync", "--no-instructions",
+                                "-E", "UTF8", "--locale=C"], stdin=password)
     except BaseException:
         if observe:
             # Nothing has reached pg_ctl, so this allocation has no postmaster.

@@ -2,56 +2,18 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const esbuild = require('esbuild');
 
-function loadGroupVisibilityUtils() {
-    const onboardingPath = path.join(__dirname, '..', 'frontend', 'src', 'onboarding', 'onboardingModules.js');
-    const modulePath = path.join(__dirname, '..', 'frontend', 'src', 'settings', 'groupVisibilityUtils.js');
-    assert.ok(fs.existsSync(modulePath), 'Expected frontend/src/settings/groupVisibilityUtils.js to exist');
-    const onboardingSource = fs.readFileSync(onboardingPath, 'utf8')
-        .replaceAll('export const ', 'const ')
-        .replaceAll('export function ', 'function ');
-    const source = fs.readFileSync(modulePath, 'utf8')
-        .replace(/import .*onboardingModules\.js';\n/, '')
-        .replace(/import .*groupConfigUtils\.js';\n/, '')
-        .replaceAll('export const ', 'const ')
-        .replaceAll('export function ', 'function ');
-    return new Function(`const GROUPS_CONFIG_VERSION = 2;\n${onboardingSource}\n${source}; return {
-        normalizeGroupPreferences,
-        effectiveVisibleGroupIds,
-        visibleGroupsForControls,
-        resolveVisibleActiveGroupId,
-        buildGroupPreferencesPayload,
-        buildFirstRunGroupPreferencesPayload,
-        buildSharedGroupsPayload,
-        groupPreferencesSignature,
-        safeAppLoginUrl: typeof safeAppLoginUrl === 'function' ? safeAppLoginUrl : undefined
-    };`)();
+function loadSettingsModule(file) {
+    const entry = path.join(__dirname, '..', 'frontend', 'src', 'settings', file);
+    assert.ok(fs.existsSync(entry), `Expected frontend/src/settings/${file} to exist`);
+    const code = esbuild.buildSync({ entryPoints: [entry], bundle: true, write: false, format: 'cjs', platform: 'node' }).outputFiles[0].text;
+    const module = { exports: {} };
+    new Function('module', 'exports', 'require', code)(module, module.exports, require);
+    return module.exports;
 }
-
-function loadGroupConfigUtils() {
-    const onboardingPath = path.join(__dirname, '..', 'frontend', 'src', 'onboarding', 'onboardingModules.js');
-    const visibilityPath = path.join(__dirname, '..', 'frontend', 'src', 'settings', 'groupVisibilityUtils.js');
-    const configPath = path.join(__dirname, '..', 'frontend', 'src', 'settings', 'groupConfigUtils.js');
-    assert.ok(fs.existsSync(configPath), 'Expected frontend/src/settings/groupConfigUtils.js to exist');
-    const onboardingSource = fs.readFileSync(onboardingPath, 'utf8')
-        .replaceAll('export const ', 'const ')
-        .replaceAll('export function ', 'function ');
-    const visibilitySource = fs.readFileSync(visibilityPath, 'utf8')
-        .replace(/import .*onboardingModules\.js';\n/, '')
-        .replace(/import .*groupConfigUtils\.js';\n/, '')
-        .replaceAll('export const ', 'const ')
-        .replaceAll('export function ', 'function ');
-    const configSource = fs.readFileSync(configPath, 'utf8')
-        .replace(/import .*groupVisibilityUtils\.js';\n/, '')
-        .replace(/import .*onboardingModules\.js';\n/, '')
-        .replace(/import .*groupBoardModel\.js';\n/, '')
-        .replaceAll('export const ', 'const ')
-        .replaceAll('export function ', 'function ');
-    const boardSource = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'src', 'settings', 'groupBoardModel.js'), 'utf8')
-        .replaceAll('export const ', 'const ')
-        .replaceAll('export function ', 'function ');
-    return new Function(`${onboardingSource}\n${visibilitySource}\n${boardSource}\n${configSource}; return { normalizeGroupsConfig, applyLocalGroupPreferences };`)();
-}
+const loadGroupVisibilityUtils = () => loadSettingsModule('groupVisibilityUtils.js');
+const loadGroupConfigUtils = () => loadSettingsModule('groupConfigUtils.js');
 
 test('effectiveVisibleGroupIds shows all groups before customization', () => {
     const { effectiveVisibleGroupIds } = loadGroupVisibilityUtils();

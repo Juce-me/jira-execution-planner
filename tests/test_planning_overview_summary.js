@@ -4,6 +4,7 @@ const path = require('node:path');
 const esbuild = require('esbuild');
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
+const { markupText } = require('./markup_text_helpers.js');
 
 // The Planning overview summary names the count with the singular child word for exactly one and the plural otherwise.
 function loadSummary() {
@@ -17,7 +18,7 @@ function loadSummary() {
 }
 
 const PlanningOverviewSummary = loadSummary();
-const text = props => renderToStaticMarkup(React.createElement(PlanningOverviewSummary, props)).replace(/<[^>]+>/g, '');
+const text = props => markupText(renderToStaticMarkup(React.createElement(PlanningOverviewSummary, props)));
 
 test('one planned story reads singular, every other count plural', () => {
     assert.equal(text({ planned: true, count: 1, sp: 1, capacity: 5 }), '1 story · 1.0 SP · Cap 5.0 SP');

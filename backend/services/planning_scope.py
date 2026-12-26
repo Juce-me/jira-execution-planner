@@ -9,7 +9,10 @@ import hashlib
 import json
 import re
 
+from backend.services import jql_clauses
 from backend.services.planning_work import WorkRoles
+
+_ORDER_BY = re.compile(r'ORDER\s+BY\b', re.IGNORECASE)
 
 
 def normalize_discovery_team_ids(team_ids):
@@ -39,13 +42,7 @@ def remove_discovery_team_filter(jql):
     """Keep the captured task reader's Team[Team] replacement semantics."""
     if not jql:
         return jql
-    jql = re.sub(r'\s+AND\s+"Team\[Team\]"\s+in\s*\([^)]+\)', '', jql, flags=re.IGNORECASE)
-    jql = re.sub(r'"Team\[Team\]"\s+in\s*\([^)]+\)\s+AND\s+', '', jql, flags=re.IGNORECASE)
-    jql = re.sub(r'\s+AND\s+"Team\[Team\]"\s*=\s*[^\s]+', '', jql, flags=re.IGNORECASE)
-    jql = re.sub(r'"Team\[Team\]"\s*=\s*[^\s]+\s+AND\s+', '', jql, flags=re.IGNORECASE)
-    jql = re.sub(r'"Team\[Team\]"\s+in\s*\([^)]+\)\s*(?=ORDER BY|$)', '', jql, flags=re.IGNORECASE)
-    jql = re.sub(r'"Team\[Team\]"\s*=\s*[^\s]+\s*(?=ORDER BY|$)', '', jql, flags=re.IGNORECASE)
-    return jql.strip()
+    return jql_clauses.remove_filter(jql, jql_clauses.TEAM_IN, jql_clauses.TEAM_EQUALS)
 
 
 def build_task_discovery_jql(base_jql, team_ids, sprint, *, roles=None, team_jql_template=''):
@@ -156,9 +153,9 @@ def _candidate_predicate(candidate_jql):
             if depth < 0:
                 raise ValueError('Unbalanced inclusion candidate predicate')
         elif depth == 0 and order_start is None and (index == 0 or candidate_jql[index - 1].isspace()):
-            marker = re.match(r'ORDER\s+BY\b', candidate_jql[index:], flags=re.IGNORECASE)
+            marker = _ORDER_BY.match(candidate_jql, index)
             if marker:
-                end, order_start = index, index + marker.end()
+                end, order_start = index, marker.end()
     if quote is not None or depth != 0:
         raise ValueError('Unbalanced inclusion candidate predicate')
     if order_start is not None:

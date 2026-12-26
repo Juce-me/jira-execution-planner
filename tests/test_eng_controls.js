@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const esbuild = require('esbuild');
 const React = require('react');
-const { renderToString } = require('react-dom/server');
+const { renderToStaticMarkup, renderToString } = require('react-dom/server');
 
 function load(file) {
     const entry = file === 'EpicBlock.jsx'
@@ -83,7 +83,7 @@ function epicProps() {
 test('EpicBlock SSR preserves keyed root status/person metadata and fallback branches', () => {
     const { EpicBlock } = load('EpicBlock.jsx');
     const values = epicProps();
-    const html = renderToString(React.createElement(EpicBlock, values)).replace(/<!--.*?-->/g, '');
+    const html = renderToStaticMarkup(React.createElement(EpicBlock, values));
     for (const token of ['data-epic-key="SYN-1"', 'epic-header', 'Synthetic epic', 'Synthetic Person', 'SP: 5.0', 'epic-status-value', 'In Progress']) assert.ok(html.includes(token), token);
     const fallback = renderToString(React.createElement(EpicBlock, { ...values, epicGroup: { key: 'NO_EPIC', tasks: [] } }));
     assert.ok(fallback.includes('No Epic Linked')); assert.ok(fallback.includes('Unassigned')); assert.equal(fallback.includes('epic-status-value'), false);

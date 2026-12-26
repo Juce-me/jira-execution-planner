@@ -75,6 +75,20 @@ class EngBoardMeasurementCoreTests(unittest.TestCase):
         self.assertEqual('STOP deadline_bound_unproven', stopped)
         self.assertNotIn('PASS ', checker_path.read_text(encoding='utf-8'))
 
+    def test_checker_rejects_any_text_that_mentions_a_site_link_or_bearer_value(self):
+        checker_path = pathlib.Path(__file__).resolve().parents[1] / 'scripts' / 'check_eng_board_measurement.py'
+        spec = importlib.util.spec_from_file_location('measurement_checker_sensitive', checker_path)
+        checker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(checker)
+        for value in ('atlassian.net', 'example.atlassian.net', 'see EXAMPLE.Atlassian.NET/browse now',
+                      'example.atlassian.network', 'notatlassian.net', 'line one\nexample.atlassian.net\n',
+                      'jdbc://host', 'Authorization: Bearer abc'):
+            with self.subTest(value=value), self.assertRaises(checker.SensitiveDocument):
+                checker._scan_sensitive({'rounds': [{'note': value}]})
+        for value in ('atlassian-net', 'forbearer', 'product', 'atla\u017f\u017fian.net'):
+            with self.subTest(value=value):
+                checker._scan_sensitive({'rounds': [{'note': value}]})
+
     def test_checker_refuses_output_inside_repository(self):
         checker_path = ROOT / 'scripts' / 'check_eng_board_measurement.py'
         if not checker_path.exists():

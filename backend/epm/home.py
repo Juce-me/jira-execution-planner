@@ -949,13 +949,14 @@ def _execute_home_oauth_probe_operation(
     except HTTPError as exc:
         status = int(exc.code)
         response_payload = _decode_graphql_probe_body(exc.read())
-    except OSError as exc:
+    except OSError:
+        logger.exception("Home GraphQL probe request failed operation=%s", operation)
         return {
             "operation": operation,
             "endpoint": endpoint_kind,
             "status": 0,
             "ok": False,
-            "errors": [str(exc)],
+            "errors": ["Home GraphQL request failed."],
         }, {}
 
     errors = _graphql_error_messages(response_payload)

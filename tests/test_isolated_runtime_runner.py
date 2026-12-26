@@ -440,6 +440,50 @@ class IsolatedRuntimeRunnerTests(unittest.TestCase):
         with self.assertRaises(runner.IsolationError):
             runner.synthetic_environment(self.root / "snapshot", cluster={"host": "x"}, postgres=({}, None))
 
+    def snapshot_text(self, snapshot):
+        return "\n".join(path.read_text() for path in snapshot.rglob("*") if path.is_file())
+
+    def test_database_passwords_are_never_written_into_the_snapshot(self):
+        snapshot, env = self.owned_cluster_environment()
+        self.assertIn("fake-owned-password", env["DATABASE_URL"])
+        self.assertNotIn("fake-owned-password", self.snapshot_text(snapshot))
+        descriptor = self.root / "approved-test.json"
+        descriptor.write_text(json.dumps({"approvedDisposable": True, "schema": "test_reviews",
+            "url": "postgresql://fixture:fake%2Fpassword@127.0.0.1:55499/fixture_db"}))
+        env = runner.synthetic_environment(snapshot, postgres=runner.approved_postgres(descriptor))
+        self.assertEqual(env[runner.POSTGRES_PASSWORD_ENV], "fake/password")
+        written = self.snapshot_text(snapshot)
+        self.assertNotIn("fake%2Fpassword", written)
+        self.assertNotIn("fake/password", written)
+
+    def test_child_without_the_database_password_refuses_to_start(self):
+        snapshot, env = self.owned_cluster_environment()
+        env.pop(runner.POSTGRES_PASSWORD_ENV)
+        result = self.child(snapshot, env, "print('started')")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Isolated-test startup configuration is invalid", result.stderr)
+        self.assertNotIn("started", result.stdout)
+
+    def test_nested_children_keep_the_approved_password_and_startup_environment(self):
+        self.fake_postgres_source()
+        snapshot, env = self.owned_cluster_environment()
+        connect = ("import psycopg; psycopg.connect('host=127.0.0.1 port=55498 user=jep_test "
+                   "password=%s dbname=postgres')")
+        for environment in ("env={},", "env={'JEP_TEST_POSTGRES_PASSWORD':'other'},", ""):
+            for password, message in (("fake-owned-password", "native connect boundary reached"),
+                                      ("other", "PostgreSQL test connection is not approved")):
+                with self.subTest(environment=environment, password=password):
+                    code = ("import os,subprocess,sys; os.environ.clear(); p=subprocess.run([sys.executable,'-c',"
+                            + repr(connect % password) + f"],{environment}capture_output=True,text=True); print(p.stderr)")
+                    result = self.child(snapshot, env, code)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(message, result.stdout)
+        code = ("import os,subprocess,sys; os.environ['DATABASE_URL']='mutated'; os.environ['ADDED']='1'; "
+                "p=subprocess.run([sys.executable,'-c','import os; print(os.environ[\"DATABASE_URL\"], "
+                "\"ADDED\" in os.environ)'],capture_output=True,text=True); print(p.stdout, p.stderr)")
+        result = self.child(snapshot, env, code)
+        self.assertIn(env["DATABASE_URL"] + " False", result.stdout)
+
     def test_owned_cluster_admits_only_owned_databases_and_schemas(self):
         self.fake_postgres_source()
         snapshot, env = self.owned_cluster_environment()

@@ -82,6 +82,7 @@ from backend.services.workspace_catalog_config import (
     resolve_configuration_catalog_config,
     resolve_effective_catalog_config,
 )
+from backend.public_errors import PublicValueError
 from backend.services.work_structure import WorkConfigError
 from backend.services.catalog_refresh_runtime import (
     get_catalog_refresh_runtime as _get_catalog_refresh_runtime,
@@ -132,6 +133,7 @@ from backend.services.alert_epics import (
     quote_jql_value,
 )
 from backend.services import planning_work as _planning_work
+from backend.services import jql_clauses as _jql_clauses
 from backend.services import planning_scope as _planning_scope
 from backend.services import allocation_classification as _allocation
 from backend.services import priority_weights as _priority_weights_service
@@ -717,7 +719,7 @@ def resolve_epm_home_read_auth(context=None):
 
 
 def auth_error_response(error, status=401):
-    payload = {'error': error.code, 'message': str(error)}
+    payload = {'error': error.code, 'message': error.message}
     recovery_url = auth_recovery_url(error.code)
     if recovery_url:
         payload['recoveryUrl'] = recovery_url
@@ -761,7 +763,7 @@ def validate_startup_auth_config():
     try:
         validate_analytics_startup_config()
     except AnalyticsConfigError as error:
-        raise AuthError('analytics_config_invalid', str(error))
+        raise AuthError('analytics_config_invalid', error.public_message)
     try:
         validate_config_storage_startup()
     except ConfigStorageError as error:
@@ -1155,15 +1157,15 @@ def resolve_epic_cohort_range(start_quarter, end_quarter, reference_date=None):
     except (TypeError, ValueError):
         start_date, requested_end = None, None
     if not start_date or not requested_end:
-        raise ValueError('startQuarter and endQuarter must use YYYYQ[1-4]')
+        raise PublicValueError('startQuarter and endQuarter must use YYYYQ[1-4]')
     if start_date > requested_end:
-        raise ValueError('startQuarter cannot be after endQuarter')
+        raise PublicValueError('startQuarter cannot be after endQuarter')
 
     today = reference_date or date.today()
     current_quarter = ((today.month - 1) // 3) + 1
     _, current_quarter_end = quarter_dates_from_label(f'{today.year}Q{current_quarter}')
     if requested_end > current_quarter_end:
-        raise ValueError('endQuarter cannot be after the current quarter')
+        raise PublicValueError('endQuarter cannot be after the current quarter')
     return start_date, min(requested_end, today)
 
 
@@ -1171,22 +1173,22 @@ EPIC_COHORT_MODES = ('created', 'closed', 'last_n')
 
 
 def parse_epic_cohort_request(payload, reference_date=None):
-    """Validate an epic-cohort request body; raises ValueError with the client-facing message.
+    """Validate an epic-cohort request body; raises PublicValueError with the client-facing message.
 
     An absent ``mode`` is ``created``. ``closed`` keeps the requested quarter end (a terminal date is never
     in the future, and the cap would hide the newest closes for part of the day); ``last_n`` takes no quarters.
     """
     mode = payload['mode'] if 'mode' in payload else 'created'
     if not isinstance(mode, str) or mode not in EPIC_COHORT_MODES:
-        raise ValueError('mode must be created, closed or last_n')
+        raise PublicValueError('mode must be created, closed or last_n')
     if mode == 'last_n':
         if payload.get('startQuarter') is not None or payload.get('endQuarter') is not None:
-            raise ValueError('last_n does not take startQuarter or endQuarter')
+            raise PublicValueError('last_n does not take startQuarter or endQuarter')
         return {'mode': mode, 'startQuarter': '', 'endQuarter': '', 'startDate': None, 'endDate': None}
     start_quarter = str(payload.get('startQuarter') or '').strip()
     end_quarter = str(payload.get('endQuarter') or '').strip()
     if not start_quarter or not end_quarter:
-        raise ValueError('startQuarter and endQuarter are required')
+        raise PublicValueError('startQuarter and endQuarter are required')
     start_date, end_date = resolve_epic_cohort_range(start_quarter, end_quarter, reference_date)
     if mode == 'closed':
         end_date = quarter_dates_from_label(end_quarter)[1]
@@ -1649,17 +1651,16 @@ def strip_sprint_clause(jql):
     """Remove Sprint clause if the base query already includes it."""
     if not jql:
         return jql
-    jql = re.sub(r'\s+AND\s+Sprint\s+in\s+\([^)]+\)', '', jql, flags=re.IGNORECASE)
-    return re.sub(r'\s+AND\s+Sprint\s*=\s*[^ ]+', '', jql, flags=re.IGNORECASE)
+    jql = _jql_clauses.remove_and_joined(jql, _jql_clauses.SPRINT_IN)
+    return _jql_clauses.remove_and_joined(jql, _jql_clauses.SPRINT_EQUALS)
 
 
 def extract_team_ids_from_jql(jql):
     """Extract Team[Team] ids from a JQL clause if present."""
     if not jql:
         return []
-    match_in = re.search(r'"Team\[Team\]"\s+in\s*\(([^)]+)\)', jql, flags=re.IGNORECASE)
-    if match_in:
-        raw = match_in.group(1)
+    raw = _jql_clauses.first_value(jql, _jql_clauses.TEAM_IN)
+    if raw is not None:
         parts = [p.strip() for p in raw.split(',')]
         ids = []
         for part in parts:
@@ -1683,26 +1684,18 @@ def add_sprint_label_alternative_to_jql(jql, sprint_label):
     if not label:
         return jql
     label_clause = f'labels in ("{_escape_jql_literal(label)}", "{_escape_jql_literal(label + "_candidate")}")'
-    sprint_clause = r'(?P<prefix>^|\s+AND\s+)(?P<clause>Sprint\s*=\s*(?:"[^"]+"|\'[^\']+\'|[^\s)]+))'
-    replacement = lambda match: f'{match.group("prefix")}({match.group("clause")} OR {label_clause})'
-    updated, count = re.subn(sprint_clause, replacement, jql, count=1, flags=re.IGNORECASE)
-    return updated if count else add_clause_to_jql(jql, label_clause)
+    span = _jql_clauses.first_sprint_comparison(jql)
+    if span is None:
+        return add_clause_to_jql(jql, label_clause)
+    start, end = span
+    return f'{jql[:start]}({jql[start:end]} OR {label_clause}){jql[end:]}'
 
 
 def remove_project_filter_from_jql(jql):
     """Remove project IN (...) and project = "..." filters from JQL query."""
     if not jql:
         return jql
-    # Remove project IN (...) pattern
-    jql = re.sub(r'\s+AND\s+project\s+IN\s*\([^)]+\)', '', jql, flags=re.IGNORECASE)
-    jql = re.sub(r'project\s+IN\s*\([^)]+\)\s+AND\s+', '', jql, flags=re.IGNORECASE)
-    # Remove project = "..." pattern
-    jql = re.sub(r'\s+AND\s+project\s*=\s*"[^"]+"', '', jql, flags=re.IGNORECASE)
-    jql = re.sub(r'project\s*=\s*"[^"]+"\s+AND\s+', '', jql, flags=re.IGNORECASE)
-    # Remove standalone project filter (only filter before ORDER BY)
-    jql = re.sub(r'project\s+IN\s*\([^)]+\)\s*(?=ORDER BY|$)', '', jql, flags=re.IGNORECASE)
-    jql = re.sub(r'project\s*=\s*"[^"]+"\s*(?=ORDER BY|$)', '', jql, flags=re.IGNORECASE)
-    return jql.strip()
+    return _jql_clauses.remove_filter(jql, _jql_clauses.PROJECT_IN, _jql_clauses.PROJECT_EQUALS)
 
 
 def get_stats_team_ids(roles=None):
@@ -4069,11 +4062,11 @@ def fetch_tasks(include_team_name=False):
         error_response = jsonify({'error': 'alert_scope_too_large', 'message': 'This Department is too large for Epic alerts.'})
         error_response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
         return error_response, 422
-    except Exception as e:
+    except Exception:
         logger.exception('Failed to fetch tasks from Jira')
         error_response = jsonify({
             'error': 'Failed to fetch tasks from Jira',
-            'message': str(e)
+            'message': 'Jira tasks could not be loaded. Try again later.'
         })
         error_response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
         return error_response, 500
@@ -4910,9 +4903,9 @@ def scenario_planner():
     except AuthError:
         payload, status = oauth_auth_required_payload()
         return jsonify(payload), status
-    except Exception as e:
+    except Exception:
         logger.exception('Scenario error')
-        return jsonify({'error': 'Failed to compute scenario', 'message': str(e)}), 500
+        return jsonify({'error': 'Failed to compute scenario', 'message': 'The scenario could not be computed. Try again later.'}), 500
 
 
 def get_scenario_overrides():
@@ -6690,11 +6683,11 @@ def get_excluded_capacity_stats_source():
             payload, status = oauth_auth_required_payload()
             return jsonify(payload), status
         raise
-    except Exception as error:
+    except Exception:
         logger.exception('Failed to fetch excluded-capacity stats source')
         return jsonify({
             'error': 'Failed to fetch excluded-capacity stats source',
-            'message': str(error)
+            'message': 'Excluded-capacity stats could not be loaded. Try again later.'
         }), 500
 
 
@@ -7094,8 +7087,8 @@ def get_epic_cohort_stats():
     payload = request.get_json(silent=True) or {}
     try:
         parsed = parse_epic_cohort_request(payload)
-    except ValueError as exc:
-        return jsonify({'error': str(exc)}), 400
+    except PublicValueError as exc:
+        return jsonify({'error': exc.public_message}), 400
     mode = parsed['mode']
     start_quarter, end_quarter = parsed['startQuarter'], parsed['endQuarter']
     start_date, end_date = parsed['startDate'], parsed['endDate']
@@ -7460,8 +7453,8 @@ def _save_field_config(config_key, cache_name=None):
         return jsonify({'error': 'baseRevision is required'}), 400
     try:
         value = normalize_shared_admin_section(config_key, {key: payload.get(key, '') for key in ('fieldId', 'fieldName')})
-    except ValueError as error:
-        return jsonify({'error': str(error)}), 400
+    except PublicValueError as error:
+        return jsonify({'error': error.public_message}), 400
     try:
         revision = None
         if config_storage_db_enabled():
@@ -7493,8 +7486,9 @@ def _save_field_config(config_key, cache_name=None):
     except WorkConfigError as error:
         body, status = error.response()
         return jsonify(body), status
-    except Exception as e:
-        return jsonify({'error': f'Failed to save {config_key} config', 'message': str(e)}), 500
+    except Exception:
+        logger.exception('Failed to save %s config', config_key)
+        return jsonify({'error': f'Failed to save {config_key} config', 'message': 'The setting could not be saved. Try again later.'}), 500
     result = dict(value)
     if revision is not None:
         result['configRevision'] = revision
@@ -7600,13 +7594,14 @@ def test_connection():
             }), 401
         return jsonify({
             'status': 'error',
-            'message': str(e),
+            'message': e.message,
         }), 500
 
-    except Exception as e:
+    except Exception:
+        logger.exception('Jira connection test failed')
         return jsonify({
             'status': 'error',
-            'message': str(e)
+            'message': 'The connection test failed.'
         }), 500
 
 
@@ -7655,9 +7650,10 @@ def debug_fields():
                 'jql': build_base_jql()
             }), 404
 
-    except Exception as e:
+    except Exception:
+        logger.exception('Failed to fetch debug fields')
         return jsonify({
-            'error': str(e)
+            'error': 'Failed to fetch debug fields'
         }), 500
 
 
@@ -7697,9 +7693,10 @@ def get_tasks_fields():
             'issues': issues
         })
 
-    except Exception as e:
+    except Exception:
+        logger.exception('Failed to fetch task fields')
         return jsonify({
-            'error': str(e)
+            'error': 'Failed to fetch task fields'
         }), 500
 
 
@@ -7762,11 +7759,11 @@ def export_excel():
             download_name=f'sprint_tasks_{datetime.now().strftime("%Y-%m-%d")}.xlsx'
         )
 
-    except Exception as e:
+    except Exception:
         logger.exception('Export Excel error')
         return jsonify({
             'error': 'Failed to export to Excel',
-            'message': str(e)
+            'message': 'The Excel file could not be created.'
         }), 500
 
 
@@ -7817,7 +7814,7 @@ def main():
             summary_parts.append('Database=PostgreSQL')
         summary_parts.extend([
             f'Jira={JIRA_URL}',
-            f'Auth={JIRA_AUTH_MODE}',
+            'Auth=atlassian_oauth',  # startup validation above rejects every other mode
         ])
         effective_board_id = '' if database_enabled else get_effective_board_id(source='jsonfile')
         if effective_board_id:

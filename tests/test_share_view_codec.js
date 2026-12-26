@@ -1053,7 +1053,7 @@ test('source guard: viewDefaults imports its owner constants and uses them inste
         ['getCurrentQuarterLabel', '../cohort/cohortUtils.js'],
         ['buildDefaultExcludedCapacityRange', '../stats/excludedCapacityStats.js'],
     ]) {
-        assert.match(source, new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from '${owner.replace(/[./]/g, '\\$&')}'`), `${name} import`);
+        assert.match(source, new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from '${owner.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}'`), `${name} import`);
         assert.ok(source.split(name).length - 1 >= 2, `${name} is imported but not used`);
     }
 });

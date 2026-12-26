@@ -1868,6 +1868,7 @@ def get_missing_info():
             story_fields.append(team_field_id)
 
         missing = []
+        complete = True
         batch_size = 40
         for start in range(0, len(epic_keys), batch_size):
             batch = epic_keys[start:start + batch_size]
@@ -1893,6 +1894,8 @@ def get_missing_info():
                     payload['nextPageToken'] = next_page_token
                 resp = jira_search_request(payload)
                 if resp.status_code != 200:
+                    log_error(f'Missing-info stories fetch failed: status={resp.status_code}')
+                    complete = False
                     break
 
                 data = resp.json() or {}
@@ -1976,7 +1979,9 @@ def get_missing_info():
                     break
 
         payload = {'issues': missing, 'epics': epics_summary, 'count': len(missing), 'epicCount': len(epic_keys)}
-        if cache_enabled:
+        if not complete:
+            payload['complete'] = False
+        if complete and cache_enabled:
             with _cache_lock:
                 if get_jira_issue_cache_generation() == cache_generation:
                     MISSING_INFO_CACHE[cache_key] = {'timestamp': time.time(), 'data': payload}

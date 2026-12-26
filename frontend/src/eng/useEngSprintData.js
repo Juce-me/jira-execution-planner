@@ -637,6 +637,7 @@ export function useEngSprintData({
             });
             if (!response.ok) return { status: 'failed' };
             const data = await response.json();
+            if (data.complete === false) return { status: 'failed' };
             return { status: 'ok', issues: reconcile(data.issues || []), epics: reconcile(data.epics || []) };
         });
     };

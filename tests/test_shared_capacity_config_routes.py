@@ -295,7 +295,8 @@ class SharedCapacityConfigRouteTests(unittest.TestCase):
             )
             with self.subTest(failure=type(failure).__name__), self._db_env(), \
                  patch.object(jira_server, 'JIRA_AUTH_MODE', 'atlassian_oauth'), jira_patch, \
-                 patch('backend.services.shared_capacity_config.save_shared_capacity_config') as saver:
+                 patch('backend.services.shared_capacity_config.save_shared_capacity_config') as saver, \
+                 patch.object(jira_server.logger, 'exception') as logged:
                 response = self.client.post(
                     '/api/capacity/config',
                     json=self._payload(),
@@ -304,6 +305,7 @@ class SharedCapacityConfigRouteTests(unittest.TestCase):
             self.assertEqual(response.status_code, 502, response.get_data(as_text=True))
             self.assertEqual(response.get_json(), {'error': 'jira_field_catalog_failed'})
             self.assertNotIn('secret', response.get_data(as_text=True))
+            self.assertEqual(logged.call_count, 1 if failure is json_failure or isinstance(failure, Exception) else 0)
             saver.assert_not_called()
 
     def test_db_capacity_config_keeps_catalog_storage_failures_on_fixed_503_contract(self):

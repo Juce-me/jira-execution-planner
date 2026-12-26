@@ -6661,9 +6661,10 @@ def get_excluded_capacity_stats_source():
                 # Heads are counted once across the merged eras (a pair split across configurations).
                 stats_payload['meta']['lineage'] = stats_source_lineage_meta(stats_payload['issues'], overlap, unread_total)
         if error_response is not None:
+            log_error(f'Excluded-capacity stats source fetch failed: status={error_response.status_code}')
             return jsonify({
                 'error': 'Failed to fetch excluded-capacity stats source',
-                'details': error_response.text
+                'details': f'Jira returned status {error_response.status_code}'
             }), error_response.status_code
 
         response = jsonify({
@@ -6737,9 +6738,10 @@ def get_completed_sprint_stats():
         stats_payload, error_response = fetch_stats_for_sprint(
             sprint_name, None, team_field_id, team_ids=team_ids or None, roles=roles)
         if error_response is not None:
+            log_error(f'Sprint stats fetch failed: status={error_response.status_code}')
             return jsonify({
                 'error': 'Failed to fetch stats',
-                'details': error_response.text
+                'details': f'Jira returned status {error_response.status_code}'
             }), error_response.status_code
 
         generated_at = datetime.now().isoformat()
@@ -6821,9 +6823,10 @@ def get_burnout_stats():
             roles=roles
         )
         if error_response is not None:
+            log_error(f'Burnout stats fetch failed: status={error_response.status_code}')
             return jsonify({
                 'error': 'Failed to fetch burnout stats',
-                'details': error_response.text,
+                'details': f'Jira returned status {error_response.status_code}',
                 'query': debug_payload
             }), error_response.status_code
 
@@ -7180,9 +7183,10 @@ def get_epic_cohort_stats():
                 lineage=lineage,
             )
         if error_response is not None:
+            log_error(f'Epic cohort stats fetch failed: status={error_response.status_code}')
             return jsonify({
                 'error': 'Failed to fetch epic cohort stats',
-                'details': error_response.text
+                'details': f'Jira returned status {error_response.status_code}'
             }), error_response.status_code
         if lineage is not None and cohort_payload is not None:
             # After the segments merge, so a pair split across configurations is one lineage.
@@ -7523,6 +7527,7 @@ def _work_test_connection_response(auth_context):
             return None
         response = current_jira_get('/rest/api/3/myself', timeout=15)
         if response.status_code != 200:
+            log_error(f'Jira connection test failed: status={response.status_code}')
             return work_routes.upstream_error_response(response.status_code)
         checks = [{'kind': 'connection', 'status': 'ok', 'code': 'connection_ok'}]
         missing = []
@@ -7553,6 +7558,7 @@ def _work_test_connection_response(auth_context):
     except (ConfigStorageError, DatabaseConfigurationError, WorkspaceConfigFenceUnavailable):
         return work_routes.storage_unavailable_response()
     except Exception:
+        logger.exception('Jira connection test failed')
         return jsonify({'error': 'test_failed', 'status': 'error',
                         'message': 'The connection test failed.'}), 500
 
@@ -7571,10 +7577,15 @@ def test_connection():
         log_info(f'Test response status={response.status_code}')
 
         if response.status_code != 200:
+            log_error(f'Jira connection test failed: status={response.status_code}')
+            message = f'Jira returned status {response.status_code}'
+            if isinstance(response, SyntheticJiraResponse):
+                # Our own open-circuit or retries-exhausted answer, not a Jira body.
+                message = response.json()['message']
             return jsonify({
                 'status': 'error',
                 'code': response.status_code,
-                'message': response.text
+                'message': message
             }), response.status_code
 
         data = response.json()
@@ -7621,9 +7632,10 @@ def debug_fields():
         response = jira_search_request(payload)
 
         if response.status_code != 200:
+            log_error(f'Debug fields fetch failed: status={response.status_code}')
             return jsonify({
                 'error': f'Jira API error: {response.status_code}',
-                'details': response.text
+                'details': f'Jira returned status {response.status_code}'
             }), response.status_code
 
         data = response.json()
@@ -7678,9 +7690,10 @@ def get_tasks_fields():
         response = jira_search_request(payload)
 
         if response.status_code != 200:
+            log_error(f'Task fields fetch failed: status={response.status_code}')
             return jsonify({
                 'error': f'Jira API error: {response.status_code}',
-                'details': response.text
+                'details': f'Jira returned status {response.status_code}'
             }), response.status_code
 
         data = response.json()

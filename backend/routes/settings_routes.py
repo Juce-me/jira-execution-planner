@@ -217,6 +217,7 @@ def load_current_site_field_catalog(context):
     except (CapacityUpstreamUnauthorized, ConfigStorageError, DatabaseConfigurationError):
         raise
     except Exception:
+        logger.exception('Failed to read the Jira field catalog')
         return None
     return fields if isinstance(fields, list) else None
 
@@ -307,6 +308,7 @@ def _scoped_components(selection, query, limit):
         except AuthError:
             raise
         except Exception:
+            logger.exception('Failed to fetch scoped components')
             return _scoped_jira_failure()
         for comp in components if isinstance(components, list) else []:
             name = str((comp or {}).get('name') or '').strip()
@@ -355,6 +357,7 @@ def _scoped_epic_search(selection, query, limit):
     except AuthError:
         raise
     except Exception:
+        logger.exception('Scoped Epic search failed')
         return _scoped_jira_failure()
     project_set = set(projects)
     epics = []
@@ -410,6 +413,7 @@ def _scoped_board_statuses(selection):
         except AuthError:
             raise
         except Exception:
+            logger.exception('Failed to fetch scoped board statuses')
             return _scoped_jira_failure('board_statuses_fetch_failed')
         for issue_type in issue_types if isinstance(issue_types, list) else []:
             if not isinstance(issue_type, dict):
@@ -520,6 +524,7 @@ def _feature_issue_types(selection):
     except _IssueTypeCatalogUnavailable as error:
         return work_routes.upstream_error_response(error.status_code)
     except Exception:
+        logger.exception('Failed to fetch scoped issue types')
         return _scoped_jira_failure()
     return jsonify({
         'issueTypes': sorted(types.values(), key=lambda item: (item['name'].lower(), item['id'])),
@@ -1801,6 +1806,7 @@ def get_capacity_issues():
     except JiraBatchIncomplete as error:
         return work_routes.upstream_error_response(429 if error.rate_limited else 502)
     except Exception:
+        logger.exception('Failed to fetch capacity issues')
         return _scoped_jira_failure()
 
     requested = set(keys)
@@ -2487,6 +2493,7 @@ def get_issue_type_icon(type_id):
         payload, status = oauth_auth_required_payload()
         return jsonify(payload), status
     except Exception:
+        logger.exception('Failed to fetch issue type icon')
         content = None
     if content is None:
         return jsonify({'error': 'issue_type_icon_unavailable'}), 404

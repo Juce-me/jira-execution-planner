@@ -294,7 +294,7 @@ def _story_readiness_access_denied(context, project_types):
 
 def _story_readiness_response_json(response):
     if response.status_code != 200:
-        raise RuntimeError('jira_unavailable')
+        raise RuntimeError(f'jira_unavailable: status={response.status_code}')
     try:
         payload = response.json()
     except Exception as exc:
@@ -478,8 +478,8 @@ def _story_readiness_compute(context, requested, group_snapshot, projects, confi
     if fields_response.status_code == 200:
         try:
             field_rows = fields_response.json()
-        except Exception:
-            field_rows = None
+        except Exception as exc:
+            raise RuntimeError('jira_unavailable') from exc
         if not isinstance(field_rows, list):
             raise RuntimeError('jira_unavailable')
         for field in field_rows:
@@ -487,7 +487,7 @@ def _story_readiness_compute(context, requested, group_snapshot, projects, confi
                 epic_link_field = str(field.get('id') or '').strip() or None
                 break
     else:
-        raise RuntimeError('jira_unavailable')
+        raise RuntimeError(f'jira_unavailable: status={fields_response.status_code}')
     if new_model:  # Epic Link is only the Story->Epic relationship; Epic->Initiative is `parent`
         epic_link_field = None
 

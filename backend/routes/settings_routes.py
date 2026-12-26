@@ -217,6 +217,7 @@ def load_current_site_field_catalog(context):
     except (CapacityUpstreamUnauthorized, ConfigStorageError, DatabaseConfigurationError):
         raise
     except Exception:
+        logger.exception('Failed to read the Jira field catalog')
         return None
     return fields if isinstance(fields, list) else None
 
@@ -2492,6 +2493,7 @@ def get_issue_type_icon(type_id):
         payload, status = oauth_auth_required_payload()
         return jsonify(payload), status
     except Exception:
+        logger.exception('Failed to fetch issue type icon')
         content = None
     if content is None:
         return jsonify({'error': 'issue_type_icon_unavailable'}), 404

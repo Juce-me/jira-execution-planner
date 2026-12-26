@@ -7527,6 +7527,7 @@ def _work_test_connection_response(auth_context):
             return None
         response = current_jira_get('/rest/api/3/myself', timeout=15)
         if response.status_code != 200:
+            log_error(f'Jira connection test failed: status={response.status_code}')
             return work_routes.upstream_error_response(response.status_code)
         checks = [{'kind': 'connection', 'status': 'ok', 'code': 'connection_ok'}]
         missing = []
@@ -7557,6 +7558,7 @@ def _work_test_connection_response(auth_context):
     except (ConfigStorageError, DatabaseConfigurationError, WorkspaceConfigFenceUnavailable):
         return work_routes.storage_unavailable_response()
     except Exception:
+        logger.exception('Jira connection test failed')
         return jsonify({'error': 'test_failed', 'status': 'error',
                         'message': 'The connection test failed.'}), 500
 

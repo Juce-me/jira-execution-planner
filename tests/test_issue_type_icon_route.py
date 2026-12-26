@@ -88,10 +88,12 @@ class IssueTypeIconRouteTests(WorkStructureRouteBase):
             self.assertEqual(settings_routes.ISSUE_TYPE_ICON_CACHE, {}, label)
 
     def test_a_jira_read_failure_is_404_without_detail(self):
-        with patch.object(jira_server, 'current_jira_get', side_effect=RuntimeError('SECRET boom')):
+        with patch.object(jira_server, 'current_jira_get', side_effect=RuntimeError('SECRET boom')), \
+             self.assertLogs(jira_server.logger, 'ERROR') as logs:
             response = self.member.get('/api/issue-type-icon/10000')
         self.assertEqual(response.status_code, 404)
         self.assertNotIn('SECRET', response.get_data(as_text=True))
+        self.assertIn('SECRET boom', '\n'.join(logs.output))
 
     def test_an_expired_sign_in_is_the_terminal_401(self):
         with patch.object(jira_server, 'current_jira_get', side_effect=AuthError('auth_required', 'x')):

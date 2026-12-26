@@ -690,13 +690,17 @@ class SanitizedMetadataTests(WorkStructureRouteBase):
             self.assertEqual((bad.status_code, bad.get_json()['error']), (400, 'invalid_configuration_id'))
         for upstream in (401, 403, 500):
             with self.subTest(upstream=upstream), \
-                 patch.object(jira_server, 'current_jira_get', return_value=self.myself(upstream)):
+                 patch.object(jira_server, 'current_jira_get', return_value=self.myself(upstream)), \
+                 self.assertLogs(jira_server.logger, 'ERROR') as logs:
                 response = self.client.get('/api/test')
+                self.assertIn(f'status={upstream}', '\n'.join(logs.output))
                 self.assertEqual(set(response.get_json()), {'error', 'status', 'message'})
                 self.assertIn(response.status_code, (429, 502))
                 self.assertNotIn('SECRET', response.get_data(as_text=True))
-        with patch.object(jira_server, 'current_jira_get', side_effect=RuntimeError('SECRET boom real@example.test')):
+        with patch.object(jira_server, 'current_jira_get', side_effect=RuntimeError('SECRET boom real@example.test')), \
+             self.assertLogs(jira_server.logger, 'ERROR') as logs:
             response = self.client.get('/api/test')
+        self.assertIn('SECRET boom', '\n'.join(logs.output))
         self.assertEqual(response.status_code, 500)
         self.assertNotIn('SECRET', response.get_data(as_text=True))
         with patch.object(jira_server, 'current_jira_get', side_effect=AuthError('auth_required', 'x')):

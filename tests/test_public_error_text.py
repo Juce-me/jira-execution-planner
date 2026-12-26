@@ -410,6 +410,10 @@ class RouteModuleErrorTextTests(unittest.TestCase):
         self.assertNotIn(LEAK, response.get_data(as_text=True))
         self.assertIn(LEAK, '\n'.join(logs.output), 'the cause must stay diagnosable in the log')
 
+    def test_story_readiness_failure_names_the_jira_status(self):
+        with self.assertRaisesRegex(RuntimeError, '^jira_unavailable: status=403$'):
+            eng_routes._story_readiness_response_json(SimpleNamespace(status_code=403, text=LEAK))
+
     def test_task_routes_hide_the_jira_error_body(self):
         failed = {'failed_response': SimpleNamespace(status_code=400, text=LEAK, json=lambda: {}), 'failed_jql': 'q'}
         for view in ('get_tasks', 'get_tasks_with_team_name'):

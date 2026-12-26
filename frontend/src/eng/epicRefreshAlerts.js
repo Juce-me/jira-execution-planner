@@ -66,9 +66,10 @@ export function replaceEpicStories({ held, incoming, epicKey, emptyConfirmed = t
     return [...held.filter(entry => !mine(entry)), ...after];
 }
 
-// Keyed merge of the held Missing Info issues for one epic (`fields.epicKey`): replace in place, append new ones. An incomplete answer
-// (`complete: false`, a failed Story search) never gets here, its lane is `failed`; an absent issue is still kept (partial data, MRT019).
-// The epic's issues are deleted only when the epic itself left the endpoint's scope (`epicInScope: false`, its epic search answers an error on failure).
+// Keyed merge of the held Missing Info issues for one epic (`fields.epicKey`): replace in place, append new ones. An answer marked
+// `complete: false` never gets here, its lane is `failed`. An absent issue is kept: `recomputeMissingPlanningInfo` drops the refreshed
+// Stories that are fixed, the department-wide load the rest. The epic's issues are deleted only when the epic itself left the endpoint's
+// scope (`epicInScope: false`, its epic search answers an error on failure).
 export function mergeEpicMissingIssues({ held, incoming, epicKey, epicInScope = true }) {
     const key = text(epicKey);
     const mine = entry => text(entry?.fields?.epicKey) === key;

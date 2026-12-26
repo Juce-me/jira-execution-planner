@@ -154,8 +154,10 @@ class RouteModuleErrorTextTests(unittest.TestCase):
 
     def call(self, module, view, *, path='/', body=None, **patches):
         method = 'GET' if body is None else 'POST'
+        patches = {'config_storage_db_enabled': lambda: False, **patches}
+        self.addCleanup(module._sync_server_globals)  # the sync below copies the patched values into the module
         with jira_server.app.test_request_context(path, method=method, json=body), \
-             patch.multiple(jira_server, config_storage_db_enabled=lambda: False, **patches):
+             patch.multiple(jira_server, **patches):
             module._sync_server_globals()
             return jira_server.app.make_response(getattr(module, view)())
 
@@ -238,6 +240,14 @@ class RouteModuleErrorTextTests(unittest.TestCase):
                 response = self.call(settings_routes, view, body=body)
                 self.assertEqual((response.status_code, response.get_json()), (400, {'error': message}))
 
+    def test_missing_base_revision_stays_a_400(self):
+        for view in ('save_selected_projects', 'save_board_config_endpoint',
+                     'save_stats_priority_weights_config_endpoint', 'save_issue_types_config_endpoint'):
+            with self.subTest(view=view):
+                response = self.call(settings_routes, view, body={}, config_storage_db_enabled=lambda: True)
+                self.assertEqual((response.status_code, response.get_json()),
+                                 (400, {'error': 'baseRevision is required'}))
+
     def test_invalid_base_revision_text_is_preserved(self):
         with self.assertRaises(PublicValueError) as raised:
             workspace_dashboard_config.update_workspace_config_section(None, 'board', {}, 'x')
@@ -308,6 +318,19 @@ class RouteModuleErrorTextTests(unittest.TestCase):
                 self.assertEqual((response.status_code, response.get_json()),
                                  (status, {'error': error, 'details': 'Jira returned status 503'}))
                 self.assertIn('status=503', '\n'.join(logs.output))
+
+    def test_task_routes_hide_the_jira_error_body(self):
+        failed = {'failed_response': SimpleNamespace(status_code=400, text=LEAK, json=lambda: {}), 'failed_jql': 'q'}
+        for view in ('get_tasks', 'get_tasks_with_team_name'):
+            with self.subTest(view=view), self.assertLogs(jira_server.logger, 'ERROR'):
+                response = self.call(
+                    eng_routes, view, path='/?refresh=true', current_request_auth_context=lambda: None,
+                    jira_home_partitioned_process_cache_enabled=lambda _context: False,
+                    admit_work_request=lambda *_a, **_k: (None, None), build_base_jql=lambda *_a, **_k: 'q',
+                    resolve_team_field_id=lambda *_a, **_k: None, resolve_epic_link_field_id=lambda *_a, **_k: None,
+                    start_lane_helper=lambda *_a, **_k: None, collect_task_search_pages=lambda *_a, **_k: failed)
+                self.assertEqual((response.status_code, response.get_json()), (400, {
+                    'error': 'Jira API error: 400', 'details': 'Jira returned status 400', 'jql_used': 'q'}))
 
     def test_all_teams_fallback_hides_the_jira_error_body(self):
         searches = [SimpleNamespace(status_code=200, json=lambda: {'issues': []}),

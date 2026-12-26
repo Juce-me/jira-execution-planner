@@ -3723,8 +3723,8 @@ const adminSettingsLoadingFallback = <div className="stats-note">Loading Admin s
 	                    if (!response.ok) return;
 	                    const data = await response.json();
 	                    if (shouldApplyResult?.() === false) return;
-	                    setMissingPlanningInfoTasks(issueEditStateRef.current.reconcileIssues(data.issues || [], readToken));
-	                    setMissingInfoEpics(issueEditStateRef.current.reconcileIssues(data.epics || [], readToken));
+	                    const [issues, epics] = [data.issues, data.epics].map(list => issueEditStateRef.current.reconcileIssues(list || [], readToken)), apply = next => held => (data.complete === false && held.length ? held : next); // an incomplete answer never replaces held alerts
+	                    setMissingPlanningInfoTasks(apply(issues)); setMissingInfoEpics(apply(epics));
 	                } catch (e) {
                         if (isAuthenticationRequiredError(e)) throw e;
                         if (e.name === 'AbortError') return;

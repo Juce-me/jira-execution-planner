@@ -764,6 +764,7 @@ def get_story_readiness():
         transport.budget.cancel()
         return _story_readiness_error('story_readiness_unavailable')
     except Exception:
+        logger.exception('Story readiness could not be computed')
         return _story_readiness_error('story_readiness_unavailable')
     finally:
         with _STORY_READINESS_LOCK:

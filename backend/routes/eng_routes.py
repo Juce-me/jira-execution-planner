@@ -1715,6 +1715,61 @@ def _missing_info_for_new_model(roles, sprint, team_ids, components, scoped_epic
     return payload, complete
 
 
+def _missing_info_pages(jql, fields, label):
+    """Page one Legacy missing-info search; returns ``(issues, complete, first_page_failure_status)``.
+
+    A failed page, or paging that stops before Jira's last page, keeps the issues already read and
+    reports them as incomplete, so the caller never caches a partial scan.
+    """
+    issues, seen_tokens, token = [], set(), None
+    for page in range(planning_work.DEFAULT_MAX_PAGES):
+        payload = {'jql': jql, 'maxResults': 250, 'fields': fields}
+        if token:
+            payload['nextPageToken'] = token
+        resp = jira_search_request(payload)
+        if resp.status_code != 200:
+            log_error(f'Missing-info {label} fetch failed: status={resp.status_code}')
+            return issues, False, None if page else resp.status_code
+        try:
+            data = resp.json()
+        except ValueError:
+            if not page:
+                raise
+            data = None
+        rows = data.get('issues') if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            log_error(f'Missing-info {label} fetch failed: malformed page')
+            return issues, False, None
+        issues.extend(rows)
+        token = data.get('nextPageToken')
+        if data.get('isLast', not token):
+            return issues, True, None
+        if not rows or not token or token in seen_tokens:
+            break
+        seen_tokens.add(token)
+    log_error(f'Missing-info {label} paging ended before the last page')
+    return issues, False, None
+
+
+def _missing_info_epic_jqls(build_jql, fields, team_ids, components):
+    """One Epic JQL, or several covering the same Team/Component union when one would be too long to page."""
+    scope = [('team', value) for value in team_ids] + [('component', value) for value in components]
+
+    def jql_for(values):
+        return build_jql(build_missing_info_scope_clause(
+            [value for kind, value in values if kind == 'team'],
+            [value for kind, value in values if kind == 'component']))
+
+    jqls, current = [], []
+    for value in scope:
+        if current and eng_board.paged_search_bytes(
+                jql_for(current + [value]), fields) > eng_board.MAX_ENCODED_REQUEST_BYTES:
+            jqls.append(jql_for(current))
+            current = []
+        current.append(value)
+    return jqls + [jql_for(current)]
+
+
 @bp.route('/api/missing-info', methods=['GET'])
 def get_missing_info():
     """Find stories under epics in a given sprint that are missing key planning fields (sprint/SP/team)."""
@@ -1783,44 +1838,47 @@ def get_missing_info():
         if roles is not None:  # Legacy adapter inside a promoted workspace: captured mapping only
             team_field_id = roles.team_field_id
             epic_link_field_id = resolve_epic_link_field_id(None, context=auth_context) if roles.uses_epic_link else None
-            scope_clause = build_missing_info_scope_clause(effective_team_ids, effective_components)
             story_points_field_id, sprint_field_id = roles.story_points_field_id, roles.sprint_field_id
         else:
             team_field_id = resolve_team_field_id(None, context=auth_context)
             epic_link_field_id = resolve_epic_link_field_id(None, context=auth_context)
-            scope_clause = build_missing_info_scope_clause(effective_team_ids, effective_components)
             story_points_field_id, sprint_field_id = get_story_points_field_id(), get_sprint_field_id()
 
         # 1) Fetch epics that are in the sprint (future sprint planning), scoped by component/team.
-        epic_jql = (f'{roles.sprint_clause(sprint)} AND {roles.parent_clause()}' if roles is not None
-                    else f'Sprint = {sprint} AND issuetype = Epic')
-        if scope_clause:
-            epic_jql = add_clause_to_jql(epic_jql, scope_clause)
-        epic_jql = add_clause_to_jql(epic_jql, 'status not in ("Killed","Done","Incomplete")')
-        epic_jql = add_clause_to_jql(epic_jql, roles.project_clause() if roles is not None
-                                     else f'project in ("{JIRA_PRODUCT_PROJECT}","{JIRA_TECH_PROJECT}")')
-        if scoped_epic_key:
-            epic_jql = add_clause_to_jql(epic_jql, f'issueKey in ("{scoped_epic_key}")')
+        def build_epic_jql(scope_clause):
+            epic_jql = (f'{roles.sprint_clause(sprint)} AND {roles.parent_clause()}' if roles is not None
+                        else f'Sprint = {sprint} AND issuetype = Epic')
+            if scope_clause:
+                epic_jql = add_clause_to_jql(epic_jql, scope_clause)
+            epic_jql = add_clause_to_jql(epic_jql, 'status not in ("Killed","Done","Incomplete")')
+            epic_jql = add_clause_to_jql(epic_jql, roles.project_clause() if roles is not None
+                                         else f'project in ("{JIRA_PRODUCT_PROJECT}","{JIRA_TECH_PROJECT}")')
+            if scoped_epic_key:
+                epic_jql = add_clause_to_jql(epic_jql, f'issueKey in ("{scoped_epic_key}")')
+            return epic_jql
 
         epic_fields = ['summary', 'status', 'assignee', 'parent', 'components']
         if team_field_id:
             epic_fields.append(team_field_id)
 
-        epics_resp = jira_search_request({
-            'jql': epic_jql,
-            'maxResults': 250,
-            'fields': epic_fields
-        })
-        if epics_resp.status_code != 200:
-            log_error(f'Missing-info epics fetch failed: status={epics_resp.status_code}')
-            return jsonify({'error': 'Failed to fetch epics for missing-info scan', 'details': f'Jira returned status {epics_resp.status_code}'}), 502
+        epics_by_key, complete = {}, True
+        epic_jqls = _missing_info_epic_jqls(build_epic_jql, epic_fields, effective_team_ids, effective_components)
+        for index, epic_jql in enumerate(epic_jqls):
+            found, epics_complete, failed_status = _missing_info_pages(epic_jql, epic_fields, 'epics')
+            if index == 0 and failed_status is not None:
+                return jsonify({'error': 'Failed to fetch epics for missing-info scan', 'details': f'Jira returned status {failed_status}'}), 502
+            complete = complete and epics_complete
+            for epic in found:
+                if epic.get('key'):
+                    epics_by_key.setdefault(epic['key'], epic)
 
-        epics_data = epics_resp.json() or {}
-        epic_issues = epics_data.get('issues', []) or []
-        epic_keys = [e.get('key') for e in epic_issues if e.get('key')]
+        epic_issues = list(epics_by_key.values())
+        epic_keys = list(epics_by_key)
         if not epic_keys:
             payload = {'issues': [], 'epics': [], 'count': 0}
-            if cache_enabled:
+            if not complete:
+                payload['complete'] = False
+            if complete and cache_enabled:
                 with _cache_lock:
                     if get_jira_issue_cache_generation() == cache_generation:
                         MISSING_INFO_CACHE[cache_key] = {'timestamp': time.time(), 'data': payload}
@@ -1869,7 +1927,6 @@ def get_missing_info():
             story_fields.append(team_field_id)
 
         missing = []
-        complete = True
         batch_size = 40
         for start in range(0, len(epic_keys), batch_size):
             batch = epic_keys[start:start + batch_size]
@@ -1884,100 +1941,78 @@ def get_missing_info():
                     roles.children_clause(','.join(batch)),
                     ('issuetype = Story' if roles.is_legacy else roles.planning_clause()) + ' AND status not in (Killed, Done, Postponed)')
 
-            next_page_token = None
-            while True:
-                payload = {
-                    'jql': story_jql,
-                    'maxResults': 250,
-                    'fields': story_fields
-                }
-                if next_page_token:
-                    payload['nextPageToken'] = next_page_token
-                resp = jira_search_request(payload)
-                if resp.status_code != 200:
-                    log_error(f'Missing-info stories fetch failed: status={resp.status_code}')
-                    complete = False
-                    break
+            issues, stories_complete, _failed_status = _missing_info_pages(story_jql, story_fields, 'stories')
+            complete = complete and stories_complete
+            for issue in issues:
+                fields = issue.get('fields', {}) or {}
+                status = (fields.get('status') or {}).get('name') or ''
+                if str(status).strip().lower() == 'postponed':
+                    continue
 
-                data = resp.json() or {}
-                issues = data.get('issues', []) or []
-                if not issues:
-                    break
+                # team enrichment
+                raw_team = None
+                if team_field_id and fields.get(team_field_id) is not None:
+                    raw_team = fields.get(team_field_id)
+                if raw_team is not None:
+                    team_name = extract_team_name(raw_team)
+                    fields['team'] = build_team_value(raw_team)
+                    fields['teamName'] = team_name
+                    fields['teamId'] = fields['team'].get('id') if isinstance(fields['team'], dict) else None
 
-                for issue in issues:
-                    fields = issue.get('fields', {}) or {}
-                    status = (fields.get('status') or {}).get('name') or ''
-                    if str(status).strip().lower() == 'postponed':
-                        continue
+                # epic link
+                epic_key = None
+                if epic_link_field_id and fields.get(epic_link_field_id):
+                    epic_key = fields.get(epic_link_field_id)
+                elif fields.get('parent') and fields['parent'].get('key') and \
+                        fields['parent'].get('fields', {}).get('issuetype', {}).get('name', '').lower() == 'epic':
+                    epic_key = fields['parent'].get('key')
+                if epic_key:
+                    fields['epicKey'] = epic_key
 
-                    # team enrichment
-                    raw_team = None
-                    if team_field_id and fields.get(team_field_id) is not None:
-                        raw_team = fields.get(team_field_id)
-                    if raw_team is not None:
-                        team_name = extract_team_name(raw_team)
-                        fields['team'] = build_team_value(raw_team)
-                        fields['teamName'] = team_name
-                        fields['teamId'] = fields['team'].get('id') if isinstance(fields['team'], dict) else None
+                sp = fields.get(story_points_field_id)
+                try:
+                    sp_num = float(sp) if sp not in (None, '', []) else 0.0
+                except Exception:
+                    sp_num = 0.0
+                has_sp = sp_num > 0
 
-                    # epic link
-                    epic_key = None
-                    if epic_link_field_id and fields.get(epic_link_field_id):
-                        epic_key = fields.get(epic_link_field_id)
-                    elif fields.get('parent') and fields['parent'].get('key') and \
-                            fields['parent'].get('fields', {}).get('issuetype', {}).get('name', '').lower() == 'epic':
-                        epic_key = fields['parent'].get('key')
-                    if epic_key:
-                        fields['epicKey'] = epic_key
+                sprint_value = fields.get(sprint_field_id)
+                has_sprint = bool(sprint_value)
+                has_team = bool(fields.get('teamName'))
 
-                    sp = fields.get(story_points_field_id)
-                    try:
-                        sp_num = float(sp) if sp not in (None, '', []) else 0.0
-                    except Exception:
-                        sp_num = 0.0
-                    has_sp = sp_num > 0
+                missing_fields = []
+                if not has_sprint:
+                    missing_fields.append('Sprint')
+                if not has_sp:
+                    missing_fields.append('Story Points')
+                if not has_team:
+                    missing_fields.append('Team')
 
-                    sprint_value = fields.get(sprint_field_id)
-                    has_sprint = bool(sprint_value)
-                    has_team = bool(fields.get('teamName'))
+                if not missing_fields:
+                    continue
 
-                    missing_fields = []
-                    if not has_sprint:
-                        missing_fields.append('Sprint')
-                    if not has_sp:
-                        missing_fields.append('Story Points')
-                    if not has_team:
-                        missing_fields.append('Team')
-
-                    if not missing_fields:
-                        continue
-
-                    assignee = fields.get('assignee') or {}
-                    priority = fields.get('priority') or {}
-                    issuetype = fields.get('issuetype') or {}
-                    missing.append({
-                        'id': issue.get('id'),
-                        'key': issue.get('key'),
-                        'fields': {
-                            'summary': fields.get('summary'),
-                            'status': {'name': status} if status else None,
-                            'priority': {'name': priority.get('name')} if priority else None,
-                            'issuetype': {'name': issuetype.get('name')} if issuetype else None,
-                            'assignee': shape_jira_person(assignee),
-                            'updated': fields.get('updated'),
-                            'customfield_10004': fields.get(story_points_field_id),
-                            'customfield_10101': fields.get(sprint_field_id),
-                            'team': fields.get('team'),
-                            'teamName': fields.get('teamName'),
-                            'teamId': fields.get('teamId'),
-                            'epicKey': fields.get('epicKey'),
-                            'missingFields': missing_fields
-                        }
-                    })
-
-                next_page_token = data.get('nextPageToken')
-                if data.get('isLast', not next_page_token) or not next_page_token:
-                    break
+                assignee = fields.get('assignee') or {}
+                priority = fields.get('priority') or {}
+                issuetype = fields.get('issuetype') or {}
+                missing.append({
+                    'id': issue.get('id'),
+                    'key': issue.get('key'),
+                    'fields': {
+                        'summary': fields.get('summary'),
+                        'status': {'name': status} if status else None,
+                        'priority': {'name': priority.get('name')} if priority else None,
+                        'issuetype': {'name': issuetype.get('name')} if issuetype else None,
+                        'assignee': shape_jira_person(assignee),
+                        'updated': fields.get('updated'),
+                        'customfield_10004': fields.get(story_points_field_id),
+                        'customfield_10101': fields.get(sprint_field_id),
+                        'team': fields.get('team'),
+                        'teamName': fields.get('teamName'),
+                        'teamId': fields.get('teamId'),
+                        'epicKey': fields.get('epicKey'),
+                        'missingFields': missing_fields
+                    }
+                })
 
         payload = {'issues': missing, 'epics': epics_summary, 'count': len(missing), 'epicCount': len(epic_keys)}
         if not complete:

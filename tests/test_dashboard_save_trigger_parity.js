@@ -1,25 +1,10 @@
 const assert = require('node:assert/strict');
-const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+const { loadEspree } = require('./espree_loader');
 const { repoRoot } = require('./frontend_source_helpers');
-
-// Parses with the same espree pin as scripts/extraction_lint/run.sh. The package is not a repo dependency:
-// it is installed into the gitignored tmp/lint on first use, exactly like the lint runner does.
-function loadEspree() {
-    const lintDir = path.join(repoRoot, 'tmp', 'lint');
-    const manifest = path.join(lintDir, 'node_modules', 'espree', 'package.json');
-    const installed = () => {
-        try { return JSON.parse(fs.readFileSync(manifest, 'utf8')).version === '10.4.0'; } catch { return false; }
-    };
-    if (!installed()) {
-        fs.mkdirSync(lintDir, { recursive: true });
-        execFileSync('npm', ['install', '--prefix', lintDir, '--no-audit', '--no-fund', 'espree@10.4.0'], { stdio: 'inherit' });
-    }
-    return require(path.join(lintDir, 'node_modules', 'espree'));
-}
 
 const espree = loadEspree();
 

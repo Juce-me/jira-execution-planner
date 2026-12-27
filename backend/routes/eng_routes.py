@@ -1744,7 +1744,7 @@ def _missing_info_pages(jql, fields, label):
         token = data.get('nextPageToken')
         if data.get('isLast', not token):
             return issues, True, None
-        if not rows or not token or token in seen_tokens:
+        if not token or token in seen_tokens:
             break
         seen_tokens.add(token)
     log_error(f'Missing-info {label} paging ended before the last page')

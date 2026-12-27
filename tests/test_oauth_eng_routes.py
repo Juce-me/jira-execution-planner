@@ -929,6 +929,19 @@ class OAuthEngRouteTests(DbOAuthFixture, unittest.TestCase):
         self.assertIn("PROD-7", story_jqls[0])
         self.assertEqual(len(cached), 1)
 
+    def test_missing_info_empty_middle_epic_page_keeps_paging(self):
+        response, cached, epic_payloads, _jqls = self._missing_info_with_epic_pages(
+            self._epic_page("PROD-5", nextPageToken="page-2", isLast=False),
+            self._epic_page(nextPageToken="page-3", isLast=False),
+            self._epic_page("PROD-6", isLast=True))
+
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        body = response.get_json()
+        self.assertEqual([epic["key"] for epic in body["epics"]], ["PROD-5", "PROD-6"])
+        self.assertNotIn("complete", body)
+        self.assertEqual([payload.get("nextPageToken") for payload in epic_payloads], [None, "page-2", "page-3"])
+        self.assertEqual(len(cached), 1)
+
     def test_missing_info_failed_later_epic_page_is_incomplete_and_not_cached(self):
         unparsable = FakeResponse(200)
         unparsable.json = Mock(side_effect=ValueError("not JSON"))
@@ -1015,11 +1028,27 @@ class OAuthEngRouteTests(DbOAuthFixture, unittest.TestCase):
         self.assertNotIn("complete", body)
         self.assertEqual(len(cached), 1)
 
+    def test_missing_info_empty_middle_story_page_keeps_paging(self):
+        def story_page(*keys, **paging):
+            return FakeResponse(200, {"issues": [
+                {"key": key, "fields": {"summary": key, "status": {"name": "To Do"}}} for key in keys], **paging})
+
+        response, cached = self._missing_info_with_story_pages(
+            story_page("PROD-10", nextPageToken="page-2", isLast=False),
+            story_page(nextPageToken="page-3", isLast=False),
+            story_page("PROD-11", isLast=True))
+
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        body = response.get_json()
+        self.assertEqual([issue["key"] for issue in body["issues"]], ["PROD-10", "PROD-11"])
+        self.assertNotIn("complete", body)
+        self.assertEqual(len(cached), 1)
+
     def test_missing_info_story_page_that_ends_early_is_incomplete_and_not_cached(self):
         story = {"key": "PROD-10", "fields": {"summary": "No points", "status": {"name": "To Do"}}}
         cases = {
             "no token": ({"issues": [story], "isLast": False}, ["PROD-10"]),
-            "no issues": ({"issues": [], "nextPageToken": "page-2", "isLast": False}, []),
+            "no issues and no token": ({"issues": [], "isLast": False}, []),
         }
         for label, (page, found) in cases.items():
             with self.subTest(label):

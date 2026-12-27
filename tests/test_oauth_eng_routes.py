@@ -870,6 +870,55 @@ class OAuthEngRouteTests(DbOAuthFixture, unittest.TestCase):
         self.assertEqual(fresh.get_json()["count"], 0)
         self.assertEqual(rewritten_count, 0)
 
+    def _missing_info_with_story_pages(self, *story_pages):
+        """Epic search succeeds; Story searches answer ``story_pages`` in order. Returns (response, cache copy)."""
+        stored_at = time.time()
+        install_oauth_session(self.client, stored_at=stored_at)
+        pages = iter(story_pages)
+        epic_search = self._missing_info_search([])
+
+        def search(payload, *args, **kwargs):
+            return epic_search(payload) if "issuetype = Epic" in payload["jql"] else next(pages)
+
+        patches = self._missing_info_patches([])
+        cache = jira_server.MISSING_INFO_CACHE
+        with patches[0], patches[1], patches[2], patches[3], \
+             patch.object(jira_server, "current_jira_search", side_effect=search), \
+             patch.dict(cache, {}, clear=True):
+            response = self.client.get("/api/missing-info?sprint=2026Q2")
+            return response, dict(cache)
+
+    def test_missing_info_failed_first_story_page_is_incomplete_and_not_cached(self):
+        with self.assertLogs(jira_server.logger, level="ERROR") as logs:
+            response, cached = self._missing_info_with_story_pages(FakeResponse(503, {}))
+
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        body = response.get_json()
+        self.assertIs(body.get("complete"), False)
+        self.assertEqual([epic["key"] for epic in body["epics"]], ["PROD-5", "PROD-6"])
+        self.assertEqual(cached, {})
+        self.assertIn("status=503", "\n".join(logs.output))
+
+    def test_missing_info_failed_later_story_page_keeps_found_stories_and_is_not_cached(self):
+        first = FakeResponse(200, {
+            "issues": [{"key": "PROD-10", "fields": {"summary": "No points", "status": {"name": "To Do"}}}],
+            "nextPageToken": "page-2", "isLast": False,
+        })
+        response, cached = self._missing_info_with_story_pages(first, FakeResponse(503, {}))
+
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        body = response.get_json()
+        self.assertIs(body.get("complete"), False)
+        self.assertEqual([issue["key"] for issue in body["issues"]], ["PROD-10"])
+        self.assertEqual(cached, {})
+
+    def test_missing_info_complete_story_scan_is_cached_without_a_flag(self):
+        response, cached = self._missing_info_with_story_pages(FakeResponse(200, {"issues": [], "isLast": True}))
+
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        self.assertNotIn("complete", response.get_json())
+        self.assertEqual(len(cached), 1)
+
     def test_single_epic_alert_reads_use_no_write_or_service_credential_path(self):
         forbidden = AssertionError("a service-account or write credential path was touched")
         calls = []

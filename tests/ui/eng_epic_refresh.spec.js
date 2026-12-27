@@ -10,7 +10,7 @@ const {
 // eng_epic_refresh_fixture.js. This spec serves frontend/dist/*; run npm run build first.
 
 const {
-    appBaseUrl, SPRINT_ID, SPRINT_NAME, GROUP_ID, EPIC_ONE_STORY_COUNT, deferred, buildStory, buildEpic, buildScenario, storyKeysOf, groupsConfigPayload, mockDashboard, taskPayload, catchUpPrefs, openCatchUp, epicBlock, epicHeader, refreshButton, taskCard, statusRegion, parkPointer, hoverHeader, revealRefreshButton, epicRefreshCalls, assertScopedCalls,
+    appBaseUrl, SPRINT_ID, SPRINT_NAME, GROUP_ID, EPIC_ONE_STORY_COUNT, deferred, buildStory, buildEpic, buildScenario, storyKeysOf, groupsConfigPayload, mockDashboard, taskPayload, catchUpPrefs, openCatchUp, epicBlock, epicHeader, refreshButton, taskCard, statusRegion, parkPointer, hoverHeader, revealRefreshButton, epicRefreshCalls, assertScopedCalls, installLifecycleControl,
 } = require('./eng_epic_refresh_fixture');
 
 // reducedMotion is explicit: the glare tests (later parts) need real animations, and other board
@@ -2143,6 +2143,49 @@ test('52. an epic-scoped Missing Info answer that omits held issues keeps them (
     await expect(statusRegion(page)).not.toHaveText('Epic refresh failed');
     await expectNoLeak(page);
     expect(missingInfoCalls(ctx.calls.slice(since)), 'a failed call is not retried').toHaveLength(1);
+});
+
+test('52b. an incomplete epic-scoped Missing Info answer never removes held issues, even when its epics are absent', async ({ page }) => {
+    const ctx = await openWithEpicAwareMissingInfo(page);
+    ctx.scenario.stories.push(buildStory('E1-S13', 'EPIC-1', { points: 2 }));
+    ctx.respond('/api/missing-info', ({ json, call }) => (call.params.epicKeys ? json({ issues: [], epics: [], count: 0, epicCount: 1, complete: false }) : undefined));
+    const since = ctx.calls.length;
+    await clickRefresh(page, 'EPIC-1');
+    await expect.poll(() => missingInfoCalls(ctx.calls.slice(since)).length).toBe(1);
+    await expectRefreshSettled(page, 'EPIC-1');
+    await page.waitForTimeout(600);
+    expect(await heldMissingKeys(page)).toEqual(HELD_BEFORE);
+});
+
+test('52c. an incomplete department-wide Missing Info answer keeps the held issues on an automatic refresh; a complete one replaces them', async ({ page }) => {
+    const lifecycle = await installLifecycleControl(page);
+    const ctx = await openWithEpicAwareMissingInfo(page);
+    const release = ctx.respond('/api/missing-info', ({ json }) => json({ issues: [], epics: [], count: 0, epicCount: 2, complete: false }));
+    let since = ctx.calls.length;
+    await lifecycle.returnAfter(13 * 60 * 1000);
+    await expect.poll(() => missingInfoCalls(ctx.calls.slice(since)).length).toBe(1);
+    await page.waitForTimeout(600);
+    expect(await heldMissingKeys(page)).toEqual(HELD_BEFORE);
+
+    release();
+    delete ctx.missing['E3-S01'];
+    await page.waitForLoadState('networkidle');
+    await lifecycle.advance(1); // the frozen clock must move, or the second return is the same absence
+    since = ctx.calls.length;
+    await lifecycle.returnAfter(13 * 60 * 1000);
+    await expect.poll(() => missingInfoCalls(ctx.calls.slice(since)).length).toBe(1);
+    await expect.poll(() => heldMissingKeys(page)).toEqual(['E1-S02', 'E1-S04', 'E1-S05']);
+});
+
+test('52d. an incomplete Missing Info answer on the first load shows the issues that were found', async ({ page }) => {
+    const ctx = await mockDashboard(page);
+    setStory(ctx, 'E1-S02', { customfield_10004: null });
+    ctx.respond('/api/missing-info', ({ json }) => json({
+        issues: [missingInfoEntry(ctx.scenario.stories.find(story => story.key === 'E1-S02'), ['Story Points'])], epics: [], count: 1, epicCount: 2, complete: false,
+    }));
+    await openCatchUp(page, ctx);
+    await expect.poll(() => heldMissingKeys(page)).toEqual(['E1-S02']);
+    await expect(missingRows(page).filter({ hasText: 'E1-S02' })).toHaveCount(1);
 });
 
 test('53. an epic that left the Missing Info scope loses its issues; other epics\' issues stay', async ({ page }) => {

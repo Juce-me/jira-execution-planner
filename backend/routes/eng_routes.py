@@ -294,7 +294,7 @@ def _story_readiness_access_denied(context, project_types):
 
 def _story_readiness_response_json(response):
     if response.status_code != 200:
-        raise RuntimeError('jira_unavailable')
+        raise RuntimeError(f'jira_unavailable: status={response.status_code}')
     try:
         payload = response.json()
     except Exception as exc:
@@ -478,8 +478,8 @@ def _story_readiness_compute(context, requested, group_snapshot, projects, confi
     if fields_response.status_code == 200:
         try:
             field_rows = fields_response.json()
-        except Exception:
-            field_rows = None
+        except Exception as exc:
+            raise RuntimeError('jira_unavailable') from exc
         if not isinstance(field_rows, list):
             raise RuntimeError('jira_unavailable')
         for field in field_rows:
@@ -487,7 +487,7 @@ def _story_readiness_compute(context, requested, group_snapshot, projects, confi
                 epic_link_field = str(field.get('id') or '').strip() or None
                 break
     else:
-        raise RuntimeError('jira_unavailable')
+        raise RuntimeError(f'jira_unavailable: status={fields_response.status_code}')
     if new_model:  # Epic Link is only the Story->Epic relationship; Epic->Initiative is `parent`
         epic_link_field = None
 
@@ -764,6 +764,7 @@ def get_story_readiness():
         transport.budget.cancel()
         return _story_readiness_error('story_readiness_unavailable')
     except Exception:
+        logger.exception('Story readiness could not be computed')
         return _story_readiness_error('story_readiness_unavailable')
     finally:
         with _STORY_READINESS_LOCK:
@@ -1868,6 +1869,7 @@ def get_missing_info():
             story_fields.append(team_field_id)
 
         missing = []
+        complete = True
         batch_size = 40
         for start in range(0, len(epic_keys), batch_size):
             batch = epic_keys[start:start + batch_size]
@@ -1893,6 +1895,8 @@ def get_missing_info():
                     payload['nextPageToken'] = next_page_token
                 resp = jira_search_request(payload)
                 if resp.status_code != 200:
+                    log_error(f'Missing-info stories fetch failed: status={resp.status_code}')
+                    complete = False
                     break
 
                 data = resp.json() or {}
@@ -1976,7 +1980,9 @@ def get_missing_info():
                     break
 
         payload = {'issues': missing, 'epics': epics_summary, 'count': len(missing), 'epicCount': len(epic_keys)}
-        if cache_enabled:
+        if not complete:
+            payload['complete'] = False
+        if complete and cache_enabled:
             with _cache_lock:
                 if get_jira_issue_cache_generation() == cache_generation:
                     MISSING_INFO_CACHE[cache_key] = {'timestamp': time.time(), 'data': payload}

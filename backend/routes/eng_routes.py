@@ -10,6 +10,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint
+import requests
 
 from backend.auth.cache_policy import build_jira_home_process_cache_key, jira_home_partitioned_process_cache_enabled
 from backend.auth.scope_policy import missing_context_oauth_scopes
@@ -1715,8 +1716,28 @@ def _missing_info_for_new_model(roles, sprint, team_ids, components, scoped_epic
     return payload, complete
 
 
+def _missing_info_page(payload, label):
+    """Read one Jira page; returns ``(data, failure)`` where ``failure`` is text safe to show."""
+    try:
+        resp = jira_search_request(payload)
+    except requests.RequestException as error:
+        log_error(f'Missing-info {label} fetch failed: {type(error).__name__}')
+        return None, 'Jira request failed'
+    if resp.status_code != 200:
+        log_error(f'Missing-info {label} fetch failed: status={resp.status_code}')
+        return None, f'Jira returned status {resp.status_code}'
+    try:
+        data = resp.json()
+    except ValueError:
+        data = None
+    if not isinstance(data, dict) or not isinstance(data.get('issues'), list):
+        log_error(f'Missing-info {label} fetch failed: malformed page')
+        return None, 'Jira returned an unreadable response'
+    return data, None
+
+
 def _missing_info_pages(jql, fields, label):
-    """Page one Legacy missing-info search; returns ``(issues, complete, first_page_failure_status)``.
+    """Page one Legacy missing-info search; returns ``(issues, complete, first_page_failure)``.
 
     A failed page, or paging that stops before Jira's last page, keeps the issues already read and
     reports them as incomplete, so the caller never caches a partial scan.
@@ -1726,21 +1747,10 @@ def _missing_info_pages(jql, fields, label):
         payload = {'jql': jql, 'maxResults': 250, 'fields': fields}
         if token:
             payload['nextPageToken'] = token
-        resp = jira_search_request(payload)
-        if resp.status_code != 200:
-            log_error(f'Missing-info {label} fetch failed: status={resp.status_code}')
-            return issues, False, None if page else resp.status_code
-        try:
-            data = resp.json()
-        except ValueError:
-            if not page:
-                raise
-            data = None
-        rows = data.get('issues') if isinstance(data, dict) else None
-        if not isinstance(rows, list):
-            log_error(f'Missing-info {label} fetch failed: malformed page')
-            return issues, False, None
-        issues.extend(rows)
+        data, failure = _missing_info_page(payload, label)
+        if failure:
+            return issues, False, None if page else failure
+        issues.extend(data['issues'])
         token = data.get('nextPageToken')
         if data.get('isLast', not token):
             return issues, True, None
@@ -1864,9 +1874,9 @@ def get_missing_info():
         epics_by_key, complete = {}, True
         epic_jqls = _missing_info_epic_jqls(build_epic_jql, epic_fields, effective_team_ids, effective_components)
         for index, epic_jql in enumerate(epic_jqls):
-            found, epics_complete, failed_status = _missing_info_pages(epic_jql, epic_fields, 'epics')
-            if index == 0 and failed_status is not None:
-                return jsonify({'error': 'Failed to fetch epics for missing-info scan', 'details': f'Jira returned status {failed_status}'}), 502
+            found, epics_complete, failure = _missing_info_pages(epic_jql, epic_fields, 'epics')
+            if index == 0 and failure:
+                return jsonify({'error': 'Failed to fetch epics for missing-info scan', 'details': failure}), 502
             complete = complete and epics_complete
             for epic in found:
                 if epic.get('key'):
@@ -1941,7 +1951,7 @@ def get_missing_info():
                     roles.children_clause(','.join(batch)),
                     ('issuetype = Story' if roles.is_legacy else roles.planning_clause()) + ' AND status not in (Killed, Done, Postponed)')
 
-            issues, stories_complete, _failed_status = _missing_info_pages(story_jql, story_fields, 'stories')
+            issues, stories_complete, _failure = _missing_info_pages(story_jql, story_fields, 'stories')
             complete = complete and stories_complete
             for issue in issues:
                 fields = issue.get('fields', {}) or {}

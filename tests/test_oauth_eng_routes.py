@@ -16,6 +16,7 @@ from backend.services.jira_issue_priorities import IssuePriorityServiceError
 from backend.services.jira_issue_project_track import ProjectTrackServiceError
 from backend.services.jira_issue_transitions import IssueTransitionServiceError
 import jira_server
+import requests
 from tests.oauth_test_helpers import install_oauth_session
 from tests.postgres_test_db import fresh_model_schema_url
 
@@ -888,7 +889,19 @@ class OAuthEngRouteTests(DbOAuthFixture, unittest.TestCase):
         epic_search = self._missing_info_search([])
         return self._missing_info_with_search(
             lambda payload, *args, **kwargs:
-            epic_search(payload) if "issuetype = Epic" in payload["jql"] else next(pages))
+            epic_search(payload) if "issuetype = Epic" in payload["jql"] else self._answer(next(pages)))
+
+    @staticmethod
+    def _answer(page):
+        if isinstance(page, Exception):
+            raise page
+        return page
+
+    @staticmethod
+    def _unparsable_page():
+        page = FakeResponse(200)
+        page.json = Mock(side_effect=ValueError("not JSON"))
+        return page
 
     def _missing_info_with_epic_pages(self, *epic_pages):
         """Epic searches answer ``epic_pages`` in order; every Story search is empty.
@@ -900,7 +913,7 @@ class OAuthEngRouteTests(DbOAuthFixture, unittest.TestCase):
         def search(payload, *args, **kwargs):
             if "issuetype = Epic" in payload["jql"]:
                 epic_payloads.append(dict(payload))
-                return next(pages)
+                return self._answer(next(pages))
             story_jqls.append(payload["jql"])
             return FakeResponse(200, {"issues": [], "isLast": True})
 
@@ -943,10 +956,9 @@ class OAuthEngRouteTests(DbOAuthFixture, unittest.TestCase):
         self.assertEqual(len(cached), 1)
 
     def test_missing_info_failed_later_epic_page_is_incomplete_and_not_cached(self):
-        unparsable = FakeResponse(200)
-        unparsable.json = Mock(side_effect=ValueError("not JSON"))
         for label, later in (("status", FakeResponse(503, {})), ("malformed", FakeResponse(200, {})),
-                             ("unparsable", unparsable)):
+                             ("unparsable", self._unparsable_page()),
+                             ("cut body", requests.exceptions.ChunkedEncodingError("cut"))):
             with self.subTest(label), self.assertLogs(jira_server.logger, level="ERROR"):
                 response, cached, _payloads, story_jqls = self._missing_info_with_epic_pages(
                     self._epic_page("PROD-5", nextPageToken="page-2", isLast=False), later)
@@ -959,13 +971,30 @@ class OAuthEngRouteTests(DbOAuthFixture, unittest.TestCase):
                 self.assertEqual(cached, {})
 
     def test_missing_info_failed_first_epic_page_keeps_the_error_answer(self):
-        with self.assertLogs(jira_server.logger, level="ERROR"):
-            response, cached, _payloads, story_jqls = self._missing_info_with_epic_pages(FakeResponse(503, {}))
+        cases = (
+            ("status", FakeResponse(503, {}), "Jira returned status 503"),
+            ("malformed", FakeResponse(200, {}), "Jira returned an unreadable response"),
+            ("unparsable", self._unparsable_page(), "Jira returned an unreadable response"),
+            ("cut body", requests.exceptions.ChunkedEncodingError("https://jira.invalid/?jql=secret"),
+             "Jira request failed"),
+        )
+        for label, first, details in cases:
+            with self.subTest(label), self.assertLogs(jira_server.logger, level="ERROR") as logs:
+                response, cached, _payloads, story_jqls = self._missing_info_with_epic_pages(first)
 
-        self.assertEqual(response.status_code, 502)
-        self.assertEqual(response.get_json(), {
-            "error": "Failed to fetch epics for missing-info scan", "details": "Jira returned status 503"})
-        self.assertEqual((story_jqls, cached), ([], {}))
+                self.assertEqual(response.status_code, 502, response.get_data(as_text=True))
+                self.assertEqual(response.get_json(), {
+                    "error": "Failed to fetch epics for missing-info scan", "details": details})
+                self.assertEqual((story_jqls, cached), ([], {}))
+                self.assertNotIn("jira.invalid", "\n".join(logs.output))
+
+    def test_missing_info_auth_error_on_a_later_page_still_asks_for_reconnect(self):
+        response, cached, _payloads, _jqls = self._missing_info_with_epic_pages(
+            self._epic_page("PROD-5", nextPageToken="page-2", isLast=False),
+            jira_server.AuthError("auth_connection_stale", "Your Jira connection changed. Reconnect to continue."))
+
+        self.assertEqual(response.status_code, 401, response.get_data(as_text=True))
+        self.assertEqual(cached, {})
 
     def test_missing_info_epic_paging_that_ends_early_is_incomplete(self):
         cases = {
@@ -997,22 +1026,39 @@ class OAuthEngRouteTests(DbOAuthFixture, unittest.TestCase):
         self.assertIs(response.get_json().get("complete"), False)
         self.assertEqual(cached, {})
 
-    def test_missing_info_large_scope_keeps_epic_continuation_requests_within_the_url_budget(self):
-        """Jira's page token grows with the JQL (MRT031), so page two must fit as well as page one."""
+    def _missing_info_with_split_scope(self, answer):
+        """Read a scope too long for one pageable Epic query.
+
+        ``answer(index, payload)`` answers the Epic search of the ``index``-th distinct JQL.
+        Returns (response, cache copy, Epic payloads, Story JQL list, scope values).
+        """
         teams = [f"00000000-0000-0000-0000-{index:012d}" for index in range(60)]
         components = [f"Component {index}" for index in range(20)]
-        epic_payloads = []
+        epic_payloads, epic_jqls, story_jqls = [], [], []
 
         def search(payload, *args, **kwargs):
             if "issuetype = Epic" not in payload["jql"]:
+                story_jqls.append(payload["jql"])
                 return FakeResponse(200, {"issues": [], "isLast": True})
             epic_payloads.append(dict(payload))
-            if payload.get("nextPageToken"):
-                return self._epic_page("PROD-6", isLast=True)
-            return self._epic_page("PROD-5", nextPageToken="t" * int(len(payload["jql"]) * 1.5), isLast=False)
+            if payload["jql"] not in epic_jqls:
+                epic_jqls.append(payload["jql"])
+            return answer(epic_jqls.index(payload["jql"]), payload)
 
         response, cached = self._missing_info_with_search(
             search, f"&teamIds={','.join(teams)}&components={','.join(components)}")
+        self.assertGreater(len(epic_jqls), 1, "the scope must need several Epic searches")
+        return response, cached, epic_payloads, story_jqls, (*teams, *components)
+
+    def test_missing_info_large_scope_keeps_epic_continuation_requests_within_the_url_budget(self):
+        """Jira's page token grows with the JQL (MRT031), so page two must fit as well as page one."""
+        def answer(index, payload):
+            if payload.get("nextPageToken"):
+                return self._epic_page(f"PROD-2{index}", isLast=True)
+            return self._epic_page("PROD-5", f"PROD-1{index}",
+                                   nextPageToken="t" * int(len(payload["jql"]) * 1.5), isLast=False)
+
+        response, cached, epic_payloads, story_jqls, scope = self._missing_info_with_split_scope(answer)
 
         self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
         for payload in epic_payloads:
@@ -1021,12 +1067,49 @@ class OAuthEngRouteTests(DbOAuthFixture, unittest.TestCase):
                     payload["jql"], payload["fields"], payload.get("nextPageToken")),
                 eng_routes.eng_board.MAX_ENCODED_REQUEST_BYTES)
         queried = " ".join(payload["jql"] for payload in epic_payloads)
-        for value in (*teams, *components):
+        for value in scope:
             self.assertIn(f'"{value}"', queried)
         body = response.get_json()
-        self.assertEqual([epic["key"] for epic in body["epics"]], ["PROD-5", "PROD-6"])
+        searches = len({payload["jql"] for payload in epic_payloads})
+        expected = ["PROD-5"] + [f"PROD-{page}{index}" for page in (1, 2) for index in range(searches)]
+        self.assertCountEqual([epic["key"] for epic in body["epics"]], expected)
+        self.assertEqual(body["epicCount"], len(expected))
+        for key in expected:
+            self.assertRegex(" ".join(story_jqls), rf"\b{key}\b")
         self.assertNotIn("complete", body)
         self.assertEqual(len(cached), 1)
+
+    def test_missing_info_split_scope_keeps_read_epics_when_one_search_is_incomplete(self):
+        first_ends_early = {0: self._epic_page("PROD-10", isLast=False)}
+        cases = {
+            "first search ends early": (first_ends_early, True),
+            "second search fails": ({1: FakeResponse(503, {})}, False),
+            "second search is unparsable": ({1: self._unparsable_page()}, False),
+        }
+        for label, (special, keeps_second) in cases.items():
+            with self.subTest(label):
+                response, cached, epic_payloads, story_jqls, _scope = self._missing_info_with_split_scope(
+                    lambda index, payload: special.get(index) or self._epic_page(f"PROD-1{index}", isLast=True))
+
+                self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+                body = response.get_json()
+                self.assertIs(body.get("complete"), False)
+                keys = [f"PROD-1{index}" for index in range(len(epic_payloads)) if index != 1 or keeps_second]
+                self.assertEqual([epic["key"] for epic in body["epics"]], keys)
+                for key in keys:
+                    self.assertRegex(" ".join(story_jqls), rf"\b{key}\b")
+                self.assertEqual(cached, {})
+
+    def test_missing_info_unreadable_first_story_page_is_incomplete_and_not_cached(self):
+        for label, page in (("unparsable", self._unparsable_page()),
+                            ("cut body", requests.exceptions.ChunkedEncodingError("cut"))):
+            with self.subTest(label), self.assertLogs(jira_server.logger, level="ERROR"):
+                response, cached = self._missing_info_with_story_pages(page)
+                self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+                body = response.get_json()
+                self.assertIs(body.get("complete"), False)
+                self.assertEqual([epic["key"] for epic in body["epics"]], ["PROD-5", "PROD-6"])
+                self.assertEqual(cached, {})
 
     def test_missing_info_empty_middle_story_page_keeps_paging(self):
         def story_page(*keys, **paging):

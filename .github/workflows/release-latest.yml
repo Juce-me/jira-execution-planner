@@ -10,6 +10,7 @@ permissions:
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -39,6 +40,9 @@ jobs:
 
       - name: Endpoint security tests
         run: python tests/run_isolated_runtime_tests.py --node "$(command -v node)" tests.test_endpoint_policy_inventory tests.test_endpoint_security_matrix tests.test_network_bind_guards tests.test_security_headers tests.test_oauth_route_guards tests.test_backend_route_source_guards tests.test_route_move_preservation
+
+      - name: Frontend tests
+        run: npm run test:frontend:unit
 
       - name: Create release zip
         run: |

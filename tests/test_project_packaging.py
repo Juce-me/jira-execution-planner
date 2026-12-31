@@ -1,6 +1,7 @@
 import json
 import os
 import pathlib
+import re
 import subprocess
 import tempfile
 import unittest
@@ -107,6 +108,28 @@ class ProjectPackagingTests(unittest.TestCase):
         zip_step = source.index("zip -r ../jira-execution-planner-latest.zip")
         self.assertLess(build, guard)
         self.assertLess(guard, zip_step)
+
+    def test_ci_tests_each_merge_once_and_bounds_every_job(self):
+        workflows = {
+            path.stem: path.read_text(encoding="utf8")
+            for path in (ROOT / ".github" / "workflows").glob("*.yml")
+        }
+        for name, source in workflows.items():
+            with self.subTest(workflow=name):
+                self.assertEqual(
+                    len(re.findall(r"(?m)^    runs-on:", source)),
+                    len(re.findall(r"(?m)^    timeout-minutes: \d+$", source)),
+                )
+                if re.search(r"(?m)^  pull_request:", source):
+                    self.assertIn("cancel-in-progress:", source)
+
+        # release-latest is the only full-suite run on main, so it must cover both suites before publishing.
+        self.assertNotRegex(workflows["verify-frontend-build"], r"(?m)^  push:")
+        release = workflows["release-latest"]
+        self.assertRegex(release, r"(?m)^  push:")
+        publish = release.index("ncipollo/release-action")
+        for command in ("tests/run_isolated_runtime_tests.py", "npm run test:frontend:unit"):
+            self.assertLess(release.index(command), publish)
 
     def test_docs_state_release_zip_is_runnable_package(self):
         readme = (ROOT / "README.md").read_text(encoding="utf8")
